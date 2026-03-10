@@ -1,3 +1,251 @@
-fn main() {
-    println!("bbq - better better kuttl");
+use bbq_core::{
+    config::{discover_test_cases, parse_duration_str, Config, Scenario},
+    executor::{CleanupMode, RunOptions, Runner},
+    kube_reactor::KubeReactor,
+    output::format_event,
+    template::TemplateRenderer,
+};
+use clap::{Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "bbq", about = "better better kuttl - Kubernetes test runner")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Run test cases
+    Run {
+        /// Run a specific test case
+        #[arg(long)]
+        case: Option<String>,
+
+        /// Cleanup mode
+        #[arg(long, default_value = "always")]
+        cleanup: CleanupArg,
+
+        /// Stop on first failure
+        #[arg(long)]
+        fail_fast: bool,
+
+        /// Path to bbq.yaml config
+        #[arg(long, default_value = "bbq.yaml")]
+        config: PathBuf,
+
+        /// Path to test directory
+        #[arg(long, default_value = "tests")]
+        test_directory: PathBuf,
+
+        /// Default assertion timeout (e.g. 5m, 30s)
+        #[arg(long, default_value = "5m")]
+        timeout: String,
+
+        /// Assertion poll interval (e.g. 5s)
+        #[arg(long, default_value = "5s")]
+        poll_interval: String,
+
+        /// Disable assertions (demo mode)
+        #[arg(long)]
+        no_assertions: bool,
+    },
+
+    /// List available test cases
+    List {
+        #[command(subcommand)]
+        what: ListCommands,
+    },
+
+    /// Render templates for a test case (dry-run, no cluster needed)
+    Render {
+        /// Test case to render
+        #[arg(long)]
+        case: String,
+
+        /// Path to bbq.yaml config
+        #[arg(long, default_value = "bbq.yaml")]
+        config: PathBuf,
+
+        /// Path to test directory
+        #[arg(long, default_value = "tests")]
+        test_directory: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum ListCommands {
+    /// List test cases
+    Cases {
+        #[arg(long, default_value = "tests")]
+        test_directory: PathBuf,
+    },
+}
+
+#[derive(Clone, ValueEnum)]
+enum CleanupArg {
+    Always,
+    OnSuccess,
+    Never,
+}
+
+impl From<CleanupArg> for CleanupMode {
+    fn from(arg: CleanupArg) -> Self {
+        match arg {
+            CleanupArg::Always => CleanupMode::Always,
+            CleanupArg::OnSuccess => CleanupMode::OnSuccess,
+            CleanupArg::Never => CleanupMode::Never,
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt::init();
+
+    let cli = Cli::parse();
+
+    match cli.command {
+        Commands::Run {
+            case,
+            cleanup,
+            fail_fast,
+            config,
+            test_directory,
+            timeout,
+            poll_interval,
+            no_assertions,
+        } => {
+            let config = Config::from_file(&config)?;
+            let cases = discover_test_cases(&test_directory)?;
+
+            if cases.is_empty() {
+                eprintln!("No test cases found in {}", test_directory.display());
+                std::process::exit(1);
+            }
+
+            let filtered: Vec<_> = if let Some(ref name) = case {
+                cases.into_iter().filter(|c| c.name == *name).collect()
+            } else {
+                cases
+            };
+
+            if filtered.is_empty() {
+                eprintln!(
+                    "Test case '{}' not found",
+                    case.as_deref().unwrap_or("?")
+                );
+                std::process::exit(1);
+            }
+
+            let opts = RunOptions {
+                assertions_enabled: !no_assertions,
+                cleanup: cleanup.into(),
+                fail_fast,
+                timeout: parse_duration_str(&timeout)?,
+                poll_interval: parse_duration_str(&poll_interval)?,
+            };
+
+            let reactor = KubeReactor::new().await?;
+            let runner = Runner::new(Box::new(reactor));
+
+            let mut all_passed = true;
+            for tc in &filtered {
+                let scenario = Scenario::from_file(&tc.scenario_file)?;
+                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+                // Spawn event printer
+                let printer = tokio::spawn(async move {
+                    while let Some(event) = rx.recv().await {
+                        println!("{}", format_event(&event));
+                    }
+                });
+
+                let result = runner
+                    .run_scenario(&tc.name, &scenario, &config, &tc.dir, &opts, tx)
+                    .await?;
+
+                printer.await?;
+
+                if !result.passed {
+                    all_passed = false;
+                }
+
+                println!(
+                    "\n  {} passed, {} failed, {} skipped ({:.1}s)\n",
+                    result.tasks_passed,
+                    result.tasks_failed,
+                    result.tasks_skipped,
+                    result.elapsed.as_secs_f64()
+                );
+            }
+
+            if !all_passed {
+                std::process::exit(1);
+            }
+        }
+
+        Commands::List { what } => match what {
+            ListCommands::Cases { test_directory } => {
+                let cases = discover_test_cases(&test_directory)?;
+                if cases.is_empty() {
+                    eprintln!("No test cases found in {}", test_directory.display());
+                    std::process::exit(1);
+                }
+                for case in &cases {
+                    println!("{}", case.name);
+                }
+            }
+        },
+
+        Commands::Render {
+            case,
+            config,
+            test_directory,
+        } => {
+            let config = Config::from_file(&config)?;
+            let cases = discover_test_cases(&test_directory)?;
+            let tc = cases
+                .iter()
+                .find(|c| c.name == case)
+                .ok_or_else(|| anyhow::anyhow!("test case '{case}' not found"))?;
+
+            let scenario = Scenario::from_file(&tc.scenario_file)?;
+            let renderer = TemplateRenderer::new("bbq-preview-ns", &config.consts)?;
+
+            println!("# Scenario: {}", tc.name);
+            println!("# Tasks: {}", scenario.tasks.len());
+            println!();
+
+            for task in &scenario.tasks {
+                println!("# Task: {}", task.id);
+                for step in &task.steps {
+                    match step {
+                        bbq_core::config::Step::Manifests(path) => {
+                            let file_path = tc.dir.join(path);
+                            match std::fs::read_to_string(&file_path) {
+                                Ok(content) => {
+                                    let rendered = renderer.render_string(&content)?;
+                                    println!("# manifests: {path}");
+                                    println!("{rendered}");
+                                }
+                                Err(e) => {
+                                    eprintln!("# Warning: could not read {}: {e}", file_path.display());
+                                }
+                            }
+                        }
+                        bbq_core::config::Step::Run(command) => {
+                            let rendered = renderer.render_string(command)?;
+                            println!("# run:");
+                            println!("{rendered}");
+                        }
+                    }
+                }
+                println!();
+            }
+        }
+    }
+
+    Ok(())
 }
