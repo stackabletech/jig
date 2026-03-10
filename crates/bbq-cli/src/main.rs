@@ -2,7 +2,7 @@ use bbq_core::{
     config::{discover_test_cases, parse_duration_str, Config, Scenario},
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
-    output::format_event,
+    output::EventFormatter,
     template::TemplateRenderer,
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -156,9 +156,10 @@ async fn main() -> anyhow::Result<()> {
                 let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
                 // Spawn event printer
+                let formatter = EventFormatter::new();
                 let printer = tokio::spawn(async move {
                     while let Some(event) = rx.recv().await {
-                        println!("{}", format_event(&event));
+                        println!("{}", formatter.format(&event));
                     }
                 });
 
