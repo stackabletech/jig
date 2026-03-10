@@ -68,6 +68,8 @@ impl Config {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Scenario {
+    #[serde(default)]
+    pub dimensions: Vec<String>,
     pub tasks: Vec<Task>,
 }
 

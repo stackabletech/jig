@@ -43,6 +43,7 @@ async fn executor_creates_and_deletes_namespace() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![Task {
             id: "empty".to_string(),
             needs: vec![],
@@ -72,6 +73,7 @@ async fn executor_applies_manifests() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![Task {
             id: "setup".to_string(),
             needs: vec![],
@@ -113,6 +115,7 @@ async fn executor_assertion_passes_immediately() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -154,6 +157,7 @@ async fn executor_assertion_timeout() {
     opts.poll_interval = Duration::from_millis(50);
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -182,6 +186,7 @@ async fn executor_dag_ordering() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![
             Task {
                 id: "first".to_string(),
@@ -227,6 +232,7 @@ async fn executor_run_step() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![Task {
             id: "cmd".to_string(),
             needs: vec![],
@@ -256,6 +262,7 @@ async fn executor_cleanup_on_success_only() {
     opts.cleanup = CleanupMode::OnSuccess;
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![Task {
             id: "ok".to_string(),
             needs: vec![],
@@ -290,6 +297,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
     opts.poll_interval = Duration::from_millis(50);
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -326,6 +334,7 @@ async fn executor_fail_fast_stops_after_first_failure() {
     opts.poll_interval = Duration::from_millis(50);
 
     let scenario = Scenario {
+        dimensions: vec![],
         tasks: vec![
             Task {
                 id: "zk".to_string(),

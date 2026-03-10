@@ -19,6 +19,34 @@ dimensions:
 
 #[test]
 #[test]
+fn parse_scenario_with_dimensions() {
+    let yaml = r#"
+dimensions:
+  - use_server_tls
+  - openshift
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    assert_eq!(scenario.dimensions, vec!["use_server_tls", "openshift"]);
+}
+
+#[test]
+fn parse_scenario_without_dimensions() {
+    let yaml = r#"
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    assert!(scenario.dimensions.is_empty());
+}
+
+#[test]
 fn parse_task_with_if_condition() {
     let yaml = r#"
 tasks:
