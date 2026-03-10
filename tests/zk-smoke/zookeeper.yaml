@@ -69,17 +69,34 @@ spec:
   clusterRef:
     name: test-zk
 ---
+# Assertion: StatefulSet primary - replicas ready, resource limits, generation, restarter label
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-zk-server-primary
   namespace: "{{ namespace }}"
+  generation: 1
   labels:
     bbq.stackable.tech/assertion: "true"
+    restarter.stackable.tech/enabled: "true"
+spec:
+  template:
+    spec:
+      containers:
+        - name: zookeeper
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 250m
+              memory: 512Mi
+      terminationGracePeriodSeconds: 120
 status:
   readyReplicas: 2
   replicas: 2
 ---
+# Assertion: StatefulSet secondary - replicas ready, resource limits (from podOverrides)
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -87,10 +104,24 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: "true"
+spec:
+  template:
+    spec:
+      containers:
+        - name: zookeeper
+          resources:
+            limits:
+              cpu: 600m
+              memory: 512Mi
+            requests:
+              cpu: 300m
+              memory: 512Mi
+      terminationGracePeriodSeconds: 120
 status:
   readyReplicas: 1
   replicas: 1
 ---
+# Assertion: PVC primary bound with correct size
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -98,9 +129,14 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: "true"
+spec:
+  resources:
+    requests:
+      storage: 1Gi
 status:
   phase: Bound
 ---
+# Assertion: PVC secondary bound with correct size
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -108,9 +144,14 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: "true"
+spec:
+  resources:
+    requests:
+      storage: 2Gi
 status:
   phase: Bound
 ---
+# Assertion: PodDisruptionBudget
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -122,3 +163,58 @@ status:
   expectedPods: 3
   currentHealthy: 3
   disruptionsAllowed: 1
+---
+# Assertion: Main service
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+spec:
+  type: ClusterIP
+---
+# Assertion: Primary headless service
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server-primary-headless
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+spec:
+  type: ClusterIP
+---
+# Assertion: Primary metrics service
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server-primary-metrics
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+spec:
+  type: ClusterIP
+---
+# Assertion: Secondary headless service
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server-secondary-headless
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+spec:
+  type: ClusterIP
+---
+# Assertion: Secondary metrics service
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server-secondary-metrics
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+spec:
+  type: ClusterIP
