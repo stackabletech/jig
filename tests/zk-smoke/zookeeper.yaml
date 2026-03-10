@@ -1,0 +1,124 @@
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: test-zk
+  namespace: "{{ namespace }}"
+spec:
+  image:
+    productVersion: "{{ consts['zookeeper-version'] }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    tls:
+      serverSecretClass: null
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+      resources:
+        storage:
+          data:
+            capacity: '1Gi'
+        cpu:
+          max: '500m'
+          min: '250m'
+        memory:
+          limit: '512Mi'
+    envOverrides:
+      COMMON_VAR: role-value
+      ROLE_VAR: role-value
+    configOverrides:
+      zoo.cfg:
+        prop.common: role
+        prop.role: role
+    roleGroups:
+      primary:
+        replicas: 2
+        config:
+          myidOffset: 10
+        envOverrides:
+          COMMON_VAR: group-value
+          GROUP_VAR: group-value
+        configOverrides:
+          zoo.cfg:
+            prop.common: group
+            prop.group: group
+      secondary:
+        replicas: 1
+        config:
+          myidOffset: 20
+          resources:
+            storage:
+              data:
+                capacity: '2Gi'
+        podOverrides:
+          spec:
+            containers:
+              - name: zookeeper
+                resources:
+                  requests:
+                    cpu: 300m
+                  limits:
+                    cpu: 600m
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: test-znode
+  namespace: "{{ namespace }}"
+spec:
+  clusterRef:
+    name: test-zk
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-zk-server-primary
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-zk-server-secondary
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-test-zk-server-primary-0
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+status:
+  phase: Bound
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-test-zk-server-secondary-0
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+status:
+  phase: Bound
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: test-zk-server
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+status:
+  expectedPods: 3
+  currentHealthy: 3
+  disruptionsAllowed: 1
