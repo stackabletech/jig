@@ -1,0 +1,15 @@
+tasks:
+  - id: config
+    steps:
+      - manifests: configmap.yaml
+
+  - id: pod
+    needs: [config]
+    steps:
+      - manifests: pod.yaml
+
+  - id: verify
+    needs: [pod]
+    steps:
+      - run: |
+          kubectl get pods -n {{ namespace }} -o wide
