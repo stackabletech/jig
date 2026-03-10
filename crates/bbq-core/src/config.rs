@@ -8,6 +8,52 @@ use std::time::Duration;
 pub struct Config {
     #[serde(default)]
     pub consts: HashMap<String, String>,
+    #[serde(default)]
+    pub dimensions: HashMap<String, DimensionDef>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DimensionDef {
+    pub values: Vec<serde_yaml::Value>,
+    pub default: serde_yaml::Value,
+}
+
+impl<'de> Deserialize<'de> for DimensionDef {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct Raw {
+            #[serde(rename = "type")]
+            dim_type: Option<String>,
+            values: Option<Vec<serde_yaml::Value>>,
+            default: Option<serde_yaml::Value>,
+        }
+
+        let raw = Raw::deserialize(deserializer)?;
+
+        match raw.dim_type.as_deref() {
+            Some("bool") => Ok(DimensionDef {
+                values: vec![serde_yaml::Value::Bool(true), serde_yaml::Value::Bool(false)],
+                default: serde_yaml::Value::Bool(false),
+            }),
+            Some(other) => Err(serde::de::Error::custom(format!(
+                "unknown dimension type: {other}"
+            ))),
+            None => {
+                let values = raw.values.ok_or_else(|| {
+                    serde::de::Error::custom("dimension must have either 'type' or 'values'")
+                })?;
+                let default = raw.default.ok_or_else(|| {
+                    serde::de::Error::custom(
+                        "dimension must have a 'default' when using explicit values",
+                    )
+                })?;
+                Ok(DimensionDef { values, default })
+            }
+        }
+    }
 }
 
 impl Config {

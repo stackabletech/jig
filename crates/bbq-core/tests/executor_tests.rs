@@ -20,6 +20,7 @@ fn default_opts() -> RunOptions {
 fn empty_config() -> Config {
     Config {
         consts: HashMap::new(),
+        dimensions: HashMap::new(),
     }
 }
 

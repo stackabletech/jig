@@ -2,10 +2,41 @@ use bbq_core::config::{Config, Scenario, Step};
 use std::path::Path;
 
 #[test]
+fn parse_dimensions_bool_type() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_server_tls:
+    type: bool
+  openshift:
+    type: bool
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let dim = &config.dimensions["use_server_tls"];
+    assert_eq!(dim.values, vec![serde_yaml::Value::Bool(true), serde_yaml::Value::Bool(false)]);
+    assert_eq!(dim.default, serde_yaml::Value::Bool(false));
+}
+
+#[test]
+fn parse_dimensions_explicit_values() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    values: ["3.9.3", "3.9.4"]
+    default: "3.9.4"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let dim = &config.dimensions["zookeeper_version"];
+    assert_eq!(dim.values.len(), 2);
+    assert_eq!(dim.default, serde_yaml::Value::String("3.9.4".into()));
+}
+
+#[test]
 fn parse_global_config() {
     let config = Config::from_file(Path::new("tests/fixtures/simple/bbq.yaml")).unwrap();
-    assert_eq!(config.consts.get("zookeeper-version").unwrap(), "3.9.4");
-    assert_eq!(config.consts.get("hdfs-version").unwrap(), "3.4.2");
+    assert_eq!(config.consts.get("zookeeper_version").unwrap(), "3.9.4");
+    assert_eq!(config.consts.get("hdfs_version").unwrap(), "3.4.2");
 }
 
 #[test]

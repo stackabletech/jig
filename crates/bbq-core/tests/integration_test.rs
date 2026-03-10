@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 async fn end_to_end_smoke_test_with_mock_reactor() {
     // Load config
     let config = Config::from_file(Path::new("tests/fixtures/simple/bbq.yaml")).unwrap();
-    assert_eq!(config.consts.get("zookeeper-version").unwrap(), "3.9.4");
+    assert_eq!(config.consts.get("zookeeper_version").unwrap(), "3.9.4");
 
     // Load scenario
     let scenario =
@@ -139,6 +139,7 @@ tasks:
 async fn end_to_end_assertion_failure_skips_dependents() {
     let config = Config {
         consts: HashMap::new(),
+        dimensions: HashMap::new(),
     };
 
     let scenario: Scenario = serde_yaml::from_str(
@@ -196,6 +197,7 @@ tasks:
 async fn end_to_end_demo_mode_skips_assertions() {
     let config = Config {
         consts: HashMap::new(),
+        dimensions: HashMap::new(),
     };
 
     let scenario: Scenario = serde_yaml::from_str(
