@@ -18,6 +18,24 @@ dimensions:
 }
 
 #[test]
+#[test]
+fn parse_task_with_if_condition() {
+    let yaml = r#"
+tasks:
+  - id: install-certs
+    if: dimensions.use_server_tls
+    steps:
+      - manifests: certs.yaml
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    assert_eq!(scenario.tasks[0].if_condition, Some("dimensions.use_server_tls".to_string()));
+    assert_eq!(scenario.tasks[1].if_condition, None);
+}
+
+#[test]
 fn parse_dimensions_explicit_values() {
     let yaml = r#"
 consts: {}

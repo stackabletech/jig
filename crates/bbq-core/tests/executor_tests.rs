@@ -48,6 +48,7 @@ async fn executor_creates_and_deletes_namespace() {
             needs: vec![],
             timeout: None,
             steps: vec![],
+            if_condition: None,
         }],
     };
 
@@ -76,6 +77,7 @@ async fn executor_applies_manifests() {
             needs: vec![],
             timeout: None,
             steps: vec![Step::Manifests("setup/rbac.yaml".to_string())],
+            if_condition: None,
         }],
     };
 
@@ -116,6 +118,7 @@ async fn executor_assertion_passes_immediately() {
             needs: vec![],
             timeout: None,
             steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
+            if_condition: None,
         }],
     };
 
@@ -156,6 +159,7 @@ async fn executor_assertion_timeout() {
             needs: vec![],
             timeout: None,
             steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
+            if_condition: None,
         }],
     };
 
@@ -184,12 +188,14 @@ async fn executor_dag_ordering() {
                 needs: vec![],
                 timeout: None,
                 steps: vec![],
+                if_condition: None,
             },
             Task {
                 id: "second".to_string(),
                 needs: vec!["first".to_string()],
                 timeout: None,
                 steps: vec![],
+                if_condition: None,
             },
         ],
     };
@@ -226,6 +232,7 @@ async fn executor_run_step() {
             needs: vec![],
             timeout: None,
             steps: vec![Step::Run("echo hello\n".to_string())],
+            if_condition: None,
         }],
     };
 
@@ -254,6 +261,7 @@ async fn executor_cleanup_on_success_only() {
             needs: vec![],
             timeout: None,
             steps: vec![],
+            if_condition: None,
         }],
     };
 
@@ -287,6 +295,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
             needs: vec![],
             timeout: None,
             steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
+            if_condition: None,
         }],
     };
 
@@ -323,12 +332,14 @@ async fn executor_fail_fast_stops_after_first_failure() {
                 needs: vec![],
                 timeout: None,
                 steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
+                if_condition: None,
             },
             Task {
                 id: "independent".to_string(),
                 needs: vec![],
                 timeout: None,
                 steps: vec![],
+                if_condition: None,
             },
         ],
     };

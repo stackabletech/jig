@@ -7,6 +7,7 @@ fn task(id: &str, needs: &[&str], steps: Vec<Step>) -> Task {
         needs: needs.iter().map(|s| s.to_string()).collect(),
         timeout: None,
         steps,
+        if_condition: None,
     }
 }
 

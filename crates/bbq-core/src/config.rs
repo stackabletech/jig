@@ -89,6 +89,8 @@ pub struct Task {
     #[serde(default, deserialize_with = "deserialize_optional_duration")]
     pub timeout: Option<Duration>,
     pub steps: Vec<Step>,
+    #[serde(rename = "if")]
+    pub if_condition: Option<String>,
 }
 
 #[derive(Debug, Clone)]
