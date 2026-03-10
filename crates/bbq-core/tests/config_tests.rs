@@ -18,7 +18,6 @@ dimensions:
 }
 
 #[test]
-#[test]
 fn parse_scenario_with_dimensions() {
     let yaml = r#"
 dimensions:
