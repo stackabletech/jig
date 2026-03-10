@@ -213,7 +213,7 @@ async fn main() -> anyhow::Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("test case '{case}' not found"))?;
 
             let scenario = Scenario::from_file(&tc.scenario_file)?;
-            let renderer = TemplateRenderer::new("bbq-preview-ns", &config.consts)?;
+            let renderer = TemplateRenderer::new("bbq-preview-ns", &config.consts, &std::collections::HashMap::new())?;
 
             println!("# Scenario: {}", tc.name);
             println!("# Tasks: {}", scenario.tasks.len());

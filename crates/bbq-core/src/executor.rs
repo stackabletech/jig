@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -71,7 +72,7 @@ impl Runner {
             .context("failed to create namespace")?;
 
         // Build template renderer
-        let renderer = TemplateRenderer::new(&namespace, &config.consts)?;
+        let renderer = TemplateRenderer::new(&namespace, &config.consts, &HashMap::new())?;
 
         // Build DAG
         let mut dag = TaskDag::build(&scenario.tasks)?;

@@ -8,10 +8,20 @@ pub struct TemplateRenderer {
 }
 
 impl TemplateRenderer {
-    pub fn new(namespace: &str, consts: &HashMap<String, String>) -> Result<Self> {
+    pub fn new(
+        namespace: &str,
+        consts: &HashMap<String, String>,
+        dimensions: &HashMap<String, serde_yaml::Value>,
+    ) -> Result<Self> {
         let mut context = TeraContext::new();
         context.insert("namespace", namespace);
         context.insert("consts", consts);
+
+        let env_vars: HashMap<String, String> = std::env::vars().collect();
+        context.insert("env", &env_vars);
+
+        context.insert("dimensions", dimensions);
+
         Ok(Self { context })
     }
 
