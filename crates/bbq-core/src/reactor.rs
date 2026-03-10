@@ -1,1 +1,150 @@
-// TODO
+use anyhow::Result;
+use async_trait::async_trait;
+use serde_yaml::Value;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone)]
+pub struct CommandOutput {
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[async_trait]
+pub trait Reactor: Send + Sync {
+    async fn apply(&self, namespace: &str, resource: &Value) -> Result<()>;
+    async fn get(
+        &self,
+        namespace: &str,
+        api_version: &str,
+        kind: &str,
+        name: &str,
+    ) -> Result<Value>;
+    async fn create_namespace(&self, name: &str) -> Result<()>;
+    async fn delete_namespace(&self, name: &str) -> Result<()>;
+    async fn run_command(&self, command: &str) -> Result<CommandOutput>;
+}
+
+// -- Mock Reactor for testing --
+
+pub struct MockReactor {
+    applied: Arc<Mutex<Vec<Value>>>,
+    resources: Arc<Mutex<HashMap<String, Value>>>,
+    command_results: Arc<Mutex<HashMap<String, CommandOutput>>>,
+    namespaces_created: Arc<Mutex<Vec<String>>>,
+    namespaces_deleted: Arc<Mutex<Vec<String>>>,
+}
+
+impl MockReactor {
+    pub fn new() -> Self {
+        Self {
+            applied: Arc::new(Mutex::new(Vec::new())),
+            resources: Arc::new(Mutex::new(HashMap::new())),
+            command_results: Arc::new(Mutex::new(HashMap::new())),
+            namespaces_created: Arc::new(Mutex::new(Vec::new())),
+            namespaces_deleted: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    pub fn set_resource(&self, api_version: &str, kind: &str, name: &str, value: Value) {
+        let key = format!("{api_version}/{kind}/{name}");
+        self.resources
+            .lock()
+            .expect("lock poisoned")
+            .insert(key, value);
+    }
+
+    pub fn set_command_result(
+        &self,
+        command: &str,
+        exit_code: i32,
+        stdout: &str,
+        stderr: &str,
+    ) {
+        self.command_results.lock().expect("lock poisoned").insert(
+            command.to_string(),
+            CommandOutput {
+                exit_code,
+                stdout: stdout.to_string(),
+                stderr: stderr.to_string(),
+            },
+        );
+    }
+
+    pub fn applied_resources(&self) -> Vec<Value> {
+        self.applied.lock().expect("lock poisoned").clone()
+    }
+
+    pub fn created_namespaces(&self) -> Vec<String> {
+        self.namespaces_created
+            .lock()
+            .expect("lock poisoned")
+            .clone()
+    }
+
+    pub fn deleted_namespaces(&self) -> Vec<String> {
+        self.namespaces_deleted
+            .lock()
+            .expect("lock poisoned")
+            .clone()
+    }
+}
+
+impl Default for MockReactor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl Reactor for MockReactor {
+    async fn apply(&self, _namespace: &str, resource: &Value) -> Result<()> {
+        self.applied
+            .lock()
+            .expect("lock poisoned")
+            .push(resource.clone());
+        Ok(())
+    }
+
+    async fn get(
+        &self,
+        _namespace: &str,
+        api_version: &str,
+        kind: &str,
+        name: &str,
+    ) -> Result<Value> {
+        let key = format!("{api_version}/{kind}/{name}");
+        self.resources
+            .lock()
+            .expect("lock poisoned")
+            .get(&key)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("resource not found: {key}"))
+    }
+
+    async fn create_namespace(&self, name: &str) -> Result<()> {
+        self.namespaces_created
+            .lock()
+            .expect("lock poisoned")
+            .push(name.to_string());
+        Ok(())
+    }
+
+    async fn delete_namespace(&self, name: &str) -> Result<()> {
+        self.namespaces_deleted
+            .lock()
+            .expect("lock poisoned")
+            .push(name.to_string());
+        Ok(())
+    }
+
+    async fn run_command(&self, command: &str) -> Result<CommandOutput> {
+        self.command_results
+            .lock()
+            .expect("lock poisoned")
+            .get(command)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("no mock result for command: {command}"))
+    }
+}
