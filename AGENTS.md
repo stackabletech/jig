@@ -1,0 +1,152 @@
+# bbq — AI Agent Guide
+
+## Project Overview
+
+**bbq** ("better better kuttl") is a Rust Kubernetes integration test runner replacing the unmaintained [kuttl](https://kuttl.dev). It uses a DAG of tasks with explicit dependencies, label-based assertions co-located in manifest YAML files, and Tera templating.
+
+## Architecture
+
+Event-driven with channels. Four main components:
+
+1. **Parser/Loader** (`config.rs`) — reads `bbq.yaml` config and scenario files, produces typed models
+2. **DAG Executor** (`executor.rs`) — walks dependency graph, emits events, drives task/step execution
+3. **Reactor** (`reactor.rs` trait, `kube_reactor.rs` impl) — abstracts Kubernetes API calls. `MockReactor` for tests.
+4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
+
+## Project Structure
+
+```
+bbq/
+├── Cargo.toml                  # workspace root
+├── bbq.yaml                    # global config (consts for real tests)
+├── crates/
+│   ├── bbq-core/               # library crate — all logic
+│   │   ├── src/
+│   │   │   ├── lib.rs
+│   │   │   ├── config.rs       # Config + Scenario parsing, test case discovery
+│   │   │   ├── dag.rs          # DAG building with petgraph, cycle detection
+│   │   │   ├── executor.rs     # Task runner, assertion polling, run steps
+│   │   │   ├── reactor.rs      # Reactor trait + MockReactor
+│   │   │   ├── kube_reactor.rs # Real Kubernetes client (kube crate)
+│   │   │   ├── assertion.rs    # Field matching + diff rendering
+│   │   │   ├── template.rs     # Tera rendering (namespace, consts)
+│   │   │   ├── manifest.rs     # Multi-doc YAML parsing, assertion label detection
+│   │   │   ├── events.rs       # Event enum
+│   │   │   └── output.rs       # EventFormatter with timestamps
+│   │   └── tests/              # Unit/integration tests
+│   └── bbq-cli/                # binary crate — CLI only
+│       └── src/main.rs         # clap CLI: run, list, render
+├── tests/                      # Real test cases (run against cluster)
+│   └── zk-smoke/               # ZooKeeper smoke test
+├── examples/demo/              # Self-contained demo (no CRDs needed)
+├── docs/plans/                 # Design docs and implementation plans
+└── dump/                       # Reference materials (gitignored)
+```
+
+## Build & Test
+
+```bash
+cargo build                     # build everything
+cargo test                      # run all unit tests (no cluster needed)
+cargo run -- render --case zk-smoke --test-directory tests   # dry-run render
+cargo run -- run --case zk-smoke --test-directory tests      # run against cluster
+cargo run -- list cases --test-directory tests                # list test cases
+```
+
+## Key Concepts
+
+### Test Case Structure
+
+A test case is a directory under `tests/` containing `<dirname>.yaml` (the scenario file):
+
+```
+tests/zk-smoke/
+├── zk-smoke.yaml           # scenario DAG definition
+├── setup/
+│   └── limit-range.yaml    # manifests referenced by steps
+├── zookeeper.yaml           # manifests + co-located assertions
+└── test_zookeeper.py        # scripts used by run: steps
+```
+
+### Scenario YAML
+
+```yaml
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup/limit-range.yaml
+
+  - id: deploy
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: app.yaml        # apply resources + poll assertions
+
+  - id: verify
+    needs: [deploy]
+    steps:
+      - run: kubectl exec ...      # shell command, exit 0 = pass
+```
+
+### Co-located Assertions
+
+In a manifest file, a YAML document with label `bbq.stackable.tech/assertion: "true"` is treated as an assertion (polled until fields match or timeout). Everything else is applied to the cluster.
+
+```yaml
+# Applied to cluster
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  namespace: "{{ namespace }}"
+data:
+  key: value
+---
+# Polled as assertion (label is stripped before matching)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: "true"
+data:
+  key: value
+```
+
+### Templating
+
+Tera templates with two context variables:
+- `{{ namespace }}` — auto-generated test namespace
+- `{{ consts['key'] }}` or `{{ consts.key }}` — from `bbq.yaml` consts (use bracket notation for hyphenated keys)
+
+## Conventions
+
+### Rust
+
+- Error handling: `anyhow::Result` with `.context()` for meaningful errors
+- Async: tokio runtime, `async-trait` for the Reactor trait
+- Testing: `MockReactor` for unit tests, real cluster for integration tests
+- No `unsafe`, no `unwrap()` in production paths
+
+### Adding a New Step Type
+
+1. Add variant to `Step` enum in `config.rs`
+2. Update `Step::deserialize` to parse the new key
+3. Add `execute_<type>_step` method in `executor.rs`
+4. Call it from `execute_task`
+5. Add relevant events to `events.rs` if needed
+6. Update `EventFormatter` in `output.rs`
+
+### Adding a New Assertion Feature
+
+1. Modify `match_fields` / `compare_values` in `assertion.rs`
+2. Add unit tests in `assertion.rs` `#[cfg(test)]` module
+3. Update `render_diff` if the diff output needs changes
+
+### Adding a New Event
+
+1. Add variant to `Event` enum in `events.rs`
+2. Add formatting in `EventFormatter::format` in `output.rs`
+3. Emit it from `executor.rs` at the right point
+4. Update `output_tests.rs` if needed
