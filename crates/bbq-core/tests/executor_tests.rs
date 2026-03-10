@@ -54,7 +54,7 @@ async fn executor_creates_and_deletes_namespace() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -85,7 +85,7 @@ async fn executor_applies_manifests() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -127,7 +127,7 @@ async fn executor_assertion_passes_immediately() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -169,7 +169,7 @@ async fn executor_assertion_timeout() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -206,7 +206,7 @@ async fn executor_dag_ordering() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -243,7 +243,7 @@ async fn executor_run_step() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -273,7 +273,7 @@ async fn executor_cleanup_on_success_only() {
     };
 
     let _ = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -309,7 +309,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -355,7 +355,7 @@ async fn executor_fail_fast_stops_after_first_failure() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
         .await
         .unwrap();
 

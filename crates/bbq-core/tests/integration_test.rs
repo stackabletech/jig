@@ -74,7 +74,7 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &simple_scenario, &config, test_dir, &opts, tx)
+        .run_scenario("smoke", &simple_scenario, &config, test_dir, &opts, &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -173,7 +173,7 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &scenario, &config, test_dir, &opts, tx)
+        .run_scenario("smoke", &scenario, &config, test_dir, &opts, &HashMap::new(), tx)
         .await
         .unwrap();
 
@@ -225,7 +225,7 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &scenario, &config, test_dir, &opts, tx)
+        .run_scenario("smoke", &scenario, &config, test_dir, &opts, &HashMap::new(), tx)
         .await
         .unwrap();
 

@@ -1,11 +1,12 @@
 use bbq_core::{
-    config::{discover_test_cases, parse_duration_str, Config, Scenario},
+    config::{discover_test_cases, parse_duration_str, resolve_dimensions, Config, Scenario},
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
     output::EventFormatter,
     template::TemplateRenderer,
 };
 use clap::{Parser, Subcommand, ValueEnum};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -50,6 +51,10 @@ enum Commands {
         /// Disable assertions (demo mode)
         #[arg(long)]
         no_assertions: bool,
+
+        /// Set dimension values (repeatable, e.g. --set use_server_tls=true)
+        #[arg(long = "set", value_parser = parse_key_value)]
+        sets: Vec<(String, String)>,
     },
 
     /// List available test cases
@@ -71,6 +76,10 @@ enum Commands {
         /// Path to test directory
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
+
+        /// Set dimension values (repeatable, e.g. --set use_server_tls=true)
+        #[arg(long = "set", value_parser = parse_key_value)]
+        sets: Vec<(String, String)>,
     },
 }
 
@@ -100,6 +109,13 @@ impl From<CleanupArg> for CleanupMode {
     }
 }
 
+fn parse_key_value(s: &str) -> Result<(String, String), String> {
+    let pos = s
+        .find('=')
+        .ok_or_else(|| format!("invalid format '{s}', expected key=value"))?;
+    Ok((s[..pos].to_string(), s[pos + 1..].to_string()))
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
@@ -116,6 +132,7 @@ async fn main() -> anyhow::Result<()> {
             timeout,
             poll_interval,
             no_assertions,
+            sets,
         } => {
             let config = Config::from_file(&config)?;
             let cases = discover_test_cases(&test_directory)?;
@@ -147,12 +164,16 @@ async fn main() -> anyhow::Result<()> {
                 poll_interval: parse_duration_str(&poll_interval)?,
             };
 
+            let overrides: HashMap<String, String> = sets.into_iter().collect();
+
             let reactor = KubeReactor::new().await?;
             let runner = Runner::new(Box::new(reactor));
 
             let mut all_passed = true;
             for tc in &filtered {
                 let scenario = Scenario::from_file(&tc.scenario_file)?;
+                let dims =
+                    resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
                 let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
                 // Spawn event printer
@@ -164,7 +185,7 @@ async fn main() -> anyhow::Result<()> {
                 });
 
                 let result = runner
-                    .run_scenario(&tc.name, &scenario, &config, &tc.dir, &opts, tx)
+                    .run_scenario(&tc.name, &scenario, &config, &tc.dir, &opts, &dims, tx)
                     .await?;
 
                 printer.await?;
@@ -204,6 +225,7 @@ async fn main() -> anyhow::Result<()> {
             case,
             config,
             test_directory,
+            sets,
         } => {
             let config = Config::from_file(&config)?;
             let cases = discover_test_cases(&test_directory)?;
@@ -213,7 +235,9 @@ async fn main() -> anyhow::Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("test case '{case}' not found"))?;
 
             let scenario = Scenario::from_file(&tc.scenario_file)?;
-            let renderer = TemplateRenderer::new("bbq-preview-ns", &config.consts, &std::collections::HashMap::new())?;
+            let overrides: HashMap<String, String> = sets.into_iter().collect();
+            let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
+            let renderer = TemplateRenderer::new("bbq-preview-ns", &config.consts, &dims)?;
 
             println!("# Scenario: {}", tc.name);
             println!("# Tasks: {}", scenario.tasks.len());
@@ -232,7 +256,10 @@ async fn main() -> anyhow::Result<()> {
                                     println!("{rendered}");
                                 }
                                 Err(e) => {
-                                    eprintln!("# Warning: could not read {}: {e}", file_path.display());
+                                    eprintln!(
+                                        "# Warning: could not read {}: {e}",
+                                        file_path.display()
+                                    );
                                 }
                             }
                         }

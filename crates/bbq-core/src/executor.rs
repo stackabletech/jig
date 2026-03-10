@@ -53,6 +53,7 @@ impl Runner {
         config: &Config,
         test_dir: &Path,
         opts: &RunOptions,
+        dimensions: &HashMap<String, serde_yaml::Value>,
         event_tx: mpsc::UnboundedSender<Event>,
     ) -> Result<RunResult> {
         let start = Instant::now();
@@ -72,7 +73,7 @@ impl Runner {
             .context("failed to create namespace")?;
 
         // Build template renderer
-        let renderer = TemplateRenderer::new(&namespace, &config.consts, &HashMap::new())?;
+        let renderer = TemplateRenderer::new(&namespace, &config.consts, dimensions)?;
 
         // Build DAG
         let mut dag = TaskDag::build(&scenario.tasks)?;

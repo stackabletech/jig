@@ -66,6 +66,43 @@ impl Config {
     }
 }
 
+pub fn resolve_dimensions(
+    definitions: &HashMap<String, DimensionDef>,
+    scenario_dims: &[String],
+    overrides: &HashMap<String, String>,
+) -> Result<HashMap<String, serde_yaml::Value>> {
+    let mut resolved = HashMap::new();
+    for name in scenario_dims {
+        let def = definitions.get(name).ok_or_else(|| {
+            anyhow::anyhow!("scenario references dimension '{name}' which is not defined in config")
+        })?;
+
+        let value = if let Some(override_str) = overrides.get(name) {
+            parse_dimension_value(def, override_str)?
+        } else {
+            def.default.clone()
+        };
+
+        resolved.insert(name.clone(), value);
+    }
+    Ok(resolved)
+}
+
+fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Result<serde_yaml::Value> {
+    let is_bool = def.values.iter().any(|v| v.is_bool());
+    if is_bool {
+        match value_str {
+            "true" => Ok(serde_yaml::Value::Bool(true)),
+            "false" => Ok(serde_yaml::Value::Bool(false)),
+            other => anyhow::bail!(
+                "invalid value '{other}' for bool dimension, expected 'true' or 'false'"
+            ),
+        }
+    } else {
+        Ok(serde_yaml::Value::String(value_str.to_string()))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Scenario {
     #[serde(default)]
