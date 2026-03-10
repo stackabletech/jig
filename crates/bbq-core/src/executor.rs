@@ -238,8 +238,8 @@ impl Runner {
                             .get(namespace, &spec.api_version, &spec.kind, &spec.name)
                             .await
                         {
-                            Ok(actual) => {
-                                if match_fields(&spec.expected_fields, &actual).is_ok() {
+                            Ok(actual) => match match_fields(&spec.expected_fields, &actual) {
+                                Ok(()) => {
                                     let _ = event_tx.send(Event::AssertionMatched {
                                         task_id: task_id.to_string(),
                                         kind: spec.kind.clone(),
@@ -248,30 +248,29 @@ impl Runner {
                                     });
                                     break;
                                 }
-
-                                if Instant::now() >= deadline {
-                                    let diff =
-                                        match match_fields(&spec.expected_fields, &actual) {
-                                            Err(d) => {
-                                                render_diff(&spec.kind, &spec.name, &d)
-                                            }
-                                            Ok(()) => "unexpected match".to_string(),
-                                        };
-                                    let _ = event_tx.send(Event::AssertionFailed {
-                                        task_id: task_id.to_string(),
-                                        kind: spec.kind.clone(),
-                                        name: spec.name.clone(),
-                                        diff: diff.clone(),
-                                    });
-                                    anyhow::bail!(
-                                        "assertion timeout for {}/{}: {diff}",
-                                        spec.kind,
-                                        spec.name
-                                    );
+                                Err(field_diff) => {
+                                    if Instant::now() >= deadline {
+                                        let diff = render_diff(
+                                            &spec.kind,
+                                            &spec.name,
+                                            &field_diff,
+                                        );
+                                        let _ = event_tx.send(Event::AssertionFailed {
+                                            task_id: task_id.to_string(),
+                                            kind: spec.kind.clone(),
+                                            name: spec.name.clone(),
+                                            diff,
+                                        });
+                                        anyhow::bail!(
+                                            "assertion timeout for {}/{}",
+                                            spec.kind,
+                                            spec.name
+                                        );
+                                    }
+                                    // Resource exists but fields don't match yet, keep polling
+                                    tokio::time::sleep(opts.poll_interval).await;
                                 }
-
-                                tokio::time::sleep(opts.poll_interval).await;
-                            }
+                            },
                             Err(_) if Instant::now() < deadline => {
                                 tokio::time::sleep(opts.poll_interval).await;
                             }
