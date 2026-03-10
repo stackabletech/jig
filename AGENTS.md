@@ -120,6 +120,30 @@ Tera templates with two context variables:
 - `{{ namespace }}` — auto-generated test namespace
 - `{{ consts['key'] }}` or `{{ consts.key }}` — from `bbq.yaml` consts (use bracket notation for hyphenated keys)
 
+## Code Values
+
+These values guide all code decisions, in priority order:
+
+1. **Readability** — Code is read far more than written. Prefer clear, obvious code over clever code. A human should understand what code does without needing to trace through abstractions. Three similar lines are better than a premature abstraction.
+
+2. **Maintainability** — Keep coupling low and modules focused. Follow established patterns in the codebase. When adding new code, look at how similar things are already done and be consistent. Don't introduce new patterns without good reason.
+
+3. **Correctness** — Handle edge cases and errors explicitly. Use the type system to make invalid states unrepresentable. Prefer `anyhow::Result` with `.context()` over bare `.unwrap()`. Every `?` should add enough context for debugging.
+
+4. **Simplicity** — Do the simplest thing that works. Don't build for hypothetical futures (YAGNI). Don't add abstractions, configuration, or indirection until there's a concrete need. Don't add features, refactor code, or make "improvements" beyond what was asked.
+
+5. **Testability** — The architecture exists to make testing easy. The `Reactor` trait means the entire executor can be tested without a cluster. Keep pure functions pure. Keep side effects at the edges.
+
+### What NOT to do
+
+- Don't write "smart" code that saves lines but costs readability
+- Don't add abstractions for single-use code
+- Don't add error handling for scenarios that can't happen
+- Don't add comments that restate what the code does — only explain *why*
+- Don't add type annotations, docstrings, or comments to code you didn't change
+- Don't refactor surrounding code when fixing a bug
+- Don't over-engineer: a `match` is fine, you don't need a visitor pattern
+
 ## Conventions
 
 ### Rust
