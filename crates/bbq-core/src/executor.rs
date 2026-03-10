@@ -1,1 +1,345 @@
-// TODO
+use anyhow::{Context, Result};
+use std::path::Path;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+
+use crate::assertion::{match_fields, render_diff};
+use crate::config::{Config, Scenario, Step};
+use crate::dag::TaskDag;
+use crate::events::Event;
+use crate::manifest::{parse_manifest_documents, ManifestDocument};
+use crate::reactor::Reactor;
+use crate::template::TemplateRenderer;
+
+pub struct Runner {
+    reactor: Box<dyn Reactor>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RunOptions {
+    pub assertions_enabled: bool,
+    pub cleanup: CleanupMode,
+    pub fail_fast: bool,
+    pub timeout: Duration,
+    pub poll_interval: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanupMode {
+    Always,
+    OnSuccess,
+    Never,
+}
+
+#[derive(Debug)]
+pub struct RunResult {
+    pub passed: bool,
+    pub tasks_passed: usize,
+    pub tasks_failed: usize,
+    pub tasks_skipped: usize,
+    pub elapsed: Duration,
+}
+
+impl Runner {
+    pub fn new(reactor: Box<dyn Reactor>) -> Self {
+        Self { reactor }
+    }
+
+    pub async fn run_scenario(
+        &self,
+        name: &str,
+        scenario: &Scenario,
+        config: &Config,
+        test_dir: &Path,
+        opts: &RunOptions,
+        event_tx: mpsc::UnboundedSender<Event>,
+    ) -> Result<RunResult> {
+        let start = Instant::now();
+
+        // Generate namespace
+        let namespace = format!("bbq-{name}-{}", &random_suffix());
+
+        let _ = event_tx.send(Event::ScenarioStarted {
+            name: name.to_string(),
+            namespace: namespace.clone(),
+        });
+
+        // Create namespace
+        self.reactor
+            .create_namespace(&namespace)
+            .await
+            .context("failed to create namespace")?;
+
+        // Build template renderer
+        let renderer = TemplateRenderer::new(&namespace, &config.consts)?;
+
+        // Build DAG
+        let mut dag = TaskDag::build(&scenario.tasks)?;
+
+        // Execute DAG
+        let mut any_failed = false;
+        while !dag.is_done() {
+            let ready = dag.ready_tasks();
+            if ready.is_empty() {
+                break;
+            }
+
+            for task_id in &ready {
+                dag.mark_running(task_id);
+                let _ = event_tx.send(Event::TaskStarted {
+                    task_id: task_id.clone(),
+                });
+
+                let task = scenario
+                    .tasks
+                    .iter()
+                    .find(|t| t.id == *task_id)
+                    .expect("task must exist in scenario");
+
+                let task_timeout = task.timeout.unwrap_or(opts.timeout);
+
+                match self
+                    .execute_task(task_id, &task.steps, test_dir, &renderer, &namespace, opts, task_timeout, &event_tx)
+                    .await
+                {
+                    Ok(()) => {
+                        dag.mark_completed(task_id);
+                        let _ = event_tx.send(Event::TaskCompleted {
+                            task_id: task_id.clone(),
+                        });
+                    }
+                    Err(e) => {
+                        any_failed = true;
+                        dag.mark_failed(task_id);
+                        let _ = event_tx.send(Event::TaskFailed {
+                            task_id: task_id.clone(),
+                            error: format!("{e:#}"),
+                        });
+
+                        // Emit skip events for dependents
+                        for (id, _) in scenario.tasks.iter().map(|t| (&t.id, ())) {
+                            if dag.is_skipped(id) {
+                                let _ = event_tx.send(Event::TaskSkipped {
+                                    task_id: id.clone(),
+                                    reason: format!("dependency '{task_id}' failed"),
+                                });
+                            }
+                        }
+
+                        if opts.fail_fast {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        let (passed, failed, skipped) = dag.summary();
+        let elapsed = start.elapsed();
+
+        // Cleanup
+        let should_cleanup = match opts.cleanup {
+            CleanupMode::Always => true,
+            CleanupMode::OnSuccess => !any_failed,
+            CleanupMode::Never => false,
+        };
+
+        if should_cleanup {
+            let _ = event_tx.send(Event::CleanupStarted);
+            let _ = self.reactor.delete_namespace(&namespace).await;
+            let _ = event_tx.send(Event::CleanupCompleted);
+        }
+
+        let result = RunResult {
+            passed: !any_failed,
+            tasks_passed: passed,
+            tasks_failed: failed,
+            tasks_skipped: skipped,
+            elapsed,
+        };
+
+        let _ = event_tx.send(Event::ScenarioCompleted {
+            passed: result.passed,
+            elapsed: result.elapsed,
+        });
+
+        Ok(result)
+    }
+
+    async fn execute_task(
+        &self,
+        task_id: &str,
+        steps: &[Step],
+        test_dir: &Path,
+        renderer: &TemplateRenderer,
+        namespace: &str,
+        opts: &RunOptions,
+        timeout: Duration,
+        event_tx: &mpsc::UnboundedSender<Event>,
+    ) -> Result<()> {
+        for step in steps {
+            match step {
+                Step::Manifests(path) => {
+                    self.execute_manifests_step(
+                        task_id, path, test_dir, renderer, namespace, opts, timeout, event_tx,
+                    )
+                    .await?;
+                }
+                Step::Run(command) => {
+                    self.execute_run_step(task_id, command, renderer, event_tx)
+                        .await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn execute_manifests_step(
+        &self,
+        task_id: &str,
+        path: &str,
+        test_dir: &Path,
+        renderer: &TemplateRenderer,
+        namespace: &str,
+        opts: &RunOptions,
+        timeout: Duration,
+        event_tx: &mpsc::UnboundedSender<Event>,
+    ) -> Result<()> {
+        let file_path = test_dir.join(path);
+        let raw_content = std::fs::read_to_string(&file_path)
+            .with_context(|| format!("failed to read manifest file: {}", file_path.display()))?;
+
+        let rendered = renderer.render_string(&raw_content)?;
+        let docs = parse_manifest_documents(&rendered)?;
+
+        let _ = event_tx.send(Event::ManifestApplying {
+            task_id: task_id.to_string(),
+            path: path.to_string(),
+        });
+
+        for doc in &docs {
+            match doc {
+                ManifestDocument::Apply(value) => {
+                    self.reactor.apply(namespace, value).await?;
+                }
+                ManifestDocument::Assert(spec) if opts.assertions_enabled => {
+                    let _ = event_tx.send(Event::AssertionPolling {
+                        task_id: task_id.to_string(),
+                        kind: spec.kind.clone(),
+                        name: spec.name.clone(),
+                    });
+
+                    let start = Instant::now();
+                    let deadline = Instant::now() + timeout;
+
+                    loop {
+                        match self
+                            .reactor
+                            .get(namespace, &spec.api_version, &spec.kind, &spec.name)
+                            .await
+                        {
+                            Ok(actual) => {
+                                if match_fields(&spec.expected_fields, &actual).is_ok() {
+                                    let _ = event_tx.send(Event::AssertionMatched {
+                                        task_id: task_id.to_string(),
+                                        kind: spec.kind.clone(),
+                                        name: spec.name.clone(),
+                                        elapsed: start.elapsed(),
+                                    });
+                                    break;
+                                }
+
+                                if Instant::now() >= deadline {
+                                    let diff =
+                                        match match_fields(&spec.expected_fields, &actual) {
+                                            Err(d) => {
+                                                render_diff(&spec.kind, &spec.name, &d)
+                                            }
+                                            Ok(()) => "unexpected match".to_string(),
+                                        };
+                                    let _ = event_tx.send(Event::AssertionFailed {
+                                        task_id: task_id.to_string(),
+                                        kind: spec.kind.clone(),
+                                        name: spec.name.clone(),
+                                        diff: diff.clone(),
+                                    });
+                                    anyhow::bail!(
+                                        "assertion timeout for {}/{}: {diff}",
+                                        spec.kind,
+                                        spec.name
+                                    );
+                                }
+
+                                tokio::time::sleep(opts.poll_interval).await;
+                            }
+                            Err(_) if Instant::now() < deadline => {
+                                tokio::time::sleep(opts.poll_interval).await;
+                            }
+                            Err(e) => {
+                                anyhow::bail!(
+                                    "failed to get {}/{}: {e:#}",
+                                    spec.kind,
+                                    spec.name
+                                );
+                            }
+                        }
+                    }
+                }
+                ManifestDocument::Assert(_) => {
+                    // Assertions disabled (demo mode), skip
+                }
+            }
+        }
+
+        let _ = event_tx.send(Event::ManifestApplied {
+            task_id: task_id.to_string(),
+            path: path.to_string(),
+        });
+
+        Ok(())
+    }
+
+    async fn execute_run_step(
+        &self,
+        task_id: &str,
+        command: &str,
+        renderer: &TemplateRenderer,
+        event_tx: &mpsc::UnboundedSender<Event>,
+    ) -> Result<()> {
+        let rendered_command = renderer.render_string(command)?;
+
+        let _ = event_tx.send(Event::RunStarted {
+            task_id: task_id.to_string(),
+            command: rendered_command.clone(),
+        });
+
+        let output = self.reactor.run_command(&rendered_command).await?;
+
+        if output.exit_code == 0 {
+            let _ = event_tx.send(Event::RunCompleted {
+                task_id: task_id.to_string(),
+                exit_code: output.exit_code,
+            });
+            Ok(())
+        } else {
+            let error = format!(
+                "command exited with code {}\nstdout: {}\nstderr: {}",
+                output.exit_code, output.stdout, output.stderr
+            );
+            let _ = event_tx.send(Event::RunFailed {
+                task_id: task_id.to_string(),
+                error: error.clone(),
+            });
+            anyhow::bail!(error)
+        }
+    }
+}
+
+fn random_suffix() -> String {
+    use std::time::SystemTime;
+    let seed = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .subsec_nanos();
+    format!("{:08x}", seed)
+}
