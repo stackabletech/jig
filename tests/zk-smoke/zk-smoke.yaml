@@ -1,0 +1,44 @@
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup/limit-range.yaml
+
+  - id: install-zookeeper
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: check-overrides
+    needs: [install-zookeeper]
+    timeout: 2m
+    steps:
+      - run: |
+          set -euo pipefail
+          kubectl -n {{ namespace }} get sts test-zk-server-primary -o yaml | yq -e '.spec.template.spec.containers[] | select (.name == "zookeeper") | .env[] | select (.name == "COMMON_VAR" and .value == "group-value")'
+          kubectl -n {{ namespace }} get sts test-zk-server-primary -o yaml | yq -e '.spec.template.spec.containers[] | select (.name == "zookeeper") | .env[] | select (.name == "GROUP_VAR" and .value == "group-value")'
+          kubectl -n {{ namespace }} get sts test-zk-server-primary -o yaml | yq -e '.spec.template.spec.containers[] | select (.name == "zookeeper") | .env[] | select (.name == "ROLE_VAR" and .value == "role-value")'
+      - run: |
+          set -euo pipefail
+          kubectl -n {{ namespace }} get cm test-zk-server-primary -o yaml | yq -e '.data."zoo.cfg"' | grep "prop.common=group"
+          kubectl -n {{ namespace }} get cm test-zk-server-primary -o yaml | yq -e '.data."zoo.cfg"' | grep "prop.group=group"
+          kubectl -n {{ namespace }} get cm test-zk-server-primary -o yaml | yq -e '.data."zoo.cfg"' | grep "prop.role=role"
+      - run: |
+          kubectl exec -n {{ namespace }} --container zookeeper test-zk-server-primary-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  - id: test-helper
+    needs: [install-zookeeper]
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: run-tests
+    needs: [test-helper]
+    timeout: 5m
+    steps:
+      - run: |
+          set -euo pipefail
+          kubectl cp -n {{ namespace }} tests/zk-smoke/test_zookeeper.py zk-test-helper-0:/tmp
+          kubectl cp -n {{ namespace }} tests/zk-smoke/test_heap.sh test-zk-server-primary-0:/tmp --container=zookeeper
+      - run: kubectl exec -n {{ namespace }} zk-test-helper-0 -- python /tmp/test_zookeeper.py -n {{ namespace }}
+      - run: kubectl exec -n {{ namespace }} test-zk-server-primary-0 --container=zookeeper -- /tmp/test_heap.sh
