@@ -1,4 +1,4 @@
-use bbq_core::config::{resolve_dimensions, Config};
+use bbq_core::config::{expand_matrix, resolve_dimensions, Config};
 use std::collections::HashMap;
 
 #[test]
@@ -46,4 +46,39 @@ fn resolve_dimensions_errors_on_unknown_dimension() {
 
     let result = resolve_dimensions(&config.dimensions, &scenario_dims, &overrides);
     assert!(result.is_err());
+}
+
+#[test]
+fn expand_matrix_two_bool_dimensions() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_tls:
+    type: bool
+  openshift:
+    type: bool
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let scenario_dims = vec!["use_tls".to_string(), "openshift".to_string()];
+
+    let combos = expand_matrix(&config.dimensions, &scenario_dims).unwrap();
+    assert_eq!(combos.len(), 4); // 2 x 2
+}
+
+#[test]
+fn expand_matrix_mixed_dimensions() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  version:
+    values: ["3.9.3", "3.9.4"]
+    default: "3.9.4"
+  use_tls:
+    type: bool
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let scenario_dims = vec!["version".to_string(), "use_tls".to_string()];
+
+    let combos = expand_matrix(&config.dimensions, &scenario_dims).unwrap();
+    assert_eq!(combos.len(), 4); // 2 x 2
 }

@@ -1,5 +1,8 @@
 use bbq_core::{
-    config::{discover_test_cases, parse_duration_str, resolve_dimensions, Config, Scenario},
+    config::{
+        discover_test_cases, expand_matrix, parse_duration_str, resolve_dimensions, Config,
+        Scenario,
+    },
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
     output::EventFormatter,
@@ -89,6 +92,18 @@ enum ListCommands {
     Cases {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
+
+        /// Path to bbq.yaml config
+        #[arg(long, default_value = "bbq.yaml")]
+        config: PathBuf,
+
+        /// Filter to a specific test case
+        #[arg(long)]
+        case: Option<String>,
+
+        /// Show all expanded dimension combinations
+        #[arg(long)]
+        expanded: bool,
     },
 }
 
@@ -107,6 +122,23 @@ impl From<CleanupArg> for CleanupMode {
             CleanupArg::Never => CleanupMode::Never,
         }
     }
+}
+
+fn format_dimensions(dims: &HashMap<String, serde_yaml::Value>) -> String {
+    let mut pairs: Vec<_> = dims.iter().collect();
+    pairs.sort_by_key(|(k, _): &(&String, _)| (*k).clone());
+    pairs
+        .iter()
+        .map(|(k, v)| {
+            let val = match v {
+                serde_yaml::Value::Bool(b) => b.to_string(),
+                serde_yaml::Value::String(s) => s.clone(),
+                other => format!("{other:?}"),
+            };
+            format!("{k}={val}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn parse_key_value(s: &str) -> Result<(String, String), String> {
@@ -209,14 +241,56 @@ async fn main() -> anyhow::Result<()> {
         }
 
         Commands::List { what } => match what {
-            ListCommands::Cases { test_directory } => {
+            ListCommands::Cases {
+                test_directory,
+                config,
+                case,
+                expanded,
+            } => {
                 let cases = discover_test_cases(&test_directory)?;
                 if cases.is_empty() {
                     eprintln!("No test cases found in {}", test_directory.display());
                     std::process::exit(1);
                 }
-                for case in &cases {
-                    println!("{}", case.name);
+
+                let filtered: Vec<_> = if let Some(ref name) = case {
+                    cases.into_iter().filter(|c| c.name == *name).collect()
+                } else {
+                    cases
+                };
+
+                if filtered.is_empty() {
+                    eprintln!(
+                        "Test case '{}' not found",
+                        case.as_deref().unwrap_or("?")
+                    );
+                    std::process::exit(1);
+                }
+
+                if expanded {
+                    let config = Config::from_file(&config)?;
+                    for tc in &filtered {
+                        let scenario = Scenario::from_file(&tc.scenario_file)?;
+                        let combos =
+                            expand_matrix(&config.dimensions, &scenario.dimensions)?;
+                        let defaults = resolve_dimensions(
+                            &config.dimensions,
+                            &scenario.dimensions,
+                            &HashMap::new(),
+                        )?;
+                        for combo in &combos {
+                            let dim_str = format_dimensions(combo);
+                            if *combo == defaults {
+                                println!("  {} [{}]  (default)", tc.name, dim_str);
+                            } else {
+                                println!("  {} [{}]", tc.name, dim_str);
+                            }
+                        }
+                    }
+                } else {
+                    for tc in &filtered {
+                        println!("{}", tc.name);
+                    }
                 }
             }
         },

@@ -103,6 +103,38 @@ fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Result<serde_ya
     }
 }
 
+pub fn expand_matrix(
+    definitions: &HashMap<String, DimensionDef>,
+    scenario_dims: &[String],
+) -> Result<Vec<HashMap<String, serde_yaml::Value>>> {
+    if scenario_dims.is_empty() {
+        return Ok(vec![HashMap::new()]);
+    }
+
+    let mut axes: Vec<(&str, &Vec<serde_yaml::Value>)> = Vec::new();
+    for name in scenario_dims {
+        let def = definitions.get(name).ok_or_else(|| {
+            anyhow::anyhow!("scenario references dimension '{name}' which is not defined in config")
+        })?;
+        axes.push((name, &def.values));
+    }
+
+    let mut combos = vec![HashMap::new()];
+    for (name, values) in axes {
+        let mut new_combos = Vec::new();
+        for combo in &combos {
+            for value in values.iter() {
+                let mut new_combo = combo.clone();
+                new_combo.insert(name.to_string(), value.clone());
+                new_combos.push(new_combo);
+            }
+        }
+        combos = new_combos;
+    }
+
+    Ok(combos)
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Scenario {
     #[serde(default)]
