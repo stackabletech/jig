@@ -1,4 +1,4 @@
-use bbq_core::config::{Config, Scenario};
+use bbq_core::config::{resolve_dimensions, Config, Scenario};
 use bbq_core::events::Event;
 use bbq_core::executor::{CleanupMode, RunOptions, Runner};
 use bbq_core::reactor::MockReactor;
@@ -232,4 +232,73 @@ tasks:
     // Should pass because assertions are skipped in demo mode
     assert!(result.passed);
     assert_eq!(result.tasks_passed, 1);
+}
+
+#[tokio::test]
+async fn conditional_task_skipped_when_false() {
+    let config: Config = serde_yaml::from_str(
+        r#"
+consts: {}
+dimensions:
+  use_tls:
+    type: bool
+"#,
+    )
+    .unwrap();
+
+    let scenario: Scenario = serde_yaml::from_str(
+        r#"
+dimensions:
+  - use_tls
+tasks:
+  - id: setup
+    steps: []
+  - id: install-certs
+    needs: [setup]
+    if: dimensions.use_tls
+    steps: []
+  - id: verify
+    needs: [install-certs]
+    steps: []
+"#,
+    )
+    .unwrap();
+
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Box::new(reactor));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+
+    let dims =
+        resolve_dimensions(&config.dimensions, &scenario.dimensions, &HashMap::new()).unwrap();
+
+    let opts = RunOptions {
+        assertions_enabled: true,
+        cleanup: CleanupMode::Always,
+        fail_fast: false,
+        timeout: Duration::from_secs(2),
+        poll_interval: Duration::from_millis(50),
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &config, test_dir, &opts, &dims, tx)
+        .await
+        .unwrap();
+
+    // install-certs should be skipped (use_tls=false by default)
+    // BUT verify should still run (conditional skip doesn't cascade)
+    assert!(result.passed);
+    assert_eq!(result.tasks_passed, 2); // setup + verify
+    assert_eq!(result.tasks_skipped, 1); // install-certs
+
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, Event::TaskSkipped { task_id, .. } if task_id == "install-certs")));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, Event::TaskCompleted { task_id } if task_id == "verify")));
 }

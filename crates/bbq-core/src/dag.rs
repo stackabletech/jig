@@ -77,7 +77,7 @@ impl TaskDag {
                 .neighbors_directed(idx, petgraph::Direction::Incoming)
                 .all(|dep_idx| {
                     let dep_id = &self.graph[dep_idx];
-                    self.states[dep_id] == TaskState::Completed
+                    matches!(self.states[dep_id], TaskState::Completed | TaskState::Skipped)
                 });
             if all_deps_done {
                 ready.push(id.clone());
@@ -98,6 +98,11 @@ impl TaskDag {
     pub fn mark_failed(&mut self, id: &str) {
         self.states.insert(id.to_string(), TaskState::Failed);
         self.skip_dependents(id);
+    }
+
+    pub fn mark_skipped_conditional(&mut self, id: &str) {
+        self.states.insert(id.to_string(), TaskState::Skipped);
+        // Do NOT skip dependents — conditional skip is not failure
     }
 
     pub fn is_skipped(&self, id: &str) -> bool {

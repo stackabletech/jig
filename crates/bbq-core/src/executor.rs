@@ -87,16 +87,34 @@ impl Runner {
             }
 
             for task_id in &ready {
-                dag.mark_running(task_id);
-                let _ = event_tx.send(Event::TaskStarted {
-                    task_id: task_id.clone(),
-                });
-
                 let task = scenario
                     .tasks
                     .iter()
                     .find(|t| t.id == *task_id)
                     .expect("task must exist in scenario");
+
+                // Evaluate if: condition
+                if let Some(condition) = &task.if_condition {
+                    let rendered = renderer
+                        .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
+                        .with_context(|| {
+                            format!("failed to evaluate if condition for task '{task_id}'")
+                        })?;
+
+                    if rendered.trim() != "true" {
+                        dag.mark_skipped_conditional(task_id);
+                        let _ = event_tx.send(Event::TaskSkipped {
+                            task_id: task_id.clone(),
+                            reason: format!("condition '{condition}' is false"),
+                        });
+                        continue;
+                    }
+                }
+
+                dag.mark_running(task_id);
+                let _ = event_tx.send(Event::TaskStarted {
+                    task_id: task_id.clone(),
+                });
 
                 let task_timeout = task.timeout.unwrap_or(opts.timeout);
 
