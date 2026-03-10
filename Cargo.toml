@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/bbq-core", "crates/bbq-cli"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/stackabletech/bbq"
+
+[workspace.dependencies]
+bbq-core = { path = "crates/bbq-core" }
+anyhow = "1.0"
+async-trait = "0.1"
+clap = { version = "4.5", features = ["derive"] }
+k8s-openapi = { version = "0.26", features = ["latest"] }
+kube = { version = "2", features = ["runtime", "client", "derive", "rustls-tls"] }
+petgraph = "0.7"
+rstest = "0.26"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+similar = "2"
+snafu = "0.9"
+strum = { version = "0.28", features = ["derive"] }
+tera = "1"
+tokio = { version = "1.40", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

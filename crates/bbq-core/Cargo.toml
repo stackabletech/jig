@@ -1,0 +1,23 @@
+[package]
+name = "bbq-core"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+k8s-openapi.workspace = true
+kube.workspace = true
+petgraph.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+similar.workspace = true
+snafu.workspace = true
+strum.workspace = true
+tera.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
