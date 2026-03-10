@@ -18,8 +18,8 @@ impl std::fmt::Display for FieldDiff {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for m in &self.mismatches {
             writeln!(f, "  {}:", m.path)?;
-            writeln!(f, "-   {}", m.expected)?;
-            writeln!(f, "+   {}", m.actual)?;
+            writeln!(f, "-   {}", m.actual)?;
+            writeln!(f, "+   {}", m.expected)?;
         }
         Ok(())
     }
@@ -65,8 +65,8 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
             if i < parts.len() - 1 {
                 output.push_str(&format!("{}{}:\n", "  ".repeat(i + 1), part));
             } else {
-                output.push_str(&format!("{}-   {}: {}\n", "  ".repeat(i + 1), part, m.expected));
-                output.push_str(&format!("{}+   {}: {}\n", "  ".repeat(i + 1), part, m.actual));
+                output.push_str(&format!("{}-   {}: {}\n", "  ".repeat(i + 1), part, m.actual));
+                output.push_str(&format!("{}+   {}: {}\n", "  ".repeat(i + 1), part, m.expected));
             }
         }
     }
