@@ -1,2 +1,16 @@
+# Convention: use snake_case for all keys (consts, dimensions).
+# This allows dot notation in Tera templates: {{ consts.zookeeper_version }}
+# Hyphenated names force bracket notation: {{ consts['zookeeper-version'] }}
 consts:
-  zookeeper-version: "3.9.4"
+  zookeeper_version: "3.9.4"
+
+dimensions:
+  zookeeper_version:
+    values: ["3.9.4"]
+    default: "3.9.4"
+  use_server_tls:
+    type: bool
+  use_client_auth_tls:
+    type: bool
+  openshift:
+    type: bool

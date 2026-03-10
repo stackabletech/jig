@@ -1,10 +1,23 @@
+dimensions:
+  - zookeeper_version
+  - use_server_tls
+  - use_client_auth_tls
+  - openshift
+
 tasks:
   - id: setup
     steps:
       - manifests: setup/limit-range.yaml
 
+  - id: patch-namespace
+    if: dimensions.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
   - id: install-zookeeper
-    needs: [setup]
+    needs: [setup, patch-namespace]
     timeout: 10m
     steps:
       - manifests: zookeeper.yaml
