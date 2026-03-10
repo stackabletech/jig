@@ -1,0 +1,21 @@
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup/rbac.yaml
+
+  - id: zookeeper
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: hdfs
+    needs: [zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: hdfs/znode.yaml
+      - manifests: hdfs/cluster.yaml
+
+  - id: check
+    needs: [hdfs]
+    steps:
+      - run: |
+          kubectl get pods -n {{ namespace }}

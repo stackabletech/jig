@@ -1,0 +1,50 @@
+use bbq_core::config::{Config, Scenario, Step};
+use std::path::Path;
+
+#[test]
+fn parse_global_config() {
+    let config = Config::from_file(Path::new("tests/fixtures/simple/bbq.yaml")).unwrap();
+    assert_eq!(config.consts.get("zookeeper-version").unwrap(), "3.9.4");
+    assert_eq!(config.consts.get("hdfs-version").unwrap(), "3.4.2");
+}
+
+#[test]
+fn parse_global_config_empty_consts() {
+    let yaml = "consts: {}";
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    assert!(config.consts.is_empty());
+}
+
+#[test]
+fn parse_scenario() {
+    let scenario = Scenario::from_file(
+        Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml"),
+    )
+    .unwrap();
+    assert_eq!(scenario.tasks.len(), 4);
+    assert_eq!(scenario.tasks[0].id, "setup");
+    assert!(scenario.tasks[0].needs.is_empty());
+    assert_eq!(scenario.tasks[2].id, "hdfs");
+    assert_eq!(scenario.tasks[2].needs, vec!["zookeeper"]);
+    assert!(scenario.tasks[2].timeout.is_some());
+}
+
+#[test]
+fn parse_scenario_step_types() {
+    let scenario = Scenario::from_file(
+        Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml"),
+    )
+    .unwrap();
+
+    // setup has a manifests step
+    match &scenario.tasks[0].steps[0] {
+        Step::Manifests(path) => assert_eq!(path, "setup/rbac.yaml"),
+        _ => panic!("expected Manifests step"),
+    }
+
+    // check has a run step
+    match &scenario.tasks[3].steps[0] {
+        Step::Run(command) => assert!(command.contains("kubectl get pods")),
+        _ => panic!("expected Run step"),
+    }
+}

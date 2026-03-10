@@ -1,1 +1,130 @@
-// TODO
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::Duration;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Config {
+    #[serde(default)]
+    pub consts: HashMap<String, String>,
+}
+
+impl Config {
+    pub fn from_file(path: &Path) -> Result<Self> {
+        let content = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read config file: {}", path.display()))?;
+        let config: Config =
+            serde_yaml::from_str(&content).context("failed to parse config file")?;
+        Ok(config)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Scenario {
+    pub tasks: Vec<Task>,
+}
+
+impl Scenario {
+    pub fn from_file(path: &Path) -> Result<Self> {
+        let content = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read scenario file: {}", path.display()))?;
+        let scenario: Scenario =
+            serde_yaml::from_str(&content).context("failed to parse scenario file")?;
+        Ok(scenario)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Task {
+    pub id: String,
+    #[serde(default)]
+    pub needs: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_duration")]
+    pub timeout: Option<Duration>,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Step {
+    Manifests(String),
+    Run(String),
+}
+
+impl<'de> Deserialize<'de> for Step {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let map: HashMap<String, String> = HashMap::deserialize(deserializer)?;
+        if let Some(path) = map.get("manifests") {
+            Ok(Step::Manifests(path.clone()))
+        } else if let Some(command) = map.get("run") {
+            Ok(Step::Run(command.clone()))
+        } else {
+            Err(serde::de::Error::custom(format!(
+                "unknown step type, expected 'manifests' or 'run', got keys: {:?}",
+                map.keys().collect::<Vec<_>>()
+            )))
+        }
+    }
+}
+
+fn deserialize_optional_duration<'de, D>(deserializer: D) -> Result<Option<Duration>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt: Option<String> = Option::deserialize(deserializer)?;
+    match opt {
+        None => Ok(None),
+        Some(s) => parse_duration(&s)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
+}
+
+fn parse_duration(s: &str) -> Result<Duration, String> {
+    let s = s.trim();
+    let mut total_secs: u64 = 0;
+    let mut current_num = String::new();
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            current_num.push(c);
+        } else {
+            let n: u64 = current_num
+                .parse()
+                .map_err(|_| format!("invalid duration: {s}"))?;
+            current_num.clear();
+            match c {
+                'h' => total_secs += n * 3600,
+                'm' => total_secs += n * 60,
+                's' => total_secs += n,
+                _ => return Err(format!("unknown duration unit: {c}")),
+            }
+        }
+    }
+    if !current_num.is_empty() {
+        return Err(format!("trailing number without unit in duration: {s}"));
+    }
+    Ok(Duration::from_secs(total_secs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_duration_seconds() {
+        assert_eq!(parse_duration("30s").unwrap(), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn test_parse_duration_minutes() {
+        assert_eq!(parse_duration("10m").unwrap(), Duration::from_secs(600));
+    }
+
+    #[test]
+    fn test_parse_duration_combined() {
+        assert_eq!(parse_duration("1h30m").unwrap(), Duration::from_secs(5400));
+    }
+}
