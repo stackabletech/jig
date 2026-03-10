@@ -109,6 +109,40 @@ fn parse_duration(s: &str) -> Result<Duration, String> {
     Ok(Duration::from_secs(total_secs))
 }
 
+#[derive(Debug)]
+pub struct TestCase {
+    pub name: String,
+    pub dir: std::path::PathBuf,
+    pub scenario_file: std::path::PathBuf,
+}
+
+pub fn discover_test_cases(test_dir: &Path) -> Result<Vec<TestCase>> {
+    let mut cases = Vec::new();
+    for entry in std::fs::read_dir(test_dir)
+        .with_context(|| format!("failed to read test directory: {}", test_dir.display()))?
+    {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let scenario_file = entry.path().join(format!("{name}.yaml"));
+        if scenario_file.exists() {
+            cases.push(TestCase {
+                name,
+                dir: entry.path(),
+                scenario_file,
+            });
+        }
+    }
+    cases.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(cases)
+}
+
+pub fn parse_duration_str(s: &str) -> Result<Duration> {
+    parse_duration(s).map_err(|e| anyhow::anyhow!(e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
