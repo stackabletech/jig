@@ -191,12 +191,20 @@ async fn main() -> anyhow::Result<()> {
 
             // Resolve preset: explicit --preset > default_preset (unless --all)
             let effective_preset = if preset.is_some() {
-                preset
+                preset.clone()
             } else if !all {
                 config.default_preset.clone()
             } else {
                 None
             };
+
+            if let Some(ref name) = effective_preset {
+                if preset.is_some() {
+                    println!("Using preset: {name}");
+                } else {
+                    println!("Using default preset: {name}");
+                }
+            }
 
             let cli_overrides: HashMap<String, String> = sets.into_iter().collect();
             let (preset_cases, raw_overrides) = if let Some(ref preset_name) = effective_preset {
