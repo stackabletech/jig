@@ -1,4 +1,4 @@
-use bbq_core::config::{expand_matrix, resolve_dimensions, resolve_overrides, Config};
+use bbq_core::config::{expand_matrix, expand_matrix_with_pins, resolve_dimensions, resolve_overrides, Config};
 use std::collections::HashMap;
 
 #[test]
@@ -130,4 +130,63 @@ dimensions:
 
     let resolved = resolve_overrides(&config.dimensions, &raw_overrides).unwrap();
     assert_eq!(resolved["use_tls"], "true");
+}
+
+#[test]
+fn expand_matrix_with_pins_reduces_matrix() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_tls:
+    type: bool
+  openshift:
+    type: bool
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let scenario_dims = vec!["use_tls".to_string(), "openshift".to_string()];
+    let mut pins = HashMap::new();
+    pins.insert("use_tls".to_string(), "true".to_string());
+
+    let combos = expand_matrix_with_pins(&config.dimensions, &scenario_dims, &pins).unwrap();
+    // use_tls pinned to true, openshift expands: 1 x 2 = 2
+    assert_eq!(combos.len(), 2);
+    for combo in &combos {
+        assert_eq!(combo["use_tls"], serde_yaml::Value::Bool(true));
+    }
+}
+
+#[test]
+fn expand_matrix_with_pins_validates_value() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  zk_version:
+    values: ["3.9.3", "3.9.4"]
+    default: "3.9.4"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let scenario_dims = vec!["zk_version".to_string()];
+    let mut pins = HashMap::new();
+    pins.insert("zk_version".to_string(), "9.9.9".to_string());
+
+    let result = expand_matrix_with_pins(&config.dimensions, &scenario_dims, &pins);
+    assert!(result.is_err());
+}
+
+#[test]
+fn expand_matrix_with_no_pins_is_full_matrix() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_tls:
+    type: bool
+  openshift:
+    type: bool
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let scenario_dims = vec!["use_tls".to_string(), "openshift".to_string()];
+    let pins = HashMap::new();
+
+    let combos = expand_matrix_with_pins(&config.dimensions, &scenario_dims, &pins).unwrap();
+    assert_eq!(combos.len(), 4); // 2 x 2
 }

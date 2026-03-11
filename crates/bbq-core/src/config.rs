@@ -125,7 +125,7 @@ pub fn resolve_dimensions(
     Ok(resolved)
 }
 
-fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Result<serde_yaml::Value> {
+pub(crate) fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Result<serde_yaml::Value> {
     let is_bool = def.values.iter().any(|v| v.is_bool());
     if is_bool {
         match value_str {
@@ -161,6 +161,51 @@ pub fn expand_matrix(
         let mut new_combos = Vec::new();
         for combo in &combos {
             for value in values.iter() {
+                let mut new_combo = combo.clone();
+                new_combo.insert(name.to_string(), value.clone());
+                new_combos.push(new_combo);
+            }
+        }
+        combos = new_combos;
+    }
+
+    Ok(combos)
+}
+
+/// Expand the matrix, but pin certain dimensions to specific values.
+/// Pinned dimensions are validated: the value must exist in the dimension's values list.
+/// Unpinned dimensions expand to all their values.
+pub fn expand_matrix_with_pins(
+    definitions: &HashMap<String, DimensionDef>,
+    scenario_dims: &[String],
+    pins: &HashMap<String, String>,
+) -> Result<Vec<HashMap<String, serde_yaml::Value>>> {
+    if scenario_dims.is_empty() {
+        return Ok(vec![HashMap::new()]);
+    }
+
+    let mut combos = vec![HashMap::new()];
+    for name in scenario_dims {
+        let def = definitions.get(name).ok_or_else(|| {
+            anyhow::anyhow!("scenario references dimension '{name}' which is not defined in config")
+        })?;
+
+        let values = if let Some(pin_str) = pins.get(name) {
+            let pinned = parse_dimension_value(def, pin_str)?;
+            if !def.values.contains(&pinned) {
+                anyhow::bail!(
+                    "pinned value '{pin_str}' for dimension '{name}' is not in the allowed values: {:?}",
+                    def.values
+                );
+            }
+            vec![pinned]
+        } else {
+            def.values.clone()
+        };
+
+        let mut new_combos = Vec::new();
+        for combo in &combos {
+            for value in &values {
                 let mut new_combo = combo.clone();
                 new_combo.insert(name.to_string(), value.clone());
                 new_combos.push(new_combo);
