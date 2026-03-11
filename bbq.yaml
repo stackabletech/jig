@@ -14,3 +14,21 @@ dimensions:
     type: bool
   openshift:
     type: bool
+
+presets:
+  nightly:
+    set:
+      zookeeper_version: last
+      use_server_tls: "true"
+      use_client_auth_tls: "true"
+  openshift:
+    set:
+      zookeeper_version: last
+      use_server_tls: "true"
+      use_client_auth_tls: "true"
+      openshift: "true"
+  smoke_latest:
+    cases:
+      - zk-smoke
+    set:
+      zookeeper_version: last
