@@ -21,6 +21,7 @@ presets:
       zookeeper_version: last
       use_server_tls: "true"
       use_client_auth_tls: "true"
+      openshift: "false"
   openshift:
     set:
       zookeeper_version: last
