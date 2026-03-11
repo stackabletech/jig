@@ -1,4 +1,5 @@
 pub mod assertion;
+pub mod ci_renderer;
 pub mod config;
 pub mod dag;
 pub mod events;
