@@ -1,4 +1,4 @@
-use bbq_core::config::{expand_matrix, resolve_dimensions, Config};
+use bbq_core::config::{expand_matrix, resolve_dimensions, resolve_overrides, Config};
 use std::collections::HashMap;
 
 #[test]
@@ -81,4 +81,53 @@ dimensions:
 
     let combos = expand_matrix(&config.dimensions, &scenario_dims).unwrap();
     assert_eq!(combos.len(), 4); // 2 x 2
+}
+
+#[test]
+fn resolve_overrides_last_picks_last_value() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    values: ["3.9.3", "3.9.4"]
+    default: "3.9.3"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let mut raw_overrides = HashMap::new();
+    raw_overrides.insert("zookeeper_version".to_string(), "last".to_string());
+
+    let resolved = resolve_overrides(&config.dimensions, &raw_overrides).unwrap();
+    assert_eq!(resolved["zookeeper_version"], "3.9.4");
+}
+
+#[test]
+fn resolve_overrides_last_bool_picks_false() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_tls:
+    type: bool
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let mut raw_overrides = HashMap::new();
+    raw_overrides.insert("use_tls".to_string(), "last".to_string());
+
+    let resolved = resolve_overrides(&config.dimensions, &raw_overrides).unwrap();
+    assert_eq!(resolved["use_tls"], "false");
+}
+
+#[test]
+fn resolve_overrides_passthrough_non_last() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_tls:
+    type: bool
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let mut raw_overrides = HashMap::new();
+    raw_overrides.insert("use_tls".to_string(), "true".to_string());
+
+    let resolved = resolve_overrides(&config.dimensions, &raw_overrides).unwrap();
+    assert_eq!(resolved["use_tls"], "true");
 }

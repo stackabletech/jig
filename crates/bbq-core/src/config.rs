@@ -75,6 +75,34 @@ impl Config {
     }
 }
 
+/// Resolve "last" in override values to actual values from dimension definitions.
+/// Non-"last" values are passed through unchanged.
+pub fn resolve_overrides(
+    definitions: &HashMap<String, DimensionDef>,
+    raw_overrides: &HashMap<String, String>,
+) -> Result<HashMap<String, String>> {
+    let mut resolved = HashMap::new();
+    for (name, value) in raw_overrides {
+        if value == "last" {
+            let def = definitions.get(name).ok_or_else(|| {
+                anyhow::anyhow!("override references dimension '{name}' which is not defined")
+            })?;
+            let last = def.values.last().ok_or_else(|| {
+                anyhow::anyhow!("dimension '{name}' has no values")
+            })?;
+            let last_str = match last {
+                serde_yaml::Value::Bool(b) => b.to_string(),
+                serde_yaml::Value::String(s) => s.clone(),
+                other => format!("{other:?}"),
+            };
+            resolved.insert(name.clone(), last_str);
+        } else {
+            resolved.insert(name.clone(), value.clone());
+        }
+    }
+    Ok(resolved)
+}
+
 pub fn resolve_dimensions(
     definitions: &HashMap<String, DimensionDef>,
     scenario_dims: &[String],
