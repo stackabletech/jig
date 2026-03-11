@@ -92,6 +92,47 @@ fn parse_global_config_empty_consts() {
 }
 
 #[test]
+fn parse_preset_with_set() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_server_tls:
+    type: bool
+presets:
+  nightly:
+    set:
+      use_server_tls: "true"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let preset = &config.presets["nightly"];
+    assert_eq!(preset.set["use_server_tls"], "true");
+    assert!(preset.cases.is_none());
+}
+
+#[test]
+fn parse_preset_with_cases() {
+    let yaml = r#"
+consts: {}
+presets:
+  smoke:
+    cases:
+      - zk-smoke
+    set:
+      use_server_tls: "true"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let preset = &config.presets["smoke"];
+    assert_eq!(preset.cases.as_ref().unwrap(), &vec!["zk-smoke".to_string()]);
+}
+
+#[test]
+fn parse_config_without_presets() {
+    let yaml = "consts: {}";
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    assert!(config.presets.is_empty());
+}
+
+#[test]
 fn parse_scenario() {
     let scenario = Scenario::from_file(
         Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml"),

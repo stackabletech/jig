@@ -21,6 +21,7 @@ fn empty_config() -> Config {
     Config {
         consts: HashMap::new(),
         dimensions: HashMap::new(),
+        presets: HashMap::new(),
     }
 }
 

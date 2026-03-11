@@ -10,6 +10,15 @@ pub struct Config {
     pub consts: HashMap<String, String>,
     #[serde(default)]
     pub dimensions: HashMap<String, DimensionDef>,
+    #[serde(default)]
+    pub presets: HashMap<String, Preset>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Preset {
+    #[serde(default)]
+    pub set: HashMap<String, String>,
+    pub cases: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
