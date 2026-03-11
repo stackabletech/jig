@@ -260,6 +260,18 @@ async fn main() -> anyhow::Result<()> {
                         &overrides,
                     )?;
 
+                    println!(
+                        "Running {} with {} combination{} (parallel: {})",
+                        tc.name,
+                        combinations.len(),
+                        if combinations.len() == 1 { "" } else { "s" },
+                        parallel,
+                    );
+                    for combo in &combinations {
+                        println!("  {}", format_dimensions(combo));
+                    }
+                    println!();
+
                     let result = MatrixRunner::run(
                         &tc.name,
                         &scenario,

@@ -59,6 +59,8 @@ impl MatrixRunner {
                     return (label, None);
                 }
 
+                eprintln!("Starting {label} ...");
+
                 let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
                 let result = runner
