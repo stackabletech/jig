@@ -136,7 +136,6 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-primary
   namespace: "{{ namespace }}"
-  generation: 1
   labels:
     bbq.stackable.tech/assertion: "true"
     restarter.stackable.tech/enabled: "true"
