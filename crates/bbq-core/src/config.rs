@@ -27,6 +27,18 @@ pub struct DimensionDef {
     pub default: serde_yaml::Value,
 }
 
+/// Merge preset set values with CLI overrides. CLI --set values take priority.
+pub fn merge_preset_overrides(
+    preset: &Preset,
+    cli_overrides: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    let mut merged = preset.set.clone();
+    for (k, v) in cli_overrides {
+        merged.insert(k.clone(), v.clone());
+    }
+    merged
+}
+
 impl<'de> Deserialize<'de> for DimensionDef {
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where

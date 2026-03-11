@@ -1,10 +1,11 @@
 use bbq_core::{
     config::{
-        discover_test_cases, expand_matrix, parse_duration_str, resolve_dimensions, Config,
-        Scenario,
+        discover_test_cases, expand_matrix_with_pins, merge_preset_overrides,
+        parse_duration_str, resolve_dimensions, resolve_overrides, Config, Scenario,
     },
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
+    matrix_runner::{MatrixOptions, MatrixRunner},
     output::EventFormatter,
     template::TemplateRenderer,
 };
@@ -59,6 +60,18 @@ enum Commands {
         /// Set dimension values (repeatable, e.g. --set use_server_tls=true)
         #[arg(long = "set", value_parser = parse_key_value)]
         sets: Vec<(String, String)>,
+
+        /// Run all dimension combinations
+        #[arg(long)]
+        all: bool,
+
+        /// Use a named preset (implies --all for unpinned dimensions)
+        #[arg(long)]
+        preset: Option<String>,
+
+        /// Number of parallel combinations (default: 1)
+        #[arg(long, default_value = "1")]
+        parallel: usize,
     },
 
     /// List available test cases
@@ -105,6 +118,10 @@ enum ListCommands {
         /// Show all expanded dimension combinations
         #[arg(long)]
         expanded: bool,
+
+        /// Use a named preset to filter cases and pin dimensions
+        #[arg(long)]
+        preset: Option<String>,
     },
 }
 
@@ -166,10 +183,36 @@ async fn main() -> anyhow::Result<()> {
             poll_interval,
             no_assertions,
             sets,
+            all,
+            preset,
+            parallel,
         } => {
             let config = Config::from_file(&config)?;
-            let cases = discover_test_cases(&test_directory)?;
 
+            // Resolve preset
+            let cli_overrides: HashMap<String, String> = sets.into_iter().collect();
+            let (preset_cases, raw_overrides) = if let Some(ref preset_name) = preset {
+                let p = config.presets.get(preset_name).ok_or_else(|| {
+                    anyhow::anyhow!("preset '{preset_name}' not found in config")
+                })?;
+                // TODO: revisit whether --case should override preset's cases
+                if p.cases.is_some() && case.is_some() {
+                    anyhow::bail!(
+                        "cannot use --case with a preset that has cases:. \
+                         Use --set to override individual dimensions instead."
+                    );
+                }
+                let merged = merge_preset_overrides(p, &cli_overrides);
+                (p.cases.clone(), merged)
+            } else {
+                (None, cli_overrides)
+            };
+
+            // Resolve "last" values
+            let overrides = resolve_overrides(&config.dimensions, &raw_overrides)?;
+
+            // Discover and filter cases
+            let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
                 eprintln!("No test cases found in {}", test_directory.display());
                 std::process::exit(1);
@@ -177,6 +220,11 @@ async fn main() -> anyhow::Result<()> {
 
             let filtered: Vec<_> = if let Some(ref name) = case {
                 cases.into_iter().filter(|c| c.name == *name).collect()
+            } else if let Some(ref preset_cases) = preset_cases {
+                cases
+                    .into_iter()
+                    .filter(|c| preset_cases.contains(&c.name))
+                    .collect()
             } else {
                 cases
             };
@@ -197,47 +245,86 @@ async fn main() -> anyhow::Result<()> {
                 poll_interval: parse_duration_str(&poll_interval)?,
             };
 
-            let overrides: HashMap<String, String> = sets.into_iter().collect();
-
             let reactor = Arc::new(KubeReactor::new().await?);
-            let runner = Runner::new(reactor);
+            let is_matrix = all || preset.is_some();
 
-            let mut all_passed = true;
-            for tc in &filtered {
-                let scenario = Scenario::from_file(&tc.scenario_file)?;
-                let dims =
-                    resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
-                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            if is_matrix {
+                let matrix_opts = MatrixOptions { parallel };
+                let mut all_passed = true;
 
-                // Spawn event printer
-                let formatter = EventFormatter::new();
-                let printer = tokio::spawn(async move {
-                    while let Some(event) = rx.recv().await {
-                        println!("{}", formatter.format(&event));
-                    }
-                });
+                for tc in &filtered {
+                    let scenario = Scenario::from_file(&tc.scenario_file)?;
+                    let combinations = expand_matrix_with_pins(
+                        &config.dimensions,
+                        &scenario.dimensions,
+                        &overrides,
+                    )?;
 
-                let result = runner
-                    .run_scenario(&tc.name, &scenario, &config, &tc.dir, &opts, &dims, tx)
+                    let result = MatrixRunner::run(
+                        &tc.name,
+                        &scenario,
+                        &config,
+                        &tc.dir,
+                        &opts,
+                        &matrix_opts,
+                        &combinations,
+                        reactor.clone(),
+                    )
                     .await?;
 
-                printer.await?;
-
-                if !result.passed {
-                    all_passed = false;
+                    if result.failed > 0 {
+                        all_passed = false;
+                    }
                 }
 
-                println!(
-                    "\n  {} passed, {} failed, {} skipped ({:.1}s)\n",
-                    result.tasks_passed,
-                    result.tasks_failed,
-                    result.tasks_skipped,
-                    result.elapsed.as_secs_f64()
-                );
-            }
+                if !all_passed {
+                    std::process::exit(1);
+                }
+            } else {
+                // Single-combination run (existing behavior)
+                let runner = Runner::new(reactor);
+                let mut all_passed = true;
 
-            if !all_passed {
-                std::process::exit(1);
+                for tc in &filtered {
+                    let scenario = Scenario::from_file(&tc.scenario_file)?;
+                    let dims = resolve_dimensions(
+                        &config.dimensions,
+                        &scenario.dimensions,
+                        &overrides,
+                    )?;
+                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+                    let formatter = EventFormatter::new();
+                    let printer = tokio::spawn(async move {
+                        while let Some(event) = rx.recv().await {
+                            println!("{}", formatter.format(&event));
+                        }
+                    });
+
+                    let result = runner
+                        .run_scenario(
+                            &tc.name, &scenario, &config, &tc.dir, &opts, &dims, tx,
+                        )
+                        .await?;
+
+                    printer.await?;
+
+                    if !result.passed {
+                        all_passed = false;
+                    }
+
+                    println!(
+                        "\n  {} passed, {} failed, {} skipped ({:.1}s)\n",
+                        result.tasks_passed,
+                        result.tasks_failed,
+                        result.tasks_skipped,
+                        result.elapsed.as_secs_f64()
+                    );
+                }
+
+                if !all_passed {
+                    std::process::exit(1);
+                }
             }
         }
 
@@ -247,6 +334,7 @@ async fn main() -> anyhow::Result<()> {
                 config,
                 case,
                 expanded,
+                preset,
             } => {
                 let cases = discover_test_cases(&test_directory)?;
                 if cases.is_empty() {
@@ -270,10 +358,31 @@ async fn main() -> anyhow::Result<()> {
 
                 if expanded {
                     let config = Config::from_file(&config)?;
-                    for tc in &filtered {
+
+                    let (preset_pins, preset_cases) = if let Some(ref preset_name) = preset {
+                        let p = config.presets.get(preset_name).ok_or_else(|| {
+                            anyhow::anyhow!("preset '{preset_name}' not found")
+                        })?;
+                        let resolved = resolve_overrides(&config.dimensions, &p.set)?;
+                        (resolved, p.cases.clone())
+                    } else {
+                        (HashMap::new(), None)
+                    };
+
+                    // Filter cases by preset if applicable
+                    let cases_to_show: Vec<_> = if let Some(ref pc) = preset_cases {
+                        filtered.into_iter().filter(|c| pc.contains(&c.name)).collect()
+                    } else {
+                        filtered
+                    };
+
+                    for tc in &cases_to_show {
                         let scenario = Scenario::from_file(&tc.scenario_file)?;
-                        let combos =
-                            expand_matrix(&config.dimensions, &scenario.dimensions)?;
+                        let combos = expand_matrix_with_pins(
+                            &config.dimensions,
+                            &scenario.dimensions,
+                            &preset_pins,
+                        )?;
                         let defaults = resolve_dimensions(
                             &config.dimensions,
                             &scenario.dimensions,
