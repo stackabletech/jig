@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
@@ -13,7 +14,7 @@ use crate::reactor::Reactor;
 use crate::template::TemplateRenderer;
 
 pub struct Runner {
-    reactor: Box<dyn Reactor>,
+    reactor: Arc<dyn Reactor>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,7 +43,7 @@ pub struct RunResult {
 }
 
 impl Runner {
-    pub fn new(reactor: Box<dyn Reactor>) -> Self {
+    pub fn new(reactor: Arc<dyn Reactor>) -> Self {
         Self { reactor }
     }
 

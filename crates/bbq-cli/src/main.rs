@@ -11,6 +11,7 @@ use bbq_core::{
 use clap::{Parser, Subcommand, ValueEnum};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(name = "bbq", about = "better better kuttl - Kubernetes test runner")]
@@ -198,8 +199,8 @@ async fn main() -> anyhow::Result<()> {
 
             let overrides: HashMap<String, String> = sets.into_iter().collect();
 
-            let reactor = KubeReactor::new().await?;
-            let runner = Runner::new(Box::new(reactor));
+            let reactor = Arc::new(KubeReactor::new().await?);
+            let runner = Runner::new(reactor);
 
             let mut all_passed = true;
             for tc in &filtered {

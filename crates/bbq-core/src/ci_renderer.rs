@@ -1,6 +1,5 @@
 use crate::events::Event;
 use std::collections::HashMap;
-use std::time::Duration;
 
 struct CombinationState {
     task_results: Vec<TaskResult>,
@@ -13,7 +12,7 @@ struct TaskResult {
 }
 
 enum TaskOutcome {
-    Passed(Duration),
+    Passed,
     Failed(String),
     Skipped(String),
 }
@@ -45,7 +44,7 @@ impl CiRenderer {
             Event::TaskCompleted { task_id } => {
                 state.task_results.push(TaskResult {
                     task_id: task_id.clone(),
-                    outcome: TaskOutcome::Passed(Duration::ZERO),
+                    outcome: TaskOutcome::Passed,
                 });
                 state.current_task = None;
             }
@@ -73,7 +72,7 @@ impl CiRenderer {
         if let Some(state) = self.combinations.get(label) {
             for result in &state.task_results {
                 match &result.outcome {
-                    TaskOutcome::Passed(_) => {
+                    TaskOutcome::Passed => {
                         output.push_str(&format!("  {} ✓\n", result.task_id));
                     }
                     TaskOutcome::Failed(error) => {

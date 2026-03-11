@@ -4,6 +4,7 @@ use bbq_core::executor::{CleanupMode, RunOptions, Runner};
 use bbq_core::reactor::MockReactor;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -61,7 +62,7 @@ tasks:
     )
     .unwrap();
 
-    let runner = Runner::new(Box::new(reactor));
+    let runner = Runner::new(Arc::new(reactor));
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let opts = RunOptions {
@@ -161,7 +162,7 @@ tasks:
     let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
-    let runner = Runner::new(Box::new(reactor));
+    let runner = Runner::new(Arc::new(reactor));
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let opts = RunOptions {
@@ -214,7 +215,7 @@ tasks:
 
     // No resources configured - but assertions are disabled
     let reactor = MockReactor::new();
-    let runner = Runner::new(Box::new(reactor));
+    let runner = Runner::new(Arc::new(reactor));
     let (tx, _rx) = mpsc::unbounded_channel();
 
     let opts = RunOptions {
@@ -267,7 +268,7 @@ tasks:
     .unwrap();
 
     let reactor = MockReactor::new();
-    let runner = Runner::new(Box::new(reactor));
+    let runner = Runner::new(Arc::new(reactor));
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let dims =
