@@ -12,6 +12,8 @@ pub struct Config {
     pub dimensions: HashMap<String, DimensionDef>,
     #[serde(default)]
     pub presets: HashMap<String, Preset>,
+    #[serde(default)]
+    pub default_preset: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

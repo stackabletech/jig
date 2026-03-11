@@ -130,6 +130,21 @@ fn parse_config_without_presets() {
     let yaml = "consts: {}";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     assert!(config.presets.is_empty());
+    assert!(config.default_preset.is_none());
+}
+
+#[test]
+fn parse_config_with_default_preset() {
+    let yaml = r#"
+consts: {}
+default_preset: dev
+presets:
+  dev:
+    set:
+      openshift: "false"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    assert_eq!(config.default_preset.as_deref(), Some("dev"));
 }
 
 #[test]

@@ -23,6 +23,7 @@ fn empty_config() -> Config {
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),
+        default_preset: None,
     }
 }
 

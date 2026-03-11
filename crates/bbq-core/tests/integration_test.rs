@@ -142,6 +142,7 @@ async fn end_to_end_assertion_failure_skips_dependents() {
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),
+        default_preset: None,
     };
 
     let scenario: Scenario = serde_yaml::from_str(
@@ -201,6 +202,7 @@ async fn end_to_end_demo_mode_skips_assertions() {
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),
+        default_preset: None,
     };
 
     let scenario: Scenario = serde_yaml::from_str(

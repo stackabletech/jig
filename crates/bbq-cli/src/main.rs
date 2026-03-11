@@ -189,9 +189,17 @@ async fn main() -> anyhow::Result<()> {
         } => {
             let config = Config::from_file(&config)?;
 
-            // Resolve preset
+            // Resolve preset: explicit --preset > default_preset (unless --all)
+            let effective_preset = if preset.is_some() {
+                preset
+            } else if !all {
+                config.default_preset.clone()
+            } else {
+                None
+            };
+
             let cli_overrides: HashMap<String, String> = sets.into_iter().collect();
-            let (preset_cases, raw_overrides) = if let Some(ref preset_name) = preset {
+            let (preset_cases, raw_overrides) = if let Some(ref preset_name) = effective_preset {
                 let p = config.presets.get(preset_name).ok_or_else(|| {
                     anyhow::anyhow!("preset '{preset_name}' not found in config")
                 })?;
@@ -246,7 +254,7 @@ async fn main() -> anyhow::Result<()> {
             };
 
             let reactor = Arc::new(KubeReactor::new().await?);
-            let is_matrix = all || preset.is_some();
+            let is_matrix = all || effective_preset.is_some();
 
             if is_matrix {
                 let matrix_opts = MatrixOptions { parallel };

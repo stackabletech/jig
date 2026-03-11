@@ -15,7 +15,12 @@ dimensions:
   openshift:
     type: bool
 
+default_preset: dev
+
 presets:
+  dev:
+    set:
+      openshift: "false"
   nightly:
     set:
       zookeeper_version: last
