@@ -176,6 +176,7 @@ dependencies = [
  "anyhow",
  "bbq-core",
  "clap",
+ "serde_yaml",
  "tokio",
  "tracing",
  "tracing-subscriber",

@@ -1,3 +1,5 @@
+# Convention: use snake_case for all keys (consts, dimensions).
+# This allows dot notation in Tera templates: {{ consts.zookeeper_version }}
 consts:
-  zookeeper-version: "3.9.4"
-  hdfs-version: "3.4.2"
+  zookeeper_version: "3.9.4"
+  hdfs_version: "3.4.2"

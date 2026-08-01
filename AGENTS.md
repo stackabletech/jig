@@ -116,9 +116,15 @@ data:
 
 ### Templating
 
-Tera templates with two context variables:
+Tera templates with context variables:
 - `{{ namespace }}` — auto-generated test namespace
-- `{{ consts['key'] }}` or `{{ consts.key }}` — from `bbq.yaml` consts (use bracket notation for hyphenated keys)
+- `{{ consts.key }}` — from `bbq.yaml` consts
+- `{{ env.VAR }}` — environment variables (empty string if missing, falsy in conditionals)
+- `{{ dimensions.key }}` — current dimension values (once dimensions are implemented)
+
+### Naming Convention
+
+All const keys and dimension names use **snake_case** (`zookeeper_version`, `use_server_tls`). This allows dot notation in Tera templates (`consts.zookeeper_version`) instead of bracket notation (`consts['zookeeper-version']`).
 
 ## Code Values
 
