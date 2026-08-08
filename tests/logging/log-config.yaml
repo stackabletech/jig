@@ -1,0 +1,34 @@
+# Custom log configuration for the custom-log-config rolegroup. Writes log4j XML to a file that
+# the Vector agent tails.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zk-log-config
+  namespace: "{{ namespace }}"
+data:
+  logback.xml: |
+    <configuration>
+      <appender name="FILE" class="ch.qos.logback.core.FileAppender">
+        <file>/stackable/log/zookeeper/zookeeper.log4j.xml</file>
+        <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+          <layout class="ch.qos.logback.classic.log4j.XMLLayout" />
+        </encoder>
+      </appender>
+      <root level="INFO">
+        <appender-ref ref="FILE" />
+      </root>
+    </configuration>
+  log4j.properties: |
+    log4j.rootLogger=INFO, FILE
+    log4j.appender.FILE=org.apache.log4j.FileAppender
+    log4j.appender.FILE.File=/stackable/log/zookeeper/zookeeper.log4j.xml
+    log4j.appender.FILE.layout=org.apache.log4j.xml.XMLLayout
+---
+# The operator reads the aggregator address from here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zookeeper-vector-aggregator-discovery
+  namespace: "{{ namespace }}"
+data:
+  ADDRESS: zookeeper-vector-aggregator:6123

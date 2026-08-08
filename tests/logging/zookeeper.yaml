@@ -1,0 +1,90 @@
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: test-zk
+  namespace: "{{ namespace }}"
+spec:
+  image:
+{%- if dimensions.zookeeper_version.custom_image %}
+    custom: "{{ dimensions.zookeeper_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.zookeeper_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    vectorAggregatorConfigMapName: zookeeper-vector-aggregator-discovery
+  servers:
+    roleGroups:
+      # Logging configured through the CR.
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              prepare:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              vector:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              zookeeper:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+        podOverrides:
+          spec:
+            containers:
+              - name: vector
+                volumeMounts:
+                  - name: prepared-logs
+                    mountPath: /stackable/log/prepared-logs
+            volumes:
+              - name: prepared-logs
+                configMap:
+                  name: prepared-logs
+      # Logging configured by a ConfigMap the test supplies.
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              zookeeper:
+                custom:
+                  configMap: zk-log-config
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-zk-server-automatic-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-zk-server-custom-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1

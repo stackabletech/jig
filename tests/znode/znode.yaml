@@ -7,12 +7,7 @@ dimensions:
   - openshift
 
 tasks:
-  - id: setup
-    steps:
-      - manifests: setup/limit-range.yaml
-
   - id: patch-namespace
-    needs: [setup]
     if: dimensions.openshift
     steps:
       - run: >
@@ -20,7 +15,7 @@ tasks:
           -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
 
   - id: install-zookeeper
-    needs: [setup]
+    needs: [patch-namespace]
     timeout: 10m
     steps:
       - manifests: zookeeper.yaml

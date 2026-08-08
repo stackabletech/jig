@@ -1,0 +1,73 @@
+# Migrated from zookeeper-operator tests/templates/kuttl/logging.
+#
+# Checks that ZooKeeper log output reaches a Vector aggregator in the expected shape, for both
+# automatic and custom log configuration. The aggregator's Vector config filters for specific
+# events and the python check asserts the counters moved.
+dimensions:
+  - zookeeper_version
+  - openshift
+
+tasks:
+  - id: patch-namespace
+    if: dimensions.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
+  - id: install-vector-aggregator
+    needs: [patch-namespace]
+    timeout: 10m
+    steps:
+      # bbq has no native helm: step yet, so this stays a run:. The values file is plain YAML:
+      # bbq only renders manifests, so a templated helm values file would reach helm unrendered.
+      # The one conditional kuttl had in it (forwarding to an external aggregator) is expressed
+      # as --set flags here, which the scenario file itself does template.
+      - run: |
+          set -euo pipefail
+          helm install zookeeper-vector-aggregator vector \
+            --namespace {{ namespace }} \
+            --version 0.52.0 \
+            --repo https://helm.vector.dev \
+            --values tests/logging/vector-aggregator-values.yaml \
+          {%- if env.VECTOR_AGGREGATOR %}
+            --set customConfig.sinks.aggregator.type=vector \
+            --set customConfig.sinks.aggregator.inputs[0]=vector \
+            --set customConfig.sinks.aggregator.address={{ env.VECTOR_AGGREGATOR }} \
+            --set customConfig.sinks.aggregator.buffer.when_full=drop_newest \
+          {%- endif %}
+      # No --wait: the assertion below is what waits, and one waiting mechanism gives one
+      # timeout and one error message.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: prepared-logs
+    needs: [patch-namespace]
+    steps:
+      - run: >
+          kubectl create configmap prepared-logs
+          --from-file=tests/logging/prepared-logs.log4j.xml
+          --namespace={{ namespace }}
+      - manifests: log-config.yaml
+
+  - id: install-zookeeper
+    needs: [install-vector-aggregator, prepared-logs]
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: test-helper
+    needs: [install-zookeeper]
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: check-log-aggregation
+    needs: [test-helper]
+    timeout: 5m
+    steps:
+      - run: >
+          kubectl cp -n {{ namespace }} tests/logging/test_log_aggregation.py
+          zk-test-helper-0:/tmp
+      - assert: >
+          kubectl exec -n {{ namespace }} zk-test-helper-0 --
+          python /tmp/test_log_aggregation.py -n {{ namespace }}

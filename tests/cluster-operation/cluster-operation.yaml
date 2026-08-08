@@ -1,0 +1,67 @@
+# Migrated from zookeeper-operator tests/templates/kuttl/cluster-operation.
+#
+# Walks the cluster through running -> stopped -> paused -> running and checks both the CR
+# conditions and what actually happened to the StatefulSet.
+#
+# kuttl re-declared the whole ZookeeperCluster for each transition (four near-identical 35-line
+# manifests differing only in clusterOperation). Here the transitions are patches, so the cluster
+# is declared once. A native `patch:` step would make these declarative again — see TODO.
+dimensions:
+  - zookeeper_version
+  - openshift
+
+tasks:
+  - id: patch-namespace
+    if: dimensions.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
+  - id: install-zookeeper
+    needs: [patch-namespace]
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+      # --timeout=0 means "check once": bbq's assert: owns the retrying and the deadline, so the
+      # timeout is not declared twice.
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          zookeepercluster/test-zk --timeout=0
+
+  - id: stop-zookeeper
+    needs: [install-zookeeper]
+    timeout: 5m
+    steps:
+      - run: >
+          kubectl -n {{ namespace }} patch zookeepercluster/test-zk --type=merge
+          -p '{"spec":{"clusterOperation":{"stopped":true,"reconciliationPaused":false}}}'
+      - manifests: stopped-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=stopped
+          zookeepercluster/test-zk --timeout=0
+
+  - id: pause-zookeeper
+    needs: [stop-zookeeper]
+    timeout: 5m
+    steps:
+      - run: >
+          kubectl -n {{ namespace }} patch zookeepercluster/test-zk --type=merge
+          -p '{"spec":{"clusterOperation":{"stopped":false,"reconciliationPaused":true}}}'
+      # Reconciliation is paused, so the StatefulSet must stay at zero despite stopped: false.
+      - manifests: paused-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
+          zookeepercluster/test-zk --timeout=0
+
+  - id: restart-zookeeper
+    needs: [pause-zookeeper]
+    timeout: 10m
+    steps:
+      - run: >
+          kubectl -n {{ namespace }} patch zookeepercluster/test-zk --type=merge
+          -p '{"spec":{"clusterOperation":{"stopped":false,"reconciliationPaused":false}}}'
+      - manifests: running-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          zookeepercluster/test-zk --timeout=0
