@@ -66,7 +66,9 @@ dimensions:
   zookeeper_version:
     type: image
     values: ["3.9.4"]
-    default: "3.9.4,oci.stackable.tech/sdp/zookeeper:3.9.4-stackable0.0.0-dev"
+    default:
+      version: "3.9.4"
+      custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.4-stackable0.0.0-dev"
 "#,
     );
 

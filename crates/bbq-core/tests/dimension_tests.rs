@@ -29,8 +29,6 @@ fn scenario_dims() -> Vec<String> {
 }
 
 fn image_config() -> Config {
-    // Comma syntax kept deliberately: this is what test-definition.yaml already declares, so
-    // migrating an operator repo is a copy-paste.
     let yaml = r#"
 consts: {}
 dimensions:
@@ -38,7 +36,8 @@ dimensions:
     type: image
     values:
       - "3.9.4"
-      - "3.9.5,oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
+      - version: "3.9.5"
+        custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
     default: "3.9.4"
 "#;
     serde_yaml::from_str(yaml).unwrap()
@@ -100,16 +99,58 @@ fn last_on_an_image_dimension_resolves_to_the_final_entry() {
     let config = image_config();
     let raw = HashMap::from([("zookeeper_version".to_string(), "last".to_string())]);
 
+    // A pin is always just the version — there is no packed string form anywhere.
     let resolved = resolve_overrides(&config.dimensions, &raw).unwrap();
-    assert_eq!(
-        resolved["zookeeper_version"],
-        "3.9.5,oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
-    );
+    assert_eq!(resolved["zookeeper_version"], "3.9.5");
 
-    // ...and that string must round-trip back into the structured value.
     let dims = vec!["zookeeper_version".to_string()];
     let dimensions = resolve_dimensions(&config.dimensions, &dims, &resolved).unwrap();
     assert_eq!(version_of(&dimensions["zookeeper_version"]), "3.9.5");
+    assert_eq!(
+        custom_image_of(&dimensions["zookeeper_version"]),
+        Some("oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"),
+        "resolving `last` must keep the entry's custom image"
+    );
+}
+
+#[test]
+fn the_packed_version_image_syntax_is_rejected_with_a_pointer_to_the_new_form() {
+    // kuttl/beku packed these into one comma-separated string, which is why every product
+    // manifest carried a find(",")/split(',') dance. Copying that syntax over should say so
+    // rather than silently treating the whole thing as a version.
+    let yaml = r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    type: image
+    values: ["3.9.5,oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"]
+    default: "3.9.5"
+"#;
+    let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("custom_image"),
+        "error should point at the structured form: {msg}"
+    );
+}
+
+#[test]
+fn unknown_keys_in_an_image_value_are_rejected() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    type: image
+    values:
+      - version: "3.9.5"
+        custom_imag: "typo"
+    default: "3.9.5"
+"#;
+    let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
+    assert!(
+        err.to_string().contains("custom_imag"),
+        "error should name the unknown key: {err}"
+    );
 }
 
 #[test]

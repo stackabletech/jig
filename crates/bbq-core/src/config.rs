@@ -148,8 +148,12 @@ pub fn resolve_overrides(
             let last_str = match last {
                 serde_yaml::Value::Bool(b) => b.to_string(),
                 serde_yaml::Value::String(s) => s.clone(),
-                mapping if mapping.is_mapping() => image_value_to_string(mapping)
-                    .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has a malformed value"))?,
+                // Image values are pinned by version; there is no packed string form.
+                mapping if mapping.is_mapping() => mapping
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has a malformed value"))?
+                    .to_string(),
                 other => format!("{other:?}"),
             };
             resolved.insert(name.clone(), last_str);
@@ -213,61 +217,100 @@ pub fn resolve_dimensions(
     Ok(resolved)
 }
 
-/// Parse `"3.9.4"` or `"3.9.4,oci.stackable.tech/sdp/zookeeper:..."` into a structured value.
+/// Normalise an image dimension value.
 ///
-/// The comma syntax is what `test-definition.yaml` already declares, so operator repos migrate by
-/// copying their values across. Splitting it here is what removes the
-/// `find(",")` / `split(',')[0]` / `split(',')[1]` boilerplate from every product manifest.
+/// Two accepted forms — a bare version, or a version with a custom image:
+///
+/// ```yaml
+/// values:
+///   - "3.9.4"
+///   - version: "3.9.5"
+///     custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
+/// ```
+///
+/// kuttl packed both into one comma-separated string, which is why every product manifest carried
+/// a `find(",")` / `split(',')` dance. That syntax is rejected rather than supported.
 fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
-    let raw = value.as_str().ok_or_else(|| {
-        anyhow::anyhow!("image dimension values must be strings, got: {value:?}")
-    })?;
-
-    let (version, custom_image) = match raw.split_once(',') {
-        Some((version, image)) => (version.trim(), Some(image.trim())),
-        None => (raw.trim(), None),
+    let (version, custom_image) = match value {
+        serde_yaml::Value::String(version) => {
+            if version.contains(',') {
+                anyhow::bail!(
+                    "image value '{version}' looks like the packed 'version,image' syntax. \
+                     bbq does not use it — write `version:` and `custom_image:` instead"
+                );
+            }
+            (version.trim().to_string(), None)
+        }
+        serde_yaml::Value::Mapping(mapping) => {
+            for key in mapping.keys().filter_map(|k| k.as_str()) {
+                if key != "version" && key != "custom_image" {
+                    anyhow::bail!(
+                        "unknown key '{key}' in image value, expected 'version' or 'custom_image'"
+                    );
+                }
+            }
+            let version = value
+                .get("version")
+                .and_then(|v| v.as_str())
+                .context("image value is missing 'version'")?
+                .trim()
+                .to_string();
+            let custom_image = value
+                .get("custom_image")
+                .and_then(|v| v.as_str())
+                .map(|image| image.trim().to_string());
+            (version, custom_image)
+        }
+        other => anyhow::bail!(
+            "image value must be a version string or a version/custom_image mapping, got: {other:?}"
+        ),
     };
 
     if version.is_empty() {
-        anyhow::bail!("image dimension value '{raw}' has an empty product version");
+        anyhow::bail!("image value has an empty version");
     }
-    if custom_image.is_some_and(str::is_empty) {
-        anyhow::bail!("image dimension value '{raw}' has a comma but no custom image");
+    if custom_image.as_deref().is_some_and(str::is_empty) {
+        anyhow::bail!("image value for version '{version}' has an empty custom_image");
     }
 
     let mut mapping = serde_yaml::Mapping::new();
     mapping.insert("version".into(), version.into());
     mapping.insert(
         "custom_image".into(),
-        match custom_image {
-            // Always present so templates can test it without a defined-check.
-            None => serde_yaml::Value::Null,
-            Some(image) => image.into(),
-        },
+        // Always present so templates can test it without a defined-check.
+        custom_image.map_or(serde_yaml::Value::Null, Into::into),
     );
     Ok(serde_yaml::Value::Mapping(mapping))
 }
 
-/// The `version[,custom_image]` string a structured image value came from, so pins round-trip.
-fn image_value_to_string(value: &serde_yaml::Value) -> Option<String> {
-    let version = value.get("version")?.as_str()?;
-    match value.get("custom_image").and_then(|v| v.as_str()) {
-        Some(image) => Some(format!("{version},{image}")),
-        None => Some(version.to_string()),
-    }
-}
-
 pub(crate) fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Result<serde_yaml::Value> {
+    // Image dimensions are pinned by version alone; the declared entry supplies its custom image.
     if def.values.iter().any(|v| v.is_mapping()) {
-        let requested = parse_image_value(&serde_yaml::Value::String(value_str.to_string()))?;
-        // Pinning by bare version adopts the declared entry, so its custom image is not lost.
-        if requested.get("custom_image").is_some_and(|v| v.is_null()) {
-            let wanted = requested.get("version");
-            if let Some(declared) = def.values.iter().find(|v| v.get("version") == wanted) {
-                return Ok(declared.clone());
+        let wanted = value_str.trim();
+        let matching: Vec<&serde_yaml::Value> = def
+            .values
+            .iter()
+            .filter(|v| v.get("version").and_then(|x| x.as_str()) == Some(wanted))
+            .collect();
+
+        return match matching.as_slice() {
+            [single] => Ok((*single).clone()),
+            [] if wanted.contains(',') => anyhow::bail!(
+                "'{wanted}' looks like the packed 'version,image' syntax. bbq pins image \
+                 dimensions by version alone; declare the custom image in the config instead"
+            ),
+            [] => {
+                let declared: Vec<&str> = def
+                    .values
+                    .iter()
+                    .filter_map(|v| v.get("version").and_then(|x| x.as_str()))
+                    .collect();
+                anyhow::bail!("no value with version '{wanted}', declared: {declared:?}")
             }
-        }
-        return Ok(requested);
+            _ => anyhow::bail!(
+                "version '{wanted}' is declared more than once, so pinning it is ambiguous"
+            ),
+        };
     }
 
     let is_bool = def.values.iter().any(|v| v.is_bool());
