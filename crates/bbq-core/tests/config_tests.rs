@@ -98,6 +98,45 @@ fn name_declared_as_both_const_and_dimension_is_an_error() {
 }
 
 #[test]
+fn unknown_key_in_config_is_an_error() {
+    let yaml = r#"
+consts: {}
+presetz:
+  dev:
+    set: {}
+"#;
+    let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("presetz"), "error should name the unknown key: {msg}");
+}
+
+#[test]
+fn unknown_key_in_scenario_is_an_error() {
+    let yaml = r#"
+taskz:
+  - id: setup
+tasks: []
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("taskz"), "error should name the unknown key: {msg}");
+}
+
+#[test]
+fn misspelled_task_timeout_is_an_error() {
+    let yaml = r#"
+tasks:
+  - id: setup
+    timeoout: 10m
+    steps:
+      - manifests: setup.yaml
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("timeoout"), "error should name the unknown key: {msg}");
+}
+
+#[test]
 fn parse_global_config_empty_consts() {
     let yaml = "consts: {}";
     let config: Config = serde_yaml::from_str(yaml).unwrap();

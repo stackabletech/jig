@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(default)]
     pub consts: HashMap<String, String>,
@@ -17,6 +18,7 @@ pub struct Config {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Preset {
     #[serde(default)]
     pub set: HashMap<String, String>,
@@ -47,6 +49,7 @@ impl<'de> Deserialize<'de> for DimensionDef {
         D: serde::Deserializer<'de>,
     {
         #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct Raw {
             #[serde(rename = "type")]
             dim_type: Option<String>,
@@ -251,6 +254,7 @@ pub fn expand_matrix_with_pins(
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scenario {
     #[serde(default)]
     pub dimensions: Vec<String>,
@@ -268,6 +272,7 @@ impl Scenario {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Task {
     pub id: String,
     #[serde(default)]
