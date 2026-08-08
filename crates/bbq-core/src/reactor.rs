@@ -34,6 +34,7 @@ pub struct MockReactor {
     command_results: Arc<Mutex<HashMap<String, CommandOutput>>>,
     namespaces_created: Arc<Mutex<Vec<String>>>,
     namespaces_deleted: Arc<Mutex<Vec<String>>>,
+    namespace_deletion_error: Arc<Mutex<Option<String>>>,
 }
 
 impl MockReactor {
@@ -44,7 +45,15 @@ impl MockReactor {
             command_results: Arc::new(Mutex::new(HashMap::new())),
             namespaces_created: Arc::new(Mutex::new(Vec::new())),
             namespaces_deleted: Arc::new(Mutex::new(Vec::new())),
+            namespace_deletion_error: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn fail_namespace_deletion(&self, error: &str) {
+        *self
+            .namespace_deletion_error
+            .lock()
+            .expect("lock poisoned") = Some(error.to_string());
     }
 
     pub fn set_resource(&self, api_version: &str, kind: &str, name: &str, value: Value) {
@@ -132,6 +141,14 @@ impl Reactor for MockReactor {
     }
 
     async fn delete_namespace(&self, name: &str) -> Result<()> {
+        if let Some(error) = self
+            .namespace_deletion_error
+            .lock()
+            .expect("lock poisoned")
+            .clone()
+        {
+            return Err(anyhow::anyhow!(error));
+        }
         self.namespaces_deleted
             .lock()
             .expect("lock poisoned")

@@ -168,8 +168,18 @@ impl Runner {
 
         if should_cleanup {
             let _ = event_tx.send(Event::CleanupStarted);
-            let _ = self.reactor.delete_namespace(&namespace).await;
-            let _ = event_tx.send(Event::CleanupCompleted);
+            // A discarded error here means a leaked namespace nobody hears about. It does not fail
+            // the run: the scenario itself already passed or failed on its own merits.
+            match self.reactor.delete_namespace(&namespace).await {
+                Ok(()) => {
+                    let _ = event_tx.send(Event::CleanupCompleted);
+                }
+                Err(e) => {
+                    let _ = event_tx.send(Event::CleanupFailed {
+                        error: format!("{e:#}"),
+                    });
+                }
+            }
         }
 
         let result = RunResult {

@@ -83,6 +83,9 @@ impl EventFormatter {
             }
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
             Event::CleanupCompleted => format!("{ts} Cleanup done"),
+            Event::CleanupFailed { error } => {
+                format!("{ts} Cleanup FAILED: {error} (namespace may be left behind)")
+            }
         }
     }
 }

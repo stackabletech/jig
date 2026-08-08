@@ -322,6 +322,44 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
 }
 
 #[tokio::test]
+async fn cleanup_failure_is_reported_not_swallowed() {
+    let reactor = MockReactor::new();
+    reactor.fail_namespace_deletion("namespace stuck in Terminating");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "noop".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    // The test itself passed; only cleanup failed.
+    assert!(result.passed);
+
+    let events = collect_events(rx);
+    assert!(
+        has_event(&events, |e| matches!(e, Event::CleanupFailed { .. })),
+        "a failed namespace deletion must be reported, not discarded"
+    );
+    assert!(
+        !has_event(&events, |e| matches!(e, Event::CleanupCompleted)),
+        "cleanup must not report success when the delete failed"
+    );
+}
+
+#[tokio::test]
 async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     let reactor = MockReactor::new();
     // No resources configured, so assertions will fail

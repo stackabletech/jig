@@ -63,4 +63,7 @@ pub enum Event {
     },
     CleanupStarted,
     CleanupCompleted,
+    CleanupFailed {
+        error: String,
+    },
 }
