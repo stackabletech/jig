@@ -10,4 +10,5 @@ pub mod manifest;
 pub mod output;
 pub mod poll;
 pub mod reactor;
+pub mod teardown;
 pub mod template;

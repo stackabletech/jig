@@ -1,7 +1,7 @@
 use bbq_core::config::{AssertStep, Config, ManifestsStep, RunStep, Scenario, Step, Task};
 use bbq_core::events::Event;
 use bbq_core::executor::{CleanupMode, RunOptions, Runner};
-use bbq_core::reactor::MockReactor;
+use bbq_core::reactor::{KindRef, MockReactor};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -36,6 +36,7 @@ fn default_opts() -> RunOptions {
         fail_fast: false,
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
+        cleanup_timeout: Duration::from_secs(60),
     }
 }
 
@@ -511,6 +512,55 @@ async fn assert_step_fails_when_the_deadline_passes() {
         e,
         Event::AssertFailed { error, .. } if error.contains("not ready yet")
     )));
+}
+
+#[tokio::test]
+async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
+    let zk = KindRef::new("zookeeper.stackable.tech/v1alpha1", "ZookeeperCluster");
+    let sts = KindRef::new("apps/v1", "StatefulSet");
+
+    let reactor = MockReactor::new();
+    reactor.set_discoverable_kinds(std::slice::from_ref(&zk));
+    reactor.add_object(&zk, "test-zk", &[]);
+    reactor.add_owned_object(
+        &sts,
+        "test-zk-server",
+        &[("stackable.tech/vendor", "Stackable")],
+        (&zk, "test-zk"),
+    );
+
+    let reactor = Arc::new(reactor);
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "noop".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    // Cleanup must not be a bare delete_namespace: the CRs go first, so the StatefulSet
+    // controller cannot recreate pods while the namespace is terminating.
+    assert!(
+        reactor.live_objects(&zk).is_empty(),
+        "cleanup should have deleted the Stackable CRs first"
+    );
+    let log = reactor.teardown_log();
+    assert!(
+        log.len() > 1 && log.last().map(String::as_str) == Some("delete_namespace"),
+        "namespace delete must come last, got: {log:#?}"
+    );
 }
 
 #[tokio::test]

@@ -12,6 +12,36 @@ pub struct CommandOutput {
     pub stderr: String,
 }
 
+/// A resource kind, without a specific object.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KindRef {
+    pub api_version: String,
+    pub kind: String,
+}
+
+impl KindRef {
+    pub fn new(api_version: &str, kind: &str) -> Self {
+        Self {
+            api_version: api_version.to_string(),
+            kind: kind.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for KindRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.api_version, self.kind)
+    }
+}
+
+/// Whether to wait out an object's termination grace period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteGrace {
+    Default,
+    /// `--grace-period=0 --force`. Only safe once nothing can recreate the object.
+    Force,
+}
+
 #[async_trait]
 pub trait Reactor: Send + Sync {
     async fn apply(&self, namespace: &str, resource: &Value) -> Result<()>;
@@ -25,6 +55,29 @@ pub trait Reactor: Send + Sync {
     async fn create_namespace(&self, name: &str) -> Result<()>;
     async fn delete_namespace(&self, name: &str) -> Result<()>;
     async fn run_command(&self, command: &str) -> Result<CommandOutput>;
+
+    /// Deletable, namespaced kinds whose API group ends with `group_suffix`. Lets teardown find
+    /// every Stackable CR without hardcoding product names.
+    async fn discover_kinds(&self, group_suffix: &str) -> Result<Vec<KindRef>>;
+
+    /// Names of objects of `kind` in the namespace, optionally filtered by a label selector.
+    async fn list_names(
+        &self,
+        namespace: &str,
+        kind: &KindRef,
+        label_selector: Option<&str>,
+    ) -> Result<Vec<String>>;
+
+    /// Delete every object of `kind` in the namespace, optionally filtered by a label selector.
+    async fn delete_collection(
+        &self,
+        namespace: &str,
+        kind: &KindRef,
+        label_selector: Option<&str>,
+        grace: DeleteGrace,
+    ) -> Result<()>;
+
+    async fn namespace_exists(&self, name: &str) -> Result<bool>;
 }
 
 // -- Mock Reactor for testing --
@@ -40,6 +93,21 @@ pub struct MockReactor {
     hanging_commands: Arc<Mutex<HashSet<String>>>,
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
     delayed_resources: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
+    /// Live objects per kind: (name, labels). Teardown deletes from here.
+    objects: Arc<Mutex<HashMap<KindRef, Vec<MockObject>>>>,
+    discoverable_kinds: Arc<Mutex<Vec<KindRef>>>,
+    namespace_live: Arc<Mutex<bool>>,
+    teardown_log: Arc<Mutex<Vec<String>>>,
+    undeletable_kinds: Arc<Mutex<HashSet<KindRef>>>,
+    namespace_stuck: Arc<Mutex<bool>>,
+}
+
+#[derive(Debug, Clone)]
+struct MockObject {
+    name: String,
+    labels: HashMap<String, String>,
+    /// Owner reference. Deleting the owner deletes this too, as Kubernetes GC would.
+    owned_by: Option<(KindRef, String)>,
 }
 
 impl MockReactor {
@@ -55,7 +123,86 @@ impl MockReactor {
             hanging_commands: Arc::new(Mutex::new(HashSet::new())),
             command_attempts: Arc::new(Mutex::new(HashMap::new())),
             delayed_resources: Arc::new(Mutex::new(HashMap::new())),
+            objects: Arc::new(Mutex::new(HashMap::new())),
+            discoverable_kinds: Arc::new(Mutex::new(Vec::new())),
+            namespace_live: Arc::new(Mutex::new(true)),
+            teardown_log: Arc::new(Mutex::new(Vec::new())),
+            undeletable_kinds: Arc::new(Mutex::new(HashSet::new())),
+            namespace_stuck: Arc::new(Mutex::new(false)),
         }
+    }
+
+    /// Objects of these kinds survive deletion, like a pod wedged on a CSI mount.
+    pub fn set_undeletable_kinds(&self, kinds: &[KindRef]) {
+        *self.undeletable_kinds.lock().expect("lock poisoned") = kinds.iter().cloned().collect();
+    }
+
+    /// The namespace accepts the delete but never actually goes away.
+    pub fn keep_namespace_terminating(&self) {
+        *self.namespace_stuck.lock().expect("lock poisoned") = true;
+    }
+
+    /// Add a live object that teardown can find and delete.
+    pub fn add_object(&self, kind: &KindRef, name: &str, labels: &[(&str, &str)]) {
+        self.insert_object(kind, name, labels, None);
+    }
+
+    /// Add a live object owned by another, so deleting the owner cascades to it the way
+    /// owner-reference GC does.
+    pub fn add_owned_object(
+        &self,
+        kind: &KindRef,
+        name: &str,
+        labels: &[(&str, &str)],
+        owner: (&KindRef, &str),
+    ) {
+        self.insert_object(
+            kind,
+            name,
+            labels,
+            Some((owner.0.clone(), owner.1.to_string())),
+        );
+    }
+
+    fn insert_object(
+        &self,
+        kind: &KindRef,
+        name: &str,
+        labels: &[(&str, &str)],
+        owned_by: Option<(KindRef, String)>,
+    ) {
+        self.objects
+            .lock()
+            .expect("lock poisoned")
+            .entry(kind.clone())
+            .or_default()
+            .push(MockObject {
+                name: name.to_string(),
+                labels: labels
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                owned_by,
+            });
+    }
+
+    /// Kinds returned by `discover_kinds` for a matching group suffix.
+    pub fn set_discoverable_kinds(&self, kinds: &[KindRef]) {
+        *self.discoverable_kinds.lock().expect("lock poisoned") = kinds.to_vec();
+    }
+
+    pub fn live_objects(&self, kind: &KindRef) -> Vec<String> {
+        self.objects
+            .lock()
+            .expect("lock poisoned")
+            .get(kind)
+            .map(|objects| objects.iter().map(|o| o.name.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Ordered record of the teardown operations performed, for asserting sequence.
+    pub fn teardown_log(&self) -> Vec<String> {
+        self.teardown_log.lock().expect("lock poisoned").clone()
     }
 
     /// Make a resource appear only after `delay`, modelling something that takes time to become
@@ -158,6 +305,44 @@ impl Default for MockReactor {
     }
 }
 
+/// Remove everything transitively owned by the deleted objects, as Kubernetes GC would.
+fn cascade_delete(
+    objects: &mut HashMap<KindRef, Vec<MockObject>>,
+    deleted: Vec<(KindRef, String)>,
+) {
+    let mut queue = deleted;
+    while let Some(owner) = queue.pop() {
+        let mut orphaned = Vec::new();
+        for (kind, list) in objects.iter_mut() {
+            list.retain(|o| {
+                let owned = o.owned_by.as_ref() == Some(&owner);
+                if owned {
+                    orphaned.push((kind.clone(), o.name.clone()));
+                }
+                !owned
+            });
+        }
+        queue.extend(orphaned);
+    }
+}
+
+/// Understands only the two selector forms teardown uses: `key=value` and `key notin (value)`.
+fn mock_selector_matches(selector: Option<&str>, labels: &HashMap<String, String>) -> bool {
+    let Some(selector) = selector else {
+        return true;
+    };
+
+    if let Some((key, value)) = selector.split_once(" notin (") {
+        let value = value.trim_end_matches(')');
+        return labels.get(key.trim()).map(String::as_str) != Some(value);
+    }
+
+    match selector.split_once('=') {
+        Some((key, value)) => labels.get(key.trim()).map(String::as_str) == Some(value.trim()),
+        None => true,
+    }
+}
+
 #[async_trait]
 impl Reactor for MockReactor {
     async fn apply(&self, _namespace: &str, resource: &Value) -> Result<()> {
@@ -219,7 +404,91 @@ impl Reactor for MockReactor {
             .lock()
             .expect("lock poisoned")
             .push(name.to_string());
+        self.teardown_log
+            .lock()
+            .expect("lock poisoned")
+            .push("delete_namespace".to_string());
+        if !*self.namespace_stuck.lock().expect("lock poisoned") {
+            *self.namespace_live.lock().expect("lock poisoned") = false;
+        }
         Ok(())
+    }
+
+    async fn discover_kinds(&self, group_suffix: &str) -> Result<Vec<KindRef>> {
+        Ok(self
+            .discoverable_kinds
+            .lock()
+            .expect("lock poisoned")
+            .iter()
+            .filter(|kind| {
+                kind.api_version
+                    .split('/')
+                    .next()
+                    .is_some_and(|group| group.ends_with(group_suffix))
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn list_names(
+        &self,
+        _namespace: &str,
+        kind: &KindRef,
+        label_selector: Option<&str>,
+    ) -> Result<Vec<String>> {
+        Ok(self
+            .objects
+            .lock()
+            .expect("lock poisoned")
+            .get(kind)
+            .map(|objects| {
+                objects
+                    .iter()
+                    .filter(|o| mock_selector_matches(label_selector, &o.labels))
+                    .map(|o| o.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    async fn delete_collection(
+        &self,
+        _namespace: &str,
+        kind: &KindRef,
+        label_selector: Option<&str>,
+        grace: DeleteGrace,
+    ) -> Result<()> {
+        self.teardown_log.lock().expect("lock poisoned").push(format!(
+            "delete_collection {kind} selector={} grace={grace:?}",
+            label_selector.unwrap_or("-")
+        ));
+
+        if self
+            .undeletable_kinds
+            .lock()
+            .expect("lock poisoned")
+            .contains(kind)
+        {
+            return Ok(());
+        }
+
+        let mut objects = self.objects.lock().expect("lock poisoned");
+        let mut removed = Vec::new();
+        if let Some(list) = objects.get_mut(kind) {
+            list.retain(|o| {
+                let matched = mock_selector_matches(label_selector, &o.labels);
+                if matched {
+                    removed.push((kind.clone(), o.name.clone()));
+                }
+                !matched
+            });
+        }
+        cascade_delete(&mut objects, removed);
+        Ok(())
+    }
+
+    async fn namespace_exists(&self, _name: &str) -> Result<bool> {
+        Ok(*self.namespace_live.lock().expect("lock poisoned"))
     }
 
     async fn run_command(&self, command: &str) -> Result<CommandOutput> {

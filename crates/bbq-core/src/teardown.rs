@@ -1,0 +1,129 @@
+//! Ordered namespace teardown.
+//!
+//! A plain `kubectl delete namespace` races the StatefulSet controller: GC removes a Pod while its
+//! StatefulSet is still alive, the controller recreates it, and the replacement wedges on
+//! ephemeral-PVC ownership or the listener/secret CSI mount and holds `pvc-protection`. The
+//! namespace then sits in `Terminating` until something times out. See
+//! `stackabletech/issues#862` — reproduced on kind, so not an AKS-specific problem.
+//!
+//! The fix is to stop everything that can recreate a Pod *before* deleting the namespace. In kuttl
+//! that has to be injected into every test as a step, because kuttl owns the namespace delete and
+//! offers no hook before it. bbq owns its cleanup phase, so it is just what cleanup does.
+
+use anyhow::Result;
+use std::time::{Duration, Instant};
+
+use crate::poll::poll_until;
+use crate::reactor::{DeleteGrace, KindRef, Reactor};
+
+/// Every Stackable CRD lives under this group suffix, so discovery finds them all without
+/// hardcoding product names.
+const STACKABLE_GROUP_SUFFIX: &str = ".stackable.tech";
+
+const STACKABLE_MANAGED: &str = "stackable.tech/vendor=Stackable";
+
+/// Matches objects whose vendor label is absent or not Stackable, i.e. exactly the unmanaged ones.
+const NOT_STACKABLE_MANAGED: &str = "stackable.tech/vendor notin (Stackable)";
+
+/// Pod-owning workload controllers. Unmanaged instances (test helpers, MinIO/Keycloak/LDAP/KDC)
+/// are deleted directly; Stackable-managed ones are excluded and go via their CR.
+fn workload_kinds() -> Vec<KindRef> {
+    vec![
+        KindRef::new("apps/v1", "StatefulSet"),
+        KindRef::new("apps/v1", "Deployment"),
+        KindRef::new("apps/v1", "ReplicaSet"),
+        KindRef::new("apps/v1", "DaemonSet"),
+        KindRef::new("batch/v1", "Job"),
+    ]
+}
+
+fn statefulset() -> KindRef {
+    KindRef::new("apps/v1", "StatefulSet")
+}
+
+fn pod() -> KindRef {
+    KindRef::new("v1", "Pod")
+}
+
+/// Tear the namespace down in an order that cannot race the StatefulSet controller, then delete
+/// the namespace and wait for it to actually go.
+///
+/// The delete calls are best-effort: objects legitimately disappear underneath us during teardown
+/// (owner-reference GC is running concurrently), so a failed delete is not itself interesting. The
+/// waits are what decide success, and they report what is still standing.
+pub async fn ordered_teardown(
+    reactor: &dyn Reactor,
+    namespace: &str,
+    deadline: Instant,
+    interval: Duration,
+) -> Result<()> {
+    // 1. Stackable CRs. Their StatefulSets are operator-managed, so they must be removed via the
+    //    CR — deleting the StatefulSet directly just gets it recreated.
+    for kind in reactor
+        .discover_kinds(STACKABLE_GROUP_SUFFIX)
+        .await
+        .unwrap_or_default()
+    {
+        let _ = reactor
+            .delete_collection(namespace, &kind, None, DeleteGrace::Default)
+            .await;
+    }
+
+    // 2. Unmanaged workload controllers. Nothing watches these, so deleting the top-level object
+    //    sticks and they stop recreating Pods.
+    for kind in workload_kinds() {
+        let _ = reactor
+            .delete_collection(
+                namespace,
+                &kind,
+                Some(NOT_STACKABLE_MANAGED),
+                DeleteGrace::Default,
+            )
+            .await;
+    }
+
+    // 3. Wait for the Stackable-managed StatefulSets to go. Scoped to the vendor label so a
+    //    foreign StatefulSet we cannot remove does not burn the whole deadline.
+    poll_until(deadline, interval, || async {
+        let remaining = reactor
+            .list_names(namespace, &statefulset(), Some(STACKABLE_MANAGED))
+            .await?;
+        if remaining.is_empty() {
+            Ok(())
+        } else {
+            anyhow::bail!("statefulsets still present: {}", remaining.join(", "))
+        }
+    })
+    .await?;
+
+    // 4. Nothing can recreate Pods now, so force-deleting them is safe and skips product shutdown
+    //    grace periods.
+    let _ = reactor
+        .delete_collection(namespace, &pod(), None, DeleteGrace::Force)
+        .await;
+
+    poll_until(deadline, interval, || async {
+        let remaining = reactor.list_names(namespace, &pod(), None).await?;
+        if remaining.is_empty() {
+            Ok(())
+        } else {
+            anyhow::bail!("pods still present: {}", remaining.join(", "))
+        }
+    })
+    .await?;
+
+    // 5. Now the namespace delete has no work left to race with. Wait for it: a fire-and-forget
+    //    delete is what let wedged namespaces pile up unnoticed.
+    reactor.delete_namespace(namespace).await?;
+
+    poll_until(deadline, interval, || async {
+        if reactor.namespace_exists(namespace).await? {
+            anyhow::bail!("namespace {namespace} is still terminating")
+        } else {
+            Ok(())
+        }
+    })
+    .await?;
+
+    Ok(())
+}

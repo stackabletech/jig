@@ -13,6 +13,7 @@ use crate::events::Event;
 use crate::manifest::{parse_manifest_documents, ManifestDocument};
 use crate::poll::{poll_until, with_deadline};
 use crate::reactor::Reactor;
+use crate::teardown::ordered_teardown;
 use crate::template::TemplateRenderer;
 
 pub struct Runner {
@@ -26,6 +27,8 @@ pub struct RunOptions {
     pub fail_fast: bool,
     pub timeout: Duration,
     pub poll_interval: Duration,
+    /// Bounds the whole ordered teardown, including waiting for the namespace to actually go.
+    pub cleanup_timeout: Duration,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,9 +172,18 @@ impl Runner {
 
         if should_cleanup {
             let _ = event_tx.send(Event::CleanupStarted);
-            // A discarded error here means a leaked namespace nobody hears about. It does not fail
-            // the run: the scenario itself already passed or failed on its own merits.
-            match self.reactor.delete_namespace(&namespace).await {
+            // Ordered teardown, not a bare namespace delete — see teardown.rs. A failure here does
+            // not fail the run: the scenario already passed or failed on its own merits. It is
+            // reported rather than discarded, because a wedged namespace is otherwise invisible.
+            let cleanup_deadline = Instant::now() + opts.cleanup_timeout;
+            match ordered_teardown(
+                self.reactor.as_ref(),
+                &namespace,
+                cleanup_deadline,
+                opts.poll_interval,
+            )
+            .await
+            {
                 Ok(()) => {
                     let _ = event_tx.send(Event::CleanupCompleted);
                 }

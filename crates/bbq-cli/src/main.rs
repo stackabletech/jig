@@ -53,6 +53,10 @@ enum Commands {
         #[arg(long, default_value = "5s")]
         poll_interval: String,
 
+        /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
+        #[arg(long, default_value = "10m")]
+        cleanup_timeout: String,
+
         /// Disable assertions (demo mode)
         #[arg(long)]
         no_assertions: bool,
@@ -190,6 +194,7 @@ async fn main() -> anyhow::Result<()> {
             test_directory,
             timeout,
             poll_interval,
+            cleanup_timeout,
             no_assertions,
             sets,
             all,
@@ -266,6 +271,7 @@ async fn main() -> anyhow::Result<()> {
                 assertions_enabled: !no_assertions,
                 cleanup: cleanup.into(),
                 fail_fast,
+                cleanup_timeout: parse_duration_str(&cleanup_timeout)?,
                 timeout: parse_duration_str(&timeout)?,
                 poll_interval: parse_duration_str(&poll_interval)?,
             };

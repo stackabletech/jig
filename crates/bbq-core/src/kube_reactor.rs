@@ -2,14 +2,14 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use k8s_openapi::api::core::v1::Namespace;
 use kube::{
-    api::{Api, DynamicObject, Patch, PatchParams, PostParams},
-    discovery::{self, Scope},
+    api::{Api, DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams},
+    discovery::{self, verbs, Discovery, Scope},
     Client,
 };
 use serde_yaml::Value;
 use std::process::Stdio;
 
-use crate::reactor::{CommandOutput, Reactor};
+use crate::reactor::{CommandOutput, DeleteGrace, KindRef, Reactor};
 
 pub struct KubeReactor {
     client: Client,
@@ -124,6 +124,8 @@ impl Reactor for KubeReactor {
             .args(["-euo", "pipefail", "-c", command])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            // Without this a timed-out command keeps running after bbq stops waiting for it.
+            .kill_on_drop(true)
             .output()
             .await
             .context("failed to execute command")?;
@@ -133,6 +135,91 @@ impl Reactor for KubeReactor {
             stdout: String::from_utf8_lossy(&output.stdout).to_string(),
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
         })
+    }
+
+    async fn discover_kinds(&self, group_suffix: &str) -> Result<Vec<KindRef>> {
+        let discovery = Discovery::new(self.client.clone())
+            .run()
+            .await
+            .context("failed to run API discovery")?;
+
+        let mut kinds = Vec::new();
+        for group in discovery.groups() {
+            if !group.name().ends_with(group_suffix) {
+                continue;
+            }
+            for (ar, caps) in group.recommended_resources() {
+                if caps.scope != Scope::Namespaced || !caps.supports_operation(verbs::DELETE) {
+                    continue;
+                }
+                kinds.push(KindRef {
+                    api_version: ar.api_version.clone(),
+                    kind: ar.kind.clone(),
+                });
+            }
+        }
+        Ok(kinds)
+    }
+
+    async fn list_names(
+        &self,
+        namespace: &str,
+        kind: &KindRef,
+        label_selector: Option<&str>,
+    ) -> Result<Vec<String>> {
+        let (ar, _) = resolve_api_resource(&self.client, &kind.api_version, &kind.kind).await?;
+        let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
+
+        let mut params = ListParams::default();
+        if let Some(selector) = label_selector {
+            params = params.labels(selector);
+        }
+
+        let list = api
+            .list(&params)
+            .await
+            .with_context(|| format!("failed to list {kind} in {namespace}"))?;
+
+        Ok(list
+            .items
+            .into_iter()
+            .filter_map(|obj| obj.metadata.name)
+            .collect())
+    }
+
+    async fn delete_collection(
+        &self,
+        namespace: &str,
+        kind: &KindRef,
+        label_selector: Option<&str>,
+        grace: DeleteGrace,
+    ) -> Result<()> {
+        let (ar, _) = resolve_api_resource(&self.client, &kind.api_version, &kind.kind).await?;
+        let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
+
+        let delete_params = match grace {
+            DeleteGrace::Default => DeleteParams::default(),
+            DeleteGrace::Force => DeleteParams::default().grace_period(0),
+        };
+
+        let mut params = ListParams::default();
+        if let Some(selector) = label_selector {
+            params = params.labels(selector);
+        }
+
+        api.delete_collection(&delete_params, &params)
+            .await
+            .with_context(|| format!("failed to delete {kind} in {namespace}"))?;
+
+        Ok(())
+    }
+
+    async fn namespace_exists(&self, name: &str) -> Result<bool> {
+        let ns_api: Api<Namespace> = Api::all(self.client.clone());
+        match ns_api.get_opt(name).await {
+            Ok(namespace) => Ok(namespace.is_some()),
+            Err(e) => Err(e).with_context(|| format!("failed to check namespace: {name}")),
+        }
     }
 }
 
