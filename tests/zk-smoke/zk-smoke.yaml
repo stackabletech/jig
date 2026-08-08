@@ -36,7 +36,8 @@ tasks:
           kubectl -n {{ namespace }} get cm test-zk-server-primary -o yaml | yq -e '.data."zoo.cfg"' | grep "prop.common=group"
           kubectl -n {{ namespace }} get cm test-zk-server-primary -o yaml | yq -e '.data."zoo.cfg"' | grep "prop.group=group"
           kubectl -n {{ namespace }} get cm test-zk-server-primary -o yaml | yq -e '.data."zoo.cfg"' | grep "prop.role=role"
-      - run: |
+      # The pod writes this file at startup, so it is legitimately absent for the first seconds.
+      - assert: |
           kubectl exec -n {{ namespace }} --container zookeeper test-zk-server-primary-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
   - id: test-helper
@@ -53,5 +54,6 @@ tasks:
           set -euo pipefail
           kubectl cp -n {{ namespace }} tests/zk-smoke/test_zookeeper.py zk-test-helper-0:/tmp
           kubectl cp -n {{ namespace }} tests/zk-smoke/test_heap.sh test-zk-server-primary-0:/tmp --container=zookeeper
-      - run: kubectl exec -n {{ namespace }} zk-test-helper-0 -- python /tmp/test_zookeeper.py -n {{ namespace }}
+      # Connects to ZooKeeper over the network, which is not accepting connections immediately.
+      - assert: kubectl exec -n {{ namespace }} zk-test-helper-0 -- python /tmp/test_zookeeper.py -n {{ namespace }}
       - run: kubectl exec -n {{ namespace }} test-zk-server-primary-0 --container=zookeeper -- /tmp/test_heap.sh

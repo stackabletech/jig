@@ -64,33 +64,55 @@ pub async fn ordered_teardown(
 ) -> Result<()> {
     // 0. What we applied, newest first. Best-effort and unwaited: the sweep and the waits below
     //    are what guarantee the namespace is actually clear.
+    tracing::debug!(
+        "teardown: deleting {} recorded resources in reverse apply order",
+        applied.len()
+    );
     for resource in applied.iter().rev() {
-        let _ = reactor.delete(namespace, resource).await;
+        tracing::debug!("teardown: deleting recorded {resource}");
+        if let Err(e) = reactor.delete(namespace, resource).await {
+            tracing::warn!("teardown: deleting recorded {resource} failed: {e:#}");
+        }
     }
 
     // 1. Stackable CRs. Their StatefulSets are operator-managed, so they must be removed via the
     //    CR — deleting the StatefulSet directly just gets it recreated.
-    for kind in reactor
-        .discover_kinds(STACKABLE_GROUP_SUFFIX)
-        .await
-        .unwrap_or_default()
-    {
-        let _ = reactor
+    //
+    // A discovery failure must not pass for "nothing to delete": that would silently skip the
+    // whole sweep and still look like a clean teardown.
+    let kinds = match reactor.discover_kinds(STACKABLE_GROUP_SUFFIX).await {
+        Ok(kinds) => kinds,
+        Err(e) => {
+            tracing::warn!("teardown: discovering {STACKABLE_GROUP_SUFFIX} kinds failed: {e:#}");
+            Vec::new()
+        }
+    };
+    tracing::debug!("teardown: discovered {} Stackable kinds", kinds.len());
+
+    for kind in kinds {
+        tracing::debug!("teardown: deleting all {kind} in {namespace}");
+        if let Err(e) = reactor
             .delete_collection(namespace, &kind, None, DeleteGrace::Default)
-            .await;
+            .await
+        {
+            tracing::warn!("teardown: deleting {kind} failed: {e:#}");
+        }
     }
 
     // 2. Unmanaged workload controllers. Nothing watches these, so deleting the top-level object
     //    sticks and they stop recreating Pods.
     for kind in workload_kinds() {
-        let _ = reactor
+        if let Err(e) = reactor
             .delete_collection(
                 namespace,
                 &kind,
                 Some(NOT_STACKABLE_MANAGED),
                 DeleteGrace::Default,
             )
-            .await;
+            .await
+        {
+            tracing::warn!("teardown: deleting unmanaged {kind} failed: {e:#}");
+        }
     }
 
     // 3. Wait for the Stackable-managed StatefulSets to go. Scoped to the vendor label so a
