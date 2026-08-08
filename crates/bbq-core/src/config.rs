@@ -23,6 +23,9 @@ pub struct Preset {
     #[serde(default)]
     pub set: HashMap<String, String>,
     pub cases: Option<Vec<String>>,
+    /// Expression applied to every dimension a case uses that `set:` does not name — `last`, or a
+    /// literal value. Without it, unnamed dimensions expand across all their values.
+    pub default: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +140,37 @@ pub fn resolve_overrides(
         }
     }
     Ok(resolved)
+}
+
+/// Fill in a preset's `default:` expression for every scenario dimension that is not explicitly
+/// pinned, then let the explicit pins win.
+///
+/// This is beku's unnamed patch (`- expr: last`, no `name`), which pins every dimension of a test
+/// at once. Its `smoke-latest` and `openshift` suites are exactly "pin everything to last, then
+/// override these few", and bbq's `set:` map alone cannot express that — a map has no order, so
+/// there is no "everything else" to apply a fallback to.
+///
+/// Not implemented, because no operator repo uses either: `expr: first`, and patches scoped to a
+/// single test via `test:`.
+pub fn apply_preset_default(
+    definitions: &HashMap<String, DimensionDef>,
+    scenario_dims: &[String],
+    explicit_pins: &HashMap<String, String>,
+    default_expr: Option<&str>,
+) -> Result<HashMap<String, String>> {
+    let Some(expr) = default_expr else {
+        return Ok(explicit_pins.clone());
+    };
+
+    let unpinned: HashMap<String, String> = scenario_dims
+        .iter()
+        .filter(|name| !explicit_pins.contains_key(*name))
+        .map(|name| (name.clone(), expr.to_string()))
+        .collect();
+
+    let mut pins = resolve_overrides(definitions, &unpinned)?;
+    pins.extend(explicit_pins.clone());
+    Ok(pins)
 }
 
 pub fn resolve_dimensions(

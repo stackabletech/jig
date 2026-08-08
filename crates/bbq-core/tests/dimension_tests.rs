@@ -1,5 +1,96 @@
-use bbq_core::config::{expand_matrix, expand_matrix_with_pins, resolve_dimensions, resolve_overrides, Config};
+use bbq_core::config::{
+    apply_preset_default, expand_matrix, expand_matrix_with_pins, resolve_dimensions,
+    resolve_overrides, Config,
+};
 use std::collections::HashMap;
+
+/// Mirrors the shape every operator repo's `test-definition.yaml` uses.
+fn parity_config() -> Config {
+    let yaml = r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    values: ["3.9.4", "3.9.5"]
+    default: "3.9.4"
+  use_server_tls:
+    type: bool
+  openshift:
+    type: bool
+"#;
+    serde_yaml::from_str(yaml).unwrap()
+}
+
+fn scenario_dims() -> Vec<String> {
+    vec![
+        "zookeeper_version".to_string(),
+        "use_server_tls".to_string(),
+        "openshift".to_string(),
+    ]
+}
+
+#[test]
+fn preset_default_pins_every_unset_dimension() {
+    // beku's unnamed patch: `- expr: last` with no name pins all dimensions at once. Used by the
+    // smoke-latest and openshift suites in all seven operator repos.
+    let config = parity_config();
+    let pins = apply_preset_default(
+        &config.dimensions,
+        &scenario_dims(),
+        &HashMap::new(),
+        Some("last"),
+    )
+    .unwrap();
+
+    assert_eq!(pins["zookeeper_version"], "3.9.5");
+    assert_eq!(pins["use_server_tls"], "false");
+    assert_eq!(pins["openshift"], "false");
+}
+
+#[test]
+fn explicit_set_overrides_the_preset_default() {
+    // The openshift suite is exactly this: pin everything to last, then force openshift=true.
+    let config = parity_config();
+    let explicit = HashMap::from([("openshift".to_string(), "true".to_string())]);
+
+    let pins = apply_preset_default(
+        &config.dimensions,
+        &scenario_dims(),
+        &explicit,
+        Some("last"),
+    )
+    .unwrap();
+
+    assert_eq!(pins["openshift"], "true", "explicit set must win over default");
+    assert_eq!(pins["zookeeper_version"], "3.9.5");
+}
+
+#[test]
+fn preset_default_collapses_the_matrix_to_one_combination() {
+    let config = parity_config();
+    let pins = apply_preset_default(
+        &config.dimensions,
+        &scenario_dims(),
+        &HashMap::new(),
+        Some("last"),
+    )
+    .unwrap();
+
+    let combos = expand_matrix_with_pins(&config.dimensions, &scenario_dims(), &pins).unwrap();
+    assert_eq!(combos.len(), 1, "every dimension pinned means one combination");
+}
+
+#[test]
+fn without_a_default_unset_dimensions_still_expand() {
+    let config = parity_config();
+    let explicit = HashMap::from([("openshift".to_string(), "false".to_string())]);
+
+    let pins = apply_preset_default(&config.dimensions, &scenario_dims(), &explicit, None).unwrap();
+    assert_eq!(pins, explicit, "no default means no extra pins");
+
+    let combos = expand_matrix_with_pins(&config.dimensions, &scenario_dims(), &pins).unwrap();
+    // 2 versions x 2 tls values x pinned openshift
+    assert_eq!(combos.len(), 4);
+}
 
 #[test]
 fn resolve_dimensions_uses_defaults() {

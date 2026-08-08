@@ -1,6 +1,6 @@
 use bbq_core::{
     config::{
-        discover_test_cases, expand_matrix_with_pins, merge_preset_overrides,
+        apply_preset_default, discover_test_cases, expand_matrix_with_pins, merge_preset_overrides,
         parse_duration_str, resolve_dimensions, resolve_overrides, Config, Scenario,
     },
     executor::{CleanupMode, RunOptions, Runner},
@@ -221,6 +221,10 @@ async fn main() -> anyhow::Result<()> {
             }
 
             let cli_overrides: HashMap<String, String> = sets.into_iter().collect();
+            let preset_default = effective_preset
+                .as_ref()
+                .and_then(|name| config.presets.get(name))
+                .and_then(|p| p.default.clone());
             let (preset_cases, raw_overrides) = if let Some(ref preset_name) = effective_preset {
                 let p = config.presets.get(preset_name).ok_or_else(|| {
                     anyhow::anyhow!("preset '{preset_name}' not found in config")
@@ -285,10 +289,18 @@ async fn main() -> anyhow::Result<()> {
 
                 for tc in &filtered {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
-                    let combinations = expand_matrix_with_pins(
+                    // The preset's `default:` has to be applied per case: it pins whatever
+                    // dimensions *this* case declares, which the preset cannot know up front.
+                    let pins = apply_preset_default(
                         &config.dimensions,
                         &scenario.dimensions,
                         &overrides,
+                        preset_default.as_deref(),
+                    )?;
+                    let combinations = expand_matrix_with_pins(
+                        &config.dimensions,
+                        &scenario.dimensions,
+                        &pins,
                     )?;
 
                     println!(
@@ -330,11 +342,14 @@ async fn main() -> anyhow::Result<()> {
 
                 for tc in &filtered {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
-                    let dims = resolve_dimensions(
+                    let pins = apply_preset_default(
                         &config.dimensions,
                         &scenario.dimensions,
                         &overrides,
+                        preset_default.as_deref(),
                     )?;
+                    let dims =
+                        resolve_dimensions(&config.dimensions, &scenario.dimensions, &pins)?;
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
                     let formatter = EventFormatter::new();
@@ -402,15 +417,16 @@ async fn main() -> anyhow::Result<()> {
                 if expanded {
                     let config = Config::from_file(&config)?;
 
-                    let (preset_pins, preset_cases) = if let Some(ref preset_name) = preset {
-                        let p = config.presets.get(preset_name).ok_or_else(|| {
-                            anyhow::anyhow!("preset '{preset_name}' not found")
-                        })?;
-                        let resolved = resolve_overrides(&config.dimensions, &p.set)?;
-                        (resolved, p.cases.clone())
-                    } else {
-                        (HashMap::new(), None)
-                    };
+                    let (preset_pins, preset_cases, preset_default) =
+                        if let Some(ref preset_name) = preset {
+                            let p = config.presets.get(preset_name).ok_or_else(|| {
+                                anyhow::anyhow!("preset '{preset_name}' not found")
+                            })?;
+                            let resolved = resolve_overrides(&config.dimensions, &p.set)?;
+                            (resolved, p.cases.clone(), p.default.clone())
+                        } else {
+                            (HashMap::new(), None, None)
+                        };
 
                     // Filter cases by preset if applicable
                     let cases_to_show: Vec<_> = if let Some(ref pc) = preset_cases {
@@ -421,10 +437,16 @@ async fn main() -> anyhow::Result<()> {
 
                     for tc in &cases_to_show {
                         let scenario = Scenario::from_file(&tc.scenario_file)?;
-                        let combos = expand_matrix_with_pins(
+                        let pins = apply_preset_default(
                             &config.dimensions,
                             &scenario.dimensions,
                             &preset_pins,
+                            preset_default.as_deref(),
+                        )?;
+                        let combos = expand_matrix_with_pins(
+                            &config.dimensions,
+                            &scenario.dimensions,
+                            &pins,
                         )?;
                         let defaults = resolve_dimensions(
                             &config.dimensions,

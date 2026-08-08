@@ -26,14 +26,16 @@ presets:
       use_server_tls: "true"
       use_client_auth_tls: "true"
       openshift: "false"
+  # Mirrors the openshift suite in the operator repos: pin every dimension to its last value,
+  # then force the ones this suite is actually about.
   openshift:
+    default: last
     set:
-      zookeeper_version: last
       use_server_tls: "true"
       use_client_auth_tls: "true"
       openshift: "true"
+  # Mirrors smoke-latest: one case, everything pinned to last.
   smoke_latest:
     cases:
       - zk-smoke
-    set:
-      zookeeper_version: last
+    default: last
