@@ -322,32 +322,34 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
 }
 
 #[tokio::test]
-async fn executor_fail_fast_stops_after_first_failure() {
+async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     let reactor = MockReactor::new();
     // No resources configured, so assertions will fail
     let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  ready: false").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
-    let (tx, _rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::unbounded_channel();
 
     let mut opts = default_opts();
     opts.fail_fast = true;
     opts.timeout = Duration::from_millis(200);
     opts.poll_interval = Duration::from_millis(50);
 
+    // ready_tasks() sorts alphabetically, so the failing task runs first and the independent
+    // one is still pending when fail-fast kicks in.
     let scenario = Scenario {
         dimensions: vec![],
         tasks: vec![
             Task {
-                id: "zk".to_string(),
+                id: "aaa-fails".to_string(),
                 needs: vec![],
                 timeout: None,
                 steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
                 if_condition: None,
             },
             Task {
-                id: "independent".to_string(),
+                id: "zzz-independent".to_string(),
                 needs: vec![],
                 timeout: None,
                 steps: vec![],
@@ -364,4 +366,13 @@ async fn executor_fail_fast_stops_after_first_failure() {
 
     assert!(!result.passed);
     assert!(result.tasks_failed >= 1);
+
+    let events = collect_events(rx);
+    assert!(
+        !has_event(&events, |e| matches!(
+            e,
+            Event::TaskStarted { task_id } if task_id == "zzz-independent"
+        )),
+        "fail_fast must stop the scenario, but 'zzz-independent' still ran"
+    );
 }

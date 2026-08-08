@@ -81,7 +81,7 @@ impl Runner {
 
         // Execute DAG
         let mut any_failed = false;
-        while !dag.is_done() {
+        'dag: while !dag.is_done() {
             let ready = dag.ready_tasks();
             if ready.is_empty() {
                 break;
@@ -148,7 +148,7 @@ impl Runner {
                         }
 
                         if opts.fail_fast {
-                            break;
+                            break 'dag;
                         }
                     }
                 }
