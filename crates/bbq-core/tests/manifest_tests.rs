@@ -48,3 +48,63 @@ data:
     assert_eq!(docs.len(), 1);
     assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
 }
+
+#[test]
+fn unquoted_true_assertion_label_is_an_error() {
+    // `true` without quotes parses as a YAML bool, not the string "true". Silently treating this
+    // as an apply would send it to the cluster as a server-side apply against a live resource.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: true
+data:
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("bbq.stackable.tech/assertion"),
+        "error should name the label: {msg}"
+    );
+}
+
+#[test]
+fn misspelled_assertion_label_key_is_an_error() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertions: "true"
+data:
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("bbq.stackable.tech/assertions"),
+        "error should name the offending label: {msg}"
+    );
+}
+
+#[test]
+fn non_bbq_labels_are_left_alone() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    app.kubernetes.io/name: zookeeper
+    stackable.tech/vendor: Stackable
+data:
+  key: value
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
+}
