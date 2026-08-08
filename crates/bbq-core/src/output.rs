@@ -1,6 +1,18 @@
 use crate::events::{Event, MatrixEvent};
 use std::time::Instant;
 
+/// Indent captured command output under the line that reports it, tagging which stream it came
+/// from. Empty streams render as nothing, so quiet commands stay one line.
+fn render_output(stdout: &str, stderr: &str) -> String {
+    let mut out = String::new();
+    for (label, stream) in [("out", stdout), ("err", stderr)] {
+        for line in stream.lines().filter(|line| !line.trim().is_empty()) {
+            out.push_str(&format!("\n      {label} | {line}"));
+        }
+    }
+    out
+}
+
 /// Renders matrix events as they arrive.
 ///
 /// Combinations interleave, so every line is prefixed with `[i/n]`. That keeps the output usable
@@ -142,11 +154,24 @@ impl EventFormatter {
             Event::RunCompleted {
                 task_id,
                 exit_code,
+                stdout,
+                stderr,
             } => {
-                format!("{ts} [{task_id}] Command exited {exit_code}")
+                format!(
+                    "{ts} [{task_id}] Command exited {exit_code}{}",
+                    render_output(stdout, stderr)
+                )
             }
-            Event::RunFailed { task_id, error } => {
-                format!("{ts} [{task_id}] Command FAILED: {error}")
+            Event::RunFailed {
+                task_id,
+                error,
+                stdout,
+                stderr,
+            } => {
+                format!(
+                    "{ts} [{task_id}] Command FAILED: {error}{}",
+                    render_output(stdout, stderr)
+                )
             }
             Event::ScenarioCompleted { passed, elapsed } => {
                 let status = if *passed { "PASSED" } else { "FAILED" };
@@ -159,18 +184,26 @@ impl EventFormatter {
                 task_id,
                 command,
                 elapsed,
+                stdout,
+                stderr,
             } => format!(
-                "{ts} [{task_id}] assert passed after {:.1}s: {command}",
-                elapsed.as_secs_f64()
+                "{ts} [{task_id}] assert passed after {:.1}s: {}{}",
+                elapsed.as_secs_f64(),
+                command.lines().next().unwrap_or(command),
+                render_output(stdout, stderr)
             ),
             Event::AssertFailed {
                 task_id,
                 command,
                 error,
                 elapsed,
+                stdout,
+                stderr,
             } => format!(
-                "{ts} [{task_id}] assert FAILED after {:.1}s: {command}\n{error}",
-                elapsed.as_secs_f64()
+                "{ts} [{task_id}] assert FAILED after {:.1}s: {}\n  {error}{}",
+                elapsed.as_secs_f64(),
+                command.lines().next().unwrap_or(command),
+                render_output(stdout, stderr)
             ),
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
             Event::CleanupCompleted => format!("{ts} Cleanup done"),

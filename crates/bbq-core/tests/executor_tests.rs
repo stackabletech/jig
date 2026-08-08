@@ -507,10 +507,113 @@ async fn assert_step_fails_when_the_deadline_passes() {
 
     assert!(!result.passed);
     let events = collect_events(rx);
-    // The failure must say why the command failed, not just that it timed out.
+    // The failure must say why the command failed, not just that it timed out. The command's own
+    // output is now carried structurally rather than stringified into the error.
     assert!(has_event(&events, |e| matches!(
         e,
-        Event::AssertFailed { error, .. } if error.contains("not ready yet")
+        Event::AssertFailed { error, stderr, .. }
+            if error.contains("exited with code 1") && stderr.contains("not ready yet")
+    )));
+}
+
+#[tokio::test]
+async fn run_step_captures_output_when_it_succeeds() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("echo hi", 0, "namespace/bbq-x patched\n", "a warning\n");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("echo hi")],
+            if_condition: None,
+        }],
+    };
+
+    runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    // A passing command's output used to be dropped: only the exit code was reported.
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::RunCompleted { stdout, stderr, .. }
+            if stdout.contains("patched") && stderr.contains("a warning")
+    )));
+}
+
+#[tokio::test]
+async fn run_step_captures_output_when_it_fails() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("boom", 3, "partial output\n", "it broke\n");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("boom")],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::RunFailed { stdout, stderr, .. }
+            if stdout.contains("partial output") && stderr.contains("it broke")
+    )));
+}
+
+#[tokio::test]
+async fn assert_step_captures_output_of_the_attempt_that_passed() {
+    let reactor = MockReactor::new();
+    reactor.fail_command_times("check-zk", 1);
+    reactor.set_command_result("check-zk", 0, "Test successful!\n", "");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(10);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "verify".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![assert_step("check-zk")],
+            if_condition: None,
+        }],
+    };
+
+    runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertPassed { stdout, .. } if stdout.contains("Test successful!")
     )));
 }
 

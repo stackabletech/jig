@@ -12,7 +12,7 @@ use crate::dag::TaskDag;
 use crate::events::Event;
 use crate::manifest::{parse_manifest_documents, AssertionMode, ManifestDocument};
 use crate::poll::{poll_until, with_deadline};
-use crate::reactor::{KindRef, Reactor, ResourceRef};
+use crate::reactor::{CommandOutput, KindRef, Reactor, ResourceRef};
 use crate::teardown::ordered_teardown;
 use crate::template::TemplateRenderer;
 
@@ -405,9 +405,12 @@ impl Runner {
             Ok(output) => output,
             Err(e) => {
                 let error = format!("{e:#}");
+                // A timeout produces no output at all — the command never returned.
                 let _ = event_tx.send(Event::RunFailed {
                     task_id: task_id.to_string(),
                     error: error.clone(),
+                    stdout: String::new(),
+                    stderr: String::new(),
                 });
                 anyhow::bail!(error);
             }
@@ -417,18 +420,23 @@ impl Runner {
             let _ = event_tx.send(Event::RunCompleted {
                 task_id: task_id.to_string(),
                 exit_code: output.exit_code,
+                stdout: output.stdout,
+                stderr: output.stderr,
             });
             Ok(())
         } else {
-            let error = format!(
-                "command exited with code {}\nstdout: {}\nstderr: {}",
-                output.exit_code, output.stdout, output.stderr
-            );
+            let error = format!("command exited with code {}", output.exit_code);
             let _ = event_tx.send(Event::RunFailed {
                 task_id: task_id.to_string(),
                 error: error.clone(),
+                stdout: output.stdout.clone(),
+                stderr: output.stderr.clone(),
             });
-            anyhow::bail!(error)
+            anyhow::bail!(
+                "{error}\nstdout: {}\nstderr: {}",
+                output.stdout,
+                output.stderr
+            )
         }
     }
 
@@ -453,6 +461,10 @@ impl Runner {
             command: rendered_command.clone(),
         });
 
+        // Remembers the last attempt so a failure can report what the command actually said,
+        // not just that it kept exiting non-zero.
+        let last_attempt: std::sync::Mutex<Option<CommandOutput>> = std::sync::Mutex::new(None);
+
         let outcome = poll_until(deadline, interval, || async {
             let output = with_deadline(
                 deadline,
@@ -461,25 +473,31 @@ impl Runner {
             )
             .await?;
 
+            *last_attempt.lock().expect("lock poisoned") = Some(output.clone());
+
             if output.exit_code == 0 {
-                Ok(())
+                Ok(output)
             } else {
-                anyhow::bail!(
-                    "exited with code {}\nstdout: {}\nstderr: {}",
-                    output.exit_code,
-                    output.stdout,
-                    output.stderr
-                )
+                anyhow::bail!("exited with code {}", output.exit_code)
             }
         })
         .await;
 
+        let (stdout, stderr) = last_attempt
+            .lock()
+            .expect("lock poisoned")
+            .clone()
+            .map(|output| (output.stdout, output.stderr))
+            .unwrap_or_default();
+
         match outcome {
-            Ok(()) => {
+            Ok(_) => {
                 let _ = event_tx.send(Event::AssertPassed {
                     task_id: task_id.to_string(),
                     command: rendered_command,
                     elapsed: start.elapsed(),
+                    stdout,
+                    stderr,
                 });
                 Ok(())
             }
@@ -490,8 +508,10 @@ impl Runner {
                     command: rendered_command,
                     error: error.clone(),
                     elapsed: start.elapsed(),
+                    stdout: stdout.clone(),
+                    stderr: stderr.clone(),
                 });
-                anyhow::bail!(error)
+                anyhow::bail!("{error}\nstdout: {stdout}\nstderr: {stderr}")
             }
         }
     }

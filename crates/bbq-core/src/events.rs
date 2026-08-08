@@ -52,25 +52,35 @@ pub enum Event {
     RunCompleted {
         task_id: String,
         exit_code: i32,
+        stdout: String,
+        stderr: String,
     },
     RunFailed {
         task_id: String,
         error: String,
+        stdout: String,
+        stderr: String,
     },
     AssertStarted {
         task_id: String,
         command: String,
     },
+    /// `stdout`/`stderr` are from the attempt that passed.
     AssertPassed {
         task_id: String,
         command: String,
         elapsed: Duration,
+        stdout: String,
+        stderr: String,
     },
+    /// `stdout`/`stderr` are from the last attempt before the deadline.
     AssertFailed {
         task_id: String,
         command: String,
         error: String,
         elapsed: Duration,
+        stdout: String,
+        stderr: String,
     },
     ScenarioCompleted {
         passed: bool,
