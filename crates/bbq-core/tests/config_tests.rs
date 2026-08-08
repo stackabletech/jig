@@ -1,5 +1,6 @@
 use bbq_core::config::{Config, Scenario, Step};
 use std::path::Path;
+use std::time::Duration;
 
 #[test]
 fn parse_dimensions_bool_type() {
@@ -94,6 +95,71 @@ fn name_declared_as_both_const_and_dimension_is_an_error() {
     assert!(
         msg.contains("zookeeper_version"),
         "error should name the colliding key: {msg}"
+    );
+}
+
+#[test]
+fn parse_assert_step() {
+    let yaml = r#"
+tasks:
+  - id: verify
+    steps:
+      - assert: kubectl get pods
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    match &scenario.tasks[0].steps[0] {
+        Step::Assert(step) => {
+            assert_eq!(step.command, "kubectl get pods");
+            assert_eq!(step.timeout, None);
+        }
+        other => panic!("expected Assert step, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_step_with_timeout() {
+    let yaml = r#"
+tasks:
+  - id: verify
+    steps:
+      - assert: kubectl get pods
+        timeout: 90s
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    match &scenario.tasks[0].steps[0] {
+        Step::Assert(step) => assert_eq!(step.timeout, Some(Duration::from_secs(90))),
+        other => panic!("expected Assert step, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_key_in_step_is_an_error() {
+    let yaml = r#"
+tasks:
+  - id: verify
+    steps:
+      - run: kubectl get pods
+        retires: 3
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("retires"), "error should name the unknown key: {msg}");
+}
+
+#[test]
+fn step_with_two_step_types_is_an_error() {
+    let yaml = r#"
+tasks:
+  - id: verify
+    steps:
+      - run: kubectl get pods
+        assert: kubectl get sts
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("exactly one"),
+        "error should say a step needs exactly one type: {msg}"
     );
 }
 
@@ -222,13 +288,13 @@ fn parse_scenario_step_types() {
 
     // setup has a manifests step
     match &scenario.tasks[0].steps[0] {
-        Step::Manifests(path) => assert_eq!(path, "setup/rbac.yaml"),
+        Step::Manifests(step) => assert_eq!(step.path, "setup/rbac.yaml"),
         _ => panic!("expected Manifests step"),
     }
 
     // check has a run step
     match &scenario.tasks[3].steps[0] {
-        Step::Run(command) => assert!(command.contains("kubectl get pods")),
+        Step::Run(step) => assert!(step.command.contains("kubectl get pods")),
         _ => panic!("expected Run step"),
     }
 }

@@ -81,6 +81,26 @@ impl EventFormatter {
                 let status = if *passed { "PASSED" } else { "FAILED" };
                 format!("{ts} Scenario {status} ({:.1}s)", elapsed.as_secs_f64())
             }
+            Event::AssertStarted { task_id, command } => {
+                format!("{ts} [{task_id}] assert: {command}")
+            }
+            Event::AssertPassed {
+                task_id,
+                command,
+                elapsed,
+            } => format!(
+                "{ts} [{task_id}] assert passed after {:.1}s: {command}",
+                elapsed.as_secs_f64()
+            ),
+            Event::AssertFailed {
+                task_id,
+                command,
+                error,
+                elapsed,
+            } => format!(
+                "{ts} [{task_id}] assert FAILED after {:.1}s: {command}\n{error}",
+                elapsed.as_secs_f64()
+            ),
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
             Event::CleanupCompleted => format!("{ts} Cleanup done"),
             Event::CleanupFailed { error } => {

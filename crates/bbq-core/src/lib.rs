@@ -8,5 +8,6 @@ pub mod executor;
 pub mod kube_reactor;
 pub mod manifest;
 pub mod output;
+pub mod poll;
 pub mod reactor;
 pub mod template;

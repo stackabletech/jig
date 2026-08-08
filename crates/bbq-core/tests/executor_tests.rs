@@ -1,4 +1,4 @@
-use bbq_core::config::{Config, Scenario, Step, Task};
+use bbq_core::config::{AssertStep, Config, ManifestsStep, RunStep, Scenario, Step, Task};
 use bbq_core::events::Event;
 use bbq_core::executor::{CleanupMode, RunOptions, Runner};
 use bbq_core::reactor::MockReactor;
@@ -7,6 +7,27 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
+
+fn manifests_step(path: &str) -> Step {
+    Step::Manifests(ManifestsStep {
+        path: path.to_string(),
+        timeout: None,
+    })
+}
+
+fn run_step(command: &str) -> Step {
+    Step::Run(RunStep {
+        command: command.to_string(),
+        timeout: None,
+    })
+}
+
+fn assert_step(command: &str) -> Step {
+    Step::Assert(AssertStep {
+        command: command.to_string(),
+        timeout: None,
+    })
+}
 
 fn default_opts() -> RunOptions {
     RunOptions {
@@ -81,7 +102,7 @@ async fn executor_applies_manifests() {
             id: "setup".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![Step::Manifests("setup/rbac.yaml".to_string())],
+            steps: vec![manifests_step("setup/rbac.yaml")],
             if_condition: None,
         }],
     };
@@ -123,7 +144,7 @@ async fn executor_assertion_passes_immediately() {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
+            steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
         }],
     };
@@ -165,7 +186,7 @@ async fn executor_assertion_timeout() {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
+            steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
         }],
     };
@@ -240,7 +261,7 @@ async fn executor_run_step() {
             id: "cmd".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![Step::Run("echo hello\n".to_string())],
+            steps: vec![run_step("echo hello\n")],
             if_condition: None,
         }],
     };
@@ -305,7 +326,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
+            steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
         }],
     };
@@ -319,6 +340,177 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
     assert!(!result.passed);
     let events = collect_events(rx);
     assert!(!has_event(&events, |e| matches!(e, Event::CleanupStarted)));
+}
+
+#[tokio::test]
+async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
+    let reactor = MockReactor::new();
+    // Documents become ready 150ms apart, so they must be waited for in sequence. All three take
+    // 450ms, which does not fit in a 250ms task. The multiplication only shows up on documents
+    // that succeed: a failing one aborts the task before the later ones are reached.
+    for (name, delay_ms) in [
+        ("never-ready-a", 150),
+        ("never-ready-b", 300),
+        ("never-ready-c", 450),
+    ] {
+        let ready: serde_yaml::Value = serde_yaml::from_str(&format!(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: {name}\nstatus:\n  readyReplicas: 3"
+        ))
+        .unwrap();
+        reactor.set_resource_after(
+            "apps/v1",
+            "StatefulSet",
+            name,
+            Duration::from_millis(delay_ms),
+            ready,
+        );
+    }
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let task_timeout = Duration::from_millis(250);
+    let mut opts = default_opts();
+    opts.timeout = task_timeout;
+    opts.poll_interval = Duration::from_millis(10);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("three-asserts.yaml")],
+            if_condition: None,
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let started = std::time::Instant::now();
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+
+    // The deadline used to be recomputed per document, giving each a fresh 250ms — so all three
+    // completed and the task passed despite taking far longer than its timeout allows.
+    assert!(
+        !result.passed,
+        "work needing 450ms must not pass under a {task_timeout:?} task timeout"
+    );
+    assert!(
+        elapsed < task_timeout * 2,
+        "a task with a {task_timeout:?} timeout ran for {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn run_step_is_bounded_by_the_deadline() {
+    let reactor = MockReactor::new();
+    reactor.hang_command("sleep forever");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(200);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "hangs".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("sleep forever")],
+            if_condition: None,
+        }],
+    };
+
+    let started = std::time::Instant::now();
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+
+    assert!(!result.passed, "a hung command must fail the task, not hang bbq");
+    assert!(elapsed < Duration::from_secs(5), "run step was not bounded: {elapsed:?}");
+
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::RunFailed { .. })));
+}
+
+#[tokio::test]
+async fn assert_step_retries_until_the_command_succeeds() {
+    let reactor = MockReactor::new();
+    // Fails the first two attempts, like a health check right after a deploy.
+    reactor.fail_command_times("check-zk", 2);
+    reactor.set_command_result("check-zk", 0, "ok", "");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_secs(5);
+    opts.poll_interval = Duration::from_millis(10);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "verify".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![assert_step("check-zk")],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed, "assert: must retry, not fail on the first attempt");
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::AssertPassed { .. })));
+}
+
+#[tokio::test]
+async fn assert_step_fails_when_the_deadline_passes() {
+    let reactor = MockReactor::new();
+    reactor.fail_command_times("never-ok", usize::MAX);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(150);
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "verify".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![assert_step("never-ok")],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    // The failure must say why the command failed, not just that it timed out.
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertFailed { error, .. } if error.contains("not ready yet")
+    )));
 }
 
 #[tokio::test]
@@ -383,7 +575,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
                 id: "aaa-fails".to_string(),
                 needs: vec![],
                 timeout: None,
-                steps: vec![Step::Manifests("zookeeper.yaml".to_string())],
+                steps: vec![manifests_step("zookeeper.yaml")],
                 if_condition: None,
             },
             Task {

@@ -286,8 +286,41 @@ pub struct Task {
 
 #[derive(Debug, Clone)]
 pub enum Step {
-    Manifests(String),
-    Run(String),
+    /// Apply manifests and poll any co-located assertions.
+    Manifests(ManifestsStep),
+    /// Run a command once. Exit 0 passes.
+    Run(RunStep),
+    /// Run a command until it exits 0 or the deadline passes.
+    Assert(AssertStep),
+}
+
+#[derive(Debug, Clone)]
+pub struct ManifestsStep {
+    pub path: String,
+    pub timeout: Option<Duration>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RunStep {
+    pub command: String,
+    pub timeout: Option<Duration>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AssertStep {
+    pub command: String,
+    pub timeout: Option<Duration>,
+}
+
+impl Step {
+    /// Per-step timeout override. The task deadline still applies: a step never outlives its task.
+    pub fn timeout(&self) -> Option<Duration> {
+        match self {
+            Step::Manifests(step) => step.timeout,
+            Step::Run(step) => step.timeout,
+            Step::Assert(step) => step.timeout,
+        }
+    }
 }
 
 impl<'de> Deserialize<'de> for Step {
@@ -295,16 +328,26 @@ impl<'de> Deserialize<'de> for Step {
     where
         D: serde::Deserializer<'de>,
     {
-        let map: HashMap<String, String> = HashMap::deserialize(deserializer)?;
-        if let Some(path) = map.get("manifests") {
-            Ok(Step::Manifests(path.clone()))
-        } else if let Some(command) = map.get("run") {
-            Ok(Step::Run(command.clone()))
-        } else {
-            Err(serde::de::Error::custom(format!(
-                "unknown step type, expected 'manifests' or 'run', got keys: {:?}",
-                map.keys().collect::<Vec<_>>()
-            )))
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct RawStep {
+            manifests: Option<String>,
+            run: Option<String>,
+            assert: Option<String>,
+            #[serde(default, deserialize_with = "deserialize_optional_duration")]
+            timeout: Option<Duration>,
+        }
+
+        let raw = RawStep::deserialize(deserializer)?;
+        let timeout = raw.timeout;
+
+        match (raw.manifests, raw.run, raw.assert) {
+            (Some(path), None, None) => Ok(Step::Manifests(ManifestsStep { path, timeout })),
+            (None, Some(command), None) => Ok(Step::Run(RunStep { command, timeout })),
+            (None, None, Some(command)) => Ok(Step::Assert(AssertStep { command, timeout })),
+            _ => Err(serde::de::Error::custom(
+                "a step must have exactly one of 'manifests', 'run' or 'assert'",
+            )),
         }
     }
 }

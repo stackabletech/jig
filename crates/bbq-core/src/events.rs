@@ -57,6 +57,21 @@ pub enum Event {
         task_id: String,
         error: String,
     },
+    AssertStarted {
+        task_id: String,
+        command: String,
+    },
+    AssertPassed {
+        task_id: String,
+        command: String,
+        elapsed: Duration,
+    },
+    AssertFailed {
+        task_id: String,
+        command: String,
+        error: String,
+        elapsed: Duration,
+    },
     ScenarioCompleted {
         passed: bool,
         elapsed: Duration,

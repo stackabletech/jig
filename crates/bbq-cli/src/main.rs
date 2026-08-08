@@ -468,12 +468,12 @@ async fn main() -> anyhow::Result<()> {
                 println!("# Task: {}", task.id);
                 for step in &task.steps {
                     match step {
-                        bbq_core::config::Step::Manifests(path) => {
-                            let file_path = tc.dir.join(path);
+                        bbq_core::config::Step::Manifests(step) => {
+                            let file_path = tc.dir.join(&step.path);
                             match std::fs::read_to_string(&file_path) {
                                 Ok(content) => {
                                     let rendered = renderer.render_string(&content)?;
-                                    println!("# manifests: {path}");
+                                    println!("# manifests: {}", step.path);
                                     println!("{rendered}");
                                 }
                                 Err(e) => {
@@ -484,9 +484,14 @@ async fn main() -> anyhow::Result<()> {
                                 }
                             }
                         }
-                        bbq_core::config::Step::Run(command) => {
-                            let rendered = renderer.render_string(command)?;
+                        bbq_core::config::Step::Run(step) => {
+                            let rendered = renderer.render_string(&step.command)?;
                             println!("# run:");
+                            println!("{rendered}");
+                        }
+                        bbq_core::config::Step::Assert(step) => {
+                            let rendered = renderer.render_string(&step.command)?;
+                            println!("# assert:");
                             println!("{rendered}");
                         }
                     }

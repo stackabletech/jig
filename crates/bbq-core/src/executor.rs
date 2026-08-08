@@ -11,6 +11,7 @@ use crate::config::{Config, Scenario, Step};
 use crate::dag::TaskDag;
 use crate::events::Event;
 use crate::manifest::{parse_manifest_documents, ManifestDocument};
+use crate::poll::{poll_until, with_deadline};
 use crate::reactor::Reactor;
 use crate::template::TemplateRenderer;
 
@@ -209,17 +210,34 @@ impl Runner {
         timeout: Duration,
         event_tx: &mpsc::UnboundedSender<Event>,
     ) -> Result<()> {
+        // Computed once for the whole task. Previously each assertion document restarted the
+        // clock, so a task with N documents could legally run for timeout × N.
+        let task_deadline = Instant::now() + timeout;
+
         for step in steps {
+            let deadline = step_deadline(task_deadline, step.timeout());
             match step {
-                Step::Manifests(path) => {
+                Step::Manifests(step) => {
                     self.execute_manifests_step(
-                        task_id, path, test_dir, renderer, namespace, opts, timeout, event_tx,
+                        task_id, &step.path, test_dir, renderer, namespace, opts, deadline,
+                        event_tx,
                     )
                     .await?;
                 }
-                Step::Run(command) => {
-                    self.execute_run_step(task_id, command, renderer, event_tx)
+                Step::Run(step) => {
+                    self.execute_run_step(task_id, &step.command, renderer, deadline, event_tx)
                         .await?;
+                }
+                Step::Assert(step) => {
+                    self.execute_assert_step(
+                        task_id,
+                        &step.command,
+                        renderer,
+                        deadline,
+                        opts.poll_interval,
+                        event_tx,
+                    )
+                    .await?;
                 }
             }
         }
@@ -234,7 +252,7 @@ impl Runner {
         renderer: &TemplateRenderer,
         namespace: &str,
         opts: &RunOptions,
-        timeout: Duration,
+        deadline: Instant,
         event_tx: &mpsc::UnboundedSender<Event>,
     ) -> Result<()> {
         let file_path = test_dir.join(path);
@@ -262,57 +280,43 @@ impl Runner {
                     });
 
                     let start = Instant::now();
-                    let deadline = Instant::now() + timeout;
 
-                    loop {
-                        match self
+                    let outcome = poll_until(deadline, opts.poll_interval, || async {
+                        let actual = self
                             .reactor
                             .get(namespace, &spec.api_version, &spec.kind, &spec.name)
                             .await
-                        {
-                            Ok(actual) => match match_fields(&spec.expected_fields, &actual) {
-                                Ok(()) => {
-                                    let _ = event_tx.send(Event::AssertionMatched {
-                                        task_id: task_id.to_string(),
-                                        kind: spec.kind.clone(),
-                                        name: spec.name.clone(),
-                                        elapsed: start.elapsed(),
-                                    });
-                                    break;
-                                }
-                                Err(field_diff) => {
-                                    if Instant::now() >= deadline {
-                                        let diff = render_diff(
-                                            &spec.kind,
-                                            &spec.name,
-                                            &field_diff,
-                                        );
-                                        let _ = event_tx.send(Event::AssertionFailed {
-                                            task_id: task_id.to_string(),
-                                            kind: spec.kind.clone(),
-                                            name: spec.name.clone(),
-                                            diff,
-                                        });
-                                        anyhow::bail!(
-                                            "assertion timeout for {}/{}",
-                                            spec.kind,
-                                            spec.name
-                                        );
-                                    }
-                                    // Resource exists but fields don't match yet, keep polling
-                                    tokio::time::sleep(opts.poll_interval).await;
-                                }
-                            },
-                            Err(_) if Instant::now() < deadline => {
-                                tokio::time::sleep(opts.poll_interval).await;
-                            }
-                            Err(e) => {
-                                anyhow::bail!(
-                                    "failed to get {}/{}: {e:#}",
-                                    spec.kind,
-                                    spec.name
-                                );
-                            }
+                            .with_context(|| {
+                                format!("failed to get {}/{}", spec.kind, spec.name)
+                            })?;
+                        match match_fields(&spec.expected_fields, &actual) {
+                            Ok(()) => Ok(()),
+                            Err(field_diff) => Err(anyhow::anyhow!(render_diff(
+                                &spec.kind,
+                                &spec.name,
+                                &field_diff
+                            ))),
+                        }
+                    })
+                    .await;
+
+                    match outcome {
+                        Ok(()) => {
+                            let _ = event_tx.send(Event::AssertionMatched {
+                                task_id: task_id.to_string(),
+                                kind: spec.kind.clone(),
+                                name: spec.name.clone(),
+                                elapsed: start.elapsed(),
+                            });
+                        }
+                        Err(e) => {
+                            let _ = event_tx.send(Event::AssertionFailed {
+                                task_id: task_id.to_string(),
+                                kind: spec.kind.clone(),
+                                name: spec.name.clone(),
+                                diff: format!("{e:#}"),
+                            });
+                            anyhow::bail!("assertion timeout for {}/{}", spec.kind, spec.name);
                         }
                     }
                 }
@@ -335,6 +339,7 @@ impl Runner {
         task_id: &str,
         command: &str,
         renderer: &TemplateRenderer,
+        deadline: Instant,
         event_tx: &mpsc::UnboundedSender<Event>,
     ) -> Result<()> {
         let rendered_command = renderer.render_string(command)?;
@@ -344,7 +349,24 @@ impl Runner {
             command: rendered_command.clone(),
         });
 
-        let output = self.reactor.run_command(&rendered_command).await?;
+        // A hung command used to hang bbq forever: run: had no timeout at all.
+        let output = match with_deadline(
+            deadline,
+            &format!("command '{rendered_command}'"),
+            self.reactor.run_command(&rendered_command),
+        )
+        .await
+        {
+            Ok(output) => output,
+            Err(e) => {
+                let error = format!("{e:#}");
+                let _ = event_tx.send(Event::RunFailed {
+                    task_id: task_id.to_string(),
+                    error: error.clone(),
+                });
+                anyhow::bail!(error);
+            }
+        };
 
         if output.exit_code == 0 {
             let _ = event_tx.send(Event::RunCompleted {
@@ -363,6 +385,78 @@ impl Runner {
             });
             anyhow::bail!(error)
         }
+    }
+
+    /// Run a command until it exits 0 or the deadline passes.
+    ///
+    /// This is the kuttl `TestAssert` + `commands:` equivalent: a check that is legitimately false
+    /// for the first few seconds after a deploy, so running it once is meaningless.
+    async fn execute_assert_step(
+        &self,
+        task_id: &str,
+        command: &str,
+        renderer: &TemplateRenderer,
+        deadline: Instant,
+        interval: Duration,
+        event_tx: &mpsc::UnboundedSender<Event>,
+    ) -> Result<()> {
+        let rendered_command = renderer.render_string(command)?;
+        let start = Instant::now();
+
+        let _ = event_tx.send(Event::AssertStarted {
+            task_id: task_id.to_string(),
+            command: rendered_command.clone(),
+        });
+
+        let outcome = poll_until(deadline, interval, || async {
+            let output = with_deadline(
+                deadline,
+                &format!("assert command '{rendered_command}'"),
+                self.reactor.run_command(&rendered_command),
+            )
+            .await?;
+
+            if output.exit_code == 0 {
+                Ok(())
+            } else {
+                anyhow::bail!(
+                    "exited with code {}\nstdout: {}\nstderr: {}",
+                    output.exit_code,
+                    output.stdout,
+                    output.stderr
+                )
+            }
+        })
+        .await;
+
+        match outcome {
+            Ok(()) => {
+                let _ = event_tx.send(Event::AssertPassed {
+                    task_id: task_id.to_string(),
+                    command: rendered_command,
+                    elapsed: start.elapsed(),
+                });
+                Ok(())
+            }
+            Err(e) => {
+                let error = format!("{e:#}");
+                let _ = event_tx.send(Event::AssertFailed {
+                    task_id: task_id.to_string(),
+                    command: rendered_command,
+                    error: error.clone(),
+                    elapsed: start.elapsed(),
+                });
+                anyhow::bail!(error)
+            }
+        }
+    }
+}
+
+/// A step never outlives its task: an explicit per-step timeout can only shorten the window.
+fn step_deadline(task_deadline: Instant, step_timeout: Option<Duration>) -> Instant {
+    match step_timeout {
+        Some(timeout) => task_deadline.min(Instant::now() + timeout),
+        None => task_deadline,
     }
 }
 
