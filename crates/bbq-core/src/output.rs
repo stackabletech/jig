@@ -83,8 +83,11 @@ impl MatrixFormatter {
                 }
                 out
             }
+            // Repeat the dimensions on the start/finish lines. With low parallelism the legend at
+            // the top has long scrolled away by the time [4/4] starts, and "[4/4]" alone does not
+            // tell you which combination that is.
             MatrixEvent::CombinationStarted { index } => {
-                format!("{} started", self.tag(*index))
+                format!("{} started: {}", self.tag(*index), self.label(*index))
             }
             MatrixEvent::Scenario { index, event } => {
                 // Remember why a combination failed so the summary can name the task, rather than
@@ -106,24 +109,41 @@ impl MatrixFormatter {
                         .push((*index, self.last_failure_reason(*index)));
                 }
                 format!(
-                    "{} {} ({:.1}s)",
+                    "{} {} ({:.1}s): {}",
                     self.tag(*index),
                     if *passed { "PASSED" } else { "FAILED" },
-                    elapsed.as_secs_f64()
+                    elapsed.as_secs_f64(),
+                    self.label(*index)
                 )
             }
             MatrixEvent::CombinationErrored { index, error } => {
                 self.failures.push((*index, error.clone()));
-                format!("{} ERROR: {error}", self.tag(*index))
+                format!(
+                    "{} ERROR: {error}\n{} in {}",
+                    self.tag(*index),
+                    self.tag(*index),
+                    self.label(*index)
+                )
             }
             MatrixEvent::CombinationSkipped { index, reason } => {
-                format!("{} skipped: {reason}", self.tag(*index))
+                format!(
+                    "{} skipped: {reason}: {}",
+                    self.tag(*index),
+                    self.label(*index)
+                )
             }
         }
     }
 
     fn tag(&self, index: usize) -> String {
         format!("[{}/{}]", index + 1, self.total)
+    }
+
+    fn label(&self, index: usize) -> &str {
+        self.labels
+            .get(index)
+            .map(String::as_str)
+            .unwrap_or("(unknown combination)")
     }
 
     /// Tag *every* line, not just the first.
