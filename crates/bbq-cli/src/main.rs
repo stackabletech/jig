@@ -166,6 +166,15 @@ fn parse_key_value(s: &str) -> Result<(String, String), String> {
     Ok((s[..pos].to_string(), s[pos + 1..].to_string()))
 }
 
+/// Whether to expand the dimension matrix.
+///
+/// `default_preset` is deliberately not consulted: it exists to pin dimensions for local runs, not
+/// to turn a plain `bbq run` into N buffered combinations. Only `--all` or an explicit `--preset`
+/// asks for the matrix.
+fn is_matrix_run(all: bool, explicit_preset: Option<&str>, _default_preset: Option<&str>) -> bool {
+    all || explicit_preset.is_some()
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
@@ -262,7 +271,7 @@ async fn main() -> anyhow::Result<()> {
             };
 
             let reactor = Arc::new(KubeReactor::new().await?);
-            let is_matrix = all || effective_preset.is_some();
+            let is_matrix = is_matrix_run(all, preset.as_deref(), config.default_preset.as_deref());
 
             if is_matrix {
                 let matrix_opts = MatrixOptions { parallel };
@@ -488,4 +497,31 @@ async fn main() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_default_preset_alone_is_not_a_matrix_run() {
+        // A plain local `bbq run` should be one run with readable streaming output, even though
+        // bbq.yaml sets default_preset — not N buffered combinations.
+        assert!(!is_matrix_run(false, None, Some("dev")));
+    }
+
+    #[test]
+    fn an_explicit_preset_is_a_matrix_run() {
+        assert!(is_matrix_run(false, Some("nightly"), Some("dev")));
+    }
+
+    #[test]
+    fn all_is_a_matrix_run() {
+        assert!(is_matrix_run(true, None, None));
+    }
+
+    #[test]
+    fn no_preset_and_no_all_is_not_a_matrix_run() {
+        assert!(!is_matrix_run(false, None, None));
+    }
 }
