@@ -55,7 +55,7 @@ metadata:
   namespace: "{{ namespace }}"
 spec:
   image:
-    productVersion: "{{ consts.zookeeper_version }}"
+    productVersion: "{{ dimensions.zookeeper_version }}"
     pullPolicy: IfNotPresent
   clusterConfig:
     tls:

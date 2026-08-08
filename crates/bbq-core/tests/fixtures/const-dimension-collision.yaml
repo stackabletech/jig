@@ -1,0 +1,9 @@
+# A name declared as both a const and a dimension. Templates reading consts.zookeeper_version
+# then silently ignore the dimension, so a matrix over versions runs N identical tests.
+consts:
+  zookeeper_version: "3.9.4"
+
+dimensions:
+  zookeeper_version:
+    values: ["3.9.3", "3.9.4"]
+    default: "3.9.4"

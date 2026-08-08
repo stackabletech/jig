@@ -1,8 +1,7 @@
 # Convention: use snake_case for all keys (consts, dimensions).
-# This allows dot notation in Tera templates: {{ consts.zookeeper_version }}
-# Hyphenated names force bracket notation: {{ consts['zookeeper-version'] }}
-consts:
-  zookeeper_version: "3.9.4"
+# This allows dot notation in Tera templates: {{ consts.hdfs_version }}
+# Hyphenated names force bracket notation: {{ consts['hdfs-version'] }}
+consts: {}
 
 dimensions:
   zookeeper_version:

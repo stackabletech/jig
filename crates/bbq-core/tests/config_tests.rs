@@ -85,6 +85,19 @@ fn parse_global_config() {
 }
 
 #[test]
+fn name_declared_as_both_const_and_dimension_is_an_error() {
+    // The zk-smoke false-pass class: a template reads consts.zookeeper_version while a dimension
+    // of the same name varies, so every combination renders identically and all N runs pass.
+    let err = Config::from_file(Path::new("tests/fixtures/const-dimension-collision.yaml"))
+        .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("zookeeper_version"),
+        "error should name the colliding key: {msg}"
+    );
+}
+
+#[test]
 fn parse_global_config_empty_consts() {
     let yaml = "consts: {}";
     let config: Config = serde_yaml::from_str(yaml).unwrap();

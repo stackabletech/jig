@@ -85,7 +85,26 @@ impl Config {
             .with_context(|| format!("failed to read config file: {}", path.display()))?;
         let config: Config =
             serde_yaml::from_str(&content).context("failed to parse config file")?;
+        config
+            .validate()
+            .with_context(|| format!("invalid config file: {}", path.display()))?;
         Ok(config)
+    }
+
+    /// A name used as both a const and a dimension is a silent false pass: templates reading
+    /// `consts.<name>` ignore the dimension entirely, so every combination renders identically
+    /// and all N runs pass without testing anything.
+    pub fn validate(&self) -> Result<()> {
+        for name in self.consts.keys() {
+            if self.dimensions.contains_key(name) {
+                anyhow::bail!(
+                    "'{name}' is declared as both a const and a dimension — templates reading \
+                     consts.{name} would ignore the dimension and every combination would be \
+                     identical. Remove it from one of the two."
+                );
+            }
+        }
+        Ok(())
     }
 }
 
