@@ -3,10 +3,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
+use tokio::sync::mpsc;
 use tokio::sync::Semaphore;
 
-use crate::ci_renderer::CiRenderer;
 use crate::config::{Config, Scenario};
+use crate::events::MatrixEvent;
 use crate::executor::{RunOptions, Runner};
 use crate::reactor::Reactor;
 
@@ -24,6 +26,13 @@ pub struct MatrixResult {
 pub struct MatrixRunner;
 
 impl MatrixRunner {
+    /// Run every combination, emitting events as they happen.
+    ///
+    /// Nothing is printed here and nothing is buffered: each combination forwards its scenario
+    /// events to `event_tx` while it runs, so a long combination reports progress instead of
+    /// going quiet until it finishes. Combinations interleave, which is why every event carries
+    /// its index.
+    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         name: &str,
         scenario: &Scenario,
@@ -33,14 +42,26 @@ impl MatrixRunner {
         matrix_opts: &MatrixOptions,
         combinations: &[HashMap<String, serde_yaml::Value>],
         reactor: Arc<dyn Reactor>,
+        event_tx: mpsc::UnboundedSender<MatrixEvent>,
     ) -> Result<MatrixResult> {
+        let labels: Vec<String> = combinations
+            .iter()
+            .map(|dims| format_dimensions(dims))
+            .collect();
+
+        let _ = event_tx.send(MatrixEvent::Planned {
+            total: combinations.len(),
+            labels,
+            parallel: matrix_opts.parallel,
+        });
+
         let semaphore = Arc::new(Semaphore::new(matrix_opts.parallel));
         let cancel = Arc::new(AtomicBool::new(false));
         let fail_fast = opts.fail_fast;
 
         let mut handles = Vec::new();
 
-        for dims in combinations {
+        for (index, dims) in combinations.iter().enumerate() {
             let permit = semaphore.clone().acquire_owned().await?;
             let runner = Runner::new(reactor.clone());
             let scenario = scenario.clone();
@@ -50,81 +71,81 @@ impl MatrixRunner {
             let test_dir = test_dir.to_path_buf();
             let name = name.to_string();
             let cancel = cancel.clone();
-            let label = format_combination_label(&name, &dims);
+            let event_tx = event_tx.clone();
 
             let handle = tokio::spawn(async move {
                 let _permit = permit;
 
                 if cancel.load(Ordering::Relaxed) {
-                    return (label, None);
+                    let _ = event_tx.send(MatrixEvent::CombinationSkipped {
+                        index,
+                        reason: "fail-fast".to_string(),
+                    });
+                    return Outcome::Skipped;
                 }
 
-                eprintln!("Starting {label} ...");
+                let _ = event_tx.send(MatrixEvent::CombinationStarted { index });
+                let started = Instant::now();
 
-                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                // Forward scenario events onward as they arrive rather than draining afterwards.
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                let forward_tx = event_tx.clone();
+                let forwarder = tokio::spawn(async move {
+                    while let Some(event) = rx.recv().await {
+                        let _ = forward_tx.send(MatrixEvent::Scenario { index, event });
+                    }
+                });
 
                 let result = runner
                     .run_scenario(&name, &scenario, &config, &test_dir, &opts, &dims, tx)
                     .await;
 
-                // Collect events after run_scenario completes (tx is dropped inside run_scenario
-                // when all sends are done, but rx stays alive here)
-                let mut events = Vec::new();
-                while let Ok(event) = rx.try_recv() {
-                    events.push(event);
-                }
+                // run_scenario drops its sender, so the forwarder finishes once drained.
+                let _ = forwarder.await;
 
-                if let Ok(ref r) = result {
-                    if !r.passed && fail_fast {
-                        cancel.store(true, Ordering::Relaxed);
+                match result {
+                    Ok(result) => {
+                        if !result.passed && fail_fast {
+                            cancel.store(true, Ordering::Relaxed);
+                        }
+                        let _ = event_tx.send(MatrixEvent::CombinationFinished {
+                            index,
+                            passed: result.passed,
+                            elapsed: started.elapsed(),
+                        });
+                        if result.passed {
+                            Outcome::Passed
+                        } else {
+                            Outcome::Failed
+                        }
+                    }
+                    Err(e) => {
+                        if fail_fast {
+                            cancel.store(true, Ordering::Relaxed);
+                        }
+                        let _ = event_tx.send(MatrixEvent::CombinationErrored {
+                            index,
+                            error: format!("{e:#}"),
+                        });
+                        Outcome::Failed
                     }
                 }
-
-                (label, Some((result, events)))
             });
 
             handles.push(handle);
         }
 
-        let mut renderer = CiRenderer::new();
         let mut passed = 0;
         let mut failed = 0;
         let mut skipped = 0;
 
         for handle in handles {
-            let (label, outcome) = handle.await?;
-            match outcome {
-                Some((Ok(result), events)) => {
-                    for event in &events {
-                        renderer.on_event(&label, event);
-                    }
-                    let output = renderer.finish_combination(&label);
-                    print!("{output}");
-
-                    if result.passed {
-                        passed += 1;
-                    } else {
-                        failed += 1;
-                    }
-                }
-                Some((Err(e), events)) => {
-                    for event in &events {
-                        renderer.on_event(&label, event);
-                    }
-                    let output = renderer.finish_combination(&label);
-                    print!("{output}");
-                    eprintln!("  Error: {e:#}");
-                    failed += 1;
-                }
-                None => {
-                    println!("=== {label} ===\n  Skipped (fail-fast)\n");
-                    skipped += 1;
-                }
+            match handle.await? {
+                Outcome::Passed => passed += 1,
+                Outcome::Failed => failed += 1,
+                Outcome::Skipped => skipped += 1,
             }
         }
-
-        let summary = renderer.format_summary(passed, failed);
-        print!("{summary}");
 
         Ok(MatrixResult {
             passed,
@@ -135,23 +156,30 @@ impl MatrixRunner {
     }
 }
 
-fn format_combination_label(
-    name: &str,
-    dims: &HashMap<String, serde_yaml::Value>,
-) -> String {
+enum Outcome {
+    Passed,
+    Failed,
+    Skipped,
+}
+
+fn format_dimensions(dims: &HashMap<String, serde_yaml::Value>) -> String {
     let mut pairs: Vec<_> = dims.iter().collect();
     pairs.sort_by_key(|(k, _)| (*k).clone());
-    let dim_str: String = pairs
+    pairs
         .iter()
         .map(|(k, v)| {
             let val = match v {
                 serde_yaml::Value::Bool(b) => b.to_string(),
                 serde_yaml::Value::String(s) => s.clone(),
+                mapping if mapping.is_mapping() => mapping
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("?")
+                    .to_string(),
                 other => format!("{other:?}"),
             };
             format!("{k}={val}")
         })
         .collect::<Vec<_>>()
-        .join(", ");
-    format!("{name} [{dim_str}]")
+        .join(", ")
 }

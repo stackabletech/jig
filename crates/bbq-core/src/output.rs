@@ -1,5 +1,76 @@
-use crate::events::Event;
+use crate::events::{Event, MatrixEvent};
 use std::time::Instant;
+
+/// Renders matrix events as they arrive.
+///
+/// Combinations interleave, so every line is prefixed with `[i/n]`. That keeps the output usable
+/// when piped to a CI log, where a live-updating display would be noise.
+pub struct MatrixFormatter {
+    events: EventFormatter,
+    total: usize,
+}
+
+impl MatrixFormatter {
+    pub fn new() -> Self {
+        Self {
+            events: EventFormatter::new(),
+            total: 0,
+        }
+    }
+
+    pub fn format(&mut self, event: &MatrixEvent) -> String {
+        match event {
+            MatrixEvent::Planned {
+                total,
+                labels,
+                parallel,
+            } => {
+                self.total = *total;
+                let mut out = format!(
+                    "Running {total} combination{} (parallel: {parallel})",
+                    if *total == 1 { "" } else { "s" }
+                );
+                for (index, label) in labels.iter().enumerate() {
+                    out.push_str(&format!("\n  {} {label}", self.tag(index)));
+                }
+                out
+            }
+            MatrixEvent::CombinationStarted { index } => {
+                format!("{} started", self.tag(*index))
+            }
+            MatrixEvent::Scenario { index, event } => {
+                let line = self.events.format(event);
+                format!("{} {line}", self.tag(*index))
+            }
+            MatrixEvent::CombinationFinished {
+                index,
+                passed,
+                elapsed,
+            } => format!(
+                "{} {} ({:.1}s)",
+                self.tag(*index),
+                if *passed { "PASSED" } else { "FAILED" },
+                elapsed.as_secs_f64()
+            ),
+            MatrixEvent::CombinationErrored { index, error } => {
+                format!("{} ERROR: {error}", self.tag(*index))
+            }
+            MatrixEvent::CombinationSkipped { index, reason } => {
+                format!("{} skipped: {reason}", self.tag(*index))
+            }
+        }
+    }
+
+    fn tag(&self, index: usize) -> String {
+        format!("[{}/{}]", index + 1, self.total)
+    }
+}
+
+impl Default for MatrixFormatter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 pub struct EventFormatter {
     start: Instant,

@@ -1,5 +1,4 @@
 pub mod assertion;
-pub mod ci_renderer;
 pub mod matrix_runner;
 pub mod config;
 pub mod dag;

@@ -6,7 +6,7 @@ use bbq_core::{
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
     matrix_runner::{MatrixOptions, MatrixRunner},
-    output::EventFormatter,
+    output::{EventFormatter, MatrixFormatter},
     template::TemplateRenderer,
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -303,17 +303,17 @@ async fn main() -> anyhow::Result<()> {
                         &pins,
                     )?;
 
-                    println!(
-                        "Running {} with {} combination{} (parallel: {})",
-                        tc.name,
-                        combinations.len(),
-                        if combinations.len() == 1 { "" } else { "s" },
-                        parallel,
-                    );
-                    for combo in &combinations {
-                        println!("  {}", format_dimensions(combo));
-                    }
-                    println!();
+                    println!("=== {} ===", tc.name);
+
+                    // Print matrix events as they arrive; combinations interleave, each line
+                    // carries its [i/n].
+                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                    let printer = tokio::spawn(async move {
+                        let mut formatter = MatrixFormatter::new();
+                        while let Some(event) = rx.recv().await {
+                            println!("{}", formatter.format(&event));
+                        }
+                    });
 
                     let result = MatrixRunner::run(
                         &tc.name,
@@ -324,8 +324,15 @@ async fn main() -> anyhow::Result<()> {
                         &matrix_opts,
                         &combinations,
                         reactor.clone(),
+                        tx,
                     )
                     .await?;
+
+                    printer.await?;
+                    println!(
+                        "\n  {} passed, {} failed, {} skipped of {} combinations\n",
+                        result.passed, result.failed, result.skipped, result.total
+                    );
 
                     if result.failed > 0 {
                         all_passed = false;

@@ -82,3 +82,37 @@ pub enum Event {
         error: String,
     },
 }
+
+/// What a matrix run reports. Combinations run concurrently, so every event carries the index of
+/// the combination it belongs to and the caller decides how to present the interleaving.
+#[derive(Debug, Clone)]
+pub enum MatrixEvent {
+    /// Emitted once up front so the reader can map indices to dimension values.
+    Planned {
+        total: usize,
+        labels: Vec<String>,
+        parallel: usize,
+    },
+    CombinationStarted {
+        index: usize,
+    },
+    /// A scenario event from one combination, forwarded as it happens.
+    Scenario {
+        index: usize,
+        event: Event,
+    },
+    CombinationFinished {
+        index: usize,
+        passed: bool,
+        elapsed: Duration,
+    },
+    /// The scenario could not run at all (bad config, unreachable cluster).
+    CombinationErrored {
+        index: usize,
+        error: String,
+    },
+    CombinationSkipped {
+        index: usize,
+        reason: String,
+    },
+}
