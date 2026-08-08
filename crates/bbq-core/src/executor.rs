@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -355,11 +356,49 @@ impl Runner {
     }
 }
 
+/// Suffix for the generated test namespace.
+///
+/// Must be unique across concurrent runs: matrix combinations start simultaneously in-process, and
+/// several bbq processes can share one cluster in CI. A collision means two runs adopt the same
+/// namespace and tear down each other's resources. The counter guarantees uniqueness within a
+/// process, the random half separates processes.
 fn random_suffix() -> String {
-    use std::time::SystemTime;
-    let seed = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .subsec_nanos();
-    format!("{:08x}", seed)
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed) as u16;
+    let random = rand::random::<u16>();
+    format!("{random:04x}{seq:04x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// Matrix combinations start concurrently, so suffixes must be unique when many are generated
+    /// at the same instant — not merely when generated one after another.
+    #[test]
+    fn namespace_suffixes_do_not_collide_when_generated_simultaneously() {
+        use std::sync::{Arc, Barrier};
+
+        let threads = 64;
+        let barrier = Arc::new(Barrier::new(threads));
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    random_suffix()
+                })
+            })
+            .collect();
+
+        let suffixes: HashSet<String> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(
+            suffixes.len(),
+            threads,
+            "{} concurrent runs produced only {} distinct namespace suffixes",
+            threads,
+            suffixes.len()
+        );
+    }
 }

@@ -191,6 +191,7 @@ dependencies = [
  "k8s-openapi",
  "kube",
  "petgraph",
+ "rand",
  "rstest",
  "serde",
  "serde_json",
