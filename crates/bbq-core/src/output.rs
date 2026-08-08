@@ -20,6 +20,9 @@ fn render_output(stdout: &str, stderr: &str) -> String {
 pub struct MatrixFormatter {
     events: EventFormatter,
     total: usize,
+    labels: Vec<String>,
+    failures: Vec<(usize, String)>,
+    task_failures: std::collections::HashMap<usize, String>,
 }
 
 impl MatrixFormatter {
@@ -27,7 +30,39 @@ impl MatrixFormatter {
         Self {
             events: EventFormatter::new(),
             total: 0,
+            labels: Vec::new(),
+            failures: Vec::new(),
+            task_failures: std::collections::HashMap::new(),
         }
+    }
+
+    fn last_failure_reason(&self, index: usize) -> String {
+        self.task_failures
+            .get(&index)
+            .cloned()
+            .unwrap_or_else(|| "failed".to_string())
+    }
+
+    /// Which combinations failed, by dimension values.
+    ///
+    /// Without this you have to scroll back through interleaved output to work out which of N
+    /// combinations went wrong — the single most annoying thing about reading a kuttl matrix run.
+    pub fn failure_summary(&self) -> String {
+        if self.failures.is_empty() {
+            return String::new();
+        }
+
+        let mut out = format!("\n{} of {} combinations FAILED:\n", self.failures.len(), self.total);
+        for (index, reason) in &self.failures {
+            let label = self
+                .labels
+                .get(*index)
+                .map(String::as_str)
+                .unwrap_or("(unknown)");
+            out.push_str(&format!("  [{}/{}] {label}\n", index + 1, self.total));
+            out.push_str(&format!("        {reason}\n"));
+        }
+        out
     }
 
     pub fn format(&mut self, event: &MatrixEvent) -> String {
@@ -38,6 +73,7 @@ impl MatrixFormatter {
                 parallel,
             } => {
                 self.total = *total;
+                self.labels = labels.clone();
                 let mut out = format!(
                     "Running {total} combination{} (parallel: {parallel})",
                     if *total == 1 { "" } else { "s" }
@@ -51,20 +87,33 @@ impl MatrixFormatter {
                 format!("{} started", self.tag(*index))
             }
             MatrixEvent::Scenario { index, event } => {
-                let line = self.events.format(event);
-                format!("{} {line}", self.tag(*index))
+                // Remember why a combination failed so the summary can name the task, rather than
+                // just reporting that combination 3 of 4 failed somehow.
+                if let Event::TaskFailed { task_id, error } = event {
+                    let first_line = error.lines().next().unwrap_or(error);
+                    self.task_failures
+                        .insert(*index, format!("task '{task_id}': {first_line}"));
+                }
+                self.tag_every_line(*index, &self.events.format(event))
             }
             MatrixEvent::CombinationFinished {
                 index,
                 passed,
                 elapsed,
-            } => format!(
-                "{} {} ({:.1}s)",
-                self.tag(*index),
-                if *passed { "PASSED" } else { "FAILED" },
-                elapsed.as_secs_f64()
-            ),
+            } => {
+                if !*passed {
+                    self.failures
+                        .push((*index, self.last_failure_reason(*index)));
+                }
+                format!(
+                    "{} {} ({:.1}s)",
+                    self.tag(*index),
+                    if *passed { "PASSED" } else { "FAILED" },
+                    elapsed.as_secs_f64()
+                )
+            }
             MatrixEvent::CombinationErrored { index, error } => {
+                self.failures.push((*index, error.clone()));
                 format!("{} ERROR: {error}", self.tag(*index))
             }
             MatrixEvent::CombinationSkipped { index, reason } => {
@@ -75,6 +124,19 @@ impl MatrixFormatter {
 
     fn tag(&self, index: usize) -> String {
         format!("[{}/{}]", index + 1, self.total)
+    }
+
+    /// Tag *every* line, not just the first.
+    ///
+    /// Command output and assertion diffs are multi-line. Tagging only the first line means the
+    /// continuation lines of one combination land unattributed among another's — which is exactly
+    /// what made a parallel kuttl run unreadable.
+    fn tag_every_line(&self, index: usize, body: &str) -> String {
+        let tag = self.tag(index);
+        body.lines()
+            .map(|line| format!("{tag} {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 

@@ -313,6 +313,7 @@ async fn main() -> anyhow::Result<()> {
                         while let Some(event) = rx.recv().await {
                             println!("{}", formatter.format(&event));
                         }
+                        formatter
                     });
 
                     let result = MatrixRunner::run(
@@ -328,7 +329,8 @@ async fn main() -> anyhow::Result<()> {
                     )
                     .await?;
 
-                    printer.await?;
+                    let formatter = printer.await?;
+                    print!("{}", formatter.failure_summary());
                     println!(
                         "\n  {} passed, {} failed, {} skipped of {} combinations\n",
                         result.passed, result.failed, result.skipped, result.total

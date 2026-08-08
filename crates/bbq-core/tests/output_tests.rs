@@ -1,4 +1,37 @@
-use bbq_core::events::Event;
+use bbq_core::events::{Event, MatrixEvent};
+use bbq_core::output::MatrixFormatter;
+
+#[test]
+fn every_line_of_a_multi_line_event_carries_its_combination_tag() {
+    let mut formatter = MatrixFormatter::new();
+    formatter.format(&MatrixEvent::Planned {
+        total: 4,
+        labels: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+        parallel: 4,
+    });
+
+    let rendered = formatter.format(&MatrixEvent::Scenario {
+        index: 0,
+        event: Event::RunCompleted {
+            task_id: "check".to_string(),
+            exit_code: 0,
+            stdout: "first line\nsecond line".to_string(),
+            stderr: "a warning".to_string(),
+        },
+    });
+
+    // Tagging only the first line leaves continuation lines unattributed, which is unreadable
+    // once combinations interleave.
+    for line in rendered.lines() {
+        assert!(
+            line.starts_with("[1/4] "),
+            "every line needs its tag, got: {line:?}"
+        );
+    }
+    assert!(rendered.contains("second line"));
+    assert!(rendered.contains("a warning"));
+}
+
 use bbq_core::output::format_event;
 use std::time::Duration;
 
