@@ -34,6 +34,19 @@ impl std::fmt::Display for KindRef {
     }
 }
 
+/// A specific object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceRef {
+    pub kind: KindRef,
+    pub name: String,
+}
+
+impl std::fmt::Display for ResourceRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.kind.kind, self.name)
+    }
+}
+
 /// Whether to wait out an object's termination grace period.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteGrace {
@@ -76,6 +89,9 @@ pub trait Reactor: Send + Sync {
         label_selector: Option<&str>,
         grace: DeleteGrace,
     ) -> Result<()>;
+
+    /// Delete one object. Absent objects are not an error — teardown races GC by design.
+    async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()>;
 
     async fn namespace_exists(&self, name: &str) -> Result<bool>;
 }
@@ -479,6 +495,27 @@ impl Reactor for MockReactor {
                 let matched = mock_selector_matches(label_selector, &o.labels);
                 if matched {
                     removed.push((kind.clone(), o.name.clone()));
+                }
+                !matched
+            });
+        }
+        cascade_delete(&mut objects, removed);
+        Ok(())
+    }
+
+    async fn delete(&self, _namespace: &str, resource: &ResourceRef) -> Result<()> {
+        self.teardown_log
+            .lock()
+            .expect("lock poisoned")
+            .push(format!("delete {resource}"));
+
+        let mut objects = self.objects.lock().expect("lock poisoned");
+        let mut removed = Vec::new();
+        if let Some(list) = objects.get_mut(&resource.kind) {
+            list.retain(|o| {
+                let matched = o.name == resource.name;
+                if matched {
+                    removed.push((resource.kind.clone(), o.name.clone()));
                 }
                 !matched
             });

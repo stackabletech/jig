@@ -1,4 +1,4 @@
-use bbq_core::reactor::{KindRef, MockReactor, Reactor};
+use bbq_core::reactor::{KindRef, MockReactor, Reactor, ResourceRef};
 use bbq_core::teardown::ordered_teardown;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -45,10 +45,51 @@ fn populated_reactor() -> MockReactor {
 }
 
 #[tokio::test]
+async fn deletes_recorded_resources_in_reverse_apply_order() {
+    let hdfs = KindRef::new("hdfs.stackable.tech/v1alpha1", "HdfsCluster");
+    let reactor = MockReactor::new();
+    reactor.add_object(&zk_cluster(), "test-zk", &[]);
+    reactor.add_object(&hdfs, "test-hdfs", &[]);
+
+    // Applied in dependency order: ZooKeeper first, then HDFS which depends on it.
+    let applied = vec![
+        ResourceRef {
+            kind: zk_cluster(),
+            name: "test-zk".to_string(),
+        },
+        ResourceRef {
+            kind: hdfs.clone(),
+            name: "test-hdfs".to_string(),
+        },
+    ];
+
+    ordered_teardown(&reactor, "bbq-test", &applied, deadline(), INTERVAL)
+        .await
+        .unwrap();
+
+    let log = reactor.teardown_log();
+    let hdfs_delete = log
+        .iter()
+        .position(|e| e.contains("test-hdfs"))
+        .expect("HdfsCluster should have been deleted");
+    let zk_delete = log
+        .iter()
+        .position(|e| e.contains("test-zk"))
+        .expect("ZookeeperCluster should have been deleted");
+
+    // Reverse apply order is reverse dependency order: the dependent dies before what it needs,
+    // so HDFS is not left talking to a ZooKeeper that is already going away.
+    assert!(
+        hdfs_delete < zk_delete,
+        "dependents must be torn down first. Log: {log:#?}"
+    );
+}
+
+#[tokio::test]
 async fn deletes_discovered_stackable_custom_resources() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "bbq-test", deadline(), INTERVAL)
+    ordered_teardown(&reactor, "bbq-test", &[], deadline(), INTERVAL)
         .await
         .unwrap();
 
@@ -62,7 +103,7 @@ async fn deletes_discovered_stackable_custom_resources() {
 async fn deletes_the_namespace_only_after_the_statefulsets_are_gone() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "bbq-test", deadline(), INTERVAL)
+    ordered_teardown(&reactor, "bbq-test", &[], deadline(), INTERVAL)
         .await
         .unwrap();
 
@@ -87,7 +128,7 @@ async fn deletes_the_namespace_only_after_the_statefulsets_are_gone() {
 async fn leaves_stackable_managed_workloads_to_their_operator() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "bbq-test", deadline(), INTERVAL)
+    ordered_teardown(&reactor, "bbq-test", &[], deadline(), INTERVAL)
         .await
         .unwrap();
 
@@ -108,7 +149,7 @@ async fn deletes_unmanaged_helper_workloads_directly() {
     // A test helper with no vendor label: nothing owns it, so nothing recreates it.
     reactor.add_object(&statefulset(), "minio", &[]);
 
-    ordered_teardown(&reactor, "bbq-test", deadline(), INTERVAL)
+    ordered_teardown(&reactor, "bbq-test", &[], deadline(), INTERVAL)
         .await
         .unwrap();
 
@@ -128,6 +169,7 @@ async fn fails_when_pods_never_go_away() {
     let err = ordered_teardown(
         &reactor,
         "bbq-test",
+        &[],
         Instant::now() + Duration::from_millis(100),
         INTERVAL,
     )
@@ -149,6 +191,7 @@ async fn waits_for_the_namespace_to_actually_go_away() {
     let err = ordered_teardown(
         &reactor,
         "bbq-test",
+        &[],
         Instant::now() + Duration::from_millis(100),
         INTERVAL,
     )
@@ -167,7 +210,7 @@ async fn waits_for_the_namespace_to_actually_go_away() {
 async fn succeeds_on_an_already_empty_namespace() {
     let reactor = MockReactor::new();
 
-    ordered_teardown(&reactor, "bbq-test", deadline(), INTERVAL)
+    ordered_teardown(&reactor, "bbq-test", &[], deadline(), INTERVAL)
         .await
         .unwrap();
 
@@ -178,7 +221,7 @@ async fn succeeds_on_an_already_empty_namespace() {
 async fn is_usable_through_a_trait_object() {
     let reactor: Arc<dyn Reactor> = Arc::new(populated_reactor());
 
-    ordered_teardown(reactor.as_ref(), "bbq-test", deadline(), INTERVAL)
+    ordered_teardown(reactor.as_ref(), "bbq-test", &[], deadline(), INTERVAL)
         .await
         .unwrap();
 }

@@ -564,6 +564,60 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
 }
 
 #[tokio::test]
+async fn cleanup_deletes_applied_resources_in_reverse_order() {
+    let reactor = Arc::new(MockReactor::new());
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    // setup/rbac.yaml applies a ServiceAccount then a RoleBinding that references it.
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "setup".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("setup/rbac.yaml")],
+            if_condition: None,
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    let deletes: Vec<String> = reactor
+        .teardown_log()
+        .into_iter()
+        .filter(|entry| entry.starts_with("delete "))
+        .collect();
+
+    assert!(
+        deletes.len() >= 2,
+        "cleanup should delete what the run applied, got: {deletes:#?}"
+    );
+
+    let applied_order: Vec<String> = reactor
+        .applied_resources()
+        .iter()
+        .filter_map(|r| {
+            r.get("metadata")
+                .and_then(|m| m.get("name"))
+                .and_then(|n| n.as_str())
+                .map(String::from)
+        })
+        .collect();
+    let first_applied = applied_order.first().expect("something was applied");
+
+    assert!(
+        deletes.last().is_some_and(|last| last.contains(first_applied)),
+        "the first resource applied must be the last deleted. applied: {applied_order:?}, \
+         deletes: {deletes:?}"
+    );
+}
+
+#[tokio::test]
 async fn cleanup_failure_is_reported_not_swallowed() {
     let reactor = MockReactor::new();
     reactor.fail_namespace_deletion("namespace stuck in Terminating");

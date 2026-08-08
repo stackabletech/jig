@@ -12,7 +12,7 @@ use crate::dag::TaskDag;
 use crate::events::Event;
 use crate::manifest::{parse_manifest_documents, ManifestDocument};
 use crate::poll::{poll_until, with_deadline};
-use crate::reactor::Reactor;
+use crate::reactor::{KindRef, Reactor, ResourceRef};
 use crate::teardown::ordered_teardown;
 use crate::template::TemplateRenderer;
 
@@ -85,6 +85,7 @@ impl Runner {
         let mut dag = TaskDag::build(&scenario.tasks)?;
 
         // Execute DAG
+        let applied = AppliedLog::default();
         let mut any_failed = false;
         'dag: while !dag.is_done() {
             let ready = dag.ready_tasks();
@@ -125,7 +126,7 @@ impl Runner {
                 let task_timeout = task.timeout.unwrap_or(opts.timeout);
 
                 match self
-                    .execute_task(task_id, &task.steps, test_dir, &renderer, &namespace, opts, task_timeout, &event_tx)
+                    .execute_task(task_id, &task.steps, test_dir, &renderer, &namespace, opts, task_timeout, &applied, &event_tx)
                     .await
                 {
                     Ok(()) => {
@@ -179,6 +180,7 @@ impl Runner {
             match ordered_teardown(
                 self.reactor.as_ref(),
                 &namespace,
+                &applied.in_apply_order(),
                 cleanup_deadline,
                 opts.poll_interval,
             )
@@ -220,6 +222,7 @@ impl Runner {
         namespace: &str,
         opts: &RunOptions,
         timeout: Duration,
+        applied: &AppliedLog,
         event_tx: &mpsc::UnboundedSender<Event>,
     ) -> Result<()> {
         // Computed once for the whole task. Previously each assertion document restarted the
@@ -232,7 +235,7 @@ impl Runner {
                 Step::Manifests(step) => {
                     self.execute_manifests_step(
                         task_id, &step.path, test_dir, renderer, namespace, opts, deadline,
-                        event_tx,
+                        applied, event_tx,
                     )
                     .await?;
                 }
@@ -265,6 +268,7 @@ impl Runner {
         namespace: &str,
         opts: &RunOptions,
         deadline: Instant,
+        applied: &AppliedLog,
         event_tx: &mpsc::UnboundedSender<Event>,
     ) -> Result<()> {
         let file_path = test_dir.join(path);
@@ -283,6 +287,7 @@ impl Runner {
             match doc {
                 ManifestDocument::Apply(value) => {
                     self.reactor.apply(namespace, value).await?;
+                    applied.record(value);
                 }
                 ManifestDocument::Assert(spec) if opts.assertions_enabled => {
                     let _ = event_tx.send(Event::AssertionPolling {
@@ -461,6 +466,44 @@ impl Runner {
                 anyhow::bail!(error)
             }
         }
+    }
+}
+
+/// What a run applied, in order, so teardown can delete in reverse.
+///
+/// Best-effort by design: it records what *bbq* applied. Resources created inside a `run:` step
+/// are invisible here, which is why teardown keeps its discovery sweep. Operator-created children
+/// (StatefulSets, Pods, PVCs) are deliberately not tracked either — owner-reference GC removes
+/// them when their CR goes, and they appear asynchronously long after the step returns, so there
+/// is no honest window in which to watch for them.
+#[derive(Default)]
+struct AppliedLog(std::sync::Mutex<Vec<ResourceRef>>);
+
+impl AppliedLog {
+    fn record(&self, resource: &serde_yaml::Value) {
+        let (Some(api_version), Some(kind), Some(name)) = (
+            resource.get("apiVersion").and_then(|v| v.as_str()),
+            resource.get("kind").and_then(|v| v.as_str()),
+            resource
+                .get("metadata")
+                .and_then(|m| m.get("name"))
+                .and_then(|n| n.as_str()),
+        ) else {
+            // apply() would have rejected it; nothing to record.
+            return;
+        };
+
+        self.0
+            .lock()
+            .expect("lock poisoned")
+            .push(ResourceRef {
+                kind: KindRef::new(api_version, kind),
+                name: name.to_string(),
+            });
+    }
+
+    fn in_apply_order(&self) -> Vec<ResourceRef> {
+        self.0.lock().expect("lock poisoned").clone()
     }
 }
 

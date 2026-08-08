@@ -14,7 +14,7 @@ use anyhow::Result;
 use std::time::{Duration, Instant};
 
 use crate::poll::poll_until;
-use crate::reactor::{DeleteGrace, KindRef, Reactor};
+use crate::reactor::{DeleteGrace, KindRef, Reactor, ResourceRef};
 
 /// Every Stackable CRD lives under this group suffix, so discovery finds them all without
 /// hardcoding product names.
@@ -51,12 +51,23 @@ fn pod() -> KindRef {
 /// The delete calls are best-effort: objects legitimately disappear underneath us during teardown
 /// (owner-reference GC is running concurrently), so a failed delete is not itself interesting. The
 /// waits are what decide success, and they report what is still standing.
+/// `applied` is what this run applied, in apply order. Reversing it is reverse dependency order,
+/// so dependents go before what they depend on — HBase before HDFS before ZooKeeper. The
+/// discovery sweep below still runs: it is the fallback for anything a `run:` step created that
+/// bbq never saw.
 pub async fn ordered_teardown(
     reactor: &dyn Reactor,
     namespace: &str,
+    applied: &[ResourceRef],
     deadline: Instant,
     interval: Duration,
 ) -> Result<()> {
+    // 0. What we applied, newest first. Best-effort and unwaited: the sweep and the waits below
+    //    are what guarantee the namespace is actually clear.
+    for resource in applied.iter().rev() {
+        let _ = reactor.delete(namespace, resource).await;
+    }
+
     // 1. Stackable CRs. Their StatefulSets are operator-managed, so they must be removed via the
     //    CR — deleting the StatefulSet directly just gets it recreated.
     for kind in reactor

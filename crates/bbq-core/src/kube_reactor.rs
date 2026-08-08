@@ -9,7 +9,7 @@ use kube::{
 use serde_yaml::Value;
 use std::process::Stdio;
 
-use crate::reactor::{CommandOutput, DeleteGrace, KindRef, Reactor};
+use crate::reactor::{CommandOutput, DeleteGrace, KindRef, Reactor, ResourceRef};
 
 pub struct KubeReactor {
     client: Client,
@@ -212,6 +212,20 @@ impl Reactor for KubeReactor {
             .with_context(|| format!("failed to delete {kind} in {namespace}"))?;
 
         Ok(())
+    }
+
+    async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
+        let (ar, _) =
+            resolve_api_resource(&self.client, &resource.kind.api_version, &resource.kind.kind)
+                .await?;
+        let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
+
+        // Already gone is the expected case: owner-reference GC runs concurrently with teardown.
+        match api.delete(&resource.name, &DeleteParams::default()).await {
+            Ok(_) => Ok(()),
+            Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
+            Err(e) => Err(e).with_context(|| format!("failed to delete {resource}")),
+        }
     }
 
     async fn namespace_exists(&self, name: &str) -> Result<bool> {
