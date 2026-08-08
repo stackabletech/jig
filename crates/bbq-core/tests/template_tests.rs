@@ -19,6 +19,66 @@ fn interpolate_false_bool_dimension() {
     assert_eq!(result, "no");
 }
 
+/// The SDP `spec.image` block, written the way a product manifest should be able to write it.
+/// The kuttl equivalent is six lines of `.find(",")` and `.split(',')[n]` in every manifest in
+/// every operator repo.
+const IMAGE_BLOCK: &str = r#"  image:
+{%- if dimensions.zookeeper_version.custom_image %}
+    custom: "{{ dimensions.zookeeper_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.zookeeper_version.version }}""#;
+
+fn image_dimension(config_yaml: &str) -> HashMap<String, serde_yaml::Value> {
+    let config: bbq_core::config::Config = serde_yaml::from_str(config_yaml).unwrap();
+    let dims = vec!["zookeeper_version".to_string()];
+    bbq_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new()).unwrap()
+}
+
+#[test]
+fn image_dimension_renders_product_version_only() {
+    let dims = image_dimension(
+        r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    type: image
+    values: ["3.9.4", "3.9.5"]
+    default: "3.9.4"
+"#,
+    );
+
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims).unwrap();
+    let result = renderer.render_string(IMAGE_BLOCK).unwrap();
+
+    assert_eq!(
+        result,
+        "  image:\n    productVersion: \"3.9.4\"",
+        "a bare version must not emit a custom: key"
+    );
+}
+
+#[test]
+fn image_dimension_renders_custom_image() {
+    let dims = image_dimension(
+        r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    type: image
+    values: ["3.9.4"]
+    default: "3.9.4,oci.stackable.tech/sdp/zookeeper:3.9.4-stackable0.0.0-dev"
+"#,
+    );
+
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims).unwrap();
+    let result = renderer.render_string(IMAGE_BLOCK).unwrap();
+
+    assert_eq!(
+        result,
+        "  image:\n    custom: \"oci.stackable.tech/sdp/zookeeper:3.9.4-stackable0.0.0-dev\"\n    productVersion: \"3.9.4\""
+    );
+}
+
 #[test]
 fn interpolate_string_dimension() {
     let mut dims = HashMap::new();

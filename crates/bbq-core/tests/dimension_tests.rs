@@ -28,6 +28,90 @@ fn scenario_dims() -> Vec<String> {
     ]
 }
 
+fn image_config() -> Config {
+    // Comma syntax kept deliberately: this is what test-definition.yaml already declares, so
+    // migrating an operator repo is a copy-paste.
+    let yaml = r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    type: image
+    values:
+      - "3.9.4"
+      - "3.9.5,oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
+    default: "3.9.4"
+"#;
+    serde_yaml::from_str(yaml).unwrap()
+}
+
+fn version_of(value: &serde_yaml::Value) -> &str {
+    value.get("version").and_then(|v| v.as_str()).unwrap()
+}
+
+fn custom_image_of(value: &serde_yaml::Value) -> Option<&str> {
+    value.get("custom_image").and_then(|v| v.as_str())
+}
+
+#[test]
+fn image_dimension_without_a_comma_has_no_custom_image() {
+    let config = image_config();
+    let plain = &config.dimensions["zookeeper_version"].values[0];
+
+    assert_eq!(version_of(plain), "3.9.4");
+    assert_eq!(
+        custom_image_of(plain),
+        None,
+        "a bare version must not invent a custom image"
+    );
+}
+
+#[test]
+fn image_dimension_splits_version_and_custom_image() {
+    let config = image_config();
+    let custom = &config.dimensions["zookeeper_version"].values[1];
+
+    assert_eq!(version_of(custom), "3.9.5");
+    assert_eq!(
+        custom_image_of(custom),
+        Some("oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev")
+    );
+}
+
+#[test]
+fn pinning_an_image_dimension_by_version_keeps_its_custom_image() {
+    // --set zookeeper_version=3.9.5 must select the declared entry, custom image and all,
+    // rather than silently dropping it.
+    let config = image_config();
+    let pins = HashMap::from([("zookeeper_version".to_string(), "3.9.5".to_string())]);
+    let dims = vec!["zookeeper_version".to_string()];
+
+    let resolved = resolve_dimensions(&config.dimensions, &dims, &pins).unwrap();
+    let value = &resolved["zookeeper_version"];
+
+    assert_eq!(version_of(value), "3.9.5");
+    assert_eq!(
+        custom_image_of(value),
+        Some("oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev")
+    );
+}
+
+#[test]
+fn last_on_an_image_dimension_resolves_to_the_final_entry() {
+    let config = image_config();
+    let raw = HashMap::from([("zookeeper_version".to_string(), "last".to_string())]);
+
+    let resolved = resolve_overrides(&config.dimensions, &raw).unwrap();
+    assert_eq!(
+        resolved["zookeeper_version"],
+        "3.9.5,oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
+    );
+
+    // ...and that string must round-trip back into the structured value.
+    let dims = vec!["zookeeper_version".to_string()];
+    let dimensions = resolve_dimensions(&config.dimensions, &dims, &resolved).unwrap();
+    assert_eq!(version_of(&dimensions["zookeeper_version"]), "3.9.5");
+}
+
 #[test]
 fn preset_default_pins_every_unset_dimension() {
     // beku's unnamed patch: `- expr: last` with no name pins all dimensions at once. Used by the

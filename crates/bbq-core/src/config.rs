@@ -67,8 +67,24 @@ impl<'de> Deserialize<'de> for DimensionDef {
                 values: vec![serde_yaml::Value::Bool(true), serde_yaml::Value::Bool(false)],
                 default: serde_yaml::Value::Bool(false),
             }),
+            Some("image") => {
+                let values = raw.values.ok_or_else(|| {
+                    serde::de::Error::custom("image dimension must have 'values'")
+                })?;
+                let default = raw.default.ok_or_else(|| {
+                    serde::de::Error::custom("image dimension must have a 'default'")
+                })?;
+                Ok(DimensionDef {
+                    values: values
+                        .iter()
+                        .map(parse_image_value)
+                        .collect::<std::result::Result<Vec<_>, _>>()
+                        .map_err(serde::de::Error::custom)?,
+                    default: parse_image_value(&default).map_err(serde::de::Error::custom)?,
+                })
+            }
             Some(other) => Err(serde::de::Error::custom(format!(
-                "unknown dimension type: {other}"
+                "unknown dimension type: {other}, expected 'bool' or 'image'"
             ))),
             None => {
                 let values = raw.values.ok_or_else(|| {
@@ -132,6 +148,8 @@ pub fn resolve_overrides(
             let last_str = match last {
                 serde_yaml::Value::Bool(b) => b.to_string(),
                 serde_yaml::Value::String(s) => s.clone(),
+                mapping if mapping.is_mapping() => image_value_to_string(mapping)
+                    .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has a malformed value"))?,
                 other => format!("{other:?}"),
             };
             resolved.insert(name.clone(), last_str);
@@ -195,7 +213,63 @@ pub fn resolve_dimensions(
     Ok(resolved)
 }
 
+/// Parse `"3.9.4"` or `"3.9.4,oci.stackable.tech/sdp/zookeeper:..."` into a structured value.
+///
+/// The comma syntax is what `test-definition.yaml` already declares, so operator repos migrate by
+/// copying their values across. Splitting it here is what removes the
+/// `find(",")` / `split(',')[0]` / `split(',')[1]` boilerplate from every product manifest.
+fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
+    let raw = value.as_str().ok_or_else(|| {
+        anyhow::anyhow!("image dimension values must be strings, got: {value:?}")
+    })?;
+
+    let (version, custom_image) = match raw.split_once(',') {
+        Some((version, image)) => (version.trim(), Some(image.trim())),
+        None => (raw.trim(), None),
+    };
+
+    if version.is_empty() {
+        anyhow::bail!("image dimension value '{raw}' has an empty product version");
+    }
+    if custom_image.is_some_and(str::is_empty) {
+        anyhow::bail!("image dimension value '{raw}' has a comma but no custom image");
+    }
+
+    let mut mapping = serde_yaml::Mapping::new();
+    mapping.insert("version".into(), version.into());
+    mapping.insert(
+        "custom_image".into(),
+        match custom_image {
+            // Always present so templates can test it without a defined-check.
+            None => serde_yaml::Value::Null,
+            Some(image) => image.into(),
+        },
+    );
+    Ok(serde_yaml::Value::Mapping(mapping))
+}
+
+/// The `version[,custom_image]` string a structured image value came from, so pins round-trip.
+fn image_value_to_string(value: &serde_yaml::Value) -> Option<String> {
+    let version = value.get("version")?.as_str()?;
+    match value.get("custom_image").and_then(|v| v.as_str()) {
+        Some(image) => Some(format!("{version},{image}")),
+        None => Some(version.to_string()),
+    }
+}
+
 pub(crate) fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Result<serde_yaml::Value> {
+    if def.values.iter().any(|v| v.is_mapping()) {
+        let requested = parse_image_value(&serde_yaml::Value::String(value_str.to_string()))?;
+        // Pinning by bare version adopts the declared entry, so its custom image is not lost.
+        if requested.get("custom_image").is_some_and(|v| v.is_null()) {
+            let wanted = requested.get("version");
+            if let Some(declared) = def.values.iter().find(|v| v.get("version") == wanted) {
+                return Ok(declared.clone());
+            }
+        }
+        return Ok(requested);
+    }
+
     let is_bool = def.values.iter().any(|v| v.is_bool());
     if is_bool {
         match value_str {
