@@ -90,6 +90,16 @@ pub trait Reactor: Send + Sync {
         grace: DeleteGrace,
     ) -> Result<()>;
 
+    /// Whether a resource exists. Distinct from `get` so an absent assertion cannot mistake an API
+    /// failure for "it is gone".
+    async fn resource_exists(
+        &self,
+        namespace: &str,
+        api_version: &str,
+        kind: &str,
+        name: &str,
+    ) -> Result<bool>;
+
     /// Delete one object. Absent objects are not an error — teardown races GC by design.
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()>;
 
@@ -501,6 +511,16 @@ impl Reactor for MockReactor {
         }
         cascade_delete(&mut objects, removed);
         Ok(())
+    }
+
+    async fn resource_exists(
+        &self,
+        namespace: &str,
+        api_version: &str,
+        kind: &str,
+        name: &str,
+    ) -> Result<bool> {
+        Ok(self.get(namespace, api_version, kind, name).await.is_ok())
     }
 
     async fn delete(&self, _namespace: &str, resource: &ResourceRef) -> Result<()> {

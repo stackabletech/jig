@@ -214,6 +214,28 @@ impl Reactor for KubeReactor {
         Ok(())
     }
 
+    async fn resource_exists(
+        &self,
+        namespace: &str,
+        api_version: &str,
+        kind: &str,
+        name: &str,
+    ) -> Result<bool> {
+        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let api: Api<DynamicObject> = if caps.scope == Scope::Namespaced {
+            Api::namespaced_with(self.client.clone(), namespace, &ar)
+        } else {
+            Api::all_with(self.client.clone(), &ar)
+        };
+
+        // get_opt distinguishes "not found" from a transport or permission failure, which a bare
+        // get cannot: an absent assertion must not pass because the API server was unreachable.
+        api.get_opt(name)
+            .await
+            .map(|found| found.is_some())
+            .with_context(|| format!("failed to check whether {kind}/{name} exists"))
+    }
+
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
         let (ar, _) =
             resolve_api_resource(&self.client, &resource.kind.api_version, &resource.kind.kind)

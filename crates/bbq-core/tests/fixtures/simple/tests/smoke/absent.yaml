@@ -1,0 +1,7 @@
+# The delete-rolegroup shape: one rolegroup must still be there, the removed one must be gone.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-zk-server-secondary
+  labels:
+    bbq.stackable.tech/assertion: absent

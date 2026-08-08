@@ -47,7 +47,7 @@ and a testable Rust codebase — rather than adopting a general tool and bending
   `needs:` dependencies and per-task `timeout:`. Cycles are detected up front.
 - **Step types:** `manifests:` (apply YAML to the cluster) and `run:` (shell command, exit 0 =
   pass).
-- **Co-located assertions.** Any YAML doc carrying the label `bbq.stackable.tech/assertion: "true"`
+- **Co-located assertions.** Any YAML doc carrying the label `bbq.stackable.tech/assertion: exists`
   is *not* applied — it is polled against the live cluster until its fields match or the timeout
   fires. Assertions live right next to the manifests they check.
 - **Templating (Tera).** `{{ namespace }}` (auto-generated per test), `{{ consts.* }}` (from

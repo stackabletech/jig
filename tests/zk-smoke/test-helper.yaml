@@ -47,7 +47,7 @@ metadata:
   name: zk-test-helper
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1

@@ -140,7 +140,7 @@ metadata:
   name: test-zk-server-primary
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
     restarter.stackable.tech/enabled: "true"
 spec:
   template:
@@ -169,7 +169,7 @@ metadata:
   name: test-zk-server-secondary
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 spec:
   template:
     spec:
@@ -197,7 +197,7 @@ metadata:
   name: data-test-zk-server-primary-0
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 spec:
   resources:
     requests:
@@ -212,7 +212,7 @@ metadata:
   name: data-test-zk-server-secondary-0
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 spec:
   resources:
     requests:
@@ -227,7 +227,7 @@ metadata:
   name: test-zk-server
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 status:
   expectedPods: 3
   currentHealthy: 3
@@ -240,7 +240,7 @@ metadata:
   name: test-zk-server
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 spec:
   type: ClusterIP
 ---
@@ -251,7 +251,7 @@ metadata:
   name: test-zk-server-primary-headless
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 spec:
   type: ClusterIP
 ---
@@ -262,7 +262,7 @@ metadata:
   name: test-zk-server-primary-metrics
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 spec:
   type: ClusterIP
 ---
@@ -273,7 +273,7 @@ metadata:
   name: test-zk-server-secondary-headless
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 spec:
   type: ClusterIP
 ---
@@ -284,6 +284,6 @@ metadata:
   name: test-zk-server-secondary-metrics
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 spec:
   type: ClusterIP

@@ -515,6 +515,78 @@ async fn assert_step_fails_when_the_deadline_passes() {
 }
 
 #[tokio::test]
+async fn absent_assertion_passes_when_the_resource_is_gone() {
+    let reactor = MockReactor::new();
+    // Nothing registered, so the StatefulSet does not exist.
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "removed".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("absent.yaml")],
+            if_condition: None,
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertionMatched { name, .. } if name == "test-zk-server-secondary"
+    )));
+}
+
+#[tokio::test]
+async fn absent_assertion_fails_while_the_resource_still_exists() {
+    let reactor = MockReactor::new();
+    let still_there: serde_yaml::Value =
+        serde_yaml::from_str("apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: test-zk-server-secondary")
+            .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "test-zk-server-secondary", still_there);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(150);
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "removed".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("absent.yaml")],
+            if_condition: None,
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertionFailed { diff, .. } if diff.contains("still exists")
+    )));
+}
+
+#[tokio::test]
 async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
     let zk = KindRef::new("zookeeper.stackable.tech/v1alpha1", "ZookeeperCluster");
     let sts = KindRef::new("apps/v1", "StatefulSet");

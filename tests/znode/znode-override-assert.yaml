@@ -1,0 +1,10 @@
+# The discovery ConfigMap must follow the znode's status.znodePath.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-znode
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  ZOOKEEPER_CHROOT: /znode-override

@@ -12,6 +12,6 @@ metadata:
   name: bbq-demo
   namespace: {{ namespace }}
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 data:
   greeting: "{{ consts.greeting }}"

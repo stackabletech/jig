@@ -90,7 +90,12 @@ tasks:
 
 ### Co-located Assertions
 
-In a manifest file, a YAML document with label `bbq.stackable.tech/assertion: "true"` is treated as an assertion (polled until fields match or timeout). Everything else is applied to the cluster.
+In a manifest file, a YAML document labelled `bbq.stackable.tech/assertion` is an assertion rather than something to apply. Two modes:
+
+- `exists` — poll until the declared fields match, or the deadline passes.
+- `absent` — poll until the named resource is gone (kuttl's `*-errors.yaml`). Matches on name only; declaring fields is an error, since silently ignoring them would be a false pass.
+
+Anything else under the `bbq.stackable.tech/` prefix is rejected: a near-miss label would otherwise be server-side applied against live resources.
 
 ```yaml
 # Applied to cluster
@@ -109,7 +114,7 @@ metadata:
   name: my-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: "true"
+    bbq.stackable.tech/assertion: exists
 data:
   key: value
 ```

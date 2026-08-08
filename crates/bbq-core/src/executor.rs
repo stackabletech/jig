@@ -10,7 +10,7 @@ use crate::assertion::{match_fields, render_diff};
 use crate::config::{Config, Scenario, Step};
 use crate::dag::TaskDag;
 use crate::events::Event;
-use crate::manifest::{parse_manifest_documents, ManifestDocument};
+use crate::manifest::{parse_manifest_documents, AssertionMode, ManifestDocument};
 use crate::poll::{poll_until, with_deadline};
 use crate::reactor::{KindRef, Reactor, ResourceRef};
 use crate::teardown::ordered_teardown;
@@ -298,24 +298,52 @@ impl Runner {
 
                     let start = Instant::now();
 
-                    let outcome = poll_until(deadline, opts.poll_interval, || async {
-                        let actual = self
-                            .reactor
-                            .get(namespace, &spec.api_version, &spec.kind, &spec.name)
+                    let outcome = match spec.mode {
+                        AssertionMode::Exists => {
+                            poll_until(deadline, opts.poll_interval, || async {
+                                let actual = self
+                                    .reactor
+                                    .get(namespace, &spec.api_version, &spec.kind, &spec.name)
+                                    .await
+                                    .with_context(|| {
+                                        format!("failed to get {}/{}", spec.kind, spec.name)
+                                    })?;
+                                match match_fields(&spec.expected_fields, &actual) {
+                                    Ok(()) => Ok(()),
+                                    Err(field_diff) => Err(anyhow::anyhow!(render_diff(
+                                        &spec.kind,
+                                        &spec.name,
+                                        &field_diff
+                                    ))),
+                                }
+                            })
                             .await
-                            .with_context(|| {
-                                format!("failed to get {}/{}", spec.kind, spec.name)
-                            })?;
-                        match match_fields(&spec.expected_fields, &actual) {
-                            Ok(()) => Ok(()),
-                            Err(field_diff) => Err(anyhow::anyhow!(render_diff(
-                                &spec.kind,
-                                &spec.name,
-                                &field_diff
-                            ))),
                         }
-                    })
-                    .await;
+                        // Deletion is not instant, so this polls like any other assertion.
+                        AssertionMode::Absent => {
+                            poll_until(deadline, opts.poll_interval, || async {
+                                let exists = self
+                                    .reactor
+                                    .resource_exists(
+                                        namespace,
+                                        &spec.api_version,
+                                        &spec.kind,
+                                        &spec.name,
+                                    )
+                                    .await?;
+                                if exists {
+                                    anyhow::bail!(
+                                        "{}/{} still exists",
+                                        spec.kind,
+                                        spec.name
+                                    )
+                                } else {
+                                    Ok(())
+                                }
+                            })
+                            .await
+                        }
+                    };
 
                     match outcome {
                         Ok(()) => {

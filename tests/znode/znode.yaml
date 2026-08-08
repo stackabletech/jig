@@ -1,0 +1,43 @@
+# Migrated from zookeeper-operator tests/templates/kuttl/znode.
+#
+# Checks that a ZookeeperZnode's discovery ConfigMap tracks its status: the operator writes
+# ZOOKEEPER_CHROOT from status.znodePath, so overriding the status must update the ConfigMap.
+dimensions:
+  - zookeeper_version
+  - openshift
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup/limit-range.yaml
+
+  - id: patch-namespace
+    needs: [setup]
+    if: dimensions.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
+  - id: install-zookeeper
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: override-znode-path
+    needs: [install-zookeeper]
+    timeout: 5m
+    steps:
+      # The operator owns status.znodePath, so this writes through the status subresource.
+      - run: |
+          set -euo pipefail
+          kubectl get zookeeperznode/test-znode -o json -n {{ namespace }} \
+            | jq '.status.znodePath = "/znode-override"' \
+            | kubectl replace -f- --subresource=status
+
+  - id: check-discovery-configmap
+    needs: [override-znode-path]
+    timeout: 5m
+    steps:
+      - manifests: znode-override-assert.yaml
