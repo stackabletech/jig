@@ -125,6 +125,12 @@ impl Runner {
             }
 
             for task_id in &ready {
+                // Stop starting work once interrupted, so the signal handler tears down a
+                // namespace that is standing still rather than one still being applied to.
+                if crate::interrupt::is_interrupted() {
+                    break 'dag;
+                }
+
                 let task = scenario
                     .tasks
                     .iter()

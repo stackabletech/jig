@@ -49,3 +49,15 @@ pub fn mark_interrupted() {
 pub fn is_interrupted() -> bool {
     INTERRUPTED.load(Ordering::Relaxed)
 }
+
+static TEARING_DOWN: AtomicBool = AtomicBool::new(false);
+
+/// Teardown polls the cluster the same way assertions do, so it has to be exempt from the
+/// interrupt check — otherwise the interrupt handler's own cleanup would abort itself.
+pub fn mark_tearing_down() {
+    TEARING_DOWN.store(true, Ordering::Relaxed);
+}
+
+pub fn is_tearing_down() -> bool {
+    TEARING_DOWN.load(Ordering::Relaxed)
+}

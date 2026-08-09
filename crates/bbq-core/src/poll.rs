@@ -31,6 +31,11 @@ where
                     return Err(error);
                 }
                 tokio::time::sleep(interval).await;
+                // A ten-minute assertion should not keep a interrupted run alive. Teardown polls
+                // through here too, but only after the interrupt, so it is never cut short.
+                if crate::interrupt::is_interrupted() && !crate::interrupt::is_tearing_down() {
+                    anyhow::bail!("interrupted while waiting: {error:#}");
+                }
             }
         }
     }

@@ -231,6 +231,34 @@ fn write_json_report(
     Ok(())
 }
 
+/// Ctrl+C or a SIGTERM, whichever arrives first.
+///
+/// SIGTERM matters because CI kills a run rather than a human pressing anything — same leak, and
+/// on a shared CI cluster the namespaces outlive the job that made them.
+async fn wait_for_stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut term = match signal(SignalKind::terminate()) {
+            Ok(term) => term,
+            // Without SIGTERM we still honour Ctrl+C rather than giving up on both.
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+                return;
+            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
 /// Tear down whatever this run created, then exit.
 ///
 /// Without this, Ctrl+C kills the process outright and every namespace created so far is left
@@ -238,7 +266,7 @@ fn write_json_report(
 /// it, because something is hanging. A second Ctrl+C exits immediately, since teardown itself can
 /// hang on the very namespace you are trying to escape.
 async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: Style) {
-    let _ = tokio::signal::ctrl_c().await;
+    wait_for_stop_signal().await;
     bbq_core::interrupt::mark_interrupted();
 
     let namespaces = bbq_core::interrupt::outstanding_namespaces();
@@ -256,11 +284,12 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
     );
 
     tokio::spawn(async {
-        let _ = tokio::signal::ctrl_c().await;
+        wait_for_stop_signal().await;
         println!("leaving namespaces behind");
         std::process::exit(130);
     });
 
+    bbq_core::interrupt::mark_tearing_down();
     for namespace in namespaces {
         let deadline = std::time::Instant::now() + opts.cleanup_timeout;
         match bbq_core::teardown::ordered_teardown(
