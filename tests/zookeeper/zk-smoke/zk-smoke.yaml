@@ -52,8 +52,8 @@ tasks:
     steps:
       - run: |
           set -euo pipefail
-          kubectl cp -n {{ namespace }} tests/zk-smoke/test_zookeeper.py zk-test-helper-0:/tmp
-          kubectl cp -n {{ namespace }} tests/zk-smoke/test_heap.sh test-zk-server-primary-0:/tmp --container=zookeeper
+          kubectl cp -n {{ namespace }} tests/zookeeper/zk-smoke/test_zookeeper.py zk-test-helper-0:/tmp
+          kubectl cp -n {{ namespace }} tests/zookeeper/zk-smoke/test_heap.sh test-zk-server-primary-0:/tmp --container=zookeeper
       # Connects to ZooKeeper over the network, which is not accepting connections immediately.
       - assert: kubectl exec -n {{ namespace }} zk-test-helper-0 -- python /tmp/test_zookeeper.py -n {{ namespace }}
       - run: kubectl exec -n {{ namespace }} test-zk-server-primary-0 --container=zookeeper -- /tmp/test_heap.sh

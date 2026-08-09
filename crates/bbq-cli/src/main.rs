@@ -15,7 +15,7 @@ use bbq_core::{
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Parser)]
@@ -43,9 +43,9 @@ enum Commands {
         #[arg(long)]
         fail_fast: bool,
 
-        /// Path to bbq.yaml config
-        #[arg(long, default_value = "bbq.yaml")]
-        config: PathBuf,
+        /// Path to bbq.yaml config (default: <test-directory>/bbq.yaml)
+        #[arg(long)]
+        config: Option<PathBuf>,
 
         /// Path to test directory
         #[arg(long, default_value = "tests")]
@@ -119,9 +119,9 @@ enum Commands {
         #[arg(long)]
         case: String,
 
-        /// Path to bbq.yaml config
-        #[arg(long, default_value = "bbq.yaml")]
-        config: PathBuf,
+        /// Path to bbq.yaml config (default: <test-directory>/bbq.yaml)
+        #[arg(long)]
+        config: Option<PathBuf>,
 
         /// Path to test directory
         #[arg(long, default_value = "tests")]
@@ -140,9 +140,9 @@ enum ListCommands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Path to bbq.yaml config
-        #[arg(long, default_value = "bbq.yaml")]
-        config: PathBuf,
+        /// Path to bbq.yaml config (default: <test-directory>/bbq.yaml)
+        #[arg(long)]
+        config: Option<PathBuf>,
 
         /// Filter to a specific test case
         #[arg(long)]
@@ -156,6 +156,13 @@ enum ListCommands {
         #[arg(long)]
         preset: Option<String>,
     },
+}
+
+/// The config sits inside the test directory, mirroring where `test-definition.yaml` lives in an
+/// operator repo. Deriving the default from `--test-directory` is what lets an operator repo run
+/// `bbq run --all` with no flags at all.
+fn config_path(config: Option<PathBuf>, test_directory: &Path) -> PathBuf {
+    config.unwrap_or_else(|| test_directory.join("bbq.yaml"))
 }
 
 #[derive(Clone, ValueEnum)]
@@ -358,7 +365,7 @@ async fn main() -> anyhow::Result<()> {
             preset,
             parallel,
         } => {
-            let config = Config::from_file(&config)?;
+            let config = Config::from_file(&config_path(config, &test_directory))?;
 
             // Resolve preset: explicit --preset > default_preset (unless --all)
             let effective_preset = if preset.is_some() {
@@ -899,7 +906,7 @@ async fn main() -> anyhow::Result<()> {
                 }
 
                 if expanded {
-                    let config = Config::from_file(&config)?;
+                    let config = Config::from_file(&config_path(config, &test_directory))?;
 
                     let (preset_pins, preset_cases, preset_default) =
                         if let Some(ref preset_name) = preset {
@@ -960,7 +967,7 @@ async fn main() -> anyhow::Result<()> {
             test_directory,
             sets,
         } => {
-            let config = Config::from_file(&config)?;
+            let config = Config::from_file(&config_path(config, &test_directory))?;
             let cases = discover_test_cases(&test_directory)?;
             let tc = cases
                 .iter()

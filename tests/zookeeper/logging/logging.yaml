@@ -29,7 +29,7 @@ tasks:
             --namespace {{ namespace }} \
             --version 0.52.0 \
             --repo https://helm.vector.dev \
-            --values tests/logging/vector-aggregator-values.yaml \
+            --values tests/zookeeper/logging/vector-aggregator-values.yaml \
           {%- if env.VECTOR_AGGREGATOR %}
             --set customConfig.sinks.aggregator.type=vector \
             --set customConfig.sinks.aggregator.inputs[0]=vector \
@@ -45,7 +45,7 @@ tasks:
     steps:
       - run: >
           kubectl create configmap prepared-logs
-          --from-file=tests/logging/prepared-logs.log4j.xml
+          --from-file=tests/zookeeper/logging/prepared-logs.log4j.xml
           --namespace={{ namespace }}
       - manifests: log-config.yaml
 
@@ -66,7 +66,7 @@ tasks:
     timeout: 5m
     steps:
       - run: >
-          kubectl cp -n {{ namespace }} tests/logging/test_log_aggregation.py
+          kubectl cp -n {{ namespace }} tests/zookeeper/logging/test_log_aggregation.py
           zk-test-helper-0:/tmp
       - assert: >
           kubectl exec -n {{ namespace }} zk-test-helper-0 --

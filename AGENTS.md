@@ -27,7 +27,6 @@ Event-driven with channels. Four main components:
 ```
 bbq/
 ├── Cargo.toml                  # workspace root
-├── bbq.yaml                    # global config (consts for real tests)
 ├── crates/
 │   ├── bbq-core/               # library crate — all logic
 │   │   ├── src/
@@ -46,7 +45,9 @@ bbq/
 │   └── bbq-cli/                # binary crate — CLI only
 │       └── src/main.rs         # clap CLI: run, list, render
 ├── tests/                      # Real test cases (run against cluster)
-│   └── zk-smoke/               # ZooKeeper smoke test
+│   └── zookeeper/              # one directory per operator, shaped like that operator's repo
+│       ├── bbq.yaml            # config, where test-definition.yaml sits upstream
+│       └── zk-smoke/           # ZooKeeper smoke test
 ├── examples/demo/              # Self-contained demo (no CRDs needed)
 ├── docs/plans/                 # Design docs and implementation plans
 └── dump/                       # Reference materials (gitignored)
@@ -57,23 +58,27 @@ bbq/
 ```bash
 cargo build                     # build everything
 cargo test                      # run all unit tests (no cluster needed)
-cargo run -- render --case zk-smoke --test-directory tests   # dry-run render
-cargo run -- run --case zk-smoke --test-directory tests      # run against cluster
-cargo run -- list cases --test-directory tests                # list test cases
+cargo run -- render --case zk-smoke --test-directory tests/zookeeper   # dry-run render
+cargo run -- run --case zk-smoke --test-directory tests/zookeeper      # run against cluster
+cargo run -- list cases --test-directory tests/zookeeper               # list test cases
 
 # See the failure UX at any time. Deliberately fails, ~15s, needs a cluster but pulls no images.
 # Lives outside tests/ so `bbq run` never picks it up.
-cargo run -- run --case broken --test-directory examples/failing/tests --config examples/failing/bbq.yaml
+cargo run -- run --case broken --test-directory examples/failing/tests
 ```
+
+`--config` defaults to `<test-directory>/bbq.yaml`, so it rarely needs to be passed. In an operator
+repo — where the cases sit in `tests/` and there is only one operator — `bbq run --all` needs no
+flags at all.
 
 ## Key Concepts
 
 ### Test Case Structure
 
-A test case is a directory under `tests/` containing `<dirname>.yaml` (the scenario file):
+A test case is a directory under the test directory containing `<dirname>.yaml` (the scenario file):
 
 ```
-tests/zk-smoke/
+tests/zookeeper/zk-smoke/
 ├── zk-smoke.yaml           # scenario DAG definition
 ├── setup/
 │   └── limit-range.yaml    # manifests referenced by steps
