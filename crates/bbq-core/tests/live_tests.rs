@@ -10,6 +10,7 @@ fn unit(label: &str, status: UnitStatus, detail: &str) -> UnitState {
         detail: detail.to_string(),
         tail: Vec::new(),
         elapsed: Duration::from_secs_f64(12.3),
+        started: None,
     }
 }
 
@@ -125,4 +126,48 @@ fn a_running_unit_shows_what_it_is_waiting_for() {
 
     assert!(lines[0].contains("install-zookeeper"), "{:?}", lines[0]);
     assert!(lines[0].contains("12.3s"), "elapsed should tick: {:?}", lines[0]);
+}
+
+#[test]
+fn only_dimensions_that_differ_are_shown_per_row() {
+    // Pinning openshift and the version leaves them identical on every row, so repeating them
+    // pushes the part you are actually comparing off the right-hand edge.
+    let combos = vec![
+        vec![
+            ("openshift".to_string(), "false".to_string()),
+            ("tls".to_string(), "true".to_string()),
+            ("version".to_string(), "3.9.4".to_string()),
+        ],
+        vec![
+            ("openshift".to_string(), "false".to_string()),
+            ("tls".to_string(), "false".to_string()),
+            ("version".to_string(), "3.9.4".to_string()),
+        ],
+    ];
+
+    let varying = bbq_core::live::varying_dimensions(&combos);
+    assert_eq!(varying, vec!["tls".to_string()]);
+    assert_eq!(bbq_core::live::short_label(&combos[0], &varying), "tls=true");
+}
+
+#[test]
+fn a_single_combination_still_shows_its_dimensions() {
+    let combos = vec![vec![("tls".to_string(), "true".to_string())]];
+    let varying = bbq_core::live::varying_dimensions(&combos);
+    assert!(varying.is_empty(), "nothing varies with one combination");
+    assert_eq!(bbq_core::live::short_label(&combos[0], &varying), "tls=true");
+}
+
+#[test]
+fn only_failures_interrupt_the_live_view() {
+    use bbq_core::events::Event;
+
+    assert!(!bbq_core::live::is_notable(&Event::TaskStarted {
+        task_id: "setup".to_string()
+    }));
+    assert!(!bbq_core::live::is_notable(&Event::CleanupCompleted));
+    assert!(bbq_core::live::is_notable(&Event::TaskFailed {
+        task_id: "verify".to_string(),
+        error: "boom".to_string(),
+    }));
 }

@@ -59,6 +59,9 @@ pub struct UnitState {
     /// the block has to stay a predictable height.
     pub tail: Vec<String>,
     pub elapsed: Duration,
+    /// Set when the unit starts running. The display ticks off this, so elapsed advances while
+    /// a unit sits waiting for a resource and no events arrive.
+    pub started: Option<std::time::Instant>,
 }
 
 impl UnitState {
@@ -141,6 +144,55 @@ fn truncate(line: &str, width: usize) -> String {
     out
 }
 
+/// Which dimensions actually differ between combinations.
+///
+/// Pinning  and  leaves them identical on every row, so repeating
+/// them in each row is noise that pushes the part you are comparing off the right-hand side. The
+/// legend at the top still lists everything.
+pub fn varying_dimensions(combinations: &[Vec<(String, String)>]) -> Vec<String> {
+    let Some(first) = combinations.first() else {
+        return Vec::new();
+    };
+
+    first
+        .iter()
+        .filter(|(key, value)| {
+            combinations.iter().any(|dims| {
+                dims.iter()
+                    .any(|(k, v)| k == key && v != value)
+            })
+        })
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+/// Label a combination using only the dimensions that vary. Falls back to all of them when a
+/// single combination means nothing varies.
+pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
+    let chosen: Vec<String> = dims
+        .iter()
+        .filter(|(k, _)| varying.is_empty() || varying.contains(k))
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect();
+    chosen.join(" ")
+}
+
+/// Whether an event is worth interrupting the live block for.
+///
+/// With the block on screen, echoing every event duplicates what the block already shows and
+/// scrolls it away. Only things you would act on get printed; the rest is the block's job.
+pub fn is_notable(event: &crate::events::Event) -> bool {
+    use crate::events::Event;
+    matches!(
+        event,
+        Event::TaskFailed { .. }
+            | Event::AssertionFailed { .. }
+            | Event::RunFailed { .. }
+            | Event::AssertFailed { .. }
+            | Event::CleanupFailed { .. }
+    )
+}
+
 /// Owns the bottom-of-screen block and the cursor movement that keeps it there.
 pub struct LiveDisplay {
     enabled: bool,
@@ -167,6 +219,16 @@ impl LiveDisplay {
 
     pub fn set_units(&mut self, units: Vec<UnitState>) {
         self.units = units;
+    }
+
+    /// Advance the clock on running units. Without this the block freezes between events, which
+    /// is exactly when it matters: a task waiting on a StatefulSet emits nothing for 20 seconds.
+    pub fn tick(&mut self) {
+        for unit in &mut self.units {
+            if let (UnitStatus::Running, Some(started)) = (unit.status, unit.started) {
+                unit.elapsed = started.elapsed();
+            }
+        }
     }
 
     pub fn update(&mut self, index: usize, f: impl FnOnce(&mut UnitState)) {

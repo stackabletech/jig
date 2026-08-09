@@ -5,7 +5,7 @@ use bbq_core::{
     },
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
-    live::{LiveDisplay, UnitState, UnitStatus},
+    live::{short_label, varying_dimensions, LiveDisplay, UnitState, UnitStatus},
     matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
     output::{sanitize, EventFormatter, MatrixFormatter},
     report::{RunReport, RunSummary},
@@ -390,34 +390,54 @@ async fn main() -> anyhow::Result<()> {
                         let mut live = LiveDisplay::new(live_enabled, style);
                         let started = std::time::Instant::now();
 
-                        while let Some(event) = rx.recv().await {
+                        let mut ticker =
+                            tokio::time::interval(std::time::Duration::from_millis(120));
+                        ticker.set_missed_tick_behavior(
+                            tokio::time::MissedTickBehavior::Skip,
+                        );
+
+                        loop {
+                            let event = tokio::select! {
+                                received = rx.recv() => match received {
+                                    Some(event) => event,
+                                    None => break,
+                                },
+                                // Nothing is emitted while a task waits on a resource, so without
+                                // a tick the elapsed time would sit frozen for 20 seconds.
+                                _ = ticker.tick() => {
+                                    live.tick();
+                                    live.refresh();
+                                    continue;
+                                }
+                            };
                             use bbq_core::events::{Event, MatrixEvent};
                             match &event {
                                 MatrixEvent::Planned { combinations, .. } => {
                                     for (index, dims) in combinations.iter().enumerate() {
                                         report.plan(index, dims.clone());
                                     }
+                                    let varying = varying_dimensions(combinations);
                                     live.set_units(
                                         combinations
                                             .iter()
                                             .enumerate()
                                             .map(|(index, dims)| UnitState {
                                                 tag: format!("[{}/{}]", index + 1, combinations.len()),
-                                                label: dims
-                                                    .iter()
-                                                    .map(|(k, v)| format!("{k}={v}"))
-                                                    .collect::<Vec<_>>()
-                                                    .join(" "),
+                                                label: short_label(dims, &varying),
                                                 status: UnitStatus::Pending,
                                                 detail: String::new(),
                                                 tail: Vec::new(),
                                                 elapsed: std::time::Duration::ZERO,
+                                                started: None,
                                             })
                                             .collect(),
                                     );
                                 }
                                 MatrixEvent::CombinationStarted { index } => {
-                                    live.update(*index, |u| u.status = UnitStatus::Running);
+                                    live.update(*index, |u| {
+                                        u.status = UnitStatus::Running;
+                                        u.started = Some(std::time::Instant::now());
+                                    });
                                 }
                                 MatrixEvent::Scenario { index, event } => {
                                     report.observe(*index, event);
@@ -450,7 +470,21 @@ async fn main() -> anyhow::Result<()> {
                                 }
                                 _ => {}
                             }
-                            live.log(&formatter.format(&event));
+                            // With the live view on, echoing every event duplicates what it
+                            // already shows and scrolls it away. Only failures interrupt it.
+                            let worth_printing = !live.is_enabled()
+                                || match &event {
+                                    MatrixEvent::Scenario { event, .. } => {
+                                        bbq_core::live::is_notable(event)
+                                    }
+                                    MatrixEvent::CombinationErrored { .. } => true,
+                                    _ => false,
+                                };
+                            if worth_printing {
+                                live.log(&formatter.format(&event));
+                            } else {
+                                live.refresh();
+                            }
                         }
 
                         live.finish();
@@ -534,6 +568,7 @@ async fn main() -> anyhow::Result<()> {
                                     detail: String::new(),
                                     tail: Vec::new(),
                                     elapsed: std::time::Duration::ZERO,
+                                    started: None,
                                 })
                                 .collect(),
                         );
@@ -541,7 +576,24 @@ async fn main() -> anyhow::Result<()> {
                         let index_of = |task_id: &str| task_ids.iter().position(|t| t == task_id);
                         let mut task_started = std::time::Instant::now();
 
-                        while let Some(event) = rx.recv().await {
+                        let mut ticker =
+                            tokio::time::interval(std::time::Duration::from_millis(120));
+                        ticker.set_missed_tick_behavior(
+                            tokio::time::MissedTickBehavior::Skip,
+                        );
+
+                        loop {
+                            let event = tokio::select! {
+                                received = rx.recv() => match received {
+                                    Some(event) => event,
+                                    None => break,
+                                },
+                                _ = ticker.tick() => {
+                                    live.tick();
+                                    live.refresh();
+                                    continue;
+                                }
+                            };
                             use bbq_core::events::Event;
                             report.observe(0, &event);
 
@@ -549,7 +601,10 @@ async fn main() -> anyhow::Result<()> {
                                 Event::TaskStarted { task_id } => {
                                     task_started = std::time::Instant::now();
                                     if let Some(i) = index_of(task_id) {
-                                        live.update(i, |u| u.status = UnitStatus::Running);
+                                        live.update(i, |u| {
+                                            u.status = UnitStatus::Running;
+                                            u.started = Some(std::time::Instant::now());
+                                        });
                                     }
                                 }
                                 Event::TaskCompleted { task_id } => {
@@ -602,7 +657,11 @@ async fn main() -> anyhow::Result<()> {
                                 _ => {}
                             }
 
-                            live.log(&formatter.format(&event));
+                            if !live.is_enabled() || bbq_core::live::is_notable(&event) {
+                                live.log(&formatter.format(&event));
+                            } else {
+                                live.refresh();
+                            }
                         }
 
                         live.finish();
