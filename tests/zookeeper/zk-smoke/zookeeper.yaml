@@ -132,8 +132,13 @@ metadata:
 spec:
   clusterRef:
     name: test-zk
+#
+# Shape assertions for every operator-managed resource, ported from upstream
+# smoke/13-assert.yaml.j2. Fields that are random per install are deliberately not asserted:
+# uids, resourceVersion, clusterIP on the listener Service, and its
+# `listener.stackable.tech/mnt.<UID>` selector key.
+#
 ---
-# Assertion: StatefulSet primary - replicas ready, resource limits, generation, restarter label
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -141,10 +146,35 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: primary
     restarter.stackable.tech/enabled: "true"
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: zookeeper.stackable.tech/v1alpha1
+      controller: true
+      kind: ZookeeperCluster
+      name: test-zk
 spec:
+  podManagementPolicy: Parallel
+  replicas: 2
+  serviceName: test-zk-server-primary-headless
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: server
+        app.kubernetes.io/instance: test-zk
+        app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+        app.kubernetes.io/name: zookeeper
+        app.kubernetes.io/role-group: primary
+        stackable.tech/vendor: Stackable
     spec:
+      serviceAccount: test-zk-serviceaccount
+      serviceAccountName: test-zk-serviceaccount
+      terminationGracePeriodSeconds: 120
       containers:
         - name: zookeeper
           resources:
@@ -157,12 +187,10 @@ spec:
 {% if env.VECTOR_AGGREGATOR %}
         - name: vector
 {% endif %}
-      terminationGracePeriodSeconds: 120
 status:
   readyReplicas: 2
   replicas: 2
 ---
-# Assertion: StatefulSet secondary - replicas ready, resource limits (from podOverrides)
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -170,27 +198,288 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: secondary
+    restarter.stackable.tech/enabled: "true"
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: zookeeper.stackable.tech/v1alpha1
+      controller: true
+      kind: ZookeeperCluster
+      name: test-zk
 spec:
+  podManagementPolicy: Parallel
+  replicas: 1
+  serviceName: test-zk-server-secondary-headless
   template:
     spec:
+      serviceAccount: test-zk-serviceaccount
+      serviceAccountName: test-zk-serviceaccount
+      terminationGracePeriodSeconds: 120
       containers:
         - name: zookeeper
           resources:
             limits:
-              cpu: 600m
+              cpu: 600m # From podOverrides
               memory: 512Mi
             requests:
-              cpu: 300m
+              cpu: 300m # From podOverrides
               memory: 512Mi
 {% if env.VECTOR_AGGREGATOR %}
         - name: vector
 {% endif %}
-      terminationGracePeriodSeconds: 120
 status:
   readyReplicas: 1
   replicas: 1
 ---
-# Assertion: PVC primary bound with correct size
+# Cluster-internal listener Service. `selector` is intentionally not asserted: it carries a
+# per-install `listener.stackable.tech/mnt.<UID>` key.
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk-server
+    app.kubernetes.io/managed-by: listeners.stackable.tech_listener
+    app.kubernetes.io/name: listener
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: listeners.stackable.tech/v1alpha1
+      controller: true
+      kind: Listener
+      name: test-zk-server
+spec:
+  type: ClusterIP
+  ports:
+    - name: zk
+      port: {% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}2282{% else %}2181{% endif %}
+      protocol: TCP
+      targetPort: {% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}2282{% else %}2181{% endif %}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server-primary-headless
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: primary
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: zookeeper.stackable.tech/v1alpha1
+      controller: true
+      kind: ZookeeperCluster
+      name: test-zk
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: primary
+  ports:
+    - name: zk-leader
+      port: 2888
+      protocol: TCP
+      targetPort: 2888
+    - name: zk-election
+      port: 3888
+      protocol: TCP
+      targetPort: 3888
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server-primary-metrics
+  namespace: "{{ namespace }}"
+  annotations:
+    prometheus.io/path: /metrics
+    prometheus.io/port: "7000"
+    prometheus.io/scheme: http
+    prometheus.io/scrape: "true"
+  labels:
+    bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: primary
+    prometheus.io/scrape: "true"
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: zookeeper.stackable.tech/v1alpha1
+      controller: true
+      kind: ZookeeperCluster
+      name: test-zk
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: primary
+  ports:
+    - name: jmx-metrics
+      port: 9505
+      protocol: TCP
+      targetPort: 9505
+    - name: metrics
+      port: 7000
+      protocol: TCP
+      targetPort: 7000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server-secondary-headless
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: secondary
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: zookeeper.stackable.tech/v1alpha1
+      controller: true
+      kind: ZookeeperCluster
+      name: test-zk
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: secondary
+  ports:
+    - name: zk-leader
+      port: 2888
+      protocol: TCP
+      targetPort: 2888
+    - name: zk-election
+      port: 3888
+      protocol: TCP
+      targetPort: 3888
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-zk-server-secondary-metrics
+  namespace: "{{ namespace }}"
+  annotations:
+    prometheus.io/path: /metrics
+    prometheus.io/port: "7000"
+    prometheus.io/scheme: http
+    prometheus.io/scrape: "true"
+  labels:
+    bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: secondary
+    prometheus.io/scrape: "true"
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: zookeeper.stackable.tech/v1alpha1
+      controller: true
+      kind: ZookeeperCluster
+      name: test-zk
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/name: zookeeper
+    app.kubernetes.io/role-group: secondary
+  ports:
+    - name: jmx-metrics
+      port: 9505
+      protocol: TCP
+      targetPort: 9505
+    - name: metrics
+      port: 7000
+      protocol: TCP
+      targetPort: 7000
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: test-zk-server
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+  ownerReferences:
+    - apiVersion: zookeeper.stackable.tech/v1alpha1
+      controller: true
+      kind: ZookeeperCluster
+      name: test-zk
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: server
+      app.kubernetes.io/instance: test-zk
+      app.kubernetes.io/name: zookeeper
+status:
+  currentHealthy: 3
+  disruptionsAllowed: 1
+  expectedPods: 3
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: test-zk-serviceaccount
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+  ownerReferences:
+    - apiVersion: zookeeper.stackable.tech/v1alpha1
+      controller: true
+      kind: ZookeeperCluster
+      name: test-zk
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: test-zk-rolebinding
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+    app.kubernetes.io/name: zookeeper
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: zookeeper-clusterrole
+subjects:
+  - kind: ServiceAccount
+    name: test-zk-serviceaccount
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -205,7 +494,20 @@ spec:
 status:
   phase: Bound
 ---
-# Assertion: PVC secondary bound with correct size
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-test-zk-server-primary-1
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+spec:
+  resources:
+    requests:
+      storage: 1Gi
+status:
+  phase: Bound
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -219,71 +521,3 @@ spec:
       storage: 2Gi
 status:
   phase: Bound
----
-# Assertion: PodDisruptionBudget
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: test-zk-server
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-status:
-  expectedPods: 3
-  currentHealthy: 3
-  disruptionsAllowed: 1
----
-# Assertion: Main service
-apiVersion: v1
-kind: Service
-metadata:
-  name: test-zk-server
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-spec:
-  type: ClusterIP
----
-# Assertion: Primary headless service
-apiVersion: v1
-kind: Service
-metadata:
-  name: test-zk-server-primary-headless
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-spec:
-  type: ClusterIP
----
-# Assertion: Primary metrics service
-apiVersion: v1
-kind: Service
-metadata:
-  name: test-zk-server-primary-metrics
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-spec:
-  type: ClusterIP
----
-# Assertion: Secondary headless service
-apiVersion: v1
-kind: Service
-metadata:
-  name: test-zk-server-secondary-headless
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-spec:
-  type: ClusterIP
----
-# Assertion: Secondary metrics service
-apiVersion: v1
-kind: Service
-metadata:
-  name: test-zk-server-secondary-metrics
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-spec:
-  type: ClusterIP
