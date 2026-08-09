@@ -5,7 +5,7 @@ use bbq_core::{
     },
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
-    matrix_runner::{MatrixOptions, MatrixRunner},
+    matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
     output::{EventFormatter, MatrixFormatter},
     report::RunReport,
     style::{ColorChoice, Style},
@@ -413,10 +413,18 @@ async fn main() -> anyhow::Result<()> {
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
                     let formatter = EventFormatter::with_style(style);
+                    // The same failure report as the matrix path: a single run still benefits
+                    // from the task timeline, the namespace and a reproduce command.
+                    let case_name = tc.name.clone();
+                    let report_dims = dimension_pairs(&dims);
                     let printer = tokio::spawn(async move {
+                        let mut report = RunReport::new(&case_name, verbose);
+                        report.plan(0, report_dims);
                         while let Some(event) = rx.recv().await {
+                            report.observe(0, &event);
                             println!("{}", formatter.format(&event));
                         }
+                        report
                     });
 
                     let result = runner
@@ -425,7 +433,12 @@ async fn main() -> anyhow::Result<()> {
                         )
                         .await?;
 
-                    printer.await?;
+                    let mut report = printer.await?;
+                    report.finish(0, result.passed, result.elapsed);
+                    print!(
+                        "{}",
+                        report.render(&style, !matches!(opts.cleanup, CleanupMode::Always))
+                    );
 
                     if !result.passed {
                         all_passed = false;

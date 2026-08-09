@@ -159,7 +159,7 @@ enum Outcome {
 
 /// Dimension values as sorted (name, value) pairs, so output is stable and a reader can rebuild
 /// the --set flags that reproduce this combination.
-fn dimension_pairs(dims: &HashMap<String, serde_yaml::Value>) -> Vec<(String, String)> {
+pub fn dimension_pairs(dims: &HashMap<String, serde_yaml::Value>) -> Vec<(String, String)> {
     let mut pairs: Vec<_> = dims.iter().collect();
     pairs.sort_by_key(|(k, _)| (*k).clone());
     pairs
