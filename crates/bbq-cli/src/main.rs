@@ -8,6 +8,7 @@ use bbq_core::{
     live::{short_label, varying_dimensions, LiveDisplay, UnitState, UnitStatus},
     matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
     output::{sanitize, EventFormatter, MatrixFormatter},
+    eventlog::EventLog,
     report::{RunReport, RunSummary},
     style::{ColorChoice, Style},
     template::TemplateRenderer,
@@ -79,6 +80,11 @@ enum Commands {
         /// with the live output.
         #[arg(long, value_name = "PATH")]
         report_json: Option<PathBuf>,
+
+        /// Append one JSON object per event to this path (NDJSON). Readable by lnav and jq, and
+        /// unlike the in-memory failure report it keeps everything.
+        #[arg(long, value_name = "PATH")]
+        log_json: Option<PathBuf>,
 
         /// Disable assertions (demo mode)
         #[arg(long)]
@@ -345,6 +351,7 @@ async fn main() -> anyhow::Result<()> {
             verbose,
             progress,
             report_json,
+            log_json,
             no_assertions,
             sets,
             all,
@@ -468,6 +475,16 @@ async fn main() -> anyhow::Result<()> {
                     // Every combination runs the same scenario, so one task list serves them all.
                     let task_ids: Vec<String> =
                         scenario.tasks.iter().map(|t| t.id.clone()).collect();
+                    let event_log = match &log_json {
+                        Some(path) => match EventLog::create(path, &tc.name) {
+                            Ok(log) => Some(Arc::new(log)),
+                            Err(e) => {
+                                eprintln!("warning: {e:#}");
+                                None
+                            }
+                        },
+                        None => None,
+                    };
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
                         let mut report = RunReport::new(&case_name, verbose);
@@ -558,6 +575,13 @@ async fn main() -> anyhow::Result<()> {
                             }
                             // With the live view up, a routine event belongs in its unit's pane,
                             // not scrolling past. Only failures interrupt.
+                            if let (Some(log), MatrixEvent::Scenario { index, event: inner }) =
+                                (&event_log, &event)
+                            {
+                                // Losing the log should never fail a run.
+                                let _ = log.write(Some(*index), inner);
+                            }
+
                             if let MatrixEvent::Scenario { index, event: inner } = &event {
                                 // A new task starts with a clean pane: the previous task's lines
                                 // are history, and history is what made the pane useless while a
@@ -595,6 +619,9 @@ async fn main() -> anyhow::Result<()> {
 
                         for line in live.finish() {
                             println!("{line}");
+                        }
+                        if let Some(log) = &event_log {
+                            log.flush();
                         }
                         (formatter, report)
                     });
@@ -662,6 +689,16 @@ async fn main() -> anyhow::Result<()> {
                     // started yet.
                     let task_ids: Vec<String> =
                         scenario.tasks.iter().map(|t| t.id.clone()).collect();
+                    let event_log = match &log_json {
+                        Some(path) => match EventLog::create(path, &tc.name) {
+                            Ok(log) => Some(Arc::new(log)),
+                            Err(e) => {
+                                eprintln!("warning: {e:#}");
+                                None
+                            }
+                        },
+                        None => None,
+                    };
                     let printer = tokio::spawn(async move {
                         let mut report = RunReport::new(&case_name, verbose);
                         report.plan(0, report_dims);
@@ -708,6 +745,9 @@ async fn main() -> anyhow::Result<()> {
                             };
                             use bbq_core::events::Event;
                             report.observe(0, &event);
+                            if let Some(log) = &event_log {
+                                let _ = log.write(None, &event);
+                            }
 
                             match &event {
                                 Event::TaskStarted { task_id } => {
@@ -788,6 +828,9 @@ async fn main() -> anyhow::Result<()> {
 
                         for line in live.finish() {
                             println!("{line}");
+                        }
+                        if let Some(log) = &event_log {
+                            log.flush();
                         }
                         report
                     });

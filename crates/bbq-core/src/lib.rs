@@ -3,6 +3,7 @@ pub mod matrix_runner;
 pub mod config;
 pub mod dag;
 pub mod events;
+pub mod eventlog;
 pub mod executor;
 pub mod interrupt;
 pub mod kube_reactor;
