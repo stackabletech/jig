@@ -7,6 +7,7 @@ use bbq_core::{
     kube_reactor::KubeReactor,
     matrix_runner::{MatrixOptions, MatrixRunner},
     output::{EventFormatter, MatrixFormatter},
+    style::{ColorChoice, Style},
     template::TemplateRenderer,
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -56,6 +57,10 @@ enum Commands {
         /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
         #[arg(long, default_value = "10m")]
         cleanup_timeout: String,
+
+        /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
+        #[arg(long, value_enum, default_value = "auto")]
+        color: ColorArg,
 
         /// Disable assertions (demo mode)
         #[arg(long)]
@@ -146,6 +151,23 @@ impl From<CleanupArg> for CleanupMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ColorArg {
+    Auto,
+    Always,
+    Never,
+}
+
+impl From<ColorArg> for ColorChoice {
+    fn from(arg: ColorArg) -> Self {
+        match arg {
+            ColorArg::Auto => ColorChoice::Auto,
+            ColorArg::Always => ColorChoice::Always,
+            ColorArg::Never => ColorChoice::Never,
+        }
+    }
+}
+
 fn format_dimensions(dims: &HashMap<String, serde_yaml::Value>) -> String {
     let mut pairs: Vec<_> = dims.iter().collect();
     pairs.sort_by_key(|(k, _): &(&String, _)| (*k).clone());
@@ -195,6 +217,7 @@ async fn main() -> anyhow::Result<()> {
             timeout,
             poll_interval,
             cleanup_timeout,
+            color,
             no_assertions,
             sets,
             all,
@@ -280,6 +303,7 @@ async fn main() -> anyhow::Result<()> {
                 poll_interval: parse_duration_str(&poll_interval)?,
             };
 
+            let style = Style::new(color.into());
             let reactor = Arc::new(KubeReactor::new().await?);
             let is_matrix = is_matrix_run(all, preset.as_deref(), config.default_preset.as_deref());
 
@@ -309,7 +333,7 @@ async fn main() -> anyhow::Result<()> {
                     // carries its [i/n].
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                     let printer = tokio::spawn(async move {
-                        let mut formatter = MatrixFormatter::new();
+                        let mut formatter = MatrixFormatter::with_style(style);
                         while let Some(event) = rx.recv().await {
                             println!("{}", formatter.format(&event));
                         }
@@ -361,7 +385,7 @@ async fn main() -> anyhow::Result<()> {
                         resolve_dimensions(&config.dimensions, &scenario.dimensions, &pins)?;
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
-                    let formatter = EventFormatter::new();
+                    let formatter = EventFormatter::with_style(style);
                     let printer = tokio::spawn(async move {
                         while let Some(event) = rx.recv().await {
                             println!("{}", formatter.format(&event));

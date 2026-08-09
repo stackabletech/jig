@@ -1,5 +1,19 @@
 use crate::events::{Event, MatrixEvent};
+use crate::style::Style;
 use std::time::Instant;
+
+/// Colour a field diff so the two sides are distinguishable at a glance: `-` is what the cluster
+/// actually has, `+` is what the assertion expected.
+fn colorize_diff(diff: &str, style: &Style) -> String {
+    diff.lines()
+        .map(|line| match line.trim_start().chars().next() {
+            Some('-') => style.red(line),
+            Some('+') => style.green(line),
+            _ => style.dim(line),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 /// Indent captured command output under the line that reports it, tagging which stream it came
 /// from. Empty streams render as nothing, so quiet commands stay one line.
@@ -19,6 +33,7 @@ fn render_output(stdout: &str, stderr: &str) -> String {
 /// when piped to a CI log, where a live-updating display would be noise.
 pub struct MatrixFormatter {
     events: EventFormatter,
+    style: Style,
     total: usize,
     labels: Vec<String>,
     failures: Vec<(usize, String)>,
@@ -27,8 +42,13 @@ pub struct MatrixFormatter {
 
 impl MatrixFormatter {
     pub fn new() -> Self {
+        Self::with_style(Style::default())
+    }
+
+    pub fn with_style(style: Style) -> Self {
         Self {
-            events: EventFormatter::new(),
+            events: EventFormatter::with_style(style),
+            style,
             total: 0,
             labels: Vec::new(),
             failures: Vec::new(),
@@ -52,15 +72,20 @@ impl MatrixFormatter {
             return String::new();
         }
 
-        let mut out = format!("\n{} of {} combinations FAILED:\n", self.failures.len(), self.total);
+        let heading = self.style.red(&format!(
+            "{} of {} combinations FAILED:",
+            self.failures.len(),
+            self.total
+        ));
+        let mut out = format!("\n{heading}\n");
         for (index, reason) in &self.failures {
-            let label = self
-                .labels
-                .get(*index)
-                .map(String::as_str)
-                .unwrap_or("(unknown)");
-            out.push_str(&format!("  [{}/{}] {label}\n", index + 1, self.total));
-            out.push_str(&format!("        {reason}\n"));
+            let label = self.label(*index);
+            out.push_str(&format!(
+                "  {} {}\n",
+                self.style.bold(&self.tag(*index)),
+                label
+            ));
+            out.push_str(&format!("        {}\n", self.style.dim(reason)));
         }
         out
     }
@@ -111,7 +136,7 @@ impl MatrixFormatter {
                 format!(
                     "{} {} ({:.1}s): {}",
                     self.tag(*index),
-                    if *passed { "PASSED" } else { "FAILED" },
+                    if *passed { self.style.green("PASSED") } else { self.style.red("FAILED") },
                     elapsed.as_secs_f64(),
                     self.label(*index)
                 )
@@ -168,18 +193,25 @@ impl Default for MatrixFormatter {
 
 pub struct EventFormatter {
     start: Instant,
+    style: Style,
 }
 
 impl EventFormatter {
     pub fn new() -> Self {
+        Self::with_style(Style::default())
+    }
+
+    pub fn with_style(style: Style) -> Self {
         Self {
             start: Instant::now(),
+            style,
         }
     }
 
     pub fn format(&self, event: &Event) -> String {
         let elapsed = self.start.elapsed().as_secs_f64();
-        let ts = format!("[{elapsed:>6.1}s]");
+        let ts = self.style.dim(&format!("[{elapsed:>6.1}s]"));
+        let s = &self.style;
 
         match event {
             Event::ScenarioStarted { name, namespace } => {
@@ -189,13 +221,13 @@ impl EventFormatter {
                 format!("{ts} [{task_id}] Starting")
             }
             Event::TaskCompleted { task_id } => {
-                format!("{ts} [{task_id}] Done")
+                format!("{ts} [{task_id}] {}", s.green("Done"))
             }
             Event::TaskFailed { task_id, error } => {
-                format!("{ts} [{task_id}] FAILED: {error}")
+                format!("{ts} [{task_id}] {}: {error}", s.red("FAILED"))
             }
             Event::TaskSkipped { task_id, reason } => {
-                format!("{ts} [{task_id}] Skipped: {reason}")
+                format!("{ts} [{task_id}] {}: {reason}", s.yellow("Skipped"))
             }
             Event::ManifestApplying { task_id, path } => {
                 format!("{ts} [{task_id}] Applying {path}...")
@@ -227,7 +259,11 @@ impl EventFormatter {
                 name,
                 diff,
             } => {
-                format!("{ts} [{task_id}] Asserting {kind}/{name}... FAILED\n{diff}")
+                format!(
+                    "{ts} [{task_id}] Asserting {kind}/{name}... {}\n{}",
+                    s.red("FAILED"),
+                    colorize_diff(diff, s)
+                )
             }
             Event::RunStarted { task_id, command } => {
                 let short = command.lines().next().unwrap_or(command);
@@ -251,12 +287,12 @@ impl EventFormatter {
                 stderr,
             } => {
                 format!(
-                    "{ts} [{task_id}] Command FAILED: {error}{}",
+                    "{ts} [{task_id}] Command {}: {error}{}", s.red("FAILED"),
                     render_output(stdout, stderr)
                 )
             }
             Event::ScenarioCompleted { passed, elapsed } => {
-                let status = if *passed { "PASSED" } else { "FAILED" };
+                let status = if *passed { s.green("PASSED") } else { s.red("FAILED") };
                 format!("{ts} Scenario {status} ({:.1}s)", elapsed.as_secs_f64())
             }
             Event::AssertStarted { task_id, command } => {
@@ -269,7 +305,7 @@ impl EventFormatter {
                 stdout,
                 stderr,
             } => format!(
-                "{ts} [{task_id}] assert passed after {:.1}s: {}{}",
+                "{ts} [{task_id}] assert {} after {:.1}s: {}{}", s.green("passed"),
                 elapsed.as_secs_f64(),
                 command.lines().next().unwrap_or(command),
                 render_output(stdout, stderr)
@@ -290,7 +326,7 @@ impl EventFormatter {
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
             Event::CleanupCompleted => format!("{ts} Cleanup done"),
             Event::CleanupFailed { error } => {
-                format!("{ts} Cleanup FAILED: {error} (namespace may be left behind)")
+                format!("{ts} Cleanup {}: {error} (namespace may be left behind)", s.red("FAILED"))
             }
         }
     }
