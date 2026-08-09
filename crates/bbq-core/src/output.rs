@@ -18,7 +18,7 @@ fn join_pairs(dims: &[(String, String)]) -> String {
 /// terminal to its alternate screen — so the shell looks wiped once bbq exits, and only a fresh
 /// terminal recovers. Newlines and tabs are kept; everything else in C0 and every CSI/OSC
 /// sequence goes.
-fn sanitize(text: &str) -> String {
+pub fn sanitize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
 
@@ -320,17 +320,17 @@ impl EventFormatter {
                 format!("{ts} [{task_id}] {}: {reason}", s.yellow("Skipped"))
             }
             Event::ManifestApplying { task_id, path } => {
-                format!("{ts} [{task_id}] Applying {path}...")
+                format!("{ts} [{task_id}] {} {path}", s.cyan("apply "))
             }
             Event::ManifestApplied { task_id, path } => {
-                format!("{ts} [{task_id}] Applied {path}")
+                format!("{ts} [{task_id}] {} {path} done", s.cyan("apply "))
             }
             Event::AssertionPolling {
                 task_id,
                 kind,
                 name,
             } => {
-                format!("{ts} [{task_id}] Asserting {kind}/{name}...")
+                format!("{ts} [{task_id}] {} {kind}/{name}", s.bold("assert"))
             }
             Event::AssertionMatched {
                 task_id,
@@ -339,7 +339,9 @@ impl EventFormatter {
                 elapsed,
             } => {
                 format!(
-                    "{ts} [{task_id}] Asserting {kind}/{name}... ok ({:.1}s)",
+                    "{ts} [{task_id}] {} {kind}/{name} {} ({:.1}s)",
+                    s.bold("assert"),
+                    s.green("ok"),
                     elapsed.as_secs_f64()
                 )
             }
@@ -351,7 +353,8 @@ impl EventFormatter {
             } => {
                 format!(
                     // render_detail already starts each line with its own newline and indent.
-                    "{ts} [{task_id}] Asserting {kind}/{name}... {}{}",
+                    "{ts} [{task_id}] {} {kind}/{name} {}{}",
+                    s.bold("assert"),
                     s.red("FAILED"),
                     render_detail(diff, s)
                 )

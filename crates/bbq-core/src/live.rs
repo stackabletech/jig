@@ -25,6 +25,7 @@ pub enum UnitStatus {
     Running,
     Passed,
     Failed,
+    Skipped,
 }
 
 impl UnitStatus {
@@ -34,11 +35,15 @@ impl UnitStatus {
             UnitStatus::Running => '▶',
             UnitStatus::Passed => '✔',
             UnitStatus::Failed => '✖',
+            UnitStatus::Skipped => '○',
         }
     }
 
     fn is_finished(self) -> bool {
-        matches!(self, UnitStatus::Passed | UnitStatus::Failed)
+        matches!(
+            self,
+            UnitStatus::Passed | UnitStatus::Failed | UnitStatus::Skipped
+        )
     }
 }
 
@@ -50,40 +55,78 @@ pub struct UnitState {
     pub status: UnitStatus,
     /// What it is doing right now. Ignored once finished.
     pub detail: String,
+    /// The last few lines this unit produced, shown only while it runs. Kept tiny on purpose:
+    /// the block has to stay a predictable height.
+    pub tail: Vec<String>,
     pub elapsed: Duration,
+}
+
+impl UnitState {
+    pub const TAIL_LINES: usize = 2;
+
+    pub fn push_tail(&mut self, line: &str) {
+        for line in line.lines().filter(|l| !l.trim().is_empty()) {
+            self.tail.push(line.to_string());
+        }
+        let excess = self.tail.len().saturating_sub(Self::TAIL_LINES);
+        self.tail.drain(..excess);
+    }
 }
 
 /// Render the block. Pure, so the truncation rules can be tested without a terminal.
 pub fn compose_block(units: &[UnitState], width: usize, style: &Style) -> Vec<String> {
-    units
-        .iter()
-        .map(|unit| {
-            let glyph = unit.status.glyph();
-            let timing = if unit.status == UnitStatus::Pending {
-                String::new()
-            } else {
-                format!(" {:.1}s", unit.elapsed.as_secs_f64())
-            };
+    let mut lines = Vec::new();
 
-            // A finished unit stops reporting what it was doing; that detail is stale and the
-            // row is now just an outcome.
-            let detail = if unit.status.is_finished() || unit.detail.is_empty() {
-                String::new()
-            } else {
-                format!("  {}", unit.detail)
-            };
+    for unit in units {
+        let timing = if unit.status == UnitStatus::Pending {
+            String::new()
+        } else {
+            format!("{:.1}s", unit.elapsed.as_secs_f64())
+        };
 
-            let plain = format!("{glyph} {} {}{}{}", unit.tag, unit.label, detail, timing);
-            let truncated = truncate(&plain, width);
+        // A finished unit stops reporting what it was doing; that detail is stale and the row is
+        // now just an outcome.
+        let detail = if unit.status.is_finished() {
+            ""
+        } else {
+            unit.detail.as_str()
+        };
 
-            match unit.status {
-                UnitStatus::Passed => style.green(&truncated),
-                UnitStatus::Failed => style.red(&truncated),
-                UnitStatus::Pending => style.dim(&truncated),
-                UnitStatus::Running => truncated,
+        // Joined rather than formatted, so an empty tag or label does not leave a double space:
+        // a matrix run has both, a single run only names the task.
+        let parts = [
+            unit.status.glyph().to_string(),
+            unit.tag.clone(),
+            unit.label.clone(),
+            detail.to_string(),
+            timing,
+        ];
+        let plain = parts
+            .iter()
+            .filter(|part| !part.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let truncated = truncate(&plain, width);
+
+        lines.push(match unit.status {
+            UnitStatus::Passed => style.green(&truncated),
+            UnitStatus::Failed => style.red(&truncated),
+            UnitStatus::Pending | UnitStatus::Skipped => style.dim(&truncated),
+            UnitStatus::Running => truncated,
+        });
+
+        // A tail only while running: once a unit is done its last lines are noise, and they are
+        // in the scrolled log anyway.
+        if unit.status == UnitStatus::Running {
+            for line in &unit.tail {
+                let indented = format!("    │ {line}");
+                lines.push(style.dim(&truncate(&indented, width)));
             }
-        })
-        .collect()
+        }
+    }
+
+    lines
 }
 
 fn truncate(line: &str, width: usize) -> String {

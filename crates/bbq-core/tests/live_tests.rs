@@ -8,6 +8,7 @@ fn unit(label: &str, status: UnitStatus, detail: &str) -> UnitState {
         label: label.to_string(),
         status,
         detail: detail.to_string(),
+        tail: Vec::new(),
         elapsed: Duration::from_secs_f64(12.3),
     }
 }
@@ -46,12 +47,46 @@ fn a_truncated_line_is_marked_so_it_does_not_read_as_complete() {
 }
 
 #[test]
+fn a_running_unit_shows_a_short_output_tail() {
+    let mut u = unit("a", UnitStatus::Running, "task");
+    for i in 0..10 {
+        u.push_tail(&format!("line {i}"));
+    }
+    let lines = compose_block(&[u], 200, &Style::plain());
+
+    // The block has to stay a predictable height, so only the last few lines survive.
+    assert_eq!(lines.len(), 1 + UnitState::TAIL_LINES);
+    assert!(lines.last().unwrap().contains("line 9"));
+    assert!(!lines.iter().any(|l| l.contains("line 0")));
+}
+
+#[test]
+fn a_finished_unit_shows_no_tail() {
+    let mut u = unit("a", UnitStatus::Passed, "task");
+    u.push_tail("noise");
+    let lines = compose_block(&[u], 200, &Style::plain());
+
+    assert_eq!(lines.len(), 1, "finished units collapse to one row");
+}
+
+#[test]
+fn a_task_row_without_a_tag_has_no_double_space() {
+    let mut u = unit("", UnitStatus::Running, "install-zookeeper");
+    u.tag = "install-zookeeper".to_string();
+    u.label = String::new();
+    let lines = compose_block(&[u], 200, &Style::plain());
+
+    assert!(!lines[0].contains("  "), "unexpected double space: {:?}", lines[0]);
+}
+
+#[test]
 fn each_status_is_visually_distinct() {
     let units = vec![
         unit("a", UnitStatus::Running, "task"),
         unit("b", UnitStatus::Passed, ""),
         unit("c", UnitStatus::Failed, "task"),
         unit("d", UnitStatus::Pending, ""),
+        unit("e", UnitStatus::Skipped, ""),
     ];
 
     let lines = compose_block(&units, 200, &Style::plain());

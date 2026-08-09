@@ -7,7 +7,7 @@ use bbq_core::{
     kube_reactor::KubeReactor,
     live::{LiveDisplay, UnitState, UnitStatus},
     matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
-    output::{EventFormatter, MatrixFormatter},
+    output::{sanitize, EventFormatter, MatrixFormatter},
     report::{RunReport, RunSummary},
     style::{ColorChoice, Style},
     template::TemplateRenderer,
@@ -410,6 +410,7 @@ async fn main() -> anyhow::Result<()> {
                                                     .join(" "),
                                                 status: UnitStatus::Pending,
                                                 detail: String::new(),
+                                                tail: Vec::new(),
                                                 elapsed: std::time::Duration::ZERO,
                                             })
                                             .collect(),
@@ -513,13 +514,98 @@ async fn main() -> anyhow::Result<()> {
                     // from the task timeline, the namespace and a reproduce command.
                     let case_name = tc.name.clone();
                     let report_dims = dimension_pairs(&dims);
+                    let live_enabled = progress != ProgressArg::Plain;
+                    // One combination would be one uninformative row, so for a single run the
+                    // unit is the task: the whole DAG is on screen, including what has not
+                    // started yet.
+                    let task_ids: Vec<String> =
+                        scenario.tasks.iter().map(|t| t.id.clone()).collect();
                     let printer = tokio::spawn(async move {
                         let mut report = RunReport::new(&case_name, verbose);
                         report.plan(0, report_dims);
+                        let mut live = LiveDisplay::new(live_enabled, style);
+                        live.set_units(
+                            task_ids
+                                .iter()
+                                .map(|id| UnitState {
+                                    tag: id.clone(),
+                                    label: String::new(),
+                                    status: UnitStatus::Pending,
+                                    detail: String::new(),
+                                    tail: Vec::new(),
+                                    elapsed: std::time::Duration::ZERO,
+                                })
+                                .collect(),
+                        );
+
+                        let index_of = |task_id: &str| task_ids.iter().position(|t| t == task_id);
+                        let mut task_started = std::time::Instant::now();
+
                         while let Some(event) = rx.recv().await {
+                            use bbq_core::events::Event;
                             report.observe(0, &event);
-                            println!("{}", formatter.format(&event));
+
+                            match &event {
+                                Event::TaskStarted { task_id } => {
+                                    task_started = std::time::Instant::now();
+                                    if let Some(i) = index_of(task_id) {
+                                        live.update(i, |u| u.status = UnitStatus::Running);
+                                    }
+                                }
+                                Event::TaskCompleted { task_id } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let elapsed = task_started.elapsed();
+                                        live.update(i, |u| {
+                                            u.status = UnitStatus::Passed;
+                                            u.elapsed = elapsed;
+                                        });
+                                    }
+                                }
+                                Event::TaskFailed { task_id, .. } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let elapsed = task_started.elapsed();
+                                        live.update(i, |u| {
+                                            u.status = UnitStatus::Failed;
+                                            u.elapsed = elapsed;
+                                        });
+                                    }
+                                }
+                                Event::TaskSkipped { task_id, reason } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let reason = reason.clone();
+                                        live.update(i, |u| {
+                                            u.status = UnitStatus::Skipped;
+                                            u.detail = reason;
+                                        });
+                                    }
+                                }
+                                Event::AssertionPolling { task_id, kind, name } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let detail = format!("waiting for {kind}/{name}");
+                                        let elapsed = task_started.elapsed();
+                                        live.update(i, |u| {
+                                            u.detail = detail;
+                                            u.elapsed = elapsed;
+                                        });
+                                    }
+                                }
+                                Event::RunCompleted { task_id, stdout, stderr, .. }
+                                | Event::RunFailed { task_id, stdout, stderr, .. } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let (stdout, stderr) = (stdout.clone(), stderr.clone());
+                                        live.update(i, |u| {
+                                            u.push_tail(&sanitize(&stdout));
+                                            u.push_tail(&sanitize(&stderr));
+                                        });
+                                    }
+                                }
+                                _ => {}
+                            }
+
+                            live.log(&formatter.format(&event));
                         }
+
+                        live.finish();
                         report
                     });
 
