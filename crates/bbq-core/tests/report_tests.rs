@@ -235,9 +235,9 @@ fn a_passing_run_renders_no_report() {
     report.finish(0, true, Duration::from_secs(1));
 
     assert_eq!(report.render(&Style::plain(), false), "");
-    assert!(matches!(
-        report.failures().first().map(|c| &c.tasks[0].outcome),
-        None
-    ));
+    assert!(
+        report.failures().is_empty(),
+        "a passing run has no failures to report"
+    );
     let _ = TaskOutcome::Passed;
 }

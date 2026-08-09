@@ -286,6 +286,12 @@ pub struct EventFormatter {
     style: Style,
 }
 
+impl Default for EventFormatter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl EventFormatter {
     pub fn new() -> Self {
         Self::with_style(Style::default())

@@ -20,6 +20,20 @@ pub struct Runner {
     reactor: Arc<dyn Reactor>,
 }
 
+/// Everything that is fixed for the duration of one scenario.
+///
+/// These were threaded through  and every  individually, which is
+/// what pushed those signatures past any reasonable argument count. None of them vary once a run
+/// has started.
+struct RunContext<'a> {
+    test_dir: &'a Path,
+    renderer: &'a TemplateRenderer,
+    namespace: &'a str,
+    opts: &'a RunOptions,
+    applied: &'a AppliedLog,
+    event_tx: &'a mpsc::UnboundedSender<Event>,
+}
+
 #[derive(Debug, Clone)]
 pub struct RunOptions {
     pub assertions_enabled: bool,
@@ -52,6 +66,12 @@ impl Runner {
         Self { reactor }
     }
 
+    /// Deliberately kept as separate arguments rather than a params struct: these come from
+    /// genuinely different places — the config from a file, the dimensions from matrix expansion,
+    /// the channel from the caller — and bundling them would be an abstraction invented for the
+    /// lint rather than for a reader. Contrast `RunContext`, which exists because those five
+    /// really were one thing threaded through every step function.
+    #[allow(clippy::too_many_arguments)]
     pub async fn run_scenario(
         &self,
         name: &str,
@@ -88,6 +108,14 @@ impl Runner {
 
         // Execute DAG
         let applied = AppliedLog::default();
+        let ctx = RunContext {
+            test_dir,
+            renderer: &renderer,
+            namespace: &namespace,
+            opts,
+            applied: &applied,
+            event_tx: &event_tx,
+        };
         let mut reported_skips: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut any_failed = false;
         'dag: while !dag.is_done() {
@@ -130,7 +158,7 @@ impl Runner {
                 let task_timeout = task.timeout.unwrap_or(opts.timeout);
 
                 match self
-                    .execute_task(task_id, &task.steps, test_dir, &renderer, &namespace, opts, task_timeout, &applied, &event_tx)
+                    .execute_task(task_id, &task.steps, task_timeout, &ctx)
                     .await
                 {
                     Ok(()) => {
@@ -224,13 +252,8 @@ impl Runner {
         &self,
         task_id: &str,
         steps: &[Step],
-        test_dir: &Path,
-        renderer: &TemplateRenderer,
-        namespace: &str,
-        opts: &RunOptions,
         timeout: Duration,
-        applied: &AppliedLog,
-        event_tx: &mpsc::UnboundedSender<Event>,
+        ctx: &RunContext<'_>,
     ) -> Result<()> {
         // Computed once for the whole task. Previously each assertion document restarted the
         // clock, so a task with N documents could legally run for timeout × N.
@@ -241,25 +264,17 @@ impl Runner {
             match step {
                 Step::Manifests(step) => {
                     self.execute_manifests_step(
-                        task_id, &step.path, test_dir, renderer, namespace, opts, deadline,
-                        applied, event_tx,
+                        task_id, &step.path, deadline, ctx,
                     )
                     .await?;
                 }
                 Step::Run(step) => {
-                    self.execute_run_step(task_id, &step.command, renderer, deadline, event_tx)
+                    self.execute_run_step(task_id, &step.command, deadline, ctx)
                         .await?;
                 }
                 Step::Assert(step) => {
-                    self.execute_assert_step(
-                        task_id,
-                        &step.command,
-                        renderer,
-                        deadline,
-                        opts.poll_interval,
-                        event_tx,
-                    )
-                    .await?;
+                    self.execute_assert_step(task_id, &step.command, deadline, ctx)
+                        .await?;
                 }
             }
         }
@@ -270,22 +285,17 @@ impl Runner {
         &self,
         task_id: &str,
         path: &str,
-        test_dir: &Path,
-        renderer: &TemplateRenderer,
-        namespace: &str,
-        opts: &RunOptions,
         deadline: Instant,
-        applied: &AppliedLog,
-        event_tx: &mpsc::UnboundedSender<Event>,
+        ctx: &RunContext<'_>,
     ) -> Result<()> {
-        let file_path = test_dir.join(path);
+        let file_path = ctx.test_dir.join(path);
         let raw_content = std::fs::read_to_string(&file_path)
             .with_context(|| format!("failed to read manifest file: {}", file_path.display()))?;
 
-        let rendered = renderer.render_string(&raw_content)?;
+        let rendered = ctx.renderer.render_string(&raw_content)?;
         let docs = parse_manifest_documents(&rendered)?;
 
-        let _ = event_tx.send(Event::ManifestApplying {
+        let _ = ctx.event_tx.send(Event::ManifestApplying {
             task_id: task_id.to_string(),
             path: path.to_string(),
         });
@@ -293,11 +303,11 @@ impl Runner {
         for doc in &docs {
             match doc {
                 ManifestDocument::Apply(value) => {
-                    self.reactor.apply(namespace, value).await?;
-                    applied.record(value);
+                    self.reactor.apply(ctx.namespace, value).await?;
+                    ctx.applied.record(value);
                 }
-                ManifestDocument::Assert(spec) if opts.assertions_enabled => {
-                    let _ = event_tx.send(Event::AssertionPolling {
+                ManifestDocument::Assert(spec) if ctx.opts.assertions_enabled => {
+                    let _ = ctx.event_tx.send(Event::AssertionPolling {
                         task_id: task_id.to_string(),
                         kind: spec.kind.clone(),
                         name: spec.name.clone(),
@@ -307,12 +317,12 @@ impl Runner {
 
                     let outcome = match spec.mode {
                         AssertionMode::Exists => {
-                            poll_until(deadline, opts.poll_interval, || async {
+                            poll_until(deadline, ctx.opts.poll_interval, || async {
                                 // No extra context: the reactor's message already names the
                                 // resource, and doubling it up is noise in the failure report.
                                 let actual = self
                                     .reactor
-                                    .get(namespace, &spec.api_version, &spec.kind, &spec.name)
+                                    .get(ctx.namespace, &spec.api_version, &spec.kind, &spec.name)
                                     .await?;
                                 match match_fields(&spec.expected_fields, &actual) {
                                     Ok(()) => Ok(()),
@@ -327,11 +337,11 @@ impl Runner {
                         }
                         // Deletion is not instant, so this polls like any other assertion.
                         AssertionMode::Absent => {
-                            poll_until(deadline, opts.poll_interval, || async {
+                            poll_until(deadline, ctx.opts.poll_interval, || async {
                                 let exists = self
                                     .reactor
                                     .resource_exists(
-                                        namespace,
+                                        ctx.namespace,
                                         &spec.api_version,
                                         &spec.kind,
                                         &spec.name,
@@ -353,7 +363,7 @@ impl Runner {
 
                     match outcome {
                         Ok(()) => {
-                            let _ = event_tx.send(Event::AssertionMatched {
+                            let _ = ctx.event_tx.send(Event::AssertionMatched {
                                 task_id: task_id.to_string(),
                                 kind: spec.kind.clone(),
                                 name: spec.name.clone(),
@@ -361,7 +371,7 @@ impl Runner {
                             });
                         }
                         Err(e) => {
-                            let _ = event_tx.send(Event::AssertionFailed {
+                            let _ = ctx.event_tx.send(Event::AssertionFailed {
                                 task_id: task_id.to_string(),
                                 kind: spec.kind.clone(),
                                 name: spec.name.clone(),
@@ -377,7 +387,7 @@ impl Runner {
             }
         }
 
-        let _ = event_tx.send(Event::ManifestApplied {
+        let _ = ctx.event_tx.send(Event::ManifestApplied {
             task_id: task_id.to_string(),
             path: path.to_string(),
         });
@@ -389,13 +399,12 @@ impl Runner {
         &self,
         task_id: &str,
         command: &str,
-        renderer: &TemplateRenderer,
         deadline: Instant,
-        event_tx: &mpsc::UnboundedSender<Event>,
+        ctx: &RunContext<'_>,
     ) -> Result<()> {
-        let rendered_command = renderer.render_string(command)?;
+        let rendered_command = ctx.renderer.render_string(command)?;
 
-        let _ = event_tx.send(Event::RunStarted {
+        let _ = ctx.event_tx.send(Event::RunStarted {
             task_id: task_id.to_string(),
             command: rendered_command.clone(),
         });
@@ -412,7 +421,7 @@ impl Runner {
             Err(e) => {
                 let error = format!("{e:#}");
                 // A timeout produces no output at all — the command never returned.
-                let _ = event_tx.send(Event::RunFailed {
+                let _ = ctx.event_tx.send(Event::RunFailed {
                     task_id: task_id.to_string(),
                     error: error.clone(),
                     stdout: String::new(),
@@ -423,7 +432,7 @@ impl Runner {
         };
 
         if output.exit_code == 0 {
-            let _ = event_tx.send(Event::RunCompleted {
+            let _ = ctx.event_tx.send(Event::RunCompleted {
                 task_id: task_id.to_string(),
                 exit_code: output.exit_code,
                 stdout: output.stdout,
@@ -432,7 +441,7 @@ impl Runner {
             Ok(())
         } else {
             let error = format!("command exited with code {}", output.exit_code);
-            let _ = event_tx.send(Event::RunFailed {
+            let _ = ctx.event_tx.send(Event::RunFailed {
                 task_id: task_id.to_string(),
                 error: error.clone(),
                 stdout: output.stdout.clone(),
@@ -454,15 +463,14 @@ impl Runner {
         &self,
         task_id: &str,
         command: &str,
-        renderer: &TemplateRenderer,
         deadline: Instant,
-        interval: Duration,
-        event_tx: &mpsc::UnboundedSender<Event>,
+        ctx: &RunContext<'_>,
     ) -> Result<()> {
-        let rendered_command = renderer.render_string(command)?;
+        let interval = ctx.opts.poll_interval;
+        let rendered_command = ctx.renderer.render_string(command)?;
         let start = Instant::now();
 
-        let _ = event_tx.send(Event::AssertStarted {
+        let _ = ctx.event_tx.send(Event::AssertStarted {
             task_id: task_id.to_string(),
             command: rendered_command.clone(),
         });
@@ -498,7 +506,7 @@ impl Runner {
 
         match outcome {
             Ok(_) => {
-                let _ = event_tx.send(Event::AssertPassed {
+                let _ = ctx.event_tx.send(Event::AssertPassed {
                     task_id: task_id.to_string(),
                     command: rendered_command,
                     elapsed: start.elapsed(),
@@ -509,7 +517,7 @@ impl Runner {
             }
             Err(e) => {
                 let error = format!("{e:#}");
-                let _ = event_tx.send(Event::AssertFailed {
+                let _ = ctx.event_tx.send(Event::AssertFailed {
                     task_id: task_id.to_string(),
                     command: rendered_command,
                     error: error.clone(),
@@ -523,9 +531,9 @@ impl Runner {
     }
 }
 
-/// What a run applied, in order, so teardown can delete in reverse.
+/// What a run ctx.applied, in order, so teardown can delete in reverse.
 ///
-/// Best-effort by design: it records what *bbq* applied. Resources created inside a `run:` step
+/// Best-effort by design: it records what *bbq* ctx.applied. Resources created inside a `run:` step
 /// are invisible here, which is why teardown keeps its discovery sweep. Operator-created children
 /// (StatefulSets, Pods, PVCs) are deliberately not tracked either — owner-reference GC removes
 /// them when their CR goes, and they appear asynchronously long after the step returns, so there
@@ -569,11 +577,11 @@ fn step_deadline(task_deadline: Instant, step_timeout: Option<Duration>) -> Inst
     }
 }
 
-/// Suffix for the generated test namespace.
+/// Suffix for the generated test ctx.namespace.
 ///
 /// Must be unique across concurrent runs: matrix combinations start simultaneously in-process, and
 /// several bbq processes can share one cluster in CI. A collision means two runs adopt the same
-/// namespace and tear down each other's resources. The counter guarantees uniqueness within a
+/// ctx.namespace and tear down each other's resources. The counter guarantees uniqueness within a
 /// process, the random half separates processes.
 fn random_suffix() -> String {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -609,7 +617,7 @@ mod tests {
         assert_eq!(
             suffixes.len(),
             threads,
-            "{} concurrent runs produced only {} distinct namespace suffixes",
+            "{} concurrent runs produced only {} distinct ctx.namespace suffixes",
             threads,
             suffixes.len()
         );

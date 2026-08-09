@@ -193,8 +193,8 @@ impl RunReport {
                 });
             }
             other => {
-                if let Some(line) = detail_line(other) {
-                    if let Some(task) = entry.tasks.last_mut() {
+                if let (Some(line), Some(task)) = (detail_line(other), entry.tasks.last_mut()) {
+                    {
                         task.log.push(line);
                     }
                 }

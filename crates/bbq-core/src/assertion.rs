@@ -43,15 +43,17 @@ pub fn match_fields(expected: &Value, actual: &Value) -> Result<(), FieldDiff> {
 fn strip_assertion_labels(value: &Value) -> Value {
     let mut value = value.clone();
     if let Some(metadata) = value.get_mut("metadata") {
-        if let Some(labels) = metadata.get_mut("labels") {
-            if let Value::Mapping(map) = labels {
+        let emptied = match metadata.get_mut("labels") {
+            Some(Value::Mapping(map)) => {
                 map.remove(ASSERTION_LABEL_KEY);
-                if map.is_empty() {
-                    if let Value::Mapping(meta_map) = metadata {
-                        meta_map.remove("labels");
-                    }
-                }
+                map.is_empty()
             }
+            _ => false,
+        };
+        // An assertion whose only label was ours would otherwise be left matching on an empty
+        // labels map, which no real resource has.
+        if let (true, Value::Mapping(meta_map)) = (emptied, metadata) {
+            meta_map.remove("labels");
         }
     }
     value
