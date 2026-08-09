@@ -1,5 +1,14 @@
 # bbq — AI Agent Guide
 
+## Where things are written down
+
+- **`DECISIONS.md`** — why bbq is shaped the way it is: the greenfield rule, what replaced kuttl
+  and beku, the poll-until-deadline and teardown designs, defaults, viewer direction. Read this
+  before changing anything structural.
+- **`TODO.md`** — the work list, in priority order.
+- Commit messages carry the *why* of individual changes, including which tests were verified
+  against deliberate breaks.
+
 ## Project Overview
 
 **bbq** ("better better kuttl") is a Rust Kubernetes integration test runner replacing the unmaintained [kuttl](https://kuttl.dev). It uses a DAG of tasks with explicit dependencies, label-based assertions co-located in manifest YAML files, and Tera templating.
