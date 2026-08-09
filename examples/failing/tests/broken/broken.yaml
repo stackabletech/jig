@@ -14,8 +14,8 @@ tasks:
     timeout: 1m
     steps:
       - run: |
-          echo "this line comes from the command, not from bbq"
-          echo "a warning would show up as err |" >&2
+          echo "this line went to stdout"
+          echo "this line went to stderr and is highlighted" >&2
 
   - id: broken
     needs: [show-output]
