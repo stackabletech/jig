@@ -51,6 +51,10 @@ cargo test                      # run all unit tests (no cluster needed)
 cargo run -- render --case zk-smoke --test-directory tests   # dry-run render
 cargo run -- run --case zk-smoke --test-directory tests      # run against cluster
 cargo run -- list cases --test-directory tests                # list test cases
+
+# See the failure UX at any time. Deliberately fails, ~15s, needs a cluster but pulls no images.
+# Lives outside tests/ so `bbq run` never picks it up.
+cargo run -- run --case broken --test-directory examples/failing/tests --config examples/failing/bbq.yaml
 ```
 
 ## Key Concepts

@@ -1,0 +1,7 @@
+# A deliberately failing test case, kept so the failure UX can be seen at any time without
+# breaking a real test. Lives outside tests/ so `bbq run` never picks it up.
+consts: {}
+
+dimensions:
+  strict:
+    type: bool

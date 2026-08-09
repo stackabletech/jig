@@ -1,0 +1,10 @@
+# Nothing creates this StatefulSet, so the assertion polls until the task deadline.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: never-created
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+status:
+  readyReplicas: 3

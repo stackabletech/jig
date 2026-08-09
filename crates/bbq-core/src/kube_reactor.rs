@@ -76,10 +76,16 @@ impl Reactor for KubeReactor {
             Api::all_with(self.client.clone(), &ar)
         };
 
-        let obj: DynamicObject = api
-            .get(name)
-            .await
-            .with_context(|| format!("failed to get {kind}/{name}"))?;
+        // "Not found" is the normal state while an assertion polls, so it gets a short message.
+        // The raw kube error carries the message three times over plus a Debug of ErrorResponse,
+        // which is unreadable in a failure report.
+        let obj: DynamicObject = match api.get(name).await {
+            Ok(obj) => obj,
+            Err(kube::Error::Api(e)) if e.code == 404 => {
+                anyhow::bail!("{kind}/{name} not found")
+            }
+            Err(e) => return Err(e).with_context(|| format!("failed to get {kind}/{name}")),
+        };
 
         let json = serde_json::to_value(&obj).context("failed to serialize resource to JSON")?;
         let yaml: Value = serde_yaml::from_value(

@@ -1,0 +1,30 @@
+# Exercises the whole failure report: a passing task, captured command output, a failing
+# assertion, and a dependent task that gets skipped because of it.
+dimensions:
+  - strict
+
+tasks:
+  - id: setup
+    timeout: 1m
+    steps:
+      - manifests: configmap.yaml
+
+  - id: show-output
+    needs: [setup]
+    timeout: 1m
+    steps:
+      - run: |
+          echo "this line comes from the command, not from bbq"
+          echo "a warning would show up as err |" >&2
+
+  - id: broken
+    needs: [show-output]
+    # Short, so the demo fails quickly rather than waiting out a real timeout.
+    timeout: 15s
+    steps:
+      - manifests: never-ready.yaml
+
+  - id: never-runs
+    needs: [broken]
+    steps:
+      - run: echo "this task is skipped because 'broken' failed"

@@ -305,13 +305,12 @@ impl Runner {
                     let outcome = match spec.mode {
                         AssertionMode::Exists => {
                             poll_until(deadline, opts.poll_interval, || async {
+                                // No extra context: the reactor's message already names the
+                                // resource, and doubling it up is noise in the failure report.
                                 let actual = self
                                     .reactor
                                     .get(namespace, &spec.api_version, &spec.kind, &spec.name)
-                                    .await
-                                    .with_context(|| {
-                                        format!("failed to get {}/{}", spec.kind, spec.name)
-                                    })?;
+                                    .await?;
                                 match match_fields(&spec.expected_fields, &actual) {
                                     Ok(()) => Ok(()),
                                     Err(field_diff) => Err(anyhow::anyhow!(render_diff(
