@@ -65,7 +65,10 @@ pub struct UnitState {
 }
 
 impl UnitState {
-    pub const TAIL_LINES: usize = 2;
+    /// Kept in memory; how many are actually shown depends on the height budget.
+    pub const TAIL_LINES: usize = 12;
+    /// Ceiling per unit, so one running unit cannot claim a whole tall terminal.
+    pub const MAX_PANE_ROWS: usize = 8;
 
     pub fn push_tail(&mut self, line: &str) {
         for line in line.lines().filter(|l| !l.trim().is_empty()) {
@@ -76,15 +79,60 @@ impl UnitState {
     }
 }
 
-/// Render the block. Pure, so the truncation rules can be tested without a terminal.
-pub fn compose_block(units: &[UnitState], width: usize, style: &Style) -> Vec<String> {
+/// Whole seconds, and minutes once it gets long. Sub-second precision ticking at 8Hz is motion
+/// pretending to be information.
+pub fn format_duration(d: Duration) -> String {
+    let secs = d.as_secs();
+    if secs < 60 {
+        format!("{secs}s")
+    } else {
+        format!("{}m {:02}s", secs / 60, secs % 60)
+    }
+}
+
+/// How many rows each running unit gets for its log pane.
+///
+/// The whole block must fit the terminal: if it does not, the cursor-up erase walks off the top
+/// and the redraw corrupts the screen. So the budget is divided rather than assumed — finished
+/// units keep only their status line and hand their rows back to whoever is still running.
+pub fn pane_rows(units: &[UnitState], height: usize, reserved: usize) -> usize {
+    let running = units
+        .iter()
+        .filter(|u| u.status == UnitStatus::Running)
+        .count();
+    if running == 0 {
+        return 0;
+    }
+
+    let available = height
+        .saturating_sub(reserved)
+        .saturating_sub(units.len());
+    (available / running).min(UnitState::MAX_PANE_ROWS)
+}
+
+/// Render the block. Pure, so the layout rules can be tested without a terminal.
+///
+/// `height` is the total number of rows the block may occupy, including `summary`.
+pub fn compose_block(
+    units: &[UnitState],
+    summary: Option<&str>,
+    width: usize,
+    height: usize,
+    style: &Style,
+) -> Vec<String> {
     let mut lines = Vec::new();
+    let reserved = usize::from(summary.is_some());
+    let pane = pane_rows(units, height, reserved);
+
+    if let Some(summary) = summary {
+        lines.push(style.bold(&truncate(summary, width)));
+    }
 
     for unit in units {
         let timing = if unit.status == UnitStatus::Pending {
             String::new()
         } else {
-            format!("{:.1}s", unit.elapsed.as_secs_f64())
+            format_duration(unit.elapsed)
         };
 
         // A finished unit stops reporting what it was doing; that detail is stale and the row is
@@ -119,16 +167,20 @@ pub fn compose_block(units: &[UnitState], width: usize, style: &Style) -> Vec<St
             UnitStatus::Running => truncated,
         });
 
-        // A tail only while running: once a unit is done its last lines are noise, and they are
-        // in the scrolled log anyway.
-        if unit.status == UnitStatus::Running {
-            for line in &unit.tail {
+        // Only a running unit gets a pane: a finished one is just an outcome, and its rows are
+        // more use to whatever is still going.
+        if unit.status == UnitStatus::Running && pane > 0 {
+            let shown = unit.tail.len().min(pane);
+            for line in &unit.tail[unit.tail.len() - shown..] {
                 let indented = format!("    │ {line}");
                 lines.push(style.dim(&truncate(&indented, width)));
             }
         }
     }
 
+    // Never exceed the budget, whatever the arithmetic above did. Overrunning is what breaks the
+    // cursor-up erase and leaves debris on screen.
+    lines.truncate(height);
     lines
 }
 
@@ -199,6 +251,7 @@ pub struct LiveDisplay {
     style: Style,
     units: Vec<UnitState>,
     drawn_rows: usize,
+    summary: Option<String>,
 }
 
 impl LiveDisplay {
@@ -210,7 +263,16 @@ impl LiveDisplay {
             style,
             units: Vec::new(),
             drawn_rows: 0,
+            summary: None,
         }
+    }
+
+    pub fn set_summary(&mut self, summary: String) {
+        self.summary = Some(summary);
+    }
+
+    pub fn units(&self) -> &[UnitState] {
+        &self.units
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -255,18 +317,50 @@ impl LiveDisplay {
         }
     }
 
-    /// Erase the block for good. Whatever scrolled above it stays.
-    pub fn finish(&mut self) {
-        if self.enabled {
-            self.erase();
+    /// Erase the live area and leave a permanent record in its place.
+    ///
+    /// Without this a passing run would leave nothing in scrollback: the live area is transient
+    /// and, while it is up, routine events are not printed.
+    pub fn finish(&mut self) -> Vec<String> {
+        if !self.enabled {
+            return Vec::new();
         }
+        self.erase();
+
+        let (width, _) = self.size();
+        let mut final_lines = Vec::new();
+        if let Some(summary) = &self.summary {
+            final_lines.push(self.style.bold(&truncate(summary, width)));
+        }
+        // Status lines only: the panes were live context, not a record.
+        for unit in &self.units {
+            let parts = [
+                unit.status.glyph().to_string(),
+                unit.tag.clone(),
+                unit.label.clone(),
+                format_duration(unit.elapsed),
+            ];
+            let plain = parts
+                .iter()
+                .filter(|p| !p.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let truncated = truncate(&plain, width);
+            final_lines.push(match unit.status {
+                UnitStatus::Passed => self.style.green(&truncated),
+                UnitStatus::Failed => self.style.red(&truncated),
+                _ => self.style.dim(&truncated),
+            });
+        }
+        final_lines
     }
 
-    fn width(&self) -> usize {
+    fn size(&self) -> (usize, usize) {
         terminal_size::terminal_size()
-            .map(|(terminal_size::Width(w), _)| w as usize)
-            // Only reached if stdout is a terminal we cannot measure; 80 is the safe assumption.
-            .unwrap_or(80)
+            .map(|(terminal_size::Width(w), terminal_size::Height(h))| (w as usize, h as usize))
+            // Only reached if stdout is a terminal we cannot measure.
+            .unwrap_or((80, 24))
     }
 
     fn erase(&mut self) {
@@ -284,7 +378,17 @@ impl LiveDisplay {
     }
 
     fn draw(&mut self) {
-        let lines = compose_block(&self.units, self.width(), &self.style);
+        let (width, height) = self.size();
+        // Leave the terminal room to scroll; filling it exactly leaves nowhere for the next
+        // log line to appear.
+        let budget = height.saturating_sub(2).max(1);
+        let lines = compose_block(
+            &self.units,
+            self.summary.as_deref(),
+            width,
+            budget,
+            &self.style,
+        );
         let mut stdout = std::io::stdout();
         for line in &lines {
             let _ = writeln!(stdout, "{line}");

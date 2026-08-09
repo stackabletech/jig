@@ -77,6 +77,8 @@ impl Runner {
             .create_namespace(&namespace)
             .await
             .context("failed to create namespace")?;
+        // So an interrupt knows what is outstanding and can tear it down.
+        crate::interrupt::register_namespace(&namespace);
 
         // Build template renderer
         let renderer = TemplateRenderer::new(&namespace, &config.consts, dimensions)?;
@@ -191,6 +193,7 @@ impl Runner {
             .await
             {
                 Ok(()) => {
+                    crate::interrupt::deregister_namespace(&namespace);
                     let _ = event_tx.send(Event::CleanupCompleted);
                 }
                 Err(e) => {

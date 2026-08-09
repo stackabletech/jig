@@ -1,4 +1,4 @@
-use bbq_core::live::{compose_block, UnitState, UnitStatus};
+use bbq_core::live::{compose_block, format_duration, pane_rows, UnitState, UnitStatus};
 use bbq_core::style::Style;
 use std::time::Duration;
 
@@ -25,7 +25,7 @@ fn every_line_fits_the_terminal_width() {
     )];
 
     for width in [40usize, 80, 120] {
-        for line in compose_block(&units, width, &Style::plain()) {
+        for line in compose_block(&units, None, width, 100, &Style::plain()) {
             assert!(
                 line.chars().count() <= width,
                 "width {width} exceeded by {} chars: {line:?}",
@@ -43,7 +43,7 @@ fn a_truncated_line_is_marked_so_it_does_not_read_as_complete() {
         "some task",
     )];
 
-    let lines = compose_block(&units, 40, &Style::plain());
+    let lines = compose_block(&units, None, 40, 100, &Style::plain());
     assert!(lines[0].contains('…'), "expected an ellipsis: {:?}", lines[0]);
 }
 
@@ -53,10 +53,10 @@ fn a_running_unit_shows_a_short_output_tail() {
     for i in 0..10 {
         u.push_tail(&format!("line {i}"));
     }
-    let lines = compose_block(&[u], 200, &Style::plain());
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
 
-    // The block has to stay a predictable height, so only the last few lines survive.
-    assert_eq!(lines.len(), 1 + UnitState::TAIL_LINES);
+    // How many are shown comes from the height budget, capped per unit; the newest survive.
+    assert_eq!(lines.len(), 1 + UnitState::MAX_PANE_ROWS.min(10));
     assert!(lines.last().unwrap().contains("line 9"));
     assert!(!lines.iter().any(|l| l.contains("line 0")));
 }
@@ -65,7 +65,7 @@ fn a_running_unit_shows_a_short_output_tail() {
 fn a_finished_unit_shows_no_tail() {
     let mut u = unit("a", UnitStatus::Passed, "task");
     u.push_tail("noise");
-    let lines = compose_block(&[u], 200, &Style::plain());
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
 
     assert_eq!(lines.len(), 1, "finished units collapse to one row");
 }
@@ -75,7 +75,7 @@ fn a_task_row_without_a_tag_has_no_double_space() {
     let mut u = unit("", UnitStatus::Running, "install-zookeeper");
     u.tag = "install-zookeeper".to_string();
     u.label = String::new();
-    let lines = compose_block(&[u], 200, &Style::plain());
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
 
     assert!(!lines[0].contains("  "), "unexpected double space: {:?}", lines[0]);
 }
@@ -90,7 +90,7 @@ fn each_status_is_visually_distinct() {
         unit("e", UnitStatus::Skipped, ""),
     ];
 
-    let lines = compose_block(&units, 200, &Style::plain());
+    let lines = compose_block(&units, None, 200, 100, &Style::plain());
     let glyphs: Vec<char> = lines
         .iter()
         .map(|l| l.trim_start().chars().next().unwrap())
@@ -105,7 +105,7 @@ fn each_status_is_visually_distinct() {
 #[test]
 fn a_finished_unit_collapses_to_one_line_without_detail() {
     let units = vec![unit("a", UnitStatus::Passed, "this detail is stale")];
-    let lines = compose_block(&units, 200, &Style::plain());
+    let lines = compose_block(&units, None, 200, 100, &Style::plain());
 
     assert_eq!(lines.len(), 1);
     assert!(
@@ -122,10 +122,10 @@ fn a_running_unit_shows_what_it_is_waiting_for() {
         UnitStatus::Running,
         "install-zookeeper waiting for StatefulSet",
     )];
-    let lines = compose_block(&units, 200, &Style::plain());
+    let lines = compose_block(&units, None, 200, 100, &Style::plain());
 
     assert!(lines[0].contains("install-zookeeper"), "{:?}", lines[0]);
-    assert!(lines[0].contains("12.3s"), "elapsed should tick: {:?}", lines[0]);
+    assert!(lines[0].contains("12s"), "elapsed should tick: {:?}", lines[0]);
 }
 
 #[test]
@@ -170,4 +170,50 @@ fn only_failures_interrupt_the_live_view() {
         task_id: "verify".to_string(),
         error: "boom".to_string(),
     }));
+}
+
+
+#[test]
+fn durations_are_whole_seconds() {
+    // Sub-second precision ticking at 8Hz is motion pretending to be information.
+    assert_eq!(format_duration(Duration::from_secs_f64(18.64)), "18s");
+    assert_eq!(format_duration(Duration::from_secs(83)), "1m 23s");
+}
+
+#[test]
+fn panes_share_the_height_and_finished_units_give_theirs_back() {
+    let mut units = vec![
+        unit("a", UnitStatus::Running, "t"),
+        unit("b", UnitStatus::Running, "t"),
+        unit("c", UnitStatus::Running, "t"),
+        unit("d", UnitStatus::Running, "t"),
+    ];
+    // 20 rows, 1 for the summary, 4 status lines -> 15 left over 4 running units.
+    assert_eq!(pane_rows(&units, 20, 1), 3);
+
+    units[0].status = UnitStatus::Passed;
+    units[1].status = UnitStatus::Passed;
+    // The same rows now go to the two still running.
+    assert_eq!(pane_rows(&units, 20, 1), 7);
+}
+
+#[test]
+fn the_block_never_exceeds_its_height_budget() {
+    let mut units: Vec<UnitState> = (0..6)
+        .map(|_| unit("combination", UnitStatus::Running, "task"))
+        .collect();
+    for u in &mut units {
+        for i in 0..20 {
+            u.push_tail(&format!("line {i}"));
+        }
+    }
+
+    for height in [3usize, 8, 12, 40] {
+        let lines = compose_block(&units, Some("summary"), 100, height, &Style::plain());
+        assert!(
+            lines.len() <= height,
+            "height {height} exceeded with {} rows - the cursor-up erase would walk off screen",
+            lines.len()
+        );
+    }
 }

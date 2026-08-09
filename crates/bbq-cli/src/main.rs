@@ -231,6 +231,55 @@ fn write_json_report(
     Ok(())
 }
 
+/// Tear down whatever this run created, then exit.
+///
+/// Without this, Ctrl+C kills the process outright and every namespace created so far is left
+/// behind — worst of all in a matrix run, and at exactly the moment you are most likely to press
+/// it, because something is hanging. A second Ctrl+C exits immediately, since teardown itself can
+/// hang on the very namespace you are trying to escape.
+async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: Style) {
+    let _ = tokio::signal::ctrl_c().await;
+    bbq_core::interrupt::mark_interrupted();
+
+    let namespaces = bbq_core::interrupt::outstanding_namespaces();
+    if namespaces.is_empty() {
+        println!("
+{}", style.yellow("interrupted"));
+        std::process::exit(130);
+    }
+
+    println!(
+        "
+{} tearing down {} namespace(s) — press Ctrl+C again to leave them",
+        style.yellow("interrupted,"),
+        namespaces.len()
+    );
+
+    tokio::spawn(async {
+        let _ = tokio::signal::ctrl_c().await;
+        println!("leaving namespaces behind");
+        std::process::exit(130);
+    });
+
+    for namespace in namespaces {
+        let deadline = std::time::Instant::now() + opts.cleanup_timeout;
+        match bbq_core::teardown::ordered_teardown(
+            reactor.as_ref(),
+            &namespace,
+            &[],
+            deadline,
+            opts.poll_interval,
+        )
+        .await
+        {
+            Ok(()) => println!("  {} {namespace}", style.green("removed")),
+            Err(e) => println!("  {} {namespace}: {e:#}", style.red("left behind")),
+        }
+    }
+
+    std::process::exit(130);
+}
+
 fn parse_key_value(s: &str) -> Result<(String, String), String> {
     let pos = s
         .find('=')
@@ -354,6 +403,9 @@ async fn main() -> anyhow::Result<()> {
 
             let style = Style::new(color.into());
             let reactor = Arc::new(KubeReactor::new().await?);
+
+            tokio::spawn(handle_interrupt(reactor.clone(), opts.clone(), style));
+
             let is_matrix = is_matrix_run(all, preset.as_deref(), config.default_preset.as_deref());
 
             if is_matrix {
@@ -388,6 +440,9 @@ async fn main() -> anyhow::Result<()> {
                         let mut formatter = MatrixFormatter::with_style(style);
                         let mut report = RunReport::new(&case_name, verbose);
                         let mut live = LiveDisplay::new(live_enabled, style);
+                        // Pane lines are rendered without colour so the dimming reads evenly.
+                        let plain_formatter = EventFormatter::with_style(bbq_core::style::Style::plain());
+                        let case_label = case_name.clone();
                         let started = std::time::Instant::now();
 
                         let mut ticker =
@@ -470,8 +525,15 @@ async fn main() -> anyhow::Result<()> {
                                 }
                                 _ => {}
                             }
-                            // With the live view on, echoing every event duplicates what it
-                            // already shows and scrolls it away. Only failures interrupt it.
+                            // With the live view up, a routine event belongs in its unit's pane,
+                            // not scrolling past. Only failures interrupt.
+                            if let MatrixEvent::Scenario { index, event: inner } = &event {
+                                if live.is_enabled() && !bbq_core::live::is_notable(inner) {
+                                    let line = plain_formatter.format(inner);
+                                    live.update(*index, |u| u.push_tail(&line));
+                                }
+                            };
+
                             let worth_printing = !live.is_enabled()
                                 || match &event {
                                     MatrixEvent::Scenario { event, .. } => {
@@ -480,6 +542,26 @@ async fn main() -> anyhow::Result<()> {
                                     MatrixEvent::CombinationErrored { .. } => true,
                                     _ => false,
                                 };
+
+                            let done = live
+                                .units()
+                                .iter()
+                                .filter(|u| {
+                                    matches!(u.status, UnitStatus::Passed | UnitStatus::Failed)
+                                })
+                                .count();
+                            let failed = live
+                                .units()
+                                .iter()
+                                .filter(|u| u.status == UnitStatus::Failed)
+                                .count();
+                            live.set_summary(format!(
+                                "{case_label}  {done}/{} done{}  {}",
+                                live.units().len(),
+                                if failed > 0 { format!(", {failed} failed") } else { String::new() },
+                                bbq_core::live::format_duration(started.elapsed()),
+                            ));
+
                             if worth_printing {
                                 live.log(&formatter.format(&event));
                             } else {
@@ -487,7 +569,9 @@ async fn main() -> anyhow::Result<()> {
                             }
                         }
 
-                        live.finish();
+                        for line in live.finish() {
+                            println!("{line}");
+                        }
                         (formatter, report)
                     });
 
@@ -574,7 +658,11 @@ async fn main() -> anyhow::Result<()> {
                         );
 
                         let index_of = |task_id: &str| task_ids.iter().position(|t| t == task_id);
+                        let plain_formatter = EventFormatter::with_style(bbq_core::style::Style::plain());
+                        let case_label = case_name.clone();
+                        let run_started = std::time::Instant::now();
                         let mut task_started = std::time::Instant::now();
+                        let mut current_task: Option<usize> = None;
 
                         let mut ticker =
                             tokio::time::interval(std::time::Duration::from_millis(120));
@@ -601,6 +689,7 @@ async fn main() -> anyhow::Result<()> {
                                 Event::TaskStarted { task_id } => {
                                     task_started = std::time::Instant::now();
                                     if let Some(i) = index_of(task_id) {
+                                        current_task = Some(i);
                                         live.update(i, |u| {
                                             u.status = UnitStatus::Running;
                                             u.started = Some(std::time::Instant::now());
@@ -657,6 +746,30 @@ async fn main() -> anyhow::Result<()> {
                                 _ => {}
                             }
 
+                            if let (true, Some(i)) = (
+                                live.is_enabled() && !bbq_core::live::is_notable(&event),
+                                current_task,
+                            ) {
+                                let line = plain_formatter.format(&event);
+                                live.update(i, |u| u.push_tail(&line));
+                            }
+
+                            let done = live
+                                .units()
+                                .iter()
+                                .filter(|u| {
+                                    matches!(
+                                        u.status,
+                                        UnitStatus::Passed | UnitStatus::Failed | UnitStatus::Skipped
+                                    )
+                                })
+                                .count();
+                            live.set_summary(format!(
+                                "{case_label}  {done}/{} tasks  {}",
+                                live.units().len(),
+                                bbq_core::live::format_duration(run_started.elapsed()),
+                            ));
+
                             if !live.is_enabled() || bbq_core::live::is_notable(&event) {
                                 live.log(&formatter.format(&event));
                             } else {
@@ -664,7 +777,9 @@ async fn main() -> anyhow::Result<()> {
                             }
                         }
 
-                        live.finish();
+                        for line in live.finish() {
+                            println!("{line}");
+                        }
                         report
                     });
 
