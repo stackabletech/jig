@@ -26,6 +26,57 @@ diff -rq ~/dev/stackable/bbq/dump/<operator>-tests/ tests/   # expect noise; rea
 
 `dump/` stays useful as reference material for design questions. It is not a migration source.
 
+## Rule 2: a migration is not a transcription
+
+A 1:1 port is the *floor*, not the goal. Two things are expected as output of every migration
+alongside the ported files, and both are easiest to see while the tests are fresh in your head:
+
+### A list of bbq features the test wanted and did not have
+
+Judge this on two axes, and weight the second higher: is it nicer to **write**, and is it nicer to
+**read**? A test is read far more often than it is written, usually by someone debugging a failure
+at an unhelpful hour who did not write it.
+
+The reliable signal is shell. **Every `run:` step is either legitimately imperative — exec into a
+pod, run a product-specific script — or a missing bbq feature.** Count them; the ratio is the
+health metric for a migration. Real examples from ZooKeeper:
+
+- `cluster-operation` expresses "stop the cluster" as
+  `run: kubectl patch ... -p '{"spec":{"clusterOperation":{"stopped":true,...}}}'`, three times.
+  The reader parses JSON inside YAML inside shell to recover a one-word intent. That is the whole
+  argument for a `patch:` step, and it is a readability argument before it is an ergonomics one.
+- `delete-rolegroup` re-declares a 35-line CR to drop one rolegroup, because server-side apply
+  cannot take a fragment. Correct, but the *diff* is the point of the test and it is invisible.
+- `check-overrides` is three `kubectl get ... | yq -e '...'` one-liners. Nothing about the intent
+  survives into the file.
+- Upstream's `14-assert.yaml.j2` is the extreme case: 647 lines of shell whose intent is "this map,
+  exactly". That single observation is what put `exact:` matching at the top of the TODO.
+
+Write findings into TODO.md as you go, with the test that motivated them. A feature request with a
+concrete test attached gets built; an abstract one does not.
+
+### A judgement on whether the tests are any good
+
+Porting faithfully preserves gaps, and the gaps do not announce themselves. Ask:
+
+- **What would still pass if the product were badly broken?** ZooKeeper's suite asserts every
+  Kubernetes object thoroughly and never checks that a quorum formed, so three servers that never
+  found each other and each came up standalone pass everything.
+- **Does each assertion check behaviour or shape?** `status.readyReplicas: 2` is shape. A client
+  connecting and reading back what it wrote is behaviour. Both have their place; a suite of only
+  the first is testing the operator's arithmetic, not the product.
+- **For every dimension, which assertion distinguishes its values?** If none, the dimension
+  multiplies cluster time without adding coverage. ZooKeeper runs four combinations of
+  `use_server_tls` × `use_client_auth_tls` whose only distinguishing assertion is a Service port
+  number changing 2181 → 2282. That is 4× the wall clock for a port number.
+- **Is anything asserted that the operator itself sets?** Waiting for a condition the operator
+  writes and then asserting that condition is the operator confirming its own opinion. Pair it with
+  an independent observation (`cluster-operation` does this correctly: it asserts `replicas: 0`
+  next to the condition).
+
+Findings here usually belong **upstream** in the operator repo, not only in bbq, or the two copies
+drift and the next migration inherits the same holes. Record them either way.
+
 ## What happens to `tests/`
 
 Surveyed against `zookeeper-operator/tests/`. Four of seven files go away.
@@ -131,6 +182,6 @@ A green run proves less than it looks. From the ZooKeeper migration:
    a counterpart, and that nothing was dropped because it was awkward.
 2. **Break each new assertion deliberately** and confirm it goes red. Assertions after the first
    failing document are not evaluated, so a break near the end proves everything before it runs.
-3. **Read what the tests actually assert**, not just whether they pass. ZooKeeper's suite asserts
-   Kubernetes object shape thoroughly and never verifies that a quorum formed. Migrating faithfully
-   preserves gaps like that; note them rather than assuming upstream covered it.
+3. **Hand the scenario file to someone who has not seen it.** If they cannot say what the test
+   proves from the scenario alone, the intent is buried in shell or in the manifests, and Rule 2
+   applies.

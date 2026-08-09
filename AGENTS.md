@@ -178,6 +178,23 @@ These values guide all code decisions, in priority order:
 
 ## Conventions
 
+### Writing or migrating a test case
+
+Never write one blindly, and never port one 1:1. Two things are expected alongside the test itself:
+
+- **Which bbq features this test wanted and did not have.** Judge it on how nice the test is to
+  *write* and, weighted higher, how nice it is to *read* — a test is read far more often than
+  written, usually by someone debugging a failure who did not write it. The reliable signal is
+  shell: every `run:` step is either legitimately imperative (exec into a pod, run a
+  product-specific script) or a missing feature. Record findings in `TODO.md` with the test that
+  motivated them; a feature request with a concrete test attached gets built, an abstract one does
+  not.
+- **Whether the test is any good.** Does it check behaviour or only object shape? What would still
+  pass if the product were badly broken? For each dimension, which assertion actually distinguishes
+  its values? These findings usually belong upstream in the operator repo, not only here.
+
+Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrating-an-operator.md).
+
 ### Rust
 
 - Error handling: `anyhow::Result` with `.context()` for meaningful errors
