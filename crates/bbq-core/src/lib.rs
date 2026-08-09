@@ -5,6 +5,7 @@ pub mod dag;
 pub mod events;
 pub mod executor;
 pub mod kube_reactor;
+pub mod live;
 pub mod manifest;
 pub mod output;
 pub mod poll;

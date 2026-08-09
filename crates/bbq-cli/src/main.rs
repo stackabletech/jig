@@ -5,6 +5,7 @@ use bbq_core::{
     },
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
+    live::{LiveDisplay, UnitState, UnitStatus},
     matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
     output::{EventFormatter, MatrixFormatter},
     report::{RunReport, RunSummary},
@@ -68,6 +69,11 @@ enum Commands {
         /// Keep output from passing tasks in the failure report
         #[arg(long)]
         verbose: bool,
+
+        /// auto = a live status block when stdout is a terminal; plain = one line per event,
+        /// which is what CI wants
+        #[arg(long, value_enum, default_value = "auto")]
+        progress: ProgressArg,
 
         /// Write machine-readable results to this path. Kept off stdout so it cannot interleave
         /// with the live output.
@@ -163,6 +169,13 @@ impl From<CleanupArg> for CleanupMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ProgressArg {
+    Auto,
+    Plain,
+    Tty,
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ColorArg {
     Auto,
@@ -252,6 +265,7 @@ async fn main() -> anyhow::Result<()> {
             cleanup_timeout,
             color,
             verbose,
+            progress,
             report_json,
             no_assertions,
             sets,
@@ -369,28 +383,76 @@ async fn main() -> anyhow::Result<()> {
                     // carries its [i/n].
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                     let case_name = tc.name.clone();
+                    let live_enabled = progress != ProgressArg::Plain;
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
                         let mut report = RunReport::new(&case_name, verbose);
+                        let mut live = LiveDisplay::new(live_enabled, style);
+                        let started = std::time::Instant::now();
+
                         while let Some(event) = rx.recv().await {
+                            use bbq_core::events::{Event, MatrixEvent};
                             match &event {
-                                bbq_core::events::MatrixEvent::Planned { combinations, .. } => {
+                                MatrixEvent::Planned { combinations, .. } => {
                                     for (index, dims) in combinations.iter().enumerate() {
                                         report.plan(index, dims.clone());
                                     }
+                                    live.set_units(
+                                        combinations
+                                            .iter()
+                                            .enumerate()
+                                            .map(|(index, dims)| UnitState {
+                                                tag: format!("[{}/{}]", index + 1, combinations.len()),
+                                                label: dims
+                                                    .iter()
+                                                    .map(|(k, v)| format!("{k}={v}"))
+                                                    .collect::<Vec<_>>()
+                                                    .join(" "),
+                                                status: UnitStatus::Pending,
+                                                detail: String::new(),
+                                                elapsed: std::time::Duration::ZERO,
+                                            })
+                                            .collect(),
+                                    );
                                 }
-                                bbq_core::events::MatrixEvent::Scenario { index, event } => {
+                                MatrixEvent::CombinationStarted { index } => {
+                                    live.update(*index, |u| u.status = UnitStatus::Running);
+                                }
+                                MatrixEvent::Scenario { index, event } => {
                                     report.observe(*index, event);
+                                    // Show what it is doing, and for an assertion what it is
+                                    // waiting for - which is the most useful thing on screen.
+                                    let detail = match event {
+                                        Event::TaskStarted { task_id } => Some(task_id.clone()),
+                                        Event::AssertionPolling { task_id, kind, name } => {
+                                            Some(format!("{task_id}: waiting for {kind}/{name}"))
+                                        }
+                                        Event::AssertStarted { task_id, .. } => {
+                                            Some(format!("{task_id}: assert"))
+                                        }
+                                        Event::CleanupStarted => Some("cleaning up".to_string()),
+                                        _ => None,
+                                    };
+                                    if let Some(detail) = detail {
+                                        live.update(*index, |u| u.detail = detail);
+                                    }
+                                    live.update(*index, |u| u.elapsed = started.elapsed());
                                 }
-                                bbq_core::events::MatrixEvent::CombinationFinished {
-                                    index,
-                                    passed,
-                                    elapsed,
-                                } => report.finish(*index, *passed, *elapsed),
+                                MatrixEvent::CombinationFinished { index, passed, elapsed } => {
+                                    report.finish(*index, *passed, *elapsed);
+                                    let status = if *passed { UnitStatus::Passed } else { UnitStatus::Failed };
+                                    let elapsed = *elapsed;
+                                    live.update(*index, |u| {
+                                        u.status = status;
+                                        u.elapsed = elapsed;
+                                    });
+                                }
                                 _ => {}
                             }
-                            println!("{}", formatter.format(&event));
+                            live.log(&formatter.format(&event));
                         }
+
+                        live.finish();
                         (formatter, report)
                     });
 
