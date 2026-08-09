@@ -62,6 +62,9 @@ pub struct UnitState {
     /// Set when the unit starts running. The display ticks off this, so elapsed advances while
     /// a unit sits waiting for a resource and no events arrive.
     pub started: Option<std::time::Instant>,
+    /// Position in the run, e.g. task 3 of 5. Answers "how far along is this", which elapsed
+    /// time alone does not.
+    pub progress: Option<(usize, usize)>,
 }
 
 impl UnitState {
@@ -145,10 +148,16 @@ pub fn compose_block(
 
         // Joined rather than formatted, so an empty tag or label does not leave a double space:
         // a matrix run has both, a single run only names the task.
+        let progress = match unit.progress {
+            Some((at, total)) if !unit.status.is_finished() => format!("{at}/{total}"),
+            _ => String::new(),
+        };
+
         let parts = [
             unit.status.glyph().to_string(),
             unit.tag.clone(),
             unit.label.clone(),
+            progress,
             detail.to_string(),
             timing,
         ];
@@ -229,6 +238,42 @@ pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
     chosen.join(" ")
 }
 
+/// A short line for a unit's pane: what it is doing, without bbq's timestamps or task prefix.
+///
+/// The pane sits under a row that already names the task, so repeating either is noise in the
+/// few rows available. Returns None for events that say nothing about activity.
+pub fn pane_line(event: &crate::events::Event) -> Option<String> {
+    use crate::events::Event;
+    match event {
+        Event::ManifestApplying { path, .. } => Some(format!("apply {path}")),
+        Event::AssertionPolling { kind, name, .. } => Some(format!("assert {kind}/{name}")),
+        Event::AssertionMatched { kind, name, elapsed, .. } => Some(format!(
+            "assert {kind}/{name} ok ({})",
+            format_duration(*elapsed)
+        )),
+        Event::RunStarted { command, .. } => Some(format!(
+            "$ {}",
+            command.lines().next().unwrap_or(command)
+        )),
+        Event::AssertStarted { command, .. } => Some(format!(
+            "assert $ {}",
+            command.lines().next().unwrap_or(command)
+        )),
+        Event::RunCompleted { stdout, stderr, .. } | Event::RunFailed { stdout, stderr, .. } => {
+            let mut lines: Vec<String> = Vec::new();
+            for stream in [stdout, stderr] {
+                for line in stream.lines().filter(|l| !l.trim().is_empty()) {
+                    lines.push(line.to_string());
+                }
+            }
+            (!lines.is_empty()).then(|| lines.join("
+"))
+        }
+        Event::CleanupStarted => Some("cleaning up".to_string()),
+        _ => None,
+    }
+}
+
 /// Whether an event is worth interrupting the live block for.
 ///
 /// With the block on screen, echoing every event duplicates what the block already shows and
@@ -251,7 +296,7 @@ pub struct LiveDisplay {
     style: Style,
     units: Vec<UnitState>,
     drawn_rows: usize,
-    summary: Option<String>,
+    context: Option<(String, std::time::Instant)>,
 }
 
 impl LiveDisplay {
@@ -263,12 +308,38 @@ impl LiveDisplay {
             style,
             units: Vec::new(),
             drawn_rows: 0,
-            summary: None,
+            context: None,
         }
     }
 
-    pub fn set_summary(&mut self, summary: String) {
-        self.summary = Some(summary);
+    /// What the summary line names, and when the run started. Elapsed is recomputed on every
+    /// draw, so the line ticks instead of freezing between events.
+    pub fn set_context(&mut self, label: &str, started: std::time::Instant) {
+        self.context = Some((label.to_string(), started));
+    }
+
+    fn summary(&self) -> Option<String> {
+        let (label, started) = self.context.as_ref()?;
+        let done = self
+            .units
+            .iter()
+            .filter(|u| u.status.is_finished())
+            .count();
+        let failed = self
+            .units
+            .iter()
+            .filter(|u| u.status == UnitStatus::Failed)
+            .count();
+        Some(format!(
+            "{label}  {done}/{} done{}  {}",
+            self.units.len(),
+            if failed > 0 {
+                format!(", {failed} failed")
+            } else {
+                String::new()
+            },
+            format_duration(started.elapsed()),
+        ))
     }
 
     pub fn units(&self) -> &[UnitState] {
@@ -329,8 +400,8 @@ impl LiveDisplay {
 
         let (width, _) = self.size();
         let mut final_lines = Vec::new();
-        if let Some(summary) = &self.summary {
-            final_lines.push(self.style.bold(&truncate(summary, width)));
+        if let Some(summary) = self.summary() {
+            final_lines.push(self.style.bold(&truncate(&summary, width)));
         }
         // Status lines only: the panes were live context, not a record.
         for unit in &self.units {
@@ -382,13 +453,8 @@ impl LiveDisplay {
         // Leave the terminal room to scroll; filling it exactly leaves nowhere for the next
         // log line to appear.
         let budget = height.saturating_sub(2).max(1);
-        let lines = compose_block(
-            &self.units,
-            self.summary.as_deref(),
-            width,
-            budget,
-            &self.style,
-        );
+        let summary = self.summary();
+        let lines = compose_block(&self.units, summary.as_deref(), width, budget, &self.style);
         let mut stdout = std::io::stdout();
         for line in &lines {
             let _ = writeln!(stdout, "{line}");

@@ -436,14 +436,15 @@ async fn main() -> anyhow::Result<()> {
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                     let case_name = tc.name.clone();
                     let live_enabled = progress != ProgressArg::Plain;
+                    // Every combination runs the same scenario, so one task list serves them all.
+                    let task_ids: Vec<String> =
+                        scenario.tasks.iter().map(|t| t.id.clone()).collect();
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
                         let mut report = RunReport::new(&case_name, verbose);
                         let mut live = LiveDisplay::new(live_enabled, style);
-                        // Pane lines are rendered without colour so the dimming reads evenly.
-                        let plain_formatter = EventFormatter::with_style(bbq_core::style::Style::plain());
-                        let case_label = case_name.clone();
                         let started = std::time::Instant::now();
+                        live.set_context(&case_name, started);
 
                         let mut ticker =
                             tokio::time::interval(std::time::Duration::from_millis(120));
@@ -484,6 +485,7 @@ async fn main() -> anyhow::Result<()> {
                                                 tail: Vec::new(),
                                                 elapsed: std::time::Duration::ZERO,
                                                 started: None,
+                                                progress: None,
                                             })
                                             .collect(),
                                     );
@@ -528,8 +530,20 @@ async fn main() -> anyhow::Result<()> {
                             // With the live view up, a routine event belongs in its unit's pane,
                             // not scrolling past. Only failures interrupt.
                             if let MatrixEvent::Scenario { index, event: inner } = &event {
-                                if live.is_enabled() && !bbq_core::live::is_notable(inner) {
-                                    let line = plain_formatter.format(inner);
+                                // A new task starts with a clean pane: the previous task's lines
+                                // are history, and history is what made the pane useless while a
+                                // long assertion polled in silence.
+                                if let Event::TaskStarted { task_id } = inner {
+                                    let position = task_ids.iter().position(|t| t == task_id);
+                                    let total = task_ids.len();
+                                    live.update(*index, |u| {
+                                        u.tail.clear();
+                                        u.progress = position.map(|p| (p + 1, total));
+                                    });
+                                }
+                                if let (true, Some(line)) =
+                                    (live.is_enabled(), bbq_core::live::pane_line(inner))
+                                {
                                     live.update(*index, |u| u.push_tail(&line));
                                 }
                             };
@@ -542,25 +556,6 @@ async fn main() -> anyhow::Result<()> {
                                     MatrixEvent::CombinationErrored { .. } => true,
                                     _ => false,
                                 };
-
-                            let done = live
-                                .units()
-                                .iter()
-                                .filter(|u| {
-                                    matches!(u.status, UnitStatus::Passed | UnitStatus::Failed)
-                                })
-                                .count();
-                            let failed = live
-                                .units()
-                                .iter()
-                                .filter(|u| u.status == UnitStatus::Failed)
-                                .count();
-                            live.set_summary(format!(
-                                "{case_label}  {done}/{} done{}  {}",
-                                live.units().len(),
-                                if failed > 0 { format!(", {failed} failed") } else { String::new() },
-                                bbq_core::live::format_duration(started.elapsed()),
-                            ));
 
                             if worth_printing {
                                 live.log(&formatter.format(&event));
@@ -653,14 +648,14 @@ async fn main() -> anyhow::Result<()> {
                                     tail: Vec::new(),
                                     elapsed: std::time::Duration::ZERO,
                                     started: None,
+                                    progress: None,
                                 })
                                 .collect(),
                         );
 
                         let index_of = |task_id: &str| task_ids.iter().position(|t| t == task_id);
-                        let plain_formatter = EventFormatter::with_style(bbq_core::style::Style::plain());
-                        let case_label = case_name.clone();
                         let run_started = std::time::Instant::now();
+                        live.set_context(&case_name, run_started);
                         let mut task_started = std::time::Instant::now();
                         let mut current_task: Option<usize> = None;
 
@@ -693,6 +688,7 @@ async fn main() -> anyhow::Result<()> {
                                         live.update(i, |u| {
                                             u.status = UnitStatus::Running;
                                             u.started = Some(std::time::Instant::now());
+                                            u.tail.clear();
                                         });
                                     }
                                 }
@@ -746,29 +742,13 @@ async fn main() -> anyhow::Result<()> {
                                 _ => {}
                             }
 
-                            if let (true, Some(i)) = (
-                                live.is_enabled() && !bbq_core::live::is_notable(&event),
+                            if let (true, Some(i), Some(line)) = (
+                                live.is_enabled(),
                                 current_task,
+                                bbq_core::live::pane_line(&event),
                             ) {
-                                let line = plain_formatter.format(&event);
                                 live.update(i, |u| u.push_tail(&line));
                             }
-
-                            let done = live
-                                .units()
-                                .iter()
-                                .filter(|u| {
-                                    matches!(
-                                        u.status,
-                                        UnitStatus::Passed | UnitStatus::Failed | UnitStatus::Skipped
-                                    )
-                                })
-                                .count();
-                            live.set_summary(format!(
-                                "{case_label}  {done}/{} tasks  {}",
-                                live.units().len(),
-                                bbq_core::live::format_duration(run_started.elapsed()),
-                            ));
 
                             if !live.is_enabled() || bbq_core::live::is_notable(&event) {
                                 live.log(&formatter.format(&event));

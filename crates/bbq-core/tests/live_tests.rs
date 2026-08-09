@@ -10,6 +10,7 @@ fn unit(label: &str, status: UnitStatus, detail: &str) -> UnitState {
         detail: detail.to_string(),
         tail: Vec::new(),
         elapsed: Duration::from_secs_f64(12.3),
+        progress: None,
         started: None,
     }
 }
