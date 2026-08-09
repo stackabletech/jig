@@ -10,27 +10,108 @@ fn join_pairs(dims: &[(String, String)]) -> String {
         .join(", ")
 }
 
-/// Colour a field diff so the two sides are distinguishable at a glance: `-` is what the cluster
-/// actually has, `+` is what the assertion expected.
-fn colorize_diff(diff: &str, style: &Style) -> String {
-    diff.lines()
-        .map(|line| match line.trim_start().chars().next() {
-            Some('-') => style.red(line),
-            Some('+') => style.green(line),
-            _ => style.dim(line),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+
+/// Strip escape sequences and control characters from text bbq did not produce.
+///
+/// A `run:` step can execute anything, including a process inside a container, and whatever it
+/// writes lands in our stdout. Printed verbatim, a sequence like `\x1b[?1049h` switches the
+/// terminal to its alternate screen — so the shell looks wiped once bbq exits, and only a fresh
+/// terminal recovers. Newlines and tabs are kept; everything else in C0 and every CSI/OSC
+/// sequence goes.
+fn sanitize(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        match c {
+            '\x1b' => {
+                // Consume the sequence: CSI/OSC ... final byte, or a two-character escape.
+                match chars.peek() {
+                    Some('[') => {
+                        chars.next();
+                        for c in chars.by_ref() {
+                            if ('\x40'..='\x7e').contains(&c) {
+                                break;
+                            }
+                        }
+                    }
+                    Some(']') => {
+                        chars.next();
+                        // OSC runs until BEL or ST.
+                        while let Some(c) = chars.next() {
+                            if c == '\x07' {
+                                break;
+                            }
+                            if c == '\x1b' && chars.peek() == Some(&'\\') {
+                                chars.next();
+                                break;
+                            }
+                        }
+                    }
+                    _ => {
+                        chars.next();
+                    }
+                }
+            }
+            '\n' | '\t' => out.push(c),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Indent captured command output under the line that reports it, tagging which stream it came
 /// from. Empty streams render as nothing, so quiet commands stay one line.
-fn render_output(stdout: &str, stderr: &str) -> String {
+fn render_output(stdout: &str, stderr: &str, style: &Style) -> String {
     let mut out = String::new();
-    for (label, stream) in [("out", stdout), ("err", stderr)] {
-        for line in stream.lines().filter(|line| !line.trim().is_empty()) {
-            out.push_str(&format!("\n      {label} | {line}"));
+    for (label, stream, is_err) in [("out", stdout, false), ("err", stderr, true)] {
+        for line in sanitize(stream)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+        {
+            // Among hundreds of stdout lines, the stderr ones are what you are looking for.
+            let rendered = if is_err {
+                style.yellow(&format!("{label} | {line}"))
+            } else {
+                format!("{}{line}", style.dim(&format!("{label} | ")))
+            };
+            out.push_str(&format!("\n      {rendered}"));
         }
+    }
+    out
+}
+
+/// How much of a multi-line error to show inline. The failure report keeps the whole thing.
+const INLINE_DETAIL_LINES: usize = 12;
+
+/// Indent detail under its event line and bound it, so one enormous diff cannot flood a stream
+/// that other combinations are writing to at the same time.
+fn render_detail(detail: &str, style: &Style) -> String {
+    let sanitized = sanitize(detail);
+    let lines: Vec<&str> = sanitized
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .collect();
+
+    let mut out = String::new();
+    for line in lines.iter().take(INLINE_DETAIL_LINES) {
+        let coloured = match line.trim_start().chars().next() {
+            Some('-') => style.red(line),
+            Some('+') => style.green(line),
+            _ => style.dim(line),
+        };
+        out.push_str(&format!("\n      {coloured}"));
+    }
+    if lines.len() > INLINE_DETAIL_LINES {
+        out.push_str(&format!(
+            "\n      {}",
+            style.dim(&format!(
+                "... {} more lines (see the failure report)",
+                lines.len() - INLINE_DETAIL_LINES
+            ))
+        ));
     }
     out
 }
@@ -269,9 +350,10 @@ impl EventFormatter {
                 diff,
             } => {
                 format!(
-                    "{ts} [{task_id}] Asserting {kind}/{name}... {}\n{}",
+                    // render_detail already starts each line with its own newline and indent.
+                    "{ts} [{task_id}] Asserting {kind}/{name}... {}{}",
                     s.red("FAILED"),
-                    colorize_diff(diff, s)
+                    render_detail(diff, s)
                 )
             }
             Event::RunStarted { task_id, command } => {
@@ -286,7 +368,7 @@ impl EventFormatter {
             } => {
                 format!(
                     "{ts} [{task_id}] Command exited {exit_code}{}",
-                    render_output(stdout, stderr)
+                    render_output(stdout, stderr, s)
                 )
             }
             Event::RunFailed {
@@ -297,7 +379,7 @@ impl EventFormatter {
             } => {
                 format!(
                     "{ts} [{task_id}] Command {}: {error}{}", s.red("FAILED"),
-                    render_output(stdout, stderr)
+                    render_output(stdout, stderr, s)
                 )
             }
             Event::ScenarioCompleted { passed, elapsed } => {
@@ -317,7 +399,7 @@ impl EventFormatter {
                 "{ts} [{task_id}] assert {} after {:.1}s: {}{}", s.green("passed"),
                 elapsed.as_secs_f64(),
                 command.lines().next().unwrap_or(command),
-                render_output(stdout, stderr)
+                render_output(stdout, stderr, s)
             ),
             Event::AssertFailed {
                 task_id,
@@ -330,7 +412,7 @@ impl EventFormatter {
                 "{ts} [{task_id}] assert FAILED after {:.1}s: {}\n  {error}{}",
                 elapsed.as_secs_f64(),
                 command.lines().next().unwrap_or(command),
-                render_output(stdout, stderr)
+                render_output(stdout, stderr, s)
             ),
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
             Event::CleanupCompleted => format!("{ts} Cleanup done"),
