@@ -300,7 +300,7 @@ impl RunReport {
             let note = if namespace_kept {
                 format!("{namespace}  (kept — kubectl delete ns {namespace})")
             } else {
-                format!("{namespace}  (deleted — rerun with --cleanup=on-success to keep it)")
+                format!("{namespace}  (deleted by --cleanup=always; use on-success or never to keep it)")
             };
             out.push_str(&format!("\n  {}  {note}\n", style.dim("namespace")));
         }

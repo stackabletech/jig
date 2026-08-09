@@ -3,5 +3,8 @@
 consts: {}
 
 dimensions:
-  strict:
-    type: bool
+  # Exists only so the demo shows how dimensions appear in the [i/n] labels and in the reproduce
+  # command. It does not change what the test does. Two values, so --all gives two combinations.
+  variant:
+    values: ["a", "b"]
+    default: "a"

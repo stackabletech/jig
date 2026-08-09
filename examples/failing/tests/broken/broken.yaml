@@ -1,7 +1,7 @@
 # Exercises the whole failure report: a passing task, captured command output, a failing
 # assertion, and a dependent task that gets skipped because of it.
 dimensions:
-  - strict
+  - variant
 
 tasks:
   - id: setup

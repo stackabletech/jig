@@ -31,8 +31,10 @@ enum Commands {
         #[arg(long)]
         case: Option<String>,
 
-        /// Cleanup mode
-        #[arg(long, default_value = "always")]
+        /// When to tear down the test namespace. Defaults to keeping failed namespaces, because
+        /// bbq runs against throwaway clusters and a failure is exactly when you want to look
+        /// at the pods.
+        #[arg(long, default_value = "on-success")]
         cleanup: CleanupArg,
 
         /// Stop on first failure
