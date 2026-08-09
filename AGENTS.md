@@ -5,7 +5,10 @@
 - **`DECISIONS.md`** — why bbq is shaped the way it is: the greenfield rule, what replaced kuttl
   and beku, the poll-until-deadline and teardown designs, defaults, viewer direction. Read this
   before changing anything structural.
-- **`TODO.md`** — the work list, in priority order.
+- **`TODO.md`** — open work only, `## Now` first. Completed work is deliberately *not* kept there;
+  `git log` is the changelog and the commit messages carry the why.
+- **`docs/migrating-an-operator.md`** — the repeatable kuttl+beku → bbq procedure, and the mistakes
+  already made once. Read before migrating any operator repo.
 - Commit messages carry the *why* of individual changes, including which tests were verified
   against deliberate breaks.
 
