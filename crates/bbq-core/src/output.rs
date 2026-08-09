@@ -2,6 +2,14 @@ use crate::events::{Event, MatrixEvent};
 use crate::style::Style;
 use std::time::Instant;
 
+/// Dimension pairs as a display label.
+fn join_pairs(dims: &[(String, String)]) -> String {
+    dims.iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Colour a field diff so the two sides are distinguishable at a glance: `-` is what the cluster
 /// actually has, `+` is what the assertion expected.
 fn colorize_diff(diff: &str, style: &Style) -> String {
@@ -94,11 +102,12 @@ impl MatrixFormatter {
         match event {
             MatrixEvent::Planned {
                 total,
-                labels,
+                combinations,
                 parallel,
             } => {
                 self.total = *total;
-                self.labels = labels.clone();
+                self.labels = combinations.iter().map(|dims| join_pairs(dims)).collect();
+                let labels = &self.labels.clone();
                 let mut out = format!(
                     "Running {total} combination{} (parallel: {parallel})",
                     if *total == 1 { "" } else { "s" }

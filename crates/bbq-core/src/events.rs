@@ -100,7 +100,9 @@ pub enum MatrixEvent {
     /// Emitted once up front so the reader can map indices to dimension values.
     Planned {
         total: usize,
-        labels: Vec<String>,
+        /// Dimension values per combination, structured so a reader can rebuild --set flags
+        /// rather than parsing a display label back apart.
+        combinations: Vec<Vec<(String, String)>>,
         parallel: usize,
     },
     CombinationStarted {

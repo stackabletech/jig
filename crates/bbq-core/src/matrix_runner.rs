@@ -44,14 +44,9 @@ impl MatrixRunner {
         reactor: Arc<dyn Reactor>,
         event_tx: mpsc::UnboundedSender<MatrixEvent>,
     ) -> Result<MatrixResult> {
-        let labels: Vec<String> = combinations
-            .iter()
-            .map(|dims| format_dimensions(dims))
-            .collect();
-
         let _ = event_tx.send(MatrixEvent::Planned {
             total: combinations.len(),
-            labels,
+            combinations: combinations.iter().map(dimension_pairs).collect(),
             parallel: matrix_opts.parallel,
         });
 
@@ -162,7 +157,9 @@ enum Outcome {
     Skipped,
 }
 
-fn format_dimensions(dims: &HashMap<String, serde_yaml::Value>) -> String {
+/// Dimension values as sorted (name, value) pairs, so output is stable and a reader can rebuild
+/// the --set flags that reproduce this combination.
+fn dimension_pairs(dims: &HashMap<String, serde_yaml::Value>) -> Vec<(String, String)> {
     let mut pairs: Vec<_> = dims.iter().collect();
     pairs.sort_by_key(|(k, _)| (*k).clone());
     pairs
@@ -178,8 +175,7 @@ fn format_dimensions(dims: &HashMap<String, serde_yaml::Value>) -> String {
                     .to_string(),
                 other => format!("{other:?}"),
             };
-            format!("{k}={val}")
+            ((*k).clone(), val)
         })
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect()
 }

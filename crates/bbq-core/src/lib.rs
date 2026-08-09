@@ -10,5 +10,6 @@ pub mod output;
 pub mod poll;
 pub mod style;
 pub mod reactor;
+pub mod report;
 pub mod teardown;
 pub mod template;

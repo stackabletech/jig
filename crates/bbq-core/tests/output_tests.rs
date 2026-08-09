@@ -6,7 +6,12 @@ fn every_line_of_a_multi_line_event_carries_its_combination_tag() {
     let mut formatter = MatrixFormatter::new();
     formatter.format(&MatrixEvent::Planned {
         total: 4,
-        labels: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+        combinations: vec![
+            vec![("tls".to_string(), "true".to_string())],
+            vec![("tls".to_string(), "false".to_string())],
+            vec![("x".to_string(), "1".to_string())],
+            vec![("x".to_string(), "2".to_string())],
+        ],
         parallel: 4,
     });
 

@@ -7,6 +7,7 @@ use bbq_core::{
     kube_reactor::KubeReactor,
     matrix_runner::{MatrixOptions, MatrixRunner},
     output::{EventFormatter, MatrixFormatter},
+    report::RunReport,
     style::{ColorChoice, Style},
     template::TemplateRenderer,
 };
@@ -61,6 +62,10 @@ enum Commands {
         /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
         #[arg(long, value_enum, default_value = "auto")]
         color: ColorArg,
+
+        /// Keep output from passing tasks in the failure report
+        #[arg(long)]
+        verbose: bool,
 
         /// Disable assertions (demo mode)
         #[arg(long)]
@@ -218,6 +223,7 @@ async fn main() -> anyhow::Result<()> {
             poll_interval,
             cleanup_timeout,
             color,
+            verbose,
             no_assertions,
             sets,
             all,
@@ -332,12 +338,30 @@ async fn main() -> anyhow::Result<()> {
                     // Print matrix events as they arrive; combinations interleave, each line
                     // carries its [i/n].
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                    let case_name = tc.name.clone();
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
+                        let mut report = RunReport::new(&case_name, verbose);
                         while let Some(event) = rx.recv().await {
+                            match &event {
+                                bbq_core::events::MatrixEvent::Planned { combinations, .. } => {
+                                    for (index, dims) in combinations.iter().enumerate() {
+                                        report.plan(index, dims.clone());
+                                    }
+                                }
+                                bbq_core::events::MatrixEvent::Scenario { index, event } => {
+                                    report.observe(*index, event);
+                                }
+                                bbq_core::events::MatrixEvent::CombinationFinished {
+                                    index,
+                                    passed,
+                                    elapsed,
+                                } => report.finish(*index, *passed, *elapsed),
+                                _ => {}
+                            }
                             println!("{}", formatter.format(&event));
                         }
-                        formatter
+                        (formatter, report)
                     });
 
                     let result = MatrixRunner::run(
@@ -353,7 +377,10 @@ async fn main() -> anyhow::Result<()> {
                     )
                     .await?;
 
-                    let formatter = printer.await?;
+                    let (formatter, report) = printer.await?;
+                    let keeps_failed_namespace =
+                        !matches!(opts.cleanup, CleanupMode::Always);
+                    print!("{}", report.render(&style, keeps_failed_namespace));
                     print!("{}", formatter.failure_summary());
                     println!(
                         "\n  {} passed, {} failed, {} skipped of {} combinations\n",

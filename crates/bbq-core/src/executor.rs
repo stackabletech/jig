@@ -86,6 +86,7 @@ impl Runner {
 
         // Execute DAG
         let applied = AppliedLog::default();
+        let mut reported_skips: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut any_failed = false;
         'dag: while !dag.is_done() {
             let ready = dag.ready_tasks();
@@ -110,6 +111,7 @@ impl Runner {
 
                     if rendered.trim() != "true" {
                         dag.mark_skipped_conditional(task_id);
+                        reported_skips.insert(task_id.clone());
                         let _ = event_tx.send(Event::TaskSkipped {
                             task_id: task_id.clone(),
                             reason: format!("condition '{condition}' is false"),
@@ -143,11 +145,13 @@ impl Runner {
                             error: format!("{e:#}"),
                         });
 
-                        // Emit skip events for dependents
-                        for (id, _) in scenario.tasks.iter().map(|t| (&t.id, ())) {
-                            if dag.is_skipped(id) {
+                        // Report each skip once. A task skipped by its own `if:` is also in the
+                        // Skipped state, so without this it gets re-reported here with the wrong
+                        // reason — and shows up twice in the failure report's task timeline.
+                        for task in &scenario.tasks {
+                            if dag.is_skipped(&task.id) && reported_skips.insert(task.id.clone()) {
                                 let _ = event_tx.send(Event::TaskSkipped {
-                                    task_id: id.clone(),
+                                    task_id: task.id.clone(),
                                     reason: format!("dependency '{task_id}' failed"),
                                 });
                             }
