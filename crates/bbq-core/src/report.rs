@@ -18,6 +18,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use serde::Serialize;
+
 use crate::events::Event;
 use crate::style::Style;
 
@@ -119,9 +121,9 @@ impl CombinationReport {
 }
 
 pub struct RunReport {
-    case: String,
+    pub(crate) case: String,
     verbose: bool,
-    combinations: BTreeMap<usize, CombinationReport>,
+    pub(crate) combinations: BTreeMap<usize, CombinationReport>,
 }
 
 impl RunReport {
@@ -317,6 +319,130 @@ impl RunReport {
         ));
 
         out
+    }
+}
+
+/// Machine-readable results.
+///
+/// `auto-retry-tests.py` currently recovers the namespace, the failed test and the failing step by
+/// regex over kuttl's console prose. bbq holds all three structurally, so it can just say so —
+/// which is what makes that scraping unnecessary.
+#[derive(Debug, Serialize)]
+pub struct RunSummary {
+    /// Bumped on any incompatible change, so consumers can be strict about what they parse.
+    pub schema: u32,
+    pub passed: bool,
+    pub cases: Vec<CaseSummary>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CaseSummary {
+    pub case: String,
+    pub combinations: Vec<CombinationSummary>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CombinationSummary {
+    pub index: usize,
+    pub dimensions: BTreeMap<String, String>,
+    pub namespace: Option<String>,
+    pub namespace_kept: bool,
+    pub outcome: &'static str,
+    pub elapsed_seconds: Option<f64>,
+    pub failed_task: Option<String>,
+    pub error: Option<String>,
+    pub tasks: Vec<TaskSummary>,
+    pub reproduce: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TaskSummary {
+    pub id: String,
+    pub outcome: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl RunSummary {
+    pub fn from_reports(reports: Vec<RunReport>, namespace_kept: bool) -> Self {
+        let cases: Vec<CaseSummary> = reports
+            .iter()
+            .map(|report| CaseSummary {
+                case: report.case.clone(),
+                combinations: report
+                    .combinations
+                    .values()
+                    .map(|c| report.summarise(c, namespace_kept))
+                    .collect(),
+            })
+            .collect();
+
+        let passed = cases
+            .iter()
+            .all(|case| case.combinations.iter().all(|c| c.outcome != "failed"));
+
+        Self {
+            schema: 1,
+            passed,
+            cases,
+        }
+    }
+}
+
+impl RunReport {
+    fn summarise(&self, c: &CombinationReport, namespace_kept: bool) -> CombinationSummary {
+        let failed = c.failed_task();
+        CombinationSummary {
+            index: c.index,
+            dimensions: c.dimensions.iter().cloned().collect(),
+            namespace: c.namespace.clone(),
+            // Only a failed combination's namespace is ever kept.
+            namespace_kept: namespace_kept && c.outcome == CombinationOutcome::Failed,
+            outcome: match c.outcome {
+                CombinationOutcome::Passed => "passed",
+                CombinationOutcome::Failed => "failed",
+                CombinationOutcome::Running => "running",
+            },
+            elapsed_seconds: c.elapsed.map(|e| e.as_secs_f64()),
+            failed_task: failed.map(|t| t.id.clone()),
+            error: failed.and_then(|t| match &t.outcome {
+                TaskOutcome::Failed(error) => Some(error.clone()),
+                _ => None,
+            }),
+            tasks: c
+                .tasks
+                .iter()
+                .map(|task| TaskSummary {
+                    id: task.id.clone(),
+                    outcome: match task.outcome {
+                        TaskOutcome::Passed => "passed",
+                        TaskOutcome::Failed(_) => "failed",
+                        TaskOutcome::Skipped(_) => "skipped",
+                        TaskOutcome::Running => "running",
+                    },
+                    error: match &task.outcome {
+                        TaskOutcome::Failed(error) => Some(error.clone()),
+                        _ => None,
+                    },
+                    reason: match &task.outcome {
+                        TaskOutcome::Skipped(reason) => Some(reason.clone()),
+                        _ => None,
+                    },
+                })
+                .collect(),
+            reproduce: self.reproduce_command(c),
+        }
+    }
+
+    fn reproduce_command(&self, c: &CombinationReport) -> String {
+        let sets = c
+            .dimensions
+            .iter()
+            .map(|(k, v)| format!(" --set {k}={v}"))
+            .collect::<String>();
+        format!("bbq run --case {}{sets}", self.case)
     }
 }
 

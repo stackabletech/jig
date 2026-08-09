@@ -7,7 +7,7 @@ use bbq_core::{
     kube_reactor::KubeReactor,
     matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
     output::{EventFormatter, MatrixFormatter},
-    report::RunReport,
+    report::{RunReport, RunSummary},
     style::{ColorChoice, Style},
     template::TemplateRenderer,
 };
@@ -66,6 +66,11 @@ enum Commands {
         /// Keep output from passing tasks in the failure report
         #[arg(long)]
         verbose: bool,
+
+        /// Write machine-readable results to this path. Kept off stdout so it cannot interleave
+        /// with the live output.
+        #[arg(long, value_name = "PATH")]
+        report_json: Option<PathBuf>,
 
         /// Disable assertions (demo mode)
         #[arg(long)]
@@ -190,6 +195,27 @@ fn format_dimensions(dims: &HashMap<String, serde_yaml::Value>) -> String {
         .join(", ")
 }
 
+/// Machine-readable results, written to a file rather than stdout so it cannot interleave with
+/// the live output of a parallel run.
+fn write_json_report(
+    path: Option<&std::path::Path>,
+    reports: Vec<RunReport>,
+    opts: &RunOptions,
+) -> anyhow::Result<()> {
+    let Some(path) = path else {
+        return Ok(());
+    };
+
+    let summary = RunSummary::from_reports(reports, !matches!(opts.cleanup, CleanupMode::Always));
+    let json = serde_json::to_string_pretty(&summary)?;
+    std::fs::write(path, json + "
+")
+        .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
+    println!("
+  results written to {}", path.display());
+    Ok(())
+}
+
 fn parse_key_value(s: &str) -> Result<(String, String), String> {
     let pos = s
         .find('=')
@@ -224,6 +250,7 @@ async fn main() -> anyhow::Result<()> {
             cleanup_timeout,
             color,
             verbose,
+            report_json,
             no_assertions,
             sets,
             all,
@@ -316,6 +343,7 @@ async fn main() -> anyhow::Result<()> {
             if is_matrix {
                 let matrix_opts = MatrixOptions { parallel };
                 let mut all_passed = true;
+                let mut reports = Vec::new();
 
                 for tc in &filtered {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
@@ -381,6 +409,7 @@ async fn main() -> anyhow::Result<()> {
                     let keeps_failed_namespace =
                         !matches!(opts.cleanup, CleanupMode::Always);
                     print!("{}", report.render(&style, keeps_failed_namespace));
+                    reports.push(report);
                     print!("{}", formatter.failure_summary());
                     println!(
                         "\n  {} passed, {} failed, {} skipped of {} combinations\n",
@@ -392,6 +421,8 @@ async fn main() -> anyhow::Result<()> {
                     }
                 }
 
+                write_json_report(report_json.as_deref(), reports, &opts)?;
+
                 if !all_passed {
                     std::process::exit(1);
                 }
@@ -399,6 +430,7 @@ async fn main() -> anyhow::Result<()> {
                 // Single-combination run (existing behavior)
                 let runner = Runner::new(reactor);
                 let mut all_passed = true;
+                let mut reports = Vec::new();
 
                 for tc in &filtered {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
@@ -439,6 +471,7 @@ async fn main() -> anyhow::Result<()> {
                         "{}",
                         report.render(&style, !matches!(opts.cleanup, CleanupMode::Always))
                     );
+                    reports.push(report);
 
                     if !result.passed {
                         all_passed = false;
@@ -452,6 +485,8 @@ async fn main() -> anyhow::Result<()> {
                         result.elapsed.as_secs_f64()
                     );
                 }
+
+                write_json_report(report_json.as_deref(), reports, &opts)?;
 
                 if !all_passed {
                     std::process::exit(1);
