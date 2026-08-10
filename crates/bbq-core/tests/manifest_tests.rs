@@ -187,3 +187,108 @@ data:
     assert_eq!(docs.len(), 1);
     assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
 }
+
+// `$bbq/exact` is a directive written in the document body rather than in the labels. It gets the
+// same near-miss guard as the reserved label prefix, in both directions.
+
+#[test]
+fn exact_directive_is_accepted_in_an_assertion() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: true
+  key: value
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert!(matches!(&docs[0], ManifestDocument::Assert(_)));
+}
+
+#[test]
+fn directive_in_an_apply_document_is_rejected() {
+    // The destructive case: unlabelled, so without the guard this whole map is server-side applied
+    // to a live resource with a `$bbq/exact` key in it.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+data:
+  $bbq/exact: true
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("not labelled as an assertion"),
+        "error should say the document would be applied: {msg}"
+    );
+}
+
+#[test]
+fn misspelled_directive_is_rejected() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exsact: true
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("$bbq/exsact") && msg.contains("$bbq/exact"),
+        "error should name the typo and the suggestion: {msg}"
+    );
+}
+
+#[test]
+fn quoted_true_is_rejected_because_it_is_a_string() {
+    // Same trap as the assertion label: a quoted "true" is a string, so as_bool() is None and the
+    // directive would silently not apply.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: "true"
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("must be true or false"),
+        "error should explain the bool requirement: {msg}"
+    );
+}
+
+#[test]
+fn directive_nested_deep_in_an_apply_document_is_still_caught() {
+    let yaml = r#"
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: my-sts
+spec:
+  template:
+    spec:
+      containers:
+        - name: main
+          env:
+            $bbq/exact: true
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    assert!(format!("{err:#}").contains("not labelled as an assertion"));
+}

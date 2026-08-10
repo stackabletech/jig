@@ -480,6 +480,24 @@ subjects:
   - kind: ServiceAccount
     name: test-zk-serviceaccount
 ---
+# The discovery ConfigMap, ported from the first script in upstream smoke/14-assert.yaml.j2.
+# `$bbq/exact: true` is the whole point: a subset match would not notice the operator adding or
+# renaming a key, which is exactly what that assertion exists to catch. Upstream needs ~20 lines of
+# heredoc, `yq -o=json` and `diff -u` to say this.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-zk
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: true
+  ZOOKEEPER: "test-zk-server.{{ namespace }}.svc.cluster.local:{% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}2282{% else %}2181{% endif %}"
+  ZOOKEEPER_CHROOT: /
+  ZOOKEEPER_CLIENT_PORT: "{% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}2282{% else %}2181{% endif %}"
+  ZOOKEEPER_HOSTS: "test-zk-server.{{ namespace }}.svc.cluster.local:{% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}2282{% else %}2181{% endif %}"
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

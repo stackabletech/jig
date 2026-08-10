@@ -2,11 +2,19 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_yaml::Value;
 
+use crate::assertion::EXACT_KEY;
+
 pub const ASSERTION_LABEL_KEY: &str = "bbq.stackable.tech/assertion";
 
 /// Reserved prefix. Anything under it that bbq does not recognise is an error rather than a
 /// document to apply — see `assertion_mode`.
 const BBQ_LABEL_PREFIX: &str = "bbq.stackable.tech/";
+
+/// Reserved prefix for directives written inside a document body rather than in its labels.
+/// A label value cannot hold a path list (commas are illegal in label values), and packing several
+/// paths into one string is the shape already rejected for `version,image`. Writing the directive
+/// inside the mapping it governs removes the need for either.
+const BBQ_DIRECTIVE_PREFIX: &str = "$bbq/";
 
 /// What an assertion document claims about its resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +61,8 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
         }
         let mode = assertion_mode(&value)
             .with_context(|| format!("in YAML document {}", index + 1))?;
+        validate_directives(&value, mode.is_some())
+            .with_context(|| format!("in YAML document {}", index + 1))?;
         match mode {
             Some(mode) => docs.push(ManifestDocument::Assert(extract_assertion_spec(
                 &value, mode,
@@ -94,6 +104,54 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
              (note an unquoted true is a YAML bool, not a string)"
         ),
     }
+}
+
+/// Reject near-misses on the `$bbq/` directive prefix, wherever they appear in a document body.
+///
+/// Same reasoning as the reserved label prefix, in both directions. In an assertion, an
+/// unrecognised directive would be treated as a declared field that no live resource has, so the
+/// assertion polls to its deadline and then reports a missing key — a confusing failure a long way
+/// from the typo. In a document meant to be applied, it would be sent to the API server, which is
+/// the destructive case.
+fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
+    match value {
+        Value::Mapping(map) => {
+            for (key, val) in map {
+                if let Some(name) = key.as_str().and_then(|k| k.strip_prefix(BBQ_DIRECTIVE_PREFIX))
+                {
+                    if !is_assertion {
+                        bail!(
+                            "'{BBQ_DIRECTIVE_PREFIX}{name}' is an assertion directive, but this \
+                             document is not labelled as an assertion and would be applied to the \
+                             cluster. Add '{ASSERTION_LABEL_KEY}: exists' or remove the directive"
+                        );
+                    }
+                    match name {
+                        "exact" => {
+                            if val.as_bool().is_none() {
+                                bail!(
+                                    "'{EXACT_KEY}' must be true or false, got {val:?} \
+                                     (note a quoted \"true\" is a YAML string, not a bool)"
+                                );
+                            }
+                        }
+                        _ => bail!(
+                            "unknown directive '{BBQ_DIRECTIVE_PREFIX}{name}' — did you mean \
+                             '{EXACT_KEY}'?"
+                        ),
+                    }
+                }
+                validate_directives(val, is_assertion)?;
+            }
+        }
+        Value::Sequence(seq) => {
+            for item in seq {
+                validate_directives(item, is_assertion)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<AssertionSpec> {

@@ -2,6 +2,18 @@ use serde_yaml::Value;
 
 const ASSERTION_LABEL_KEY: &str = "bbq.stackable.tech/assertion";
 
+/// `$bbq/exact: true` inside a mapping makes that mapping an exact match: keys the live object
+/// carries but the assertion does not declare become mismatches.
+///
+/// It lives in the document rather than in a label because it is a per-subtree matching rule, not
+/// a fact about the document. Writing it inside the mapping it governs also means there is no path
+/// syntax to invent, and no separator to pack several paths into.
+///
+/// Scoped to the mapping it appears in and deliberately not inherited: `metadata` carries a uid and
+/// a resourceVersion nobody wants to declare, so an exactness that spread downwards would be
+/// unusable on any real resource.
+pub const EXACT_KEY: &str = "$bbq/exact";
+
 #[derive(Debug, Clone)]
 pub struct FieldDiff {
     pub mismatches: Vec<Mismatch>,
@@ -83,7 +95,16 @@ fn compare_values(
 ) {
     match (expected, actual) {
         (Value::Mapping(exp_map), Value::Mapping(act_map)) => {
+            let exact = exp_map
+                .get(EXACT_KEY)
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+
             for (key, exp_val) in exp_map {
+                if key.as_str() == Some(EXACT_KEY) {
+                    continue;
+                }
+
                 let fallback = format!("{key:?}");
                 let key_str = key.as_str().unwrap_or(&fallback);
 
@@ -103,6 +124,31 @@ fn compare_values(
                 }
 
                 path.truncate(prev_len);
+            }
+
+            if exact {
+                for (key, act_val) in act_map {
+                    if exp_map.contains_key(key) {
+                        continue;
+                    }
+
+                    let fallback = format!("{key:?}");
+                    let key_str = key.as_str().unwrap_or(&fallback);
+
+                    let prev_len = path.len();
+                    if !path.is_empty() {
+                        path.push('.');
+                    }
+                    path.push_str(key_str);
+
+                    mismatches.push(Mismatch {
+                        path: path.clone(),
+                        expected: "<absent>".to_string(),
+                        actual: format_value(act_val),
+                    });
+
+                    path.truncate(prev_len);
+                }
             }
         }
         (Value::Sequence(exp_seq), Value::Sequence(act_seq)) => {

@@ -118,6 +118,17 @@ In a manifest file, a YAML document labelled `bbq.stackable.tech/assertion` is a
 
 Anything else under the `bbq.stackable.tech/` prefix is rejected: a near-miss label would otherwise be server-side applied against live resources.
 
+Matching is a **subset** match by default, so undeclared fields in the live resource are ignored.
+`$bbq/exact: true` inside a mapping makes that mapping exact: keys the resource carries but the
+assertion does not declare become mismatches. It is written in the document rather than in a label
+because it is a per-subtree rule, not a fact about the document — that also means no path syntax to
+invent. It is **not inherited**, so `metadata` stays subset (it carries a uid and resourceVersion
+nobody wants to declare) and a nested map opts in with its own sentinel.
+
+`$bbq/` is a reserved prefix with the same guard as the label: an unknown directive is an error, and
+a directive in a document *not* labelled as an assertion is an error too, since it would otherwise
+be applied to the cluster.
+
 ```yaml
 # Applied to cluster
 apiVersion: v1
