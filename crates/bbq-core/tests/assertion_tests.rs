@@ -18,7 +18,7 @@ fn mismatch_returns_diff() {
     let actual = yaml("status:\n  readyReplicas: 1");
     let diff = match_fields(&expected, &actual).unwrap_err();
     assert!(!diff.mismatches.is_empty());
-    assert_eq!(diff.mismatches[0].path, "status.readyReplicas");
+    assert_eq!(diff.mismatches[0].path(), "status.readyReplicas");
 }
 
 #[test]
@@ -26,7 +26,7 @@ fn missing_field_returns_diff() {
     let expected = yaml("status:\n  readyReplicas: 2");
     let actual = yaml("status:\n  replicas: 2");
     let diff = match_fields(&expected, &actual).unwrap_err();
-    assert_eq!(diff.mismatches[0].path, "status.readyReplicas");
+    assert_eq!(diff.mismatches[0].path(), "status.readyReplicas");
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn exact_reports_undeclared_keys() {
     let actual = yaml("data:\n  a: \"1\"\n  b: \"2\"");
     let diff = match_fields(&expected, &actual).unwrap_err();
     assert_eq!(diff.mismatches.len(), 1);
-    assert_eq!(diff.mismatches[0].path, "data.b");
+    assert_eq!(diff.mismatches[0].path(), "data.b");
     assert_eq!(diff.mismatches[0].expected, "<absent>");
     assert_eq!(diff.mismatches[0].actual, "2");
 }
@@ -80,7 +80,7 @@ fn exact_still_reports_value_mismatches() {
     let actual = yaml("data:\n  a: \"999\"");
     let diff = match_fields(&expected, &actual).unwrap_err();
     assert_eq!(diff.mismatches.len(), 1);
-    assert_eq!(diff.mismatches[0].path, "data.a");
+    assert_eq!(diff.mismatches[0].path(), "data.a");
     assert_eq!(diff.mismatches[0].actual, "999");
 }
 
@@ -90,7 +90,7 @@ fn exact_still_reports_missing_keys() {
     let actual = yaml("data:\n  a: \"1\"");
     let diff = match_fields(&expected, &actual).unwrap_err();
     assert_eq!(diff.mismatches.len(), 1);
-    assert_eq!(diff.mismatches[0].path, "data.b");
+    assert_eq!(diff.mismatches[0].path(), "data.b");
     assert_eq!(diff.mismatches[0].actual, "<missing>");
 }
 
@@ -116,7 +116,7 @@ fn nested_map_can_opt_into_exact_independently() {
     let actual = yaml("spec:\n  config:\n    a: \"1\"\n    undeclared: \"x\"");
     let diff = match_fields(&expected, &actual).unwrap_err();
     assert_eq!(diff.mismatches.len(), 1);
-    assert_eq!(diff.mismatches[0].path, "spec.config.undeclared");
+    assert_eq!(diff.mismatches[0].path(), "spec.config.undeclared");
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn exact_reports_every_undeclared_key_not_just_the_first() {
     let expected = yaml("data:\n  $bbq/exact: true\n  a: \"1\"");
     let actual = yaml("data:\n  a: \"1\"\n  b: \"2\"\n  c: \"3\"");
     let diff = match_fields(&expected, &actual).unwrap_err();
-    let mut paths: Vec<&str> = diff.mismatches.iter().map(|m| m.path.as_str()).collect();
+    let mut paths: Vec<String> = diff.mismatches.iter().map(|m| m.path()).collect();
     paths.sort();
     assert_eq!(paths, vec!["data.b", "data.c"]);
 }

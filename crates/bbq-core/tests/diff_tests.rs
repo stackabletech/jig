@@ -25,3 +25,66 @@ fn render_diff_shows_missing_field() {
     let output = render_diff("StatefulSet", "my-sts", &diff);
     assert!(output.contains("<missing>"));
 }
+
+// Kubernetes keys contain dots constantly — zoo.cfg, logback.xml, security.properties — and the
+// renderer used to split the path on '.', turning one key into two levels of nesting.
+
+#[test]
+fn dotted_keys_are_not_split_into_levels() {
+    let expected = yaml("data:\n  zoo.cfg: a");
+    let actual = yaml("data:\n  zoo.cfg: b");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let output = render_diff("ConfigMap", "cm", &diff);
+    assert!(
+        output.contains("\"zoo.cfg\""),
+        "the dotted key should be quoted, not nested: {output}"
+    );
+    assert!(
+        !output.contains("  zoo:\n"),
+        "'zoo' must not become its own level: {output}"
+    );
+}
+
+// Exact matching is mostly used on whole rendered config files. Printing both versions in full
+// buries the one changed line, which is the thing the assertion exists to catch.
+
+#[test]
+fn multiline_values_show_only_the_changed_lines() {
+    let expected = yaml("data:\n  zoo.cfg: |\n    a=1\n    b=2\n    c=3\n");
+    let actual = yaml("data:\n  zoo.cfg: |\n    a=1\n    b=999\n    c=3\n");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let output = render_diff("ConfigMap", "cm", &diff);
+    assert!(output.contains("b=999"), "actual's changed line: {output}");
+    assert!(output.contains("b=2"), "expected's changed line: {output}");
+    assert!(!output.contains("a=1"), "unchanged lines are noise: {output}");
+    assert!(!output.contains("c=3"), "unchanged lines are noise: {output}");
+}
+
+#[test]
+fn an_inserted_line_does_not_mark_everything_after_it_as_changed() {
+    // Positional line comparison would report b, c and d as all having changed. The TLS
+    // combinations insert lines into zoo.cfg exactly like this.
+    let expected = yaml("data:\n  zoo.cfg: |\n    a=1\n    b=2\n    c=3\n");
+    let actual = yaml("data:\n  zoo.cfg: |\n    a=1\n    inserted=x\n    b=2\n    c=3\n");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let output = render_diff("ConfigMap", "cm", &diff);
+    assert!(output.contains("inserted=x"), "{output}");
+    assert!(!output.contains("b=2"), "b did not change: {output}");
+    assert!(!output.contains("c=3"), "c did not change: {output}");
+}
+
+#[test]
+fn a_wholly_different_multiline_value_is_capped() {
+    let big_expected: String = (0..100).map(|i| format!("    e{i}=x\n")).collect();
+    let big_actual: String = (0..100).map(|i| format!("    a{i}=x\n")).collect();
+    let expected = yaml(&format!("data:\n  f: |\n{big_expected}"));
+    let actual = yaml(&format!("data:\n  f: |\n{big_actual}"));
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let output = render_diff("ConfigMap", "cm", &diff);
+    assert!(
+        output.lines().count() < 60,
+        "a 200-line difference should be capped, got {} lines",
+        output.lines().count()
+    );
+    assert!(output.contains("more line"), "should say what was elided: {output}");
+}

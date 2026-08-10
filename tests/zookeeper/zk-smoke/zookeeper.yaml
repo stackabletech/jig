@@ -539,3 +539,127 @@ spec:
       storage: 2Gi
 status:
   phase: Bound
+{#
+  The rendered server config, ported from upstream smoke/14-assert.yaml.j2 scripts 4 and 5.
+
+  One loop covers both rolegroups: their ConfigMaps are identical except for three lines of
+  zoo.cfg (the group-level configOverrides), and logback.xml and security.properties are
+  byte-identical. Upstream spends ~278 lines of shell per rolegroup to say this.
+
+  Asserting zoo.cfg exactly subsumes the configOverrides greps in `check-overrides`, and it is the
+  only thing in the whole suite that observes myidOffset: server.10 and .11 are the primary
+  rolegroup at offset 10, server.20 the secondary at offset 20. A broken offset would collide the
+  ids and this is where it would show.
+
+  `$bbq/exact` is dropped when a Vector aggregator is configured. The operator then adds a
+  vector.yaml key and a vector appender inside logback.xml, and neither has been observed against a
+  real aggregator, so asserting their absence would be a guess. The three keys below are still
+  checked in that case, just not exclusively.
+#}
+{% set client_tls = dimensions.use_server_tls or dimensions.use_client_auth_tls %}
+{% if client_tls %}{% set port = 2282 %}{% else %}{% set port = 2181 %}{% endif %}
+{% for role_group in ["primary", "secondary"] %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-zk-server-{{ role_group }}
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+{%- if not env.VECTOR_AGGREGATOR %}
+  $bbq/exact: true
+{%- endif %}
+  logback.xml: |
+    <configuration>
+      <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+          <pattern>%d{ISO8601} [myid:%X{myid}] - %-5p [%t:%C{1}@%L] - %m%n</pattern>
+        </encoder>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+          <level>INFO</level>
+        </filter>
+      </appender>
+
+      <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <File>/stackable/log/zookeeper/zookeeper.log4j.xml</File>
+        <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+          <layout class="ch.qos.logback.classic.log4j.XMLLayout" />
+        </encoder>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+          <level>INFO</level>
+        </filter>
+        <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
+          <minIndex>1</minIndex>
+          <maxIndex>1</maxIndex>
+          <FileNamePattern>/stackable/log/zookeeper/zookeeper.log4j.xml.%i</FileNamePattern>
+        </rollingPolicy>
+        <triggeringPolicy class="ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy">
+          <MaxFileSize>5MB</MaxFileSize>
+          <!--
+            checkIncrement defines how often file sizes are checked, because
+            checking them is a relatively costly operation.
+            checkIncrement was introduced in the SizeBasedTriggeringPolicy in
+            logback 1.3.6/1.4.6 as an Integer representing milliseconds. In logback
+            1.3.12/1.4.12, it was changed to a Duration, also accepting a unit.
+            Without a given unit, milliseconds are assumed. The logback manual is
+            misleading: In logback 1.5.8, checkIncrement is no longer used for the
+            SizeAndTimeBasedFileNamingAndTriggeringPolicy, but it is still used for
+            the SizeBasedTriggeringPolicy!
+            In prior versions of logback, setting this option has no effect.
+          -->
+          <checkIncrement>5000</checkIncrement>
+        </triggeringPolicy>
+      </appender>
+
+
+
+      <root level="INFO">
+        <appender-ref ref="CONSOLE" />
+        <appender-ref ref="FILE" />
+      </root>
+    </configuration>
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=5
+  zoo.cfg: |
+    admin.serverPort=8080
+    authProvider.x509=org.apache.zookeeper.server.auth.X509AuthenticationProvider
+{%- if client_tls %}
+    client.portUnification=true
+{%- endif %}
+    clientPort={{ port }}
+    dataDir=/stackable/data
+    initLimit=5
+    metricsProvider.className=org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
+    metricsProvider.httpPort=7000
+{%- if role_group == "primary" %}
+    prop.common=group
+    prop.group=group
+{%- else %}
+    prop.common=role
+{%- endif %}
+    prop.role=role
+    server.10=test-zk-server-primary-0.test-zk-server-primary-headless.{{ namespace }}.svc.cluster.local\:2888\:3888;{{ port }}
+    server.11=test-zk-server-primary-1.test-zk-server-primary-headless.{{ namespace }}.svc.cluster.local\:2888\:3888;{{ port }}
+    server.20=test-zk-server-secondary-0.test-zk-server-secondary-headless.{{ namespace }}.svc.cluster.local\:2888\:3888;{{ port }}
+    serverCnxnFactory=org.apache.zookeeper.server.NettyServerCnxnFactory
+{%- if dimensions.use_client_auth_tls %}
+    ssl.clientAuth=need
+{%- endif %}
+{%- if client_tls %}
+    ssl.hostnameVerification=true
+    ssl.keyStore.location=/stackable/server_tls/keystore.p12
+{%- endif %}
+    ssl.quorum.clientAuth=need
+    ssl.quorum.hostnameVerification=true
+    ssl.quorum.keyStore.location=/stackable/quorum_tls/keystore.p12
+    ssl.quorum.trustStore.location=/stackable/quorum_tls/truststore.p12
+{%- if client_tls %}
+    ssl.trustStore.location=/stackable/server_tls/truststore.p12
+{%- endif %}
+    sslQuorum=true
+    syncLimit=2
+    tickTime=3000
+{% endfor %}
