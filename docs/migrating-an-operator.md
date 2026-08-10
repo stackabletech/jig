@@ -174,6 +174,39 @@ limit to request ratio per Container is 1`). Match the originals case by case.
 `kubectl cp tests/<operator>/<case>/script.py ...` needs the full path from the repo root. Open
 item in TODO.md; until it changes, these paths move whenever the case does.
 
+## Templating gotchas
+
+bbq renders with Tera, which is Jinja-*like* rather than Jinja. Things that cost time once:
+
+- **No ternary.** `{% set port = 2282 if tls else 2181 %}` is a parse error. Use
+  `{% if tls %}{% set port = 2282 %}{% else %}{% set port = 2181 %}{% endif %}`.
+- **`{% set %}` at the template root is visible inside a later `{% for %}`.** Only assignments made
+  *inside* a loop are scoped to it, where `set_global` would be needed. So hoisting a value above a
+  loop works, which is what makes the two-rolegroup ConfigMap assertion in `zk-smoke` readable.
+- **No `{% include %}` or `{% extends %}`.** `template.rs` uses `Tera::one_off`, so there is no
+  template loader. A `{% for %}` over a literal list is the way to avoid duplication *within* one
+  file; across files there is currently no way.
+- **Tera tags work inside YAML block scalars**, since rendering happens before YAML parsing. That is
+  what makes a templated `zoo.cfg` under `zoo.cfg: |` possible at all.
+- **`bbq render` does not evaluate `if:`** — it renders every task, because conditions depend on
+  run-time state. Use it to check templating, not to predict which tasks will run.
+
+## Product facts worth not rediscovering
+
+Verified against k3d + SDP 26.7 while migrating ZooKeeper. These come from shared operators, so
+they apply to the next migration too.
+
+- **secret-operator generates PKCS12 keystores with an empty password.** There is no
+  `ssl.keyStore.password` line in the rendered config to read; `keytool -storepass ""` opens them.
+  Any test that greps a config file for the password gets an empty string and then works by
+  accident, which is exactly the bug in upstream ZooKeeper's `test_tls.sh`.
+- **Enabling server TLS does not disable plaintext.** The operator sets
+  `client.portUnification=true`, so the secure port accepts both. A test asserting "TLS is on"
+  cannot do it by showing that a plaintext client fails, because it will not.
+- **A rendered config's live copy differs from its ConfigMap.** `/stackable/rwconfig/zoo.cfg` is
+  written at startup and is not byte-identical to the `zoo.cfg` key in the ConfigMap. Assert the
+  ConfigMap; read runtime values from the pod.
+
 ## Checking the result
 
 A green run proves less than it looks. From the ZooKeeper migration:

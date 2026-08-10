@@ -71,6 +71,11 @@ cargo run -- run --case broken --test-directory examples/failing/tests       # r
 cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact diff
 ```
 
+Run these after touching anything that renders output. The failure report accumulated four separate
+defects — a path split on `.`, whole files dumped instead of diffed, repeated parent keys, missing
+colour — and every one was found by running a deliberately broken test and reading the result. None
+were visible from the code.
+
 `--config` defaults to `<test-directory>/bbq.yaml`, so it rarely needs to be passed. In an operator
 repo — where the cases sit in `tests/` and there is only one operator — `bbq run --all` needs no
 flags at all.
