@@ -5,8 +5,10 @@
 - **`DECISIONS.md`** — why bbq is shaped the way it is: the greenfield rule, what replaced kuttl
   and beku, the poll-until-deadline and teardown designs, defaults, viewer direction. Read this
   before changing anything structural.
-- **`TODO.md`** — open work only, `## Now` first. Completed work is deliberately *not* kept there;
-  `git log` is the changelog and the commit messages carry the why.
+- **This repo has no task list.** Open work, findings and new decisions are tracked outside it, as
+  cross-session state rather than a team artefact — so anything a teammate needs belongs in this
+  repo instead. Completed work is not kept there either; `git log` is the changelog and the commit
+  messages carry the why.
 - **`docs/migrating-an-operator.md`** — the repeatable kuttl+beku → bbq procedure, and the mistakes
   already made once. Read before migrating any operator repo.
 - Commit messages carry the *why* of individual changes, including which tests were verified
@@ -203,7 +205,7 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
   *write* and, weighted higher, how nice it is to *read* — a test is read far more often than
   written, usually by someone debugging a failure who did not write it. The reliable signal is
   shell: every `run:` step is either legitimately imperative (exec into a pod, run a
-  product-specific script) or a missing feature. Record findings in `TODO.md` with the test that
+  product-specific script) or a missing feature. Record findings in the work list with the test that
   motivated them; a feature request with a concrete test attached gets built, an abstract one does
   not.
 - **Whether the test is any good.** Does it check behaviour or only object shape? What would still

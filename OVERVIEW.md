@@ -1,7 +1,7 @@
 # bbq — What it is and why it exists
 
-> Internal overview. For the agent/contributor guide see [AGENTS.md](AGENTS.md); for the
-> backlog see [TODO.md](TODO.md).
+> Internal overview. For the agent/contributor guide see [AGENTS.md](AGENTS.md); for why bbq is
+> shaped this way see [DECISIONS.md](DECISIONS.md). The backlog is tracked outside this repo.
 
 ## What bbq is
 
@@ -93,10 +93,10 @@ on the Pod's exit code. That's all it does. bbq goes well beyond that:
 
 Where Helm *is* relevant: some products are installed via Helm charts. bbq's plan is to support
 that through the existing `run:` step (call `helm` directly) and, if it earns its keep, a native
-`helm:` step later (see `TODO.md`). bbq drives the test; Helm remains one way to put software on the
+`helm:` step later. bbq drives the test; Helm remains one way to put software on the
 cluster.
 
-## Roadmap headlines (see TODO.md)
+## Roadmap headlines
 
 Not yet implemented but planned: true parallel execution of ready DAG tasks, CEL-based assertions
 and matcher functions, partial/by-field array matching, `exclude:` constraints and `--sample/--seed`

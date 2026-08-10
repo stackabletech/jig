@@ -32,7 +32,7 @@ tasks:
       #
       # These stay shell because the operator emits MYID_OFFSET into the same env array and bbq
       # matches arrays positionally, so a declarative assertion would break whenever the operator
-      # reorders them. A by-name array matcher would fix that; see Assertions in TODO.md.
+      # reorders them. A by-name array matcher would fix that.
       - run: |
           set -euo pipefail
           kubectl -n {{ namespace }} get sts test-zk-server-primary -o yaml | yq -e '.spec.template.spec.containers[] | select (.name == "zookeeper") | .env[] | select (.name == "COMMON_VAR" and .value == "group-value")'

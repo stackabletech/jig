@@ -52,7 +52,7 @@ health metric for a migration. Real examples from ZooKeeper:
 - Upstream's `14-assert.yaml.j2` is the extreme case: 647 lines of shell whose intent is "this map,
   exactly". That single observation is what put `exact:` matching at the top of the TODO.
 
-Write findings into TODO.md as you go, with the test that motivated them. A feature request with a
+Write findings into the work list as you go, with the test that motivated them. A feature request with a
 concrete test attached gets built; an abstract one does not.
 
 ### A judgement on whether the tests are any good
@@ -110,7 +110,7 @@ Surveyed against `zookeeper-operator/tests/`. Four of seven files go away.
 ### Stays
 
 - **`release.yaml`** — pins the operators the suite needs at `0.0.0-dev`. Cluster provisioning, not
-  test execution. See the dependency-declaration question in TODO.md: if bbq grows a way for a case
+  test execution. See the dependency-declaration question in the work list: if bbq grows a way for a case
   to declare which operators it needs, this file should be *generated from* those declarations
   rather than maintained alongside them.
 
@@ -163,7 +163,7 @@ it is why a native `patch:` step is on the TODO.
 
 **Cluster-scoped resources need per-combination names.** `AuthenticationClass` and `SecretClass`
 have no namespace, so under `--parallel` every combination shares one object. Template the name
-with `{{ namespace }}`. Related open bug in TODO.md: `Reactor::delete` currently ignores scope, so
+with `{{ namespace }}`. Related open bug in the work list: `Reactor::delete` currently ignores scope, so
 these leak rather than collide, which hides the problem.
 
 **Do not copy fixtures that only one case had.** The `LimitRange` in ZK's smoke test was
@@ -172,7 +172,7 @@ limit to request ratio per Container is 1`). Match the originals case by case.
 
 **`run:` steps execute relative to bbq's working directory, not the case directory.** So
 `kubectl cp tests/<operator>/<case>/script.py ...` needs the full path from the repo root. Open
-item in TODO.md; until it changes, these paths move whenever the case does.
+item in the work list; until it changes, these paths move whenever the case does.
 
 ## Templating gotchas
 
