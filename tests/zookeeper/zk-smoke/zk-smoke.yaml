@@ -59,3 +59,23 @@ tasks:
       # Connects to ZooKeeper over the network, which is not accepting connections immediately.
       - assert: kubectl exec -n {{ namespace }} zk-test-helper-0 -- python /tmp/test_zookeeper.py -n {{ namespace }}
       - run: kubectl exec -n {{ namespace }} test-zk-server-primary-0 --container=zookeeper -- /tmp/test_heap.sh
+
+  # Without this, the four TLS combinations assert nothing about TLS beyond a Service port number
+  # changing. This is the only negative security check in the suite: a client presenting the quorum
+  # certificate must be rejected.
+  - id: test-tls
+    # After run-tests rather than install-zookeeper, so ZooKeeper has already proven it serves
+    # clients. That makes this a `run:` rather than an `assert:`: there is nothing left to wait for,
+    # so a failure is a real TLS failure and reports in seconds instead of polling to the deadline.
+    needs: [run-tests]
+    if: dimensions.use_server_tls or dimensions.use_client_auth_tls
+    timeout: 5m
+    steps:
+      - run: >
+          kubectl cp -n {{ namespace }} tests/zookeeper/zk-smoke/test_tls.sh
+          test-zk-server-primary-0:/tmp --container=zookeeper
+      # 2282 rather than a conditional: this task only runs when TLS is on, which is what the
+      # client port being 2282 means.
+      - run: >
+          kubectl exec -n {{ namespace }} test-zk-server-primary-0 --container=zookeeper --
+          /tmp/test_tls.sh {{ namespace }} 2282
