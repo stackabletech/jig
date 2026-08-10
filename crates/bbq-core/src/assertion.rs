@@ -14,6 +14,41 @@ const ASSERTION_LABEL_KEY: &str = "bbq.stackable.tech/assertion";
 /// unusable on any real resource.
 pub const EXACT_KEY: &str = "$bbq/exact";
 
+/// `$bbq/regex: '<pattern>'`, written as a mapping's only key, stands in for the value itself:
+/// `ZOOKEEPER_CHROOT: {$bbq/regex: '^/znode-[0-9a-f-]+$'}`. It is for values only knowable at run
+/// time, which `$bbq/exact` turns from "omit the key" into a problem — under exact matching an
+/// undeclared key is a mismatch.
+///
+/// The pattern must match the value **whole** (see `compile_pattern`).
+pub const REGEX_KEY: &str = "$bbq/regex";
+
+/// Compile an assertion pattern. Anchored on both ends, so the pattern has to describe the entire
+/// value rather than appear somewhere inside it.
+///
+/// A searching regex is how an assertion under-constrains without looking like it does, and this
+/// suite already has one of those: upstream's ZooKeeper health check asserts the string
+/// `quorum_size` is *present* in the metrics body and never reads the value, so three servers that
+/// never formed a quorum pass it. `$bbq/regex: 'leader'` matching `standalone-leader-ish` would be
+/// the same bug with better syntax. Anchors in the pattern stay harmless.
+///
+/// Used by both the matcher and the parse-time guard, so a pattern cannot validate under one
+/// anchoring and match under another.
+pub fn compile_pattern(pattern: &str) -> Result<regex::Regex, regex::Error> {
+    regex::Regex::new(&format!("^(?:{pattern})$"))
+}
+
+/// The pattern of a `$bbq/regex` matcher, if that is what this expected value is.
+///
+/// A matcher is a mapping whose *only* key is the directive; siblings are rejected at parse time.
+/// Anything else falls through to ordinary comparison, which reports a mismatch rather than passing.
+fn regex_pattern(expected: &Value) -> Option<&str> {
+    expected
+        .as_mapping()
+        .filter(|map| map.len() == 1)
+        .and_then(|map| map.get(REGEX_KEY))
+        .and_then(|pattern| pattern.as_str())
+}
+
 #[derive(Debug, Clone)]
 pub struct FieldDiff {
     pub mismatches: Vec<Mismatch>,
@@ -176,6 +211,12 @@ fn compare_values(
     path: &mut Vec<String>,
     mismatches: &mut Vec<Mismatch>,
 ) {
+    // Before the mapping arm: a matcher looks like a one-key mapping but stands for a scalar.
+    if let Some(pattern) = regex_pattern(expected) {
+        match_regex(pattern, actual, path, mismatches);
+        return;
+    }
+
     match (expected, actual) {
         (Value::Mapping(exp_map), Value::Mapping(act_map)) => {
             let exact = exp_map
@@ -243,6 +284,34 @@ fn compare_values(
                 });
             }
         }
+    }
+}
+
+/// Match a live value against a pattern.
+///
+/// Only scalars have text to match, so a mapping or sequence is a mismatch rather than a pass — as
+/// is a pattern that does not compile, which the parse-time guard normally catches first. Both err
+/// towards failing, since a false pass is the one outcome an assertion must never produce.
+fn match_regex(pattern: &str, actual: &Value, path: &[String], mismatches: &mut Vec<Mismatch>) {
+    let text = match actual {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    };
+
+    let matched = match (&text, compile_pattern(pattern)) {
+        (Some(text), Ok(compiled)) => compiled.is_match(text),
+        _ => false,
+    };
+
+    if !matched {
+        mismatches.push(Mismatch {
+            segments: path.to_vec(),
+            // Marked as a pattern, or a failure reads as a mismatch against a literal nobody wrote.
+            expected: format!("=~ {pattern}"),
+            actual: text.unwrap_or_else(|| format_value(actual)),
+        });
     }
 }
 

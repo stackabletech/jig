@@ -133,6 +133,13 @@ because it is a per-subtree rule, not a fact about the document — that also me
 invent. It is **not inherited**, so `metadata` stays subset (it carries a uid and resourceVersion
 nobody wants to declare) and a nested map opts in with its own sentinel.
 
+`$bbq/regex: '<pattern>'`, as a value's only key, asserts the *shape* of a value that is only
+knowable at run time — `ZOOKEEPER_CHROOT: {$bbq/regex: '^/znode-[0-9a-f-]+$'}`, where the uid is not
+the interesting part. Needed because `$bbq/exact` turns "omit the key" into a mismatch. The pattern
+must match the value **whole**: it is compiled as `^(?:<pattern>)$`, so a pattern cannot
+under-constrain by matching a substring. Patterns are compiled when the file is parsed, so a broken
+one fails at load rather than polling to the task deadline first.
+
 `$bbq/` is a reserved prefix with the same guard as the label: an unknown directive is an error, and
 a directive in a document *not* labelled as an assertion is an error too, since it would otherwise
 be applied to the cluster.

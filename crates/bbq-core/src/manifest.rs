@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_yaml::Value;
 
-use crate::assertion::EXACT_KEY;
+use crate::assertion::{compile_pattern, EXACT_KEY, REGEX_KEY};
 
 pub const ASSERTION_LABEL_KEY: &str = "bbq.stackable.tech/assertion";
 
@@ -135,9 +135,10 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                                 );
                             }
                         }
+                        "regex" => validate_regex(map, val)?,
                         _ => bail!(
-                            "unknown directive '{BBQ_DIRECTIVE_PREFIX}{name}' — did you mean \
-                             '{EXACT_KEY}'?"
+                            "unknown directive '{BBQ_DIRECTIVE_PREFIX}{name}' — known directives \
+                             are '{EXACT_KEY}' and '{REGEX_KEY}'"
                         ),
                     }
                 }
@@ -151,6 +152,37 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
         }
         _ => {}
     }
+    Ok(())
+}
+
+/// A `$bbq/regex` matcher stands in for one value, so it is the whole mapping or it is a mistake.
+///
+/// The pattern is compiled here rather than at match time. A pattern that does not compile is
+/// otherwise a mismatch discovered on every poll, so the assertion runs to its task deadline (10m
+/// for `install-zookeeper`) and then reports a value difference a long way from the typo.
+fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
+    let Some(pattern) = val.as_str() else {
+        bail!("'{REGEX_KEY}' must be a string, got {val:?}");
+    };
+
+    compile_pattern(pattern)
+        .with_context(|| format!("'{REGEX_KEY}' pattern {pattern:?} does not compile"))?;
+
+    let siblings: Vec<String> = map
+        .keys()
+        .filter_map(|k| k.as_str())
+        .filter(|k| *k != REGEX_KEY)
+        .map(|k| format!("'{k}'"))
+        .collect();
+
+    if !siblings.is_empty() {
+        bail!(
+            "'{REGEX_KEY}' replaces the value it stands in for, so it must be the only key, but \
+             this mapping also declares {}. Move them up a level, or drop the matcher",
+            siblings.join(", ")
+        );
+    }
+
     Ok(())
 }
 

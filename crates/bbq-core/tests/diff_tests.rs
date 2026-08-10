@@ -26,6 +26,26 @@ fn render_diff_shows_missing_field() {
     assert!(output.contains("<missing>"));
 }
 
+#[test]
+fn a_failed_regex_renders_as_a_pattern_beside_the_value() {
+    // Reading this diff is the whole point: `+ =~ ^/znode-...$` says "you declared a shape and the
+    // value does not have it", where a bare pattern on the + line reads as a literal that was
+    // expected verbatim.
+    let expected = yaml("data:\n  ZOOKEEPER_CHROOT: {$bbq/regex: '^/znode-[0-9a-f-]+$'}");
+    let actual = yaml("data:\n  ZOOKEEPER_CHROOT: /znode-NOT-A-UID");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let output = render_diff("ConfigMap", "test-znode", &diff);
+    assert!(output.contains("ConfigMap/test-znode"));
+    assert!(
+        output.contains("-   ZOOKEEPER_CHROOT: /znode-NOT-A-UID"),
+        "the live value should be on the - line: {output}"
+    );
+    assert!(
+        output.contains("+   ZOOKEEPER_CHROOT: =~ ^/znode-[0-9a-f-]+$"),
+        "the pattern should be on the + line, marked as a pattern: {output}"
+    );
+}
+
 // Kubernetes keys contain dots constantly — zoo.cfg, logback.xml, security.properties — and the
 // renderer used to split the path on '.', turning one key into two levels of nesting.
 

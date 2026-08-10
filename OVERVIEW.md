@@ -98,8 +98,9 @@ cluster.
 
 ## Roadmap headlines
 
-Not yet implemented but planned: true parallel execution of ready DAG tasks, CEL-based assertions
-and matcher functions, partial/by-field array matching, `exclude:` constraints and `--sample/--seed`
+Not yet implemented but planned: true parallel execution of ready DAG tasks, CEL-based assertions,
+the remaining matchers (`$bbq/greaterThan`, `$bbq/notEmpty` — `$bbq/regex` is in), partial/by-field
+array matching, `exclude:` constraints and `--sample/--seed`
 for the matrix, `patch:`/`helm:` step types, reusable task libraries (`uses:`/`with:`), global
 `preTasks` (install operators once), cluster-state dumps on failure, JUnit output, and shared-cluster
 orchestration.

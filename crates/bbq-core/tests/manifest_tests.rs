@@ -275,6 +275,112 @@ data:
 }
 
 #[test]
+fn regex_directive_is_accepted_in_an_assertion() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  ZOOKEEPER_CHROOT:
+    $bbq/regex: '^/znode-[0-9a-f-]+$'
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert!(matches!(&docs[0], ManifestDocument::Assert(_)));
+}
+
+#[test]
+fn an_invalid_regex_is_rejected_at_parse_time() {
+    // Not at poll time. A bad pattern discovered mid-run polls to the task deadline (10m for
+    // install-zookeeper) and then reports a mismatch, which points nowhere near the typo.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  key:
+    $bbq/regex: '^/znode-[0-9a-f-+$'
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("$bbq/regex") && msg.contains("^/znode-[0-9a-f-+$"),
+        "error should name the directive and quote the pattern: {msg}"
+    );
+}
+
+#[test]
+fn regex_directive_must_be_a_string() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  key:
+    $bbq/regex: true
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("must be a string"),
+        "error should say the pattern has to be a string: {err:#}"
+    );
+}
+
+#[test]
+fn a_regex_matcher_cannot_have_siblings() {
+    // `{$bbq/regex: '...', other: value}` has no meaning, and silently ignoring the sibling is the
+    // failure class this guard exists to close.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  key:
+    $bbq/regex: '^ok$'
+    stray: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("stray"),
+        "error should name the sibling key: {err:#}"
+    );
+}
+
+#[test]
+fn misspelled_directive_names_every_known_directive() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  key:
+    $bbq/regexp: '^ok$'
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    // Quoted, because the unquoted form is a substring of the typo and would assert nothing.
+    assert!(
+        msg.contains("'$bbq/regexp'") && msg.contains("'$bbq/exact'") && msg.contains("'$bbq/regex'"),
+        "a typo should list what bbq does know: {msg}"
+    );
+}
+
+#[test]
 fn directive_nested_deep_in_an_apply_document_is_still_caught() {
     let yaml = r#"
 apiVersion: apps/v1
