@@ -498,6 +498,31 @@ data:
   ZOOKEEPER_CLIENT_PORT: "{% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}2282{% else %}2181{% endif %}"
   ZOOKEEPER_HOSTS: "test-zk-server.{{ namespace }}.svc.cluster.local:{% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}2282{% else %}2181{% endif %}"
 ---
+# The znode's discovery ConfigMap, ported from the second script in upstream
+# smoke/14-assert.yaml.j2. This is the one that needed `$bbq/regex`: the operator builds the chroot
+# from the ZookeeperZnode's `metadata.uid`, so two of these values are only knowable at run time.
+# Upstream reads the uid with `kubectl get zookeeperznode test-znode -o jsonpath='{.metadata.uid}'`
+# and seds it into a heredoc. Asserting the *shape* is the better test: the uid is random per
+# install, and the only interesting claim is that the operator built the path out of it.
+#
+# `$bbq/regex` matches the whole value, so these patterns need no anchors — see DECISIONS.md for why
+# that is deliberately not the usual regex convention.
+{% set znode_uid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" %}
+{% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}{% set client_port = 2282 %}{% else %}{% set client_port = 2181 %}{% endif %}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-znode
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: true
+  ZOOKEEPER: {$bbq/regex: 'test-zk-server\.{{ namespace }}\.svc\.cluster\.local:{{ client_port }}/znode-{{ znode_uid }}'}
+  ZOOKEEPER_CHROOT: {$bbq/regex: '/znode-{{ znode_uid }}'}
+  ZOOKEEPER_CLIENT_PORT: "{{ client_port }}"
+  ZOOKEEPER_HOSTS: "test-zk-server.{{ namespace }}.svc.cluster.local:{{ client_port }}"
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

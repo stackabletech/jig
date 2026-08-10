@@ -71,6 +71,7 @@ cargo run -- list cases --test-directory tests/zookeeper               # list te
 # images and no CRDs. They live outside tests/ so `bbq run` never picks them up.
 cargo run -- run --case broken --test-directory examples/failing/tests       # report, skips, output
 cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact diff
+cargo run -- run --case regex-drift --test-directory examples/failing/tests  # $bbq/regex diff
 ```
 
 Run these after touching anything that renders output. The failure report accumulated four separate
@@ -240,8 +241,14 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 ### Adding a New Assertion Feature
 
 1. Modify `match_fields` / `compare_values` in `assertion.rs`
-2. Add unit tests in `assertion.rs` `#[cfg(test)]` module
-3. Update `render_diff` if the diff output needs changes
+2. Add tests in `crates/bbq-core/tests/assertion_tests.rs`. There is no `#[cfg(test)]` module in
+   `assertion.rs` — every test in this crate is an integration test against the public API
+3. If it is a `$bbq/` directive, guard it in `manifest.rs::validate_directives` too, and validate
+   anything that can be malformed at *parse* time. A pattern that only fails at match time polls to
+   the task deadline before it reports
+4. Update `render_diff` if the diff output needs changes, add a case to
+   `crates/bbq-core/tests/diff_tests.rs`, and add a deliberately-failing example under
+   `examples/failing/tests/` so the failure UX can be read without a cluster round-trip
 
 ### Adding a New Event
 

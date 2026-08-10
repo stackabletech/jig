@@ -1,0 +1,12 @@
+# Shows what a failed `$bbq/regex` looks like, and shows the rule that catches people out: the
+# pattern has to match the *whole* value, so a pattern that "looks right" because it appears in the
+# value is a failure, not a pass. See DECISIONS.md for why that is deliberate.
+#
+# Deliberately fails in ~15s. Needs a cluster but pulls no images and needs no CRDs: it applies a
+# ConfigMap and then asserts patterns against it that do not match.
+tasks:
+  - id: drift
+    # Short: the assertion can never pass, so this is how long the demo takes.
+    timeout: 15s
+    steps:
+      - manifests: drifted-patterns.yaml
