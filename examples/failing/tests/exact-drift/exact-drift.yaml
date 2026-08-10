@@ -1,0 +1,12 @@
+# Shows what an exact-match failure looks like, which is the case that matters once assertions
+# cover whole rendered config files rather than a handful of fields.
+#
+# Deliberately fails in ~15s. Needs a cluster but pulls no images and needs no CRDs: it applies a
+# ConfigMap and then asserts a slightly different one against it, so the "live" state and the
+# expectation disagree in exactly two ways.
+tasks:
+  - id: drift
+    # Short: the assertion can never pass, so this is how long the demo takes.
+    timeout: 15s
+    steps:
+      - manifests: drifted-config.yaml

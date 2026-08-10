@@ -1,0 +1,37 @@
+# Applied first: stands in for what an operator rendered into the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: drifted-config
+  namespace: "{{ namespace }}"
+data:
+  app.properties: |
+    listen.port=8080
+    log.level=INFO
+    retries=3
+    timeout=30s
+  # Not declared by the assertion below. Under a subset match this is invisible; under
+  # `$bbq/exact` it is the whole point.
+  operator.added.this: "a key nobody asserted"
+---
+# Asserted second, exactly. Two deliberate disagreements with what was applied:
+#   1. log.level differs by one line inside a four-line file
+#   2. operator.added.this exists live but is not declared here
+#
+# The interesting part is the output. A subset match would pass this. Printing the whole value
+# would bury the one changed line. And `app.properties` must not render as a nested `app` →
+# `properties`, which is what a path split on '.' used to do.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: drifted-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: true
+  app.properties: |
+    listen.port=8080
+    log.level=DEBUG
+    retries=3
+    timeout=30s

@@ -65,9 +65,10 @@ cargo run -- render --case zk-smoke --test-directory tests/zookeeper   # dry-run
 cargo run -- run --case zk-smoke --test-directory tests/zookeeper      # run against cluster
 cargo run -- list cases --test-directory tests/zookeeper               # list test cases
 
-# See the failure UX at any time. Deliberately fails, ~15s, needs a cluster but pulls no images.
-# Lives outside tests/ so `bbq run` never picks it up.
-cargo run -- run --case broken --test-directory examples/failing/tests
+# See the failure UX at any time. Both deliberately fail in ~15s, need a cluster but pull no
+# images and no CRDs. They live outside tests/ so `bbq run` never picks them up.
+cargo run -- run --case broken --test-directory examples/failing/tests       # report, skips, output
+cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact diff
 ```
 
 `--config` defaults to `<test-directory>/bbq.yaml`, so it rarely needs to be passed. In an operator

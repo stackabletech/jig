@@ -98,14 +98,28 @@ const MAX_DIFF_LINES: usize = 20;
 
 pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
     let mut output = format!("Assertion failed: {kind}/{name}\n\n");
+    let mut previous: &[String] = &[];
+
     for m in &diff.mismatches {
         let last = m.segments.len().saturating_sub(1);
+        // Parents already on screen from the previous mismatch are not repeated. Counted as a
+        // common prefix rather than compared per level: once the paths diverge, every deeper level
+        // has to be printed even if a name happens to coincide.
+        let shared = m
+            .segments
+            .iter()
+            .zip(previous)
+            .take_while(|(a, b)| a == b)
+            .count();
+
         for (i, segment) in m.segments.iter().enumerate() {
             let indent = "  ".repeat(i + 1);
             let segment = quote_segment(segment);
 
             if i < last {
-                output.push_str(&format!("{indent}{segment}:\n"));
+                if i >= shared {
+                    output.push_str(&format!("{indent}{segment}:\n"));
+                }
             } else if m.actual.contains('\n') || m.expected.contains('\n') {
                 // Whole-file values. Printing both in full buries the one changed line, which is
                 // exactly what exact matching exists to catch, so show only what differs.
@@ -118,6 +132,8 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
                 output.push_str(&format!("{indent}+   {segment}: {}\n", m.expected));
             }
         }
+
+        previous = &m.segments;
     }
     output
 }

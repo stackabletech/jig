@@ -88,3 +88,17 @@ fn a_wholly_different_multiline_value_is_capped() {
     );
     assert!(output.contains("more line"), "should say what was elided: {output}");
 }
+
+#[test]
+fn shared_path_prefixes_are_not_repeated() {
+    // Two mismatches under the same parent should print `data:` once, not once each.
+    let expected = yaml("data:\n  $bbq/exact: true\n  a: \"1\"");
+    let actual = yaml("data:\n  a: \"2\"\n  b: \"3\"");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let output = render_diff("ConfigMap", "cm", &diff);
+    assert_eq!(
+        output.matches("  data:\n").count(),
+        1,
+        "the shared parent should appear once: {output}"
+    );
+}
