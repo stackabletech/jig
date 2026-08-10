@@ -141,6 +141,15 @@ must match the value **whole**: it is compiled as `^(?:<pattern>)$`, so a patter
 under-constrain by matching a substring. Patterns are compiled when the file is parsed, so a broken
 one fails at load rather than polling to the task deadline first.
 
+Two things about writing one. **Single-quote the pattern**: `'3\.9\.[0-9]+'` is fine, and the
+double-quoted `"3\.9\.[0-9]+"` is a YAML parse error, because `\.` is not a valid escape in a
+double-quoted scalar. And the braces are plain YAML flow style, not bbq syntax — a matcher is a
+one-key mapping standing in for the value, so
+`ZOOKEEPER_CHROOT:` with an indented `$bbq/regex:` beneath it is the same document. Note the
+asymmetry with `$bbq/exact`, which is a *sibling* key flagging the mapping it sits in, where
+`$bbq/regex` *is* the value. That is why a matcher may not have sibling keys: it would have nothing
+to mean, so it is rejected at parse time.
+
 `$bbq/` is a reserved prefix with the same guard as the label: an unknown directive is an error, and
 a directive in a document *not* labelled as an assertion is an error too, since it would otherwise
 be applied to the cluster.
