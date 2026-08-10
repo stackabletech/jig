@@ -1,10 +1,11 @@
 use bbq_core::events::Event;
 use bbq_core::report::{RunReport, RunSummary};
+use std::path::Path;
 use std::time::Duration;
 
 /// A run that fails the way `auto-retry-tests.py` currently has to reconstruct by regex.
 fn failed_report() -> RunReport {
-    let mut report = RunReport::new("zk-smoke", false);
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(
         0,
         vec![
@@ -104,7 +105,7 @@ fn json_includes_the_task_timeline_and_a_reproduce_command() {
 
 #[test]
 fn a_passing_run_serialises_as_passed() {
-    let mut report = RunReport::new("znode", false);
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
     report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
     report.observe(
         0,

@@ -22,12 +22,26 @@ use serde::Serialize;
 
 use crate::events::Event;
 use crate::style::Style;
+use std::path::{Path, PathBuf};
 
-/// Lines kept from the head and tail of one task, with the middle elided if it grows too big.
+/// Matches the CLI's `--test-directory` default, so the reproduce command can leave it out when
+/// it would say nothing.
+const DEFAULT_TEST_DIRECTORY: &str = "tests";
+
+/// Where a retained entry came from. The report colours assertion diffs by their leading `-`/`+`,
+/// and must not do the same to captured command output: a shell line beginning with a dash is
+/// ordinary text, not a removal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    Diff,
+    Output,
+}
+
+/// Entries kept from the head and tail of one task, with the middle elided if it grows too big.
 #[derive(Debug, Default, Clone)]
 pub struct BoundedLog {
-    head: Vec<String>,
-    tail: std::collections::VecDeque<String>,
+    head: Vec<(Detail, String)>,
+    tail: std::collections::VecDeque<(Detail, String)>,
     elided: usize,
 }
 
@@ -35,12 +49,12 @@ impl BoundedLog {
     const HEAD: usize = 20;
     const TAIL: usize = 60;
 
-    pub fn push(&mut self, line: String) {
+    pub fn push(&mut self, kind: Detail, entry: String) {
         if self.head.len() < Self::HEAD {
-            self.head.push(line);
+            self.head.push((kind, entry));
             return;
         }
-        self.tail.push_back(line);
+        self.tail.push_back((kind, entry));
         if self.tail.len() > Self::TAIL {
             self.tail.pop_front();
             self.elided += 1;
@@ -56,10 +70,15 @@ impl BoundedLog {
     }
 
     /// Head, then an explicit marker for anything dropped, then tail.
-    pub fn lines(&self) -> Vec<String> {
+    ///
+    /// Entries, not lines: one entry is one event's detail, and an assertion diff is many lines.
+    pub fn entries(&self) -> Vec<(Detail, String)> {
         let mut out = self.head.clone();
         if self.elided > 0 {
-            out.push(format!("... {} lines elided ...", self.elided));
+            out.push((
+                Detail::Output,
+                format!("... {} events elided ...", self.elided),
+            ));
         }
         out.extend(self.tail.iter().cloned());
         out
@@ -122,14 +141,16 @@ impl CombinationReport {
 
 pub struct RunReport {
     pub(crate) case: String,
+    test_directory: PathBuf,
     verbose: bool,
     pub(crate) combinations: BTreeMap<usize, CombinationReport>,
 }
 
 impl RunReport {
-    pub fn new(case: &str, verbose: bool) -> Self {
+    pub fn new(case: &str, test_directory: &Path, verbose: bool) -> Self {
         Self {
             case: case.to_string(),
+            test_directory: test_directory.to_path_buf(),
             verbose,
             combinations: BTreeMap::new(),
         }
@@ -193,10 +214,10 @@ impl RunReport {
                 });
             }
             other => {
-                if let (Some(line), Some(task)) = (detail_line(other), entry.tasks.last_mut()) {
-                    {
-                        task.log.push(line);
-                    }
+                if let (Some((kind, entry_text)), Some(task)) =
+                    (detail_line(other), entry.tasks.last_mut())
+                {
+                    task.log.push(kind, entry_text);
                 }
             }
         }
@@ -251,8 +272,17 @@ impl RunReport {
 
                 if !task.log.is_empty() {
                     out.push_str(&format!("\n  {}\n", style.dim("output before failure:")));
-                    for line in task.log.lines() {
-                        out.push_str(&format!("    {line}\n"));
+                    for (kind, entry) in task.log.entries() {
+                        // Indent every line, not just the entry's first: a diff is one entry and
+                        // many lines, and only the first used to get the indent.
+                        for line in entry.lines() {
+                            let rendered = match (kind, line.trim_start().chars().next()) {
+                                (Detail::Diff, Some('-')) => style.red(line),
+                                (Detail::Diff, Some('+')) => style.green(line),
+                                _ => line.to_string(),
+                            };
+                            out.push_str(&format!("    {rendered}\n"));
+                        }
                     }
                 }
             }
@@ -312,8 +342,18 @@ impl RunReport {
             .iter()
             .map(|(k, v)| format!(" --set {k}={v}"))
             .collect::<String>();
+
+        // Only when it is not the default. In an operator repo the cases sit in ./tests and the
+        // flag is noise; anywhere else — including this repo since cases moved to
+        // tests/<operator>/ — omitting it produces a command that runs something else.
+        let directory = if self.test_directory == Path::new(DEFAULT_TEST_DIRECTORY) {
+            String::new()
+        } else {
+            format!(" --test-directory {}", self.test_directory.display())
+        };
+
         out.push_str(&format!(
-            "  {}  bbq run --case {}{sets}\n",
+            "  {}  bbq run --case {}{directory}{sets}\n",
             style.dim("reproduce"),
             self.case
         ));
@@ -451,13 +491,14 @@ fn find_task<'a>(entry: &'a mut CombinationReport, task_id: &str) -> Option<&'a 
 }
 
 /// The events worth keeping as failure context. Bookkeeping events are noise in a report.
-fn detail_line(event: &Event) -> Option<String> {
+fn detail_line(event: &Event) -> Option<(Detail, String)> {
     match event {
         // The rendered diff already names the resource.
-        Event::AssertionFailed { diff, .. } => Some(diff.trim_end().to_string()),
-        Event::RunStarted { command, .. } => {
-            Some(format!("$ {}", command.lines().next().unwrap_or(command)))
-        }
+        Event::AssertionFailed { diff, .. } => Some((Detail::Diff, diff.trim_end().to_string())),
+        Event::RunStarted { command, .. } => Some((
+            Detail::Output,
+            format!("$ {}", command.lines().next().unwrap_or(command)),
+        )),
         Event::RunCompleted { stdout, stderr, .. } | Event::RunFailed { stdout, stderr, .. } => {
             let mut lines = Vec::new();
             for (label, stream) in [("out", stdout), ("err", stderr)] {
@@ -465,11 +506,11 @@ fn detail_line(event: &Event) -> Option<String> {
                     lines.push(format!("{label} | {line}"));
                 }
             }
-            (!lines.is_empty()).then(|| lines.join("\n"))
+            (!lines.is_empty()).then(|| (Detail::Output, lines.join("\n")))
         }
-        Event::AssertStarted { command, .. } => Some(format!(
-            "assert: {}",
-            command.lines().next().unwrap_or(command)
+        Event::AssertStarted { command, .. } => Some((
+            Detail::Output,
+            format!("assert: {}", command.lines().next().unwrap_or(command)),
         )),
         Event::AssertFailed { stdout, stderr, .. } => {
             let mut lines = Vec::new();
@@ -478,7 +519,7 @@ fn detail_line(event: &Event) -> Option<String> {
                     lines.push(format!("{label} | {line}"));
                 }
             }
-            (!lines.is_empty()).then(|| lines.join("\n"))
+            (!lines.is_empty()).then(|| (Detail::Output, lines.join("\n")))
         }
         _ => None,
     }

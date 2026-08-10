@@ -1,6 +1,7 @@
 use bbq_core::events::Event;
 use bbq_core::report::{RunReport, TaskOutcome};
-use bbq_core::style::Style;
+use bbq_core::style::{ColorChoice, Style};
+use std::path::Path;
 use std::time::Duration;
 
 fn dims() -> Vec<(String, String)> {
@@ -27,7 +28,7 @@ fn started(task: &str) -> Event {
 
 #[test]
 fn a_passing_tasks_output_is_dropped() {
-    let mut report = RunReport::new("zk-smoke", false);
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, dims());
 
     report.observe(0, &started("setup"));
@@ -66,7 +67,7 @@ fn a_passing_tasks_output_is_dropped() {
 
 #[test]
 fn verbose_keeps_a_passing_tasks_output() {
-    let mut report = RunReport::new("zk-smoke", true);
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), true);
     report.plan(0, dims());
 
     report.observe(0, &started("setup"));
@@ -99,7 +100,7 @@ fn verbose_keeps_a_passing_tasks_output() {
 
 #[test]
 fn a_failed_tasks_output_is_never_dropped() {
-    let mut report = RunReport::new("zk-smoke", false);
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, dims());
 
     report.observe(0, &started("verify"));
@@ -128,7 +129,7 @@ fn a_failed_tasks_output_is_never_dropped() {
 
 #[test]
 fn a_huge_task_log_is_capped_and_says_so() {
-    let mut report = RunReport::new("zk-smoke", false);
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, dims());
     report.observe(0, &started("noisy"));
 
@@ -147,15 +148,17 @@ fn a_huge_task_log_is_capped_and_says_so() {
     let rendered = report.render(&Style::plain(), false);
     assert!(rendered.contains("line 0"), "head kept:\n{rendered}");
     assert!(rendered.contains("line 999"), "tail kept:\n{rendered}");
+    // "events", not "lines": one entry is one event's detail, and an assertion diff is many
+    // lines, so the old wording understated what had been dropped.
     assert!(
-        rendered.contains("lines elided"),
+        rendered.contains("events elided"),
         "truncation must be stated, never silent:\n{rendered}"
     );
 }
 
 #[test]
 fn the_report_shows_where_in_the_dag_it_failed() {
-    let mut report = RunReport::new("zk-smoke", false);
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, dims());
 
     report.observe(0, &started("setup"));
@@ -192,7 +195,7 @@ fn the_report_shows_where_in_the_dag_it_failed() {
 
 #[test]
 fn the_report_gives_a_reproduce_command_for_that_combination() {
-    let mut report = RunReport::new("zk-smoke", false);
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, dims());
     report.observe(
         0,
@@ -223,7 +226,7 @@ fn the_report_gives_a_reproduce_command_for_that_combination() {
 
 #[test]
 fn a_passing_run_renders_no_report() {
-    let mut report = RunReport::new("zk-smoke", false);
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, dims());
     report.observe(0, &started("setup"));
     report.observe(
@@ -240,4 +243,104 @@ fn a_passing_run_renders_no_report() {
         "a passing run has no failures to report"
     );
     let _ = TaskOutcome::Passed;
+}
+
+#[test]
+fn the_reproduce_command_carries_the_test_directory() {
+    // Since cases moved to tests/<operator>/, the default `tests` is wrong for every one of them,
+    // and this is the line people copy out of a failure.
+    let mut report = RunReport::new("zk-smoke", Path::new("tests/zookeeper"), false);
+    report.plan(0, vec![("openshift".into(), "false".into())]);
+    report.observe(0, &Event::ScenarioStarted { name: "c".into(), namespace: "ns".into() });
+    report.finish(0, false, Duration::from_secs(1));
+
+    let rendered = report.render(&Style::plain(), true);
+    assert!(
+        rendered.contains("--test-directory tests/zookeeper"),
+        "reproduce must name the directory: {rendered}"
+    );
+}
+
+#[test]
+fn the_reproduce_command_omits_the_default_test_directory() {
+    // In an operator repo the cases sit in ./tests, and a redundant flag is noise.
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, vec![]);
+    report.observe(0, &Event::ScenarioStarted { name: "c".into(), namespace: "ns".into() });
+    report.finish(0, false, Duration::from_secs(1));
+
+    let rendered = report.render(&Style::plain(), true);
+    assert!(
+        !rendered.contains("--test-directory"),
+        "the default should not be spelled out: {rendered}"
+    );
+}
+
+#[test]
+fn diff_lines_are_coloured_in_the_report_but_command_output_is_not() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, vec![]);
+    report.observe(0, &Event::ScenarioStarted { name: "c".into(), namespace: "ns".into() });
+    report.observe(0, &Event::TaskStarted { task_id: "t".into() });
+    report.observe(
+        0,
+        &Event::AssertionFailed {
+            task_id: "t".into(),
+            kind: "ConfigMap".into(),
+            name: "cm".into(),
+            diff: "  data:\n    -   a: 1\n    +   a: 2".into(),
+        },
+    );
+    // A shell line starting with a dash must not be mistaken for a diff line.
+    report.observe(
+        0,
+        &Event::RunCompleted {
+            task_id: "t".into(),
+            exit_code: 0,
+            stdout: "--- not a diff ---".into(),
+            stderr: String::new(),
+        },
+    );
+    report.observe(0, &Event::TaskFailed { task_id: "t".into(), error: "boom".into() });
+    report.finish(0, false, Duration::from_secs(1));
+
+    let rendered = report.render(&Style::new(ColorChoice::Always), true);
+    let red = "\u{1b}[31m";
+    assert!(rendered.contains(red), "the diff's '-' line should be red: {rendered:?}");
+    let out_line = rendered
+        .lines()
+        .find(|l| l.contains("not a diff"))
+        .expect("command output should be present");
+    assert!(
+        !out_line.contains(red),
+        "shell output starting with a dash must stay uncoloured: {out_line:?}"
+    );
+}
+
+#[test]
+fn every_line_of_a_multiline_diff_is_indented() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, vec![]);
+    report.observe(0, &Event::ScenarioStarted { name: "c".into(), namespace: "ns".into() });
+    report.observe(0, &Event::TaskStarted { task_id: "t".into() });
+    report.observe(
+        0,
+        &Event::AssertionFailed {
+            task_id: "t".into(),
+            kind: "ConfigMap".into(),
+            name: "cm".into(),
+            diff: "first\nsecond\nthird".into(),
+        },
+    );
+    report.observe(0, &Event::TaskFailed { task_id: "t".into(), error: "boom".into() });
+    report.finish(0, false, Duration::from_secs(1));
+
+    let rendered = report.render(&Style::plain(), true);
+    for needle in ["first", "second", "third"] {
+        let line = rendered.lines().find(|l| l.contains(needle)).unwrap();
+        assert!(
+            line.starts_with("    "),
+            "every line of the entry should be indented, got {line:?}"
+        );
+    }
 }

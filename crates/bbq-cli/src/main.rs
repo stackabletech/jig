@@ -492,9 +492,10 @@ async fn main() -> anyhow::Result<()> {
                         },
                         None => None,
                     };
+                    let report_dir = test_directory.clone();
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
-                        let mut report = RunReport::new(&case_name, verbose);
+                        let mut report = RunReport::new(&case_name, &report_dir, verbose);
                         let mut live = LiveDisplay::new(live_enabled, style);
                         let started = std::time::Instant::now();
                         live.set_context(&case_name, started);
@@ -706,8 +707,9 @@ async fn main() -> anyhow::Result<()> {
                         },
                         None => None,
                     };
+                    let report_dir = test_directory.clone();
                     let printer = tokio::spawn(async move {
-                        let mut report = RunReport::new(&case_name, verbose);
+                        let mut report = RunReport::new(&case_name, &report_dir, verbose);
                         report.plan(0, report_dims);
                         let mut live = LiveDisplay::new(live_enabled, style);
                         live.set_units(
