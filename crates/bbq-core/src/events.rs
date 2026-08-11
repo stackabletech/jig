@@ -87,7 +87,12 @@ pub enum Event {
         elapsed: Duration,
     },
     CleanupStarted,
-    CleanupCompleted,
+    /// Timed separately from the scenario: `ScenarioCompleted.elapsed` is how long the *test* took
+    /// and stays comparable between runs, but teardown is a large enough share of the wall clock
+    /// (15.3s of 37.6s on `zk-smoke`) that leaving it out of the output loses it entirely.
+    CleanupCompleted {
+        elapsed: Duration,
+    },
     CleanupFailed {
         error: String,
     },

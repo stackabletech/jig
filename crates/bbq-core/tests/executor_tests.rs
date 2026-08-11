@@ -87,7 +87,7 @@ async fn executor_creates_and_deletes_namespace() {
     let events = collect_events(rx);
     assert!(has_event(&events, |e| matches!(e, Event::ScenarioStarted { .. })));
     assert!(has_event(&events, |e| matches!(e, Event::CleanupStarted)));
-    assert!(has_event(&events, |e| matches!(e, Event::CleanupCompleted)));
+    assert!(has_event(&events, |e| matches!(e, Event::CleanupCompleted { .. })));
     assert!(has_event(&events, |e| matches!(e, Event::ScenarioCompleted { passed: true, .. })));
 }
 
@@ -304,6 +304,71 @@ async fn executor_cleanup_on_success_only() {
 
     let events = collect_events(rx);
     assert!(has_event(&events, |e| matches!(e, Event::CleanupStarted)));
+}
+
+// Cleanup is deliberately outside the run's reported duration — that number is "how long the test
+// took" and has to stay comparable between runs. But it was 15.3s of a 37.6s zk-smoke run, so it is
+// far too large to leave unaccounted, hence its own figure.
+
+#[tokio::test]
+async fn cleanup_is_timed_separately_from_the_run() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.cleanup = CleanupMode::Always;
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "ok".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(
+        result.cleanup_elapsed.is_some(),
+        "a run that cleaned up should report how long it took"
+    );
+}
+
+#[tokio::test]
+async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
+    // Distinct from "took no measurable time": with --cleanup never there is nothing to report, and
+    // printing "cleanup 0.0s" would claim a teardown happened.
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.cleanup = CleanupMode::Never;
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "ok".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(result.cleanup_elapsed.is_none());
 }
 
 #[tokio::test]
@@ -825,7 +890,7 @@ async fn cleanup_failure_is_reported_not_swallowed() {
         "a failed namespace deletion must be reported, not discarded"
     );
     assert!(
-        !has_event(&events, |e| matches!(e, Event::CleanupCompleted)),
+        !has_event(&events, |e| matches!(e, Event::CleanupCompleted { .. })),
         "cleanup must not report success when the delete failed"
     );
 }

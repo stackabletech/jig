@@ -424,7 +424,9 @@ impl EventFormatter {
                 render_output(stdout, stderr, s)
             ),
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
-            Event::CleanupCompleted => format!("{ts} Cleanup done"),
+            Event::CleanupCompleted { elapsed } => {
+                format!("{ts} Cleanup done ({:.1}s)", elapsed.as_secs_f64())
+            }
             Event::CleanupFailed { error } => {
                 format!("{ts} Cleanup {}: {error} (namespace may be left behind)", s.red("FAILED"))
             }

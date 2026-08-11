@@ -58,7 +58,11 @@ pub struct RunResult {
     pub tasks_passed: usize,
     pub tasks_failed: usize,
     pub tasks_skipped: usize,
+    /// How long the test took: every task, plus namespace creation, and deliberately *not* cleanup.
     pub elapsed: Duration,
+    /// How long teardown took, or `None` when it was skipped. Distinct from `Some(0s)`, which would
+    /// claim a teardown ran and took no time.
+    pub cleanup_elapsed: Option<Duration>,
 }
 
 impl Runner {
@@ -211,7 +215,9 @@ impl Runner {
             CleanupMode::Never => false,
         };
 
+        let mut cleanup_elapsed = None;
         if should_cleanup {
+            let cleanup_started = Instant::now();
             let _ = event_tx.send(Event::CleanupStarted);
             // Ordered teardown, not a bare namespace delete — see teardown.rs. A failure here does
             // not fail the run: the scenario already passed or failed on its own merits. It is
@@ -228,7 +234,9 @@ impl Runner {
             {
                 Ok(()) => {
                     crate::interrupt::deregister_namespace(&namespace);
-                    let _ = event_tx.send(Event::CleanupCompleted);
+                    let _ = event_tx.send(Event::CleanupCompleted {
+                        elapsed: cleanup_started.elapsed(),
+                    });
                 }
                 Err(e) => {
                     let _ = event_tx.send(Event::CleanupFailed {
@@ -236,6 +244,9 @@ impl Runner {
                     });
                 }
             }
+            // Recorded either way: a teardown that failed still consumed the wall clock, and that
+            // is exactly when you want to know how long it spent before giving up.
+            cleanup_elapsed = Some(cleanup_started.elapsed());
         }
 
         let result = RunResult {
@@ -244,6 +255,7 @@ impl Runner {
             tasks_failed: failed,
             tasks_skipped: skipped,
             elapsed,
+            cleanup_elapsed,
         };
 
         let _ = event_tx.send(Event::ScenarioCompleted {

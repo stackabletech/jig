@@ -187,7 +187,10 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
         Event::CleanupFailed { error } => {
             record.message = Some(error.clone());
         }
-        Event::CleanupStarted | Event::CleanupCompleted => {}
+        Event::CleanupCompleted { elapsed } => {
+            record.elapsed_ms = Some(elapsed.as_millis());
+        }
+        Event::CleanupStarted => {}
     }
 
     record
@@ -227,7 +230,7 @@ fn kind_of(event: &Event) -> &'static str {
         Event::AssertPassed { .. } => "assert_passed",
         Event::AssertFailed { .. } => "assert_failed",
         Event::CleanupStarted => "cleanup_started",
-        Event::CleanupCompleted => "cleanup_completed",
+        Event::CleanupCompleted { .. } => "cleanup_completed",
         Event::CleanupFailed { .. } => "cleanup_failed",
     }
 }

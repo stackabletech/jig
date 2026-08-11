@@ -129,7 +129,7 @@ tasks:
         .any(|e| matches!(e, Event::CleanupStarted)));
     assert!(events
         .iter()
-        .any(|e| matches!(e, Event::CleanupCompleted)));
+        .any(|e| matches!(e, Event::CleanupCompleted { .. })));
 
     // 6. Scenario completed
     assert!(events

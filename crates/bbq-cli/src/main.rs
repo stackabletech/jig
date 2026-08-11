@@ -874,8 +874,15 @@ async fn main() -> anyhow::Result<()> {
                         all_passed = false;
                     }
 
+                    // The duration is the test's, not the command's. Cleanup is named separately so
+                    // it stays out of the number you compare between runs while still accounting
+                    // for the wall clock — it was 15.3s of a 37.6s zk-smoke run.
+                    let cleanup = match result.cleanup_elapsed {
+                        Some(elapsed) => format!(", cleanup {:.1}s", elapsed.as_secs_f64()),
+                        None => String::new(),
+                    };
                     println!(
-                        "\n  {} passed, {} failed, {} skipped ({:.1}s)\n",
+                        "\n  {} passed, {} failed, {} skipped ({:.1}s{cleanup})\n",
                         result.tasks_passed,
                         result.tasks_failed,
                         result.tasks_skipped,

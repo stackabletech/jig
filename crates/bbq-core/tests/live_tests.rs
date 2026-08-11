@@ -166,7 +166,9 @@ fn only_failures_interrupt_the_live_view() {
     assert!(!bbq_core::live::is_notable(&Event::TaskStarted {
         task_id: "setup".to_string()
     }));
-    assert!(!bbq_core::live::is_notable(&Event::CleanupCompleted));
+    assert!(!bbq_core::live::is_notable(&Event::CleanupCompleted {
+        elapsed: Duration::from_secs(15)
+    }));
     assert!(bbq_core::live::is_notable(&Event::TaskFailed {
         task_id: "verify".to_string(),
         error: "boom".to_string(),
