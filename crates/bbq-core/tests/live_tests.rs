@@ -174,6 +174,75 @@ fn only_failures_interrupt_the_live_view() {
 }
 
 
+// The summary line is the only row that outlives every task row, so it is the only place a phase
+// after the last task can be shown. A single-case run tears down *after* all task rows have
+// finished, which is how 10-30s of teardown used to render as a display frozen at "7/7 done".
+
+#[test]
+fn a_run_that_is_still_cleaning_up_does_not_read_as_finished() {
+    use bbq_core::live::{summary_line, Phase};
+
+    let line = summary_line(
+        "zk-smoke",
+        Some(Phase::CleaningUp),
+        7,
+        7,
+        0,
+        Duration::from_secs(48),
+    );
+    assert!(
+        line.contains("cleaning up"),
+        "7/7 done with teardown still running must say so: {line:?}"
+    );
+}
+
+#[test]
+fn the_phase_precedes_the_counts_so_truncation_cannot_eat_it() {
+    use bbq_core::live::{summary_line, Phase};
+
+    let line = summary_line(
+        "zk-smoke",
+        Some(Phase::CleaningUp),
+        7,
+        7,
+        0,
+        Duration::from_secs(48),
+    );
+    let phase_at = line.find("cleaning up").expect("phase missing");
+    let count_at = line.find("7/7").expect("counts missing");
+    assert!(
+        phase_at < count_at,
+        "the phase has to sit left of the counts or a narrow terminal drops it: {line:?}"
+    );
+}
+
+#[test]
+fn each_phase_is_named_in_the_cli_s_own_vocabulary() {
+    use bbq_core::live::Phase;
+
+    // "cleaning up" matches `--cleanup` and the plain formatter's "Cleaning up...". Teardown is the
+    // internal name for the same thing and introducing it here would be a third word for one idea.
+    assert_eq!(Phase::SettingUp.as_str(), "setting up");
+    assert_eq!(Phase::Running.as_str(), "running");
+    assert_eq!(Phase::CleaningUp.as_str(), "cleaning up");
+}
+
+#[test]
+fn a_matrix_run_has_no_single_phase() {
+    use bbq_core::live::summary_line;
+
+    // Combinations are genuinely at different phases at the same time, and each one's own row
+    // already shows what it is doing. Inventing an aggregate would be inventing a fact.
+    let line = summary_line("zk-smoke", None, 2, 4, 1, Duration::from_secs(12));
+    assert!(line.contains("2/4 done"), "{line:?}");
+    assert!(line.contains("1 failed"), "{line:?}");
+    // Two spaces is the line's existing separator; three would be the hole the phase left behind.
+    assert!(
+        !line.contains("   "),
+        "omitting the phase must not leave a gap: {line:?}"
+    );
+}
+
 #[test]
 fn durations_are_whole_seconds() {
     // Sub-second precision ticking at 8Hz is motion pretending to be information.

@@ -290,6 +290,63 @@ pub fn is_notable(event: &crate::events::Event) -> bool {
     )
 }
 
+/// Which part of a run's lifecycle is happening now.
+///
+/// Only meaningful for a single-case run, where the unit rows are tasks: cleanup happens after every
+/// task row has already finished, so the summary line is the only row left that can own it. A matrix
+/// run has no single phase — its combinations are genuinely at different phases at the same time,
+/// and each one's row shows its own detail.
+///
+/// Named in the CLI's existing vocabulary: `--cleanup`, and the plain formatter's "Cleaning up...".
+/// Teardown is the internal name for the same thing (`teardown.rs`), and using it here would be a
+/// third word for one idea.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Creating the namespace, before the first task.
+    SettingUp,
+    /// Walking the DAG.
+    Running,
+    /// Ordered teardown. On a passing run this is a third of the wall clock.
+    CleaningUp,
+}
+
+impl Phase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Phase::SettingUp => "setting up",
+            Phase::Running => "running",
+            Phase::CleaningUp => "cleaning up",
+        }
+    }
+}
+
+/// The one-line summary above the unit rows.
+///
+/// The phase sits left of the counts on purpose: the line is truncated to the terminal width from
+/// the right, and the phase is the part that answers "why is nothing moving".
+pub fn summary_line(
+    label: &str,
+    phase: Option<Phase>,
+    done: usize,
+    total: usize,
+    failed: usize,
+    elapsed: std::time::Duration,
+) -> String {
+    let phase = match phase {
+        Some(phase) => format!("  {}", phase.as_str()),
+        None => String::new(),
+    };
+    let failed = if failed > 0 {
+        format!(", {failed} failed")
+    } else {
+        String::new()
+    };
+    format!(
+        "{label}{phase}  {done}/{total} done{failed}  {}",
+        format_duration(elapsed)
+    )
+}
+
 /// Owns the bottom-of-screen block and the cursor movement that keeps it there.
 pub struct LiveDisplay {
     enabled: bool,
@@ -297,6 +354,7 @@ pub struct LiveDisplay {
     units: Vec<UnitState>,
     drawn_rows: usize,
     context: Option<(String, std::time::Instant)>,
+    phase: Option<Phase>,
 }
 
 impl LiveDisplay {
@@ -309,7 +367,13 @@ impl LiveDisplay {
             units: Vec::new(),
             drawn_rows: 0,
             context: None,
+            phase: None,
         }
+    }
+
+    /// Left unset by the matrix path — see `Phase`.
+    pub fn set_phase(&mut self, phase: Phase) {
+        self.phase = Some(phase);
     }
 
     /// What the summary line names, and when the run started. Elapsed is recomputed on every
@@ -330,15 +394,13 @@ impl LiveDisplay {
             .iter()
             .filter(|u| u.status == UnitStatus::Failed)
             .count();
-        Some(format!(
-            "{label}  {done}/{} done{}  {}",
+        Some(summary_line(
+            label,
+            self.phase,
+            done,
             self.units.len(),
-            if failed > 0 {
-                format!(", {failed} failed")
-            } else {
-                String::new()
-            },
-            format_duration(started.elapsed()),
+            failed,
+            started.elapsed(),
         ))
     }
 
@@ -397,6 +459,11 @@ impl LiveDisplay {
             return Vec::new();
         }
         self.erase();
+
+        // A phase is live state. This line is about to become scrollback, by which point cleanup
+        // has already finished, so keeping "cleaning up" on it would leave a permanent record of a
+        // moment that has passed. The counts and the duration are what belong in a record.
+        self.phase = None;
 
         let (width, _) = self.size();
         let mut final_lines = Vec::new();

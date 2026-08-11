@@ -733,6 +733,9 @@ async fn main() -> anyhow::Result<()> {
                         let index_of = |task_id: &str| task_ids.iter().position(|t| t == task_id);
                         let run_started = std::time::Instant::now();
                         live.set_context(&case_name, run_started);
+                        // Namespace creation happens before the first task, so the run starts here
+                        // rather than in the DAG.
+                        live.set_phase(bbq_core::live::Phase::SettingUp);
                         let mut task_started = std::time::Instant::now();
                         let mut current_task: Option<usize> = None;
 
@@ -763,6 +766,7 @@ async fn main() -> anyhow::Result<()> {
                             match &event {
                                 Event::TaskStarted { task_id } => {
                                     task_started = std::time::Instant::now();
+                                    live.set_phase(bbq_core::live::Phase::Running);
                                     if let Some(i) = index_of(task_id) {
                                         current_task = Some(i);
                                         live.update(i, |u| {
@@ -771,6 +775,12 @@ async fn main() -> anyhow::Result<()> {
                                             u.tail.clear();
                                         });
                                     }
+                                }
+                                // The reason this exists: teardown runs after every task row has
+                                // finished, so without a phase on the summary line the block sits
+                                // at "7/7 done" for the 10-30s it takes and reads as a hang.
+                                Event::CleanupStarted => {
+                                    live.set_phase(bbq_core::live::Phase::CleaningUp);
                                 }
                                 Event::TaskCompleted { task_id } => {
                                     if let Some(i) = index_of(task_id) {
