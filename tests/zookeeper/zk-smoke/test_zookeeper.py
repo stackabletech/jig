@@ -58,6 +58,19 @@ def check_ruok(hosts):
             exit(-1)
 
 
+def metric_value(text, name):
+    """The value of a Prometheus metric, or None if it is not in the response.
+
+    Reading the value rather than grepping for the name: `quorum_size` appears in the response
+    body as part of its own HELP and TYPE lines, so a substring test passes on a server whose
+    quorum is 1.
+    """
+    for line in text.splitlines():
+        if line.startswith(name + " "):
+            return float(line.split()[1])
+    return None
+
+
 def check_monitoring(hosts):
     for host in hosts:
         # test for the jmx exporter metrics
@@ -73,13 +86,51 @@ def check_monitoring(hosts):
         response = try_get(url)
 
         if response.ok:
-            # arbitrary metric was chosen to test if metrics are present in the response
-            if "quorum_size" not in response.text:
-                print("Error for [" + url + "]: missing metrics")
+            quorum_size = metric_value(response.text, "quorum_size")
+            if quorum_size != len(hosts):
+                print(
+                    "Error for ["
+                    + url
+                    + "]: quorum_size is "
+                    + str(quorum_size)
+                    + ", expected "
+                    + str(len(hosts))
+                )
                 exit(-1)
         else:
             print("Error for [" + url + "]: could not access monitoring")
             exit(-1)
+
+
+def check_quorum(hosts):
+    """Assert the servers formed one ensemble: exactly one leader and the rest followers.
+
+    Not upstream. `ruok` answers the same way whether a server is in a quorum or came up
+    standalone, so without this the suite passes on three servers that never found each other —
+    which is also what makes it a test of `myidOffset`, since colliding myids are one way the
+    ensemble fails to form.
+    """
+    states = {}
+    for host in hosts:
+        url = host + ":8080/commands/stat"
+        response = try_get(url).json()
+        state = response.get("server_stats", {}).get("server_state")
+        if state is None:
+            print("Error for [" + url + "]: no server_stats.server_state in " + str(response))
+            exit(-1)
+        states[host] = state
+
+    leaders = [host for host, state in states.items() if state == "leader"]
+    followers = [host for host, state in states.items() if state == "follower"]
+
+    if len(leaders) != 1 or len(followers) != len(hosts) - 1:
+        print(
+            "Error: expected 1 leader and "
+            + str(len(hosts) - 1)
+            + " followers, got "
+            + str(states)
+        )
+        exit(-1)
 
 
 if __name__ == "__main__":
@@ -100,6 +151,7 @@ if __name__ == "__main__":
     hosts = [host_primary_0, host_primary_1, host_secondary]
 
     check_ruok(hosts)
+    check_quorum(hosts)
     check_monitoring(hosts)
 
     print("Test successful!")
