@@ -8,21 +8,33 @@ metadata:
 data:
   ADDRESS: "{{ env.VECTOR_AGGREGATOR }}"
 {% endif %}
+{#
+  AuthenticationClass and SecretClass have no namespace, so their names are suffixed with the
+  namespace to keep them unique per combination. Upstream uses fixed names, which under any
+  parallelism has two combinations sharing one object: whichever finishes first deletes it out from
+  under the other. bbq hid that until `Reactor::delete` learned about resource scope, because nothing
+  was deleting them at all.
+
+  The CA secrets below are deliberately *not* suffixed. They live in `default`, are created by
+  secret-operator rather than applied by bbq, and are never torn down by either — so per-combination
+  names would leak one CA per run forever instead of reusing one. Sharing a CA between combinations
+  is also just fine: autoGenerate is idempotent and they only need to trust it.
+#}
 {% if dimensions.use_client_auth_tls %}
 ---
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
-  name: zk-client-auth-tls
+  name: zk-client-auth-tls-{{ namespace }}
 spec:
   provider:
     tls:
-      clientCertSecretClass: zk-client-auth-secret
+      clientCertSecretClass: zk-client-auth-secret-{{ namespace }}
 ---
 apiVersion: secrets.stackable.tech/v1alpha1
 kind: SecretClass
 metadata:
-  name: zk-client-auth-secret
+  name: zk-client-auth-secret-{{ namespace }}
 spec:
   backend:
     autoTls:
@@ -37,7 +49,7 @@ spec:
 apiVersion: secrets.stackable.tech/v1alpha1
 kind: SecretClass
 metadata:
-  name: zk-client-secret
+  name: zk-client-secret-{{ namespace }}
 spec:
   backend:
     autoTls:
@@ -63,13 +75,13 @@ spec:
   clusterConfig:
     tls:
 {% if dimensions.use_server_tls %}
-      serverSecretClass: zk-client-secret
+      serverSecretClass: zk-client-secret-{{ namespace }}
 {% else %}
       serverSecretClass: null
 {% endif %}
 {% if dimensions.use_client_auth_tls %}
     authentication:
-      - authenticationClass: zk-client-auth-tls
+      - authenticationClass: zk-client-auth-tls-{{ namespace }}
 {% endif %}
 {% if env.VECTOR_AGGREGATOR %}
     vectorAggregatorConfigMapName: vector-aggregator-discovery

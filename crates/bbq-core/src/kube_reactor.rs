@@ -45,12 +45,7 @@ impl Reactor for KubeReactor {
             .context("resource missing metadata.name")?;
 
         let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
-
-        let api: Api<DynamicObject> = if caps.scope == Scope::Namespaced {
-            Api::namespaced_with(self.client.clone(), namespace, &ar)
-        } else {
-            Api::all_with(self.client.clone(), &ar)
-        };
+        let api = api_for(&self.client, &ar, &caps, namespace);
 
         let patch_params = PatchParams::apply("bbq").force();
         let _: DynamicObject = api
@@ -69,12 +64,7 @@ impl Reactor for KubeReactor {
         name: &str,
     ) -> Result<Value> {
         let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
-
-        let api: Api<DynamicObject> = if caps.scope == Scope::Namespaced {
-            Api::namespaced_with(self.client.clone(), namespace, &ar)
-        } else {
-            Api::all_with(self.client.clone(), &ar)
-        };
+        let api = api_for(&self.client, &ar, &caps, namespace);
 
         // "Not found" is the normal state while an assertion polls, so it gets a short message.
         // The raw kube error carries the message three times over plus a Debug of ErrorResponse,
@@ -228,11 +218,7 @@ impl Reactor for KubeReactor {
         name: &str,
     ) -> Result<bool> {
         let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
-        let api: Api<DynamicObject> = if caps.scope == Scope::Namespaced {
-            Api::namespaced_with(self.client.clone(), namespace, &ar)
-        } else {
-            Api::all_with(self.client.clone(), &ar)
-        };
+        let api = api_for(&self.client, &ar, &caps, namespace);
 
         // get_opt distinguishes "not found" from a transport or permission failure, which a bare
         // get cannot: an absent assertion must not pass because the API server was unreachable.
@@ -243,10 +229,10 @@ impl Reactor for KubeReactor {
     }
 
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
-        let (ar, _) =
+        let (ar, caps) =
             resolve_api_resource(&self.client, &resource.kind.api_version, &resource.kind.kind)
                 .await?;
-        let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
+        let api = api_for(&self.client, &ar, &caps, namespace);
 
         // Already gone is the expected case: owner-reference GC runs concurrently with teardown.
         match api.delete(&resource.name, &DeleteParams::default()).await {
@@ -262,6 +248,29 @@ impl Reactor for KubeReactor {
             Ok(namespace) => Ok(namespace.is_some()),
             Err(e) => Err(e).with_context(|| format!("failed to check namespace: {name}")),
         }
+    }
+}
+
+/// The right `Api` for a resource, namespaced or not, decided by discovery rather than by the caller.
+///
+/// One helper instead of the branch repeated per method. `delete` was the method written without it:
+/// it built a namespaced path for every resource, so a cluster-scoped delete requested a URL that
+/// cannot exist, got a 404, and had that 404 swallowed by the arm that exists for "owner-reference GC
+/// already removed this". Three `AuthenticationClass`/`SecretClass` objects survived 21 hours and
+/// every run reported clean.
+///
+/// Public so the scope decision can be tested without a cluster. Everything else in this file needs a
+/// real API server, which is exactly why the bug lived here and nowhere else.
+pub fn api_for(
+    client: &Client,
+    ar: &kube::api::ApiResource,
+    caps: &kube::discovery::ApiCapabilities,
+    namespace: &str,
+) -> Api<DynamicObject> {
+    if caps.scope == Scope::Namespaced {
+        Api::namespaced_with(client.clone(), namespace, ar)
+    } else {
+        Api::all_with(client.clone(), ar)
     }
 }
 

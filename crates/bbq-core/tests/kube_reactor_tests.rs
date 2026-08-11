@@ -1,0 +1,74 @@
+//! The one thing in `kube_reactor` that can be tested without a cluster: which URL a resource gets.
+//!
+//! `delete` built a namespaced path for every resource, so deleting a cluster-scoped one asked for a
+//! URL that cannot exist, got a 404, and had it swallowed by the arm that means "owner-reference GC
+//! got there first". Three objects survived 21 hours while every run reported clean. A fake client is
+//! enough to catch it: no request is ever sent.
+
+use bbq_core::kube_reactor::api_for;
+use kube::api::ApiResource;
+use kube::discovery::{ApiCapabilities, Scope};
+use kube::{Client, Config};
+
+// Needs a tokio runtime present even though no request is ever sent: the client wraps a tower
+// buffer service, which spawns.
+fn offline_client() -> Client {
+    // Never contacted — only the URL it would build is under test.
+    let config = Config::new("http://127.0.0.1:1".parse().unwrap());
+    Client::try_from(config).expect("failed to build an offline client")
+}
+
+fn caps(scope: Scope) -> ApiCapabilities {
+    ApiCapabilities {
+        scope,
+        subresources: Vec::new(),
+        operations: Vec::new(),
+    }
+}
+
+fn secret_class() -> ApiResource {
+    ApiResource {
+        group: "secrets.stackable.tech".to_string(),
+        version: "v1alpha1".to_string(),
+        api_version: "secrets.stackable.tech/v1alpha1".to_string(),
+        kind: "SecretClass".to_string(),
+        plural: "secretclasses".to_string(),
+    }
+}
+
+#[tokio::test]
+async fn a_cluster_scoped_resource_gets_a_url_without_a_namespace() {
+    let api = api_for(
+        &offline_client(),
+        &secret_class(),
+        &caps(Scope::Cluster),
+        "bbq-zk-smoke-8cdb0000",
+    );
+
+    let url = api.resource_url();
+    assert!(
+        !url.contains("namespaces"),
+        "a cluster-scoped resource must not be addressed through a namespace: {url}"
+    );
+    assert!(url.contains("secretclasses"), "{url}");
+}
+
+#[tokio::test]
+async fn a_namespaced_resource_is_still_addressed_through_its_namespace() {
+    let mut config_map = secret_class();
+    config_map.kind = "ConfigMap".to_string();
+    config_map.plural = "configmaps".to_string();
+
+    let api = api_for(
+        &offline_client(),
+        &config_map,
+        &caps(Scope::Namespaced),
+        "bbq-zk-smoke-8cdb0000",
+    );
+
+    let url = api.resource_url();
+    assert!(
+        url.contains("namespaces/bbq-zk-smoke-8cdb0000"),
+        "{url}"
+    );
+}
