@@ -1,0 +1,4 @@
+tasks:
+  - id: assert-something
+    steps:
+      - manifests: configmap.yaml

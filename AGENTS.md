@@ -63,7 +63,7 @@ bbq/
 ```bash
 cargo build                     # build everything
 cargo test                      # run all unit tests (no cluster needed)
-cargo run -- render --case zk-smoke --test-directory tests/zookeeper   # dry-run render
+cargo run -- render --case zk-smoke --test-directory tests/zookeeper   # dry-run render + validate
 cargo run -- run --case zk-smoke --test-directory tests/zookeeper      # run against cluster
 cargo run -- list cases --test-directory tests/zookeeper               # list test cases
 
@@ -82,6 +82,13 @@ were visible from the code.
 `--config` defaults to `<test-directory>/bbq.yaml`, so it rarely needs to be passed. In an operator
 repo — where the cases sit in `tests/` and there is only one operator — `bbq run --all` needs no
 flags at all.
+
+**`render` parses what it renders**, so it is the cluster-free check on a case: templating, then
+every manifest through the same parser `run` uses, which catches a malformed assertion label, an
+absent assertion declaring fields, and an unknown or broken `$bbq/` directive. It stops at the first
+bad file rather than collecting every error, because that matches how a template error already
+behaves and each rerun is instant. What it still cannot tell you is whether the fields you declared
+match a live object — that needs a cluster.
 
 ## Key Concepts
 

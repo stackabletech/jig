@@ -6,6 +6,7 @@ use bbq_core::{
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
     live::{short_label, varying_dimensions, LiveDisplay, UnitState, UnitStatus},
+    manifest::parse_manifest_documents,
     matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
     output::{sanitize, EventFormatter, MatrixFormatter},
     eventlog::EventLog,
@@ -13,6 +14,7 @@ use bbq_core::{
     style::{ColorChoice, Style},
     template::TemplateRenderer,
 };
+use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -996,6 +998,15 @@ async fn main() -> anyhow::Result<()> {
                                     let rendered = renderer.render_string(&content)?;
                                     println!("# manifests: {}", step.path);
                                     println!("{rendered}");
+
+                                    // Render is the only check that costs no cluster, so it
+                                    // validates rather than just templating: Tera accepting a file
+                                    // says nothing about whether bbq will. Printed first on
+                                    // purpose — the rendered document is what you need to see to
+                                    // understand the error, and it goes to stdout while the error
+                                    // goes to stderr.
+                                    parse_manifest_documents(&rendered)
+                                        .with_context(|| format!("in {}", step.path))?;
                                 }
                                 Err(e) => {
                                     eprintln!(
