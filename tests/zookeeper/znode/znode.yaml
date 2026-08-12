@@ -1,7 +1,14 @@
 # Migrated from zookeeper-operator tests/templates/kuttl/znode.
 #
-# Checks that a ZookeeperZnode's discovery ConfigMap tracks its status: the operator writes
-# ZOOKEEPER_CHROOT from status.znodePath, so overriding the status must update the ConfigMap.
+# Two separate claims, in this order because the second destroys the setup for the first:
+#
+#   1. the chroot is a real boundary in the ZooKeeper tree — a client using the discovery ConfigMap
+#      lands inside it, and two znodes on one cluster cannot see each other's data
+#   2. the discovery ConfigMap tracks status.znodePath — the operator's plumbing
+#
+# Upstream tests only the second, which passes even if no client ever honoured the chroot. The
+# override in task 2 points the ConfigMap at a path that was never created, so behaviour has to be
+# checked before it runs.
 dimensions:
   - zookeeper_version
   - openshift
@@ -20,8 +27,28 @@ tasks:
     steps:
       - manifests: zookeeper.yaml
 
-  - id: override-znode-path
+  - id: check-znode-behaviour
     needs: [install-zookeeper]
+    timeout: 5m
+    steps:
+      - run: >
+          kubectl cp -n {{ namespace }} tests/zookeeper/znode/test_znode.sh
+          test-zk-server-default-0:/tmp --container=zookeeper
+      # The chroots are only knowable at run time, so they are read off the discovery ConfigMaps and
+      # passed in. A step that could bind a live resource field to a variable would make this
+      # declarative; see the work list.
+      - run: |
+          set -euo pipefail
+          SERVER=$(kubectl get cm test-znode -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_HOSTS}')
+          CHROOT_A=$(kubectl get cm test-znode -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_CHROOT}')
+          CHROOT_B=$(kubectl get cm test-znode-b -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_CHROOT}')
+          kubectl exec -n {{ namespace }} test-zk-server-default-0 --container=zookeeper -- \
+            /tmp/test_znode.sh "$SERVER" "$CHROOT_A" "$CHROOT_B"
+
+  # After the behaviour check, not alongside it: this points the ConfigMap at a chroot that was never
+  # created, so anything testing real client behaviour has to have run already.
+  - id: override-znode-path
+    needs: [check-znode-behaviour]
     timeout: 5m
     steps:
       # The operator owns status.znodePath, so this writes through the status subresource.

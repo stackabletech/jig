@@ -51,6 +51,18 @@ spec:
   clusterRef:
     name: test-zk
 ---
+# A second znode on the same cluster, so isolation between them is testable at all. Two znodes is
+# the whole point of the resource: every Stackable product that consumes ZooKeeper gets one, and
+# they share a cluster.
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: test-znode-b
+  namespace: "{{ namespace }}"
+spec:
+  clusterRef:
+    name: test-zk
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -67,6 +79,14 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: test-znode
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-znode-b
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: exists
