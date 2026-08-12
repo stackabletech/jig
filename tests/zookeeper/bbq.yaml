@@ -10,14 +10,9 @@ dimensions:
   # newest version says so itself: `- zookeeper_version: last`, as `znode` and `cluster-operation`
   # do. Keep this list in version order, since `last` is positional rather than a semver comparison.
   #
-  # Upstream also tests 3.9.5 and this does not, deliberately for now: adding it made every
-  # combination fail on ImagePullBackOff, because the k3d registry mirror does not resolve and
-  # 3.9.5-stackable26.7.0 has never been cached here. Whether SDP 26.7 even ships it is unconfirmed —
-  # oci.stackable.tech needs auth to list tags. Add the value once one of those is settled; the
-  # selector above is what makes it cost two extra combinations rather than eight.
   zookeeper_version:
     type: image
-    values: ["3.9.4"]
+    values: ["3.9.4", "3.9.5"]
     default: "3.9.4"
   use_server_tls:
     type: bool
