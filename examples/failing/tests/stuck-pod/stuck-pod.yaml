@@ -1,0 +1,16 @@
+# Shows the diagnostics bbq appends when a failure has a cause the cluster already knows about.
+#
+# The assertion is on a StatefulSet and the thing that is broken is a Pod it owns, which is the
+# common shape: nothing in the test mentions the pod, so without the events the failure says only
+# that `readyReplicas` never appeared and you go and run `kubectl get events` yourself. On a real run
+# that namespace is deleted seconds later and the evidence goes with it.
+#
+# Deliberately fails in ~30s. Needs a cluster. Unlike the other demos here it does *attempt* an image
+# pull — that failing is the point — so it works fine on a cluster with no registry access at all.
+tasks:
+  - id: never-ready
+    # The assertion can never pass, so this is how long the demo takes. Long enough for the kubelet
+    # to try the pull, fail, and write the events.
+    timeout: 30s
+    steps:
+      - manifests: doomed.yaml

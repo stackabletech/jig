@@ -67,11 +67,14 @@ cargo run -- render --case zk-smoke --test-directory tests/zookeeper   # dry-run
 cargo run -- run --case zk-smoke --test-directory tests/zookeeper      # run against cluster
 cargo run -- list cases --test-directory tests/zookeeper               # list test cases
 
-# See the failure UX at any time. Both deliberately fail in ~15s, need a cluster but pull no
-# images and no CRDs. They live outside tests/ so `bbq run` never picks them up.
+# See the failure UX at any time. All deliberately fail, in 15-30s, and need a cluster but no CRDs.
+# The first three pull no images; stuck-pod attempts a pull it cannot satisfy, which is its point, so
+# it works on a cluster with no registry access at all. They live outside tests/ so `bbq run` never
+# picks them up.
 cargo run -- run --case broken --test-directory examples/failing/tests       # report, skips, output
 cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact diff
 cargo run -- run --case regex-drift --test-directory examples/failing/tests  # $bbq/regex diff
+cargo run -- run --case stuck-pod --test-directory examples/failing/tests    # cluster diagnostics
 ```
 
 Run these after touching anything that renders output. The failure report accumulated four separate
