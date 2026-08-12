@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use k8s_openapi::api::core::v1::Namespace;
+use k8s_openapi::api::core::v1::{Event, Namespace};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1 as metav1;
 use kube::{
     api::{Api, DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams},
     discovery::{self, verbs, Discovery, Scope},
@@ -9,7 +10,7 @@ use kube::{
 use serde_yaml::Value;
 use std::process::Stdio;
 
-use crate::reactor::{CommandOutput, DeleteGrace, KindRef, Reactor, ResourceRef};
+use crate::reactor::{ClusterEvent, CommandOutput, DeleteGrace, KindRef, Reactor, ResourceRef};
 
 pub struct KubeReactor {
     client: Client,
@@ -240,6 +241,48 @@ impl Reactor for KubeReactor {
             Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
             Err(e) => Err(e).with_context(|| format!("failed to delete {resource}")),
         }
+    }
+
+    /// Newest last, because that is the order you read a log in and the last line is usually the one
+    /// that matters. `Normal` events are dropped: a converging namespace produces dozens of them and
+    /// they bury the one line that explains the failure.
+    async fn warning_events(&self, namespace: &str) -> Result<Vec<ClusterEvent>> {
+        let api: Api<Event> = Api::namespaced(self.client.clone(), namespace);
+        let events = api
+            .list(&ListParams::default().fields("type=Warning"))
+            .await
+            .with_context(|| format!("failed to list events in {namespace}"))?;
+
+        let mut collected: Vec<(Option<String>, ClusterEvent)> = events
+            .into_iter()
+            .map(|event| {
+                let involved = event.involved_object;
+                let object = match (involved.kind, involved.name) {
+                    (Some(kind), Some(name)) => format!("{kind}/{name}"),
+                    (None, Some(name)) => name,
+                    _ => "<unknown>".to_string(),
+                };
+                let stamp = event
+                    .last_timestamp
+                    .or(event.event_time.map(|t| metav1::Time(t.0)))
+                    .map(|t| t.0.to_rfc3339());
+                (
+                    stamp,
+                    ClusterEvent {
+                        event_type: event.type_.unwrap_or_default(),
+                        reason: event.reason.unwrap_or_default(),
+                        object,
+                        message: event.message.unwrap_or_default(),
+                        count: event.count.unwrap_or(1),
+                    },
+                )
+            })
+            .collect();
+
+        // The API does not promise an order, and an unordered list of complaints is much harder to
+        // read than a timeline.
+        collected.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(collected.into_iter().map(|(_, event)| event).collect())
     }
 
     async fn namespace_exists(&self, name: &str) -> Result<bool> {

@@ -47,6 +47,36 @@ impl std::fmt::Display for ResourceRef {
     }
 }
 
+/// A Kubernetes Event, reduced to what is worth printing when something failed.
+///
+/// Events are the one general diagnostic in Kubernetes: every controller writes them against the
+/// object it is complaining about, so reporting them needs no per-kind knowledge. They are also the
+/// only record of *why* a namespace never converged, and on a test runner that deletes its namespace
+/// afterwards, anything bbq does not capture is gone for good.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterEvent {
+    /// `Warning` or `Normal`.
+    pub event_type: String,
+    /// e.g. `Failed`, `BackOff`, `FailedScheduling`.
+    pub reason: String,
+    /// `Kind/name` of the object the event is about.
+    pub object: String,
+    pub message: String,
+    /// How many times this event has repeated. Kubernetes coalesces, so a count of 40 is a signal in
+    /// itself.
+    pub count: i32,
+}
+
+impl std::fmt::Display for ClusterEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}: {}", self.object, self.reason, self.message)?;
+        if self.count > 1 {
+            write!(f, " (x{})", self.count)?;
+        }
+        Ok(())
+    }
+}
+
 /// Whether to wait out an object's termination grace period.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteGrace {
@@ -104,6 +134,12 @@ pub trait Reactor: Send + Sync {
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()>;
 
     async fn namespace_exists(&self, name: &str) -> Result<bool>;
+
+    /// Warning events in a namespace, newest last.
+    ///
+    /// Diagnostic only, so a failure here must never mask the failure being diagnosed — callers
+    /// report what they got and carry on.
+    async fn warning_events(&self, namespace: &str) -> Result<Vec<ClusterEvent>>;
 }
 
 // -- Mock Reactor for testing --
@@ -126,6 +162,7 @@ pub struct MockReactor {
     teardown_log: Arc<Mutex<Vec<String>>>,
     undeletable_kinds: Arc<Mutex<HashSet<KindRef>>>,
     namespace_stuck: Arc<Mutex<bool>>,
+    warning_events: Arc<Mutex<Vec<ClusterEvent>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -155,7 +192,13 @@ impl MockReactor {
             teardown_log: Arc::new(Mutex::new(Vec::new())),
             undeletable_kinds: Arc::new(Mutex::new(HashSet::new())),
             namespace_stuck: Arc::new(Mutex::new(false)),
+            warning_events: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    /// What the cluster would report as going wrong, for tests that check diagnostics are surfaced.
+    pub fn set_warning_events(&self, events: &[ClusterEvent]) {
+        *self.warning_events.lock().expect("lock poisoned") = events.to_vec();
     }
 
     /// Objects of these kinds survive deletion, like a pod wedged on a CSI mount.
@@ -546,6 +589,10 @@ impl Reactor for MockReactor {
 
     async fn namespace_exists(&self, _name: &str) -> Result<bool> {
         Ok(*self.namespace_live.lock().expect("lock poisoned"))
+    }
+
+    async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {
+        Ok(self.warning_events.lock().expect("lock poisoned").clone())
     }
 
     async fn run_command(&self, command: &str) -> Result<CommandOutput> {

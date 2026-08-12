@@ -950,3 +950,69 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
         "fail_fast must stop the scenario, but 'zzz-independent' still ran"
     );
 }
+
+// Kubernetes already knows why a namespace is not converging, and before this it never reached the
+// output: a StatefulSet assertion that timed out reported only the field diff, so finding
+// "ErrImagePull" meant running `kubectl get events` by hand against a namespace that teardown was
+// about to delete.
+
+#[tokio::test]
+async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
+    let reactor = MockReactor::new();
+    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
+    reactor.set_warning_events(&[bbq_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "Failed".to_string(),
+        object: "Pod/zookeeper-server-default-0".to_string(),
+        message: "Failed to pull image \"zookeeper:9.9.9\": not found".to_string(),
+        count: 12,
+    }]);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(200);
+    opts.poll_interval = Duration::from_millis(50);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("zookeeper.yaml")],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    let reported = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::AssertionFailed { diff, .. } => Some(diff.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(
+        reported.contains("Failed to pull image"),
+        "the cluster's own complaint should be in the failure: {reported}"
+    );
+    assert!(
+        reported.contains("Pod/zookeeper-server-default-0"),
+        "and it should say which object: {reported}"
+    );
+    assert!(
+        reported.contains("x12"),
+        "a repeat count is a signal on its own: {reported}"
+    );
+}

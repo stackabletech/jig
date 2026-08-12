@@ -266,6 +266,37 @@ impl Runner {
         Ok(result)
     }
 
+    /// What Kubernetes was complaining about in this namespace, ready to append to a failure.
+    ///
+    /// An assertion that never came true says what did not match; it does not say why, and the why is
+    /// usually already sitting in the namespace's Warning events. Worth capturing rather than leaving
+    /// to `kubectl` because teardown is about to delete the namespace and take the evidence with it.
+    ///
+    /// Diagnostics must never mask the failure they are explaining, so a broken lookup here degrades
+    /// to a note instead of an error, and the assertion failure is reported either way.
+    async fn cluster_complaints(&self, namespace: &str) -> String {
+        const MAX_EVENTS: usize = 10;
+
+        let events = match self.reactor.warning_events(namespace).await {
+            Ok(events) if events.is_empty() => return String::new(),
+            Ok(events) => events,
+            Err(e) => return format!("\n\ncould not read cluster events: {e:#}"),
+        };
+
+        // Newest last from the reactor, and the newest are the ones worth keeping when trimming.
+        let skipped = events.len().saturating_sub(MAX_EVENTS);
+        let shown = events.iter().skip(skipped);
+
+        let mut out = String::from("\n\nwhat the cluster reported:");
+        if skipped > 0 {
+            out.push_str(&format!("\n  ... {skipped} earlier warning(s)"));
+        }
+        for event in shown {
+            out.push_str(&format!("\n  {event}"));
+        }
+        out
+    }
+
     async fn execute_task(
         &self,
         task_id: &str,
@@ -393,7 +424,10 @@ impl Runner {
                                 task_id: task_id.to_string(),
                                 kind: spec.kind.clone(),
                                 name: spec.name.clone(),
-                                diff: format!("{e:#}"),
+                                diff: format!(
+                                    "{e:#}{}",
+                                    self.cluster_complaints(ctx.namespace).await
+                                ),
                             });
                             anyhow::bail!("assertion timeout for {}/{}", spec.kind, spec.name);
                         }
@@ -458,7 +492,13 @@ impl Runner {
             });
             Ok(())
         } else {
-            let error = format!("command exited with code {}", output.exit_code);
+            // A `run:` step is imperative, so its own stderr is usually the answer — but when it is a
+            // kubectl that failed because the cluster is unhappy, the cluster's version is better.
+            let error = format!(
+                "command exited with code {}{}",
+                output.exit_code,
+                self.cluster_complaints(ctx.namespace).await
+            );
             let _ = ctx.event_tx.send(Event::RunFailed {
                 task_id: task_id.to_string(),
                 error: error.clone(),
@@ -534,7 +574,9 @@ impl Runner {
                 Ok(())
             }
             Err(e) => {
-                let error = format!("{e:#}");
+                // Same reasoning as a failed manifest assertion: an `assert:` that never went green
+                // is usually waiting on something the cluster has already explained.
+                let error = format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
                 let _ = ctx.event_tx.send(Event::AssertFailed {
                     task_id: task_id.to_string(),
                     command: rendered_command,
