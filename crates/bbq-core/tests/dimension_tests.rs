@@ -20,11 +20,11 @@ dimensions:
     serde_yaml::from_str(yaml).unwrap()
 }
 
-fn scenario_dims() -> Vec<String> {
+fn scenario_dims() -> Vec<bbq_core::config::ScenarioDimension> {
     vec![
-        "zookeeper_version".to_string(),
-        "use_server_tls".to_string(),
-        "openshift".to_string(),
+        "zookeeper_version".into(),
+        "use_server_tls".into(),
+        "openshift".into(),
     ]
 }
 
@@ -45,6 +45,108 @@ dimensions:
 
 fn version_of(value: &serde_yaml::Value) -> &str {
     value.get("version").and_then(|v| v.as_str()).unwrap()
+}
+
+// A case says which slice of a dimension it wants, rather than the config declaring a second
+// dimension per policy. Upstream needs `zookeeper` and `zookeeper-latest` because beku cannot express
+// this, which puts the newest version in two places that have to be bumped together.
+
+#[test]
+fn a_bare_dimension_name_carries_no_selector() {
+    let scenario: bbq_core::config::Scenario =
+        serde_yaml::from_str("dimensions: [zookeeper_version]\ntasks: []").unwrap();
+    assert_eq!(scenario.dimensions.len(), 1);
+    assert_eq!(scenario.dimensions[0].name, "zookeeper_version");
+    assert_eq!(scenario.dimensions[0].selector, None);
+}
+
+#[test]
+fn a_dimension_can_be_pinned_by_the_case_that_uses_it() {
+    let scenario: bbq_core::config::Scenario =
+        serde_yaml::from_str("dimensions: [{zookeeper_version: last}, openshift]\ntasks: []")
+            .unwrap();
+    assert_eq!(scenario.dimensions[0].name, "zookeeper_version");
+    assert_eq!(scenario.dimensions[0].selector.as_deref(), Some("last"));
+    assert_eq!(scenario.dimensions[1].name, "openshift");
+    assert_eq!(scenario.dimensions[1].selector, None);
+}
+
+#[test]
+fn a_case_pinned_to_last_gets_one_combination() {
+    let config = parity_config();
+    let dims = vec![bbq_core::config::ScenarioDimension {
+        name: "zookeeper_version".to_string(),
+        selector: Some("last".to_string()),
+    }];
+    let combos = expand_matrix_with_pins(&config.dimensions, &dims, &HashMap::new()).unwrap();
+
+    assert_eq!(combos.len(), 1, "expected the newest version only");
+    assert_eq!(
+        combos[0].get("zookeeper_version").unwrap().as_str(),
+        Some("3.9.5")
+    );
+}
+
+#[test]
+fn the_same_dimension_unpinned_still_gets_every_value() {
+    // The control: without this, the test above would pass on a dimension that had one value.
+    let config = parity_config();
+    let dims = vec!["zookeeper_version".into()];
+    let combos = expand_matrix_with_pins(&config.dimensions, &dims, &HashMap::new()).unwrap();
+
+    assert_eq!(combos.len(), 2);
+}
+
+#[test]
+fn an_explicit_pin_beats_the_case_selector() {
+    // The person running it is being more specific than the case was. A case asking for "one
+    // version, the newest" is still satisfied by a run that pins an older one.
+    let config = parity_config();
+    let dims = vec![bbq_core::config::ScenarioDimension {
+        name: "zookeeper_version".to_string(),
+        selector: Some("last".to_string()),
+    }];
+    let pins = HashMap::from([("zookeeper_version".to_string(), "3.9.4".to_string())]);
+    let combos = expand_matrix_with_pins(&config.dimensions, &dims, &pins).unwrap();
+
+    assert_eq!(combos.len(), 1);
+    assert_eq!(
+        combos[0].get("zookeeper_version").unwrap().as_str(),
+        Some("3.9.4")
+    );
+}
+
+#[test]
+fn an_unknown_selector_is_rejected_rather_than_ignored() {
+    // Same reasoning as the `$bbq/` directive guard: a near-miss that silently takes every value
+    // would make a case quietly test more than it says, and nothing would report it.
+    let config = parity_config();
+    let dims = vec![bbq_core::config::ScenarioDimension {
+        name: "zookeeper_version".to_string(),
+        selector: Some("newest".to_string()),
+    }];
+    let err = expand_matrix_with_pins(&config.dimensions, &dims, &HashMap::new()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("newest") && msg.contains("last"),
+        "the error should name the typo and what is supported: {msg}"
+    );
+}
+
+#[test]
+fn a_single_run_honours_the_case_selector_over_the_dimension_default() {
+    // `bbq run --case znode` with no preset: the default is 3.9.4, but the case asked for the newest.
+    let config = parity_config();
+    let dims = vec![bbq_core::config::ScenarioDimension {
+        name: "zookeeper_version".to_string(),
+        selector: Some("last".to_string()),
+    }];
+    let resolved = resolve_dimensions(&config.dimensions, &dims, &HashMap::new()).unwrap();
+
+    assert_eq!(
+        resolved.get("zookeeper_version").unwrap().as_str(),
+        Some("3.9.5")
+    );
 }
 
 fn custom_image_of(value: &serde_yaml::Value) -> Option<&str> {
@@ -82,7 +184,7 @@ fn pinning_an_image_dimension_by_version_keeps_its_custom_image() {
     // rather than silently dropping it.
     let config = image_config();
     let pins = HashMap::from([("zookeeper_version".to_string(), "3.9.5".to_string())]);
-    let dims = vec!["zookeeper_version".to_string()];
+    let dims = vec!["zookeeper_version".into()];
 
     let resolved = resolve_dimensions(&config.dimensions, &dims, &pins).unwrap();
     let value = &resolved["zookeeper_version"];
@@ -103,7 +205,7 @@ fn last_on_an_image_dimension_resolves_to_the_final_entry() {
     let resolved = resolve_overrides(&config.dimensions, &raw).unwrap();
     assert_eq!(resolved["zookeeper_version"], "3.9.5");
 
-    let dims = vec!["zookeeper_version".to_string()];
+    let dims = vec!["zookeeper_version".into()];
     let dimensions = resolve_dimensions(&config.dimensions, &dims, &resolved).unwrap();
     assert_eq!(version_of(&dimensions["zookeeper_version"]), "3.9.5");
     assert_eq!(
@@ -229,7 +331,7 @@ dimensions:
     default: "3.9.4"
 "#;
     let config: Config = serde_yaml::from_str(yaml).unwrap();
-    let scenario_dims = vec!["use_server_tls".to_string(), "zookeeper_version".to_string()];
+    let scenario_dims = vec!["use_server_tls".into(), "zookeeper_version".into()];
     let overrides = HashMap::new();
 
     let resolved = resolve_dimensions(&config.dimensions, &scenario_dims, &overrides).unwrap();
@@ -246,7 +348,7 @@ dimensions:
     type: bool
 "#;
     let config: Config = serde_yaml::from_str(yaml).unwrap();
-    let scenario_dims = vec!["use_server_tls".to_string()];
+    let scenario_dims = vec!["use_server_tls".into()];
     let mut overrides = HashMap::new();
     overrides.insert("use_server_tls".to_string(), "true".to_string());
 
@@ -257,7 +359,7 @@ dimensions:
 #[test]
 fn resolve_dimensions_errors_on_unknown_dimension() {
     let config: Config = serde_yaml::from_str("consts: {}").unwrap();
-    let scenario_dims = vec!["nonexistent".to_string()];
+    let scenario_dims = vec!["nonexistent".into()];
     let overrides = HashMap::new();
 
     let result = resolve_dimensions(&config.dimensions, &scenario_dims, &overrides);
@@ -275,7 +377,7 @@ dimensions:
     type: bool
 "#;
     let config: Config = serde_yaml::from_str(yaml).unwrap();
-    let scenario_dims = vec!["use_tls".to_string(), "openshift".to_string()];
+    let scenario_dims = vec!["use_tls".into(), "openshift".into()];
 
     let combos = expand_matrix(&config.dimensions, &scenario_dims).unwrap();
     assert_eq!(combos.len(), 4); // 2 x 2
@@ -293,7 +395,7 @@ dimensions:
     type: bool
 "#;
     let config: Config = serde_yaml::from_str(yaml).unwrap();
-    let scenario_dims = vec!["version".to_string(), "use_tls".to_string()];
+    let scenario_dims = vec!["version".into(), "use_tls".into()];
 
     let combos = expand_matrix(&config.dimensions, &scenario_dims).unwrap();
     assert_eq!(combos.len(), 4); // 2 x 2
@@ -359,7 +461,7 @@ dimensions:
     type: bool
 "#;
     let config: Config = serde_yaml::from_str(yaml).unwrap();
-    let scenario_dims = vec!["use_tls".to_string(), "openshift".to_string()];
+    let scenario_dims = vec!["use_tls".into(), "openshift".into()];
     let mut pins = HashMap::new();
     pins.insert("use_tls".to_string(), "true".to_string());
 
@@ -381,7 +483,7 @@ dimensions:
     default: "3.9.4"
 "#;
     let config: Config = serde_yaml::from_str(yaml).unwrap();
-    let scenario_dims = vec!["zk_version".to_string()];
+    let scenario_dims = vec!["zk_version".into()];
     let mut pins = HashMap::new();
     pins.insert("zk_version".to_string(), "9.9.9".to_string());
 
@@ -400,7 +502,7 @@ dimensions:
     type: bool
 "#;
     let config: Config = serde_yaml::from_str(yaml).unwrap();
-    let scenario_dims = vec!["use_tls".to_string(), "openshift".to_string()];
+    let scenario_dims = vec!["use_tls".into(), "openshift".into()];
     let pins = HashMap::new();
 
     let combos = expand_matrix_with_pins(&config.dimensions, &scenario_dims, &pins).unwrap();

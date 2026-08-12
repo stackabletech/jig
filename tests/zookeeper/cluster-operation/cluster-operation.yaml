@@ -7,7 +7,9 @@
 # manifests differing only in clusterOperation). Here the transitions are patches, so the cluster
 # is declared once. A native `patch:` step would make these declarative again — see TODO.
 dimensions:
-  - zookeeper_version
+  # Newest version only, matching which cases upstream puts on `zookeeper-latest`: this
+  # exercises operator behaviour, which does not vary by ZooKeeper patch version.
+  - zookeeper_version: last
   - openshift
 
 tasks:

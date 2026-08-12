@@ -176,7 +176,7 @@ pub fn resolve_overrides(
 /// single test via `test:`.
 pub fn apply_preset_default(
     definitions: &HashMap<String, DimensionDef>,
-    scenario_dims: &[String],
+    scenario_dims: &[ScenarioDimension],
     explicit_pins: &HashMap<String, String>,
     default_expr: Option<&str>,
 ) -> Result<HashMap<String, String>> {
@@ -184,8 +184,11 @@ pub fn apply_preset_default(
         return Ok(explicit_pins.clone());
     };
 
+    // A preset `default:` fills in every dimension the run did not pin, including ones a case
+    // narrowed itself — the preset is the outer scope and says what the whole run is about.
     let unpinned: HashMap<String, String> = scenario_dims
         .iter()
+        .map(|dim| &dim.name)
         .filter(|name| !explicit_pins.contains_key(*name))
         .map(|name| (name.clone(), expr.to_string()))
         .collect();
@@ -197,19 +200,22 @@ pub fn apply_preset_default(
 
 pub fn resolve_dimensions(
     definitions: &HashMap<String, DimensionDef>,
-    scenario_dims: &[String],
+    scenario_dims: &[ScenarioDimension],
     overrides: &HashMap<String, String>,
 ) -> Result<HashMap<String, serde_yaml::Value>> {
     let mut resolved = HashMap::new();
-    for name in scenario_dims {
+    for dim in scenario_dims {
+        let name = &dim.name;
         let def = definitions.get(name).ok_or_else(|| {
             anyhow::anyhow!("scenario references dimension '{name}' which is not defined in config")
         })?;
 
-        let value = if let Some(override_str) = overrides.get(name) {
-            parse_dimension_value(def, override_str)?
-        } else {
-            def.default.clone()
+        // Explicit override, then the case's own selector, then the dimension's default. A case that
+        // asked for "the newest" should get it on a plain run too, not the declared default.
+        let value = match (overrides.get(name), dim.selector.as_deref()) {
+            (Some(override_str), _) => parse_dimension_value(def, override_str)?,
+            (None, Some(selector)) => resolve_selector(name, def, selector)?,
+            (None, None) => def.default.clone(),
         };
 
         resolved.insert(name.clone(), value);
@@ -364,7 +370,7 @@ pub fn expand_matrix(
 /// Unpinned dimensions expand to all their values.
 pub fn expand_matrix_with_pins(
     definitions: &HashMap<String, DimensionDef>,
-    scenario_dims: &[String],
+    scenario_dims: &[ScenarioDimension],
     pins: &HashMap<String, String>,
 ) -> Result<Vec<HashMap<String, serde_yaml::Value>>> {
     if scenario_dims.is_empty() {
@@ -372,22 +378,27 @@ pub fn expand_matrix_with_pins(
     }
 
     let mut combos = vec![HashMap::new()];
-    for name in scenario_dims {
+    for dim in scenario_dims {
+        let name = &dim.name;
         let def = definitions.get(name).ok_or_else(|| {
             anyhow::anyhow!("scenario references dimension '{name}' which is not defined in config")
         })?;
 
-        let values = if let Some(pin_str) = pins.get(name) {
-            let pinned = parse_dimension_value(def, pin_str)?;
-            if !def.values.contains(&pinned) {
-                anyhow::bail!(
-                    "pinned value '{pin_str}' for dimension '{name}' is not in the allowed values: {:?}",
-                    def.values
-                );
+        // A pin from the run wins over the case's selector: whoever is running is being more specific
+        // than the case was, and a case asking for "one version" is still satisfied by an older one.
+        let values = match (pins.get(name), dim.selector.as_deref()) {
+            (Some(pin_str), _) => {
+                let pinned = parse_dimension_value(def, pin_str)?;
+                if !def.values.contains(&pinned) {
+                    anyhow::bail!(
+                        "pinned value '{pin_str}' for dimension '{name}' is not in the allowed values: {:?}",
+                        def.values
+                    );
+                }
+                vec![pinned]
             }
-            vec![pinned]
-        } else {
-            def.values.clone()
+            (None, Some(selector)) => vec![resolve_selector(name, def, selector)?],
+            (None, None) => def.values.clone(),
         };
 
         let mut new_combos = Vec::new();
@@ -408,8 +419,98 @@ pub fn expand_matrix_with_pins(
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
     #[serde(default)]
-    pub dimensions: Vec<String>,
+    pub dimensions: Vec<ScenarioDimension>,
     pub tasks: Vec<Task>,
+}
+
+/// One entry in a case's `dimensions:` list, either a bare name or a name with a selector:
+///
+/// ```yaml
+/// dimensions:
+///   - zookeeper_version: last   # this case only needs the newest version
+///   - openshift                 # every value
+/// ```
+///
+/// The selector exists so the *case* can narrow a dimension the config declares once. Upstream needs
+/// two dimensions for this — `zookeeper` and `zookeeper-latest` — because beku has no way to say it,
+/// which puts the newest version in two places that must be bumped together and silently freezes the
+/// "latest" cases when one is forgotten.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScenarioDimension {
+    pub name: String,
+    /// `None` takes every value the dimension declares. Currently only `last` is understood.
+    pub selector: Option<String>,
+}
+
+impl From<&str> for ScenarioDimension {
+    fn from(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            selector: None,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ScenarioDimension {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_yaml::Value::deserialize(deserializer)?;
+
+        if let Some(name) = value.as_str() {
+            return Ok(Self::from(name));
+        }
+
+        let mapping = value.as_mapping().ok_or_else(|| {
+            serde::de::Error::custom(
+                "a dimension entry must be a name, or a name with a selector like \
+                 '- zookeeper_version: last'",
+            )
+        })?;
+
+        // One key, or there is no way to tell which name the selector belongs to.
+        if mapping.len() != 1 {
+            return Err(serde::de::Error::custom(
+                "a dimension entry with a selector must have exactly one key, e.g. \
+                 '- zookeeper_version: last'",
+            ));
+        }
+
+        let (name, selector) = mapping.iter().next().expect("length checked above");
+        let name = name
+            .as_str()
+            .ok_or_else(|| serde::de::Error::custom("a dimension name must be a string"))?;
+        let selector = selector.as_str().ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "the selector for dimension '{name}' must be a string, got {selector:?}"
+            ))
+        })?;
+
+        Ok(Self {
+            name: name.to_string(),
+            selector: Some(selector.to_string()),
+        })
+    }
+}
+
+/// The value a case-scoped selector narrows a dimension to.
+///
+/// Unknown selectors are an error rather than a silent "take everything", for the same reason a
+/// near-miss `$bbq/` directive is: a case would quietly test more than it says it does, and the run
+/// would look fine.
+fn resolve_selector(
+    name: &str,
+    def: &DimensionDef,
+    selector: &str,
+) -> Result<serde_yaml::Value> {
+    match selector {
+        "last" => def
+            .values
+            .last()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has no values")),
+        other => anyhow::bail!(
+            "unknown selector '{other}' on dimension '{name}' — supported selectors are: last"
+        ),
+    }
 }
 
 impl Scenario {

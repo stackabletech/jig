@@ -31,7 +31,8 @@ tasks:
       - manifests: setup.yaml
 "#;
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
-    assert_eq!(scenario.dimensions, vec!["use_server_tls", "openshift"]);
+    let names: Vec<&str> = scenario.dimensions.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, vec!["use_server_tls", "openshift"]);
 }
 
 #[test]

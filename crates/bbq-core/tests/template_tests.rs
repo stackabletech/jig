@@ -30,7 +30,7 @@ const IMAGE_BLOCK: &str = r#"  image:
 
 fn image_dimension(config_yaml: &str) -> HashMap<String, serde_yaml::Value> {
     let config: bbq_core::config::Config = serde_yaml::from_str(config_yaml).unwrap();
-    let dims = vec!["zookeeper_version".to_string()];
+    let dims = vec!["zookeeper_version".into()];
     bbq_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new()).unwrap()
 }
 
