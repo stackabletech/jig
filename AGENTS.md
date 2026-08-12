@@ -232,6 +232,14 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
   product-specific script) or a missing feature. Record findings in the work list with the test that
   motivated them; a feature request with a concrete test attached gets built, an abstract one does
   not.
+
+  **Flag it, do not work around it, and do not talk yourself out of it.** The goal is the best
+  Kubernetes testing tool that exists, and there is no upstream to copy from: five years of doing
+  this at Stackable's scale means almost nobody else has hit these problems, so a gap found while
+  writing a test is a gap in the state of the art rather than a local inconvenience. "The shell here
+  is honest" and "one test wants it, so not yet" are the two ways this rule gets quietly broken —
+  both are judgements about *priority*, which is Lars's call, not reasons to leave the finding
+  unrecorded. Write down what the test wanted; let the ranking happen afterwards.
 - **Whether the test is any good.** Does it check behaviour or only object shape? What would still
   pass if the product were badly broken? For each dimension, which assertion actually distinguishes
   its values? These findings usually belong upstream in the operator repo, not only here.
