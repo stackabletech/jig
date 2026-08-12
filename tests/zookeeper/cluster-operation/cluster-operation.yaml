@@ -29,8 +29,26 @@ tasks:
           kubectl -n {{ namespace }} wait --for=condition=available
           zookeepercluster/test-zk --timeout=0
 
-  - id: stop-zookeeper
+  # Written while the cluster is up, read back after it has been stopped, paused and restarted. The
+  # PVC assertion says a volume is Bound; only a round-trip across a restart says ZooKeeper is
+  # actually writing to it.
+  - id: write-znode
     needs: [install-zookeeper]
+    timeout: 5m
+    steps:
+      - run: >
+          kubectl cp -n {{ namespace }} tests/zookeeper/cluster-operation/test_durability.sh
+          test-zk-server-default-0:/tmp --container=zookeeper
+      - run: |
+          set -euo pipefail
+          SERVER=$(kubectl get cm test-zk -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_HOSTS}')
+          kubectl exec -n {{ namespace }} test-zk-server-default-0 --container=zookeeper -- \
+            /tmp/test_durability.sh write "$SERVER"
+
+  # After write-znode, not just after install-zookeeper: stopping the cluster before the probe is
+  # written would make the check below pass on an empty cluster.
+  - id: stop-zookeeper
+    needs: [write-znode]
     timeout: 5m
     steps:
       - run: >
@@ -65,3 +83,21 @@ tasks:
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=available
           zookeepercluster/test-zk --timeout=0
+
+  - id: verify-znode
+    needs: [restart-zookeeper]
+    timeout: 5m
+    steps:
+      # The pod was deleted and recreated, so the script has to be copied in again.
+      - run: >
+          kubectl cp -n {{ namespace }} tests/zookeeper/cluster-operation/test_durability.sh
+          test-zk-server-default-0:/tmp --container=zookeeper
+      # `run:`, not `assert:`. restart-zookeeper already asserted readyReplicas: 1, so the readiness
+      # probe has passed and the server is accepting connections — there is nothing left to converge
+      # on. The data either survived or it did not, and an `assert:` would retry that verdict until
+      # the task deadline before reporting it.
+      - run: |
+          set -euo pipefail
+          SERVER=$(kubectl get cm test-zk -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_HOSTS}')
+          kubectl exec -n {{ namespace }} test-zk-server-default-0 --container=zookeeper -- \
+            /tmp/test_durability.sh verify "$SERVER"
