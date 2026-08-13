@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-use crate::assertion::{match_fields, render_diff};
+use crate::assertion::{match_fields_with_keys, render_diff};
 use crate::config::{Config, Scenario, Step};
 use crate::dag::TaskDag;
 use crate::events::Event;
@@ -373,7 +373,15 @@ impl Runner {
                                     .reactor
                                     .get(ctx.namespace, &spec.api_version, &spec.kind, &spec.name)
                                     .await?;
-                                match match_fields(&spec.expected_fields, &actual) {
+                                // Which lists are identified by a key rather than by position. An
+                                // unreadable schema is not a failure: no keys means positional,
+                                // which is what bbq did before it could ask.
+                                let keys = self
+                                    .reactor
+                                    .list_keys(&spec.api_version, &spec.kind)
+                                    .await
+                                    .unwrap_or_default();
+                                match match_fields_with_keys(&spec.expected_fields, &actual, &keys) {
                                     Ok(()) => Ok(()),
                                     Err(field_diff) => Err(anyhow::anyhow!(render_diff(
                                         &spec.kind,

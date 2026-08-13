@@ -319,3 +319,32 @@ fn keys_are_looked_up_by_path_with_indices_removed() {
     ]);
     assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
 }
+
+#[test]
+fn a_list_whose_key_the_assertion_omits_stays_positional() {
+    // Real and load-bearing: `metadata.ownerReferences` is keyed by `uid` in the schema, and every
+    // assertion in the suite omits the uid on purpose because it is random per install. Keying on a
+    // field the assertion never declares means the element can never be found, so the assertion
+    // polls to its deadline instead of matching — a ten minute timeout, not a failure.
+    let expected = yaml(
+        "ownerReferences:\n  - kind: ZookeeperCluster\n    name: test-zk\n    controller: true",
+    );
+    let actual = yaml(
+        "ownerReferences:\n  - kind: ZookeeperCluster\n    name: test-zk\n    controller: true\n    uid: 8f3c-random",
+    );
+    let k = keys(&[("ownerReferences", &["uid"])]);
+    assert!(
+        match_fields_with_keys(&expected, &actual, &k).is_ok(),
+        "an assertion that does not declare the key must fall back to position"
+    );
+}
+
+#[test]
+fn one_element_missing_its_key_makes_the_whole_list_positional() {
+    // All-or-nothing rather than per-element, so the rule is one sentence: to match by key, declare
+    // the key on every element you assert.
+    let expected = yaml("env:\n  - name: A\n    value: one\n  - value: two");
+    let actual = yaml("env:\n  - name: A\n    value: one\n  - name: B\n    value: two");
+    let k = keys(&[("env", &["name"])]);
+    assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
+}

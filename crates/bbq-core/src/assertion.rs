@@ -304,30 +304,39 @@ fn compare_values(
             }
         }
         (Value::Sequence(exp_seq), Value::Sequence(act_seq)) => {
-            match keys.get(&schema_path(path)) {
+            // Keying only applies if every declared element carries the key fields. `ownerReferences`
+            // is keyed by `uid` and every assertion in the suite omits it deliberately — the uid is
+            // random per install — so without this the element can never be found and the assertion
+            // polls to its deadline instead of matching. Falling back to positional is both the old
+            // behaviour and the only thing that can be right when the assertion has not said which
+            // element it means.
+            let usable = keys.get(&schema_path(path)).filter(|key_fields| {
+                exp_seq
+                    .iter()
+                    .all(|item| key_of(item, key_fields).is_some())
+            });
+
+            match usable {
                 // Identified by field: find each declared element wherever it is, and label it by
                 // its key so a diff reads `env[name=COMMON_VAR]` rather than an index that means
                 // nothing to the person reading it.
                 Some(key_fields) => {
                     for exp_item in exp_seq {
-                        let wanted = key_of(exp_item, key_fields);
-                        let label = match &wanted {
-                            Some(values) => format!(
-                                "[{}]",
-                                key_fields
-                                    .iter()
-                                    .zip(values)
-                                    .map(|(field, value)| format!("{field}={}", format_value(value)))
-                                    .collect::<Vec<_>>()
-                                    .join(",")
-                            ),
-                            None => "[?]".to_string(),
-                        };
-                        path.push(label);
+                        let wanted = key_of(exp_item, key_fields)
+                            .expect("filtered above: every element carries the key fields");
+                        path.push(format!(
+                            "[{}]",
+                            key_fields
+                                .iter()
+                                .zip(&wanted)
+                                .map(|(field, value)| format!("{field}={}", format_value(value)))
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        ));
 
-                        let found = wanted
-                            .as_ref()
-                            .and_then(|w| act_seq.iter().find(|a| key_of(a, key_fields).as_ref() == Some(w)));
+                        let found = act_seq
+                            .iter()
+                            .find(|a| key_of(a, key_fields).as_ref() == Some(&wanted));
 
                         match found {
                             Some(act_item) => {

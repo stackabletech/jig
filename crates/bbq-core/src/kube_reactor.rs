@@ -10,10 +10,13 @@ use kube::{
 use serde_yaml::Value;
 use std::process::Stdio;
 
+use crate::assertion::ListKeys;
 use crate::reactor::{ClusterEvent, CommandOutput, DeleteGrace, KindRef, Reactor, ResourceRef};
 
 pub struct KubeReactor {
     client: Client,
+    /// One OpenAPI document per api_version. ~640KB each, and every assertion would otherwise refetch.
+    schema_cache: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
 }
 
 impl KubeReactor {
@@ -21,7 +24,10 @@ impl KubeReactor {
         let client = Client::try_default()
             .await
             .context("failed to create Kubernetes client")?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            schema_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+        })
     }
 }
 
@@ -243,6 +249,44 @@ impl Reactor for KubeReactor {
         }
     }
 
+    /// Reads `x-kubernetes-list-map-keys` out of the API's own OpenAPI v3 schema, so which field
+    /// identifies a list element is looked up rather than guessed. Cached per api_version: the
+    /// document is ~640KB for apps/v1 and every assertion on the same kind would otherwise refetch.
+    ///
+    /// Never fails a run. A cluster that will not serve its schema, or a CRD that carries no markers
+    /// — Stackable's do not — yields an empty map, which means positional matching, which is what
+    /// bbq did before this existed.
+    async fn list_keys(&self, api_version: &str, kind: &str) -> Result<ListKeys> {
+        if let Some(cached) = self
+            .schema_cache
+            .lock()
+            .expect("lock poisoned")
+            .get(api_version)
+        {
+            return Ok(keys_for_kind(cached, api_version, kind));
+        }
+
+        // Core is /openapi/v3/api/v1; everything else /openapi/v3/apis/<group>/<version>.
+        let path = match api_version.split_once('/') {
+            Some((group, version)) => format!("/openapi/v3/apis/{group}/{version}"),
+            None => format!("/openapi/v3/api/{api_version}"),
+        };
+
+        let request = http::Request::get(&path)
+            .body(Vec::new())
+            .context("failed to build the schema request")?;
+        let document: serde_json::Value = match self.client.request(request).await {
+            Ok(document) => document,
+            Err(_) => serde_json::Value::Null,
+        };
+
+        self.schema_cache
+            .lock()
+            .expect("lock poisoned")
+            .insert(api_version.to_string(), document.clone());
+        Ok(keys_for_kind(&document, api_version, kind))
+    }
+
     /// Newest last, because that is the order you read a log in and the last line is usually the one
     /// that matters. `Normal` events are dropped: a converging namespace produces dozens of them and
     /// they bury the one line that explains the failure.
@@ -334,4 +378,136 @@ async fn resolve_api_resource(
         .with_context(|| format!("failed to discover API resource for {api_version}/{kind}"))?;
 
     Ok((ar, caps))
+}
+
+/// Every keyed list under `kind`, as document paths with array indices removed.
+///
+/// Kubernetes wraps object properties as `{"description": ..., "allOf": [{"$ref": ...}]}` rather
+/// than a bare `$ref`, so a resolver that only follows `$ref` silently finds nothing: the first
+/// version of this reported zero keyed lists under StatefulSet against a schema that has thirty.
+fn keys_for_kind(document: &serde_json::Value, api_version: &str, kind: &str) -> ListKeys {
+    let Some(schemas) = document.get("components").and_then(|c| c.get("schemas")) else {
+        return ListKeys::new();
+    };
+
+    // Matched on the group-version-kind marker rather than by guessing at the schema's dotted name,
+    // which differs between core, named groups and CRDs.
+    let (group, version) = match api_version.split_once('/') {
+        Some((group, version)) => (group, version),
+        None => ("", api_version),
+    };
+    let Some(root) = schemas.as_object().and_then(|all| {
+        all.values().find(|schema| {
+            schema
+                .get("x-kubernetes-group-version-kind")
+                .and_then(|gvks| gvks.as_array())
+                .map(|gvks| {
+                    gvks.iter().any(|gvk| {
+                        gvk.get("kind").and_then(|k| k.as_str()) == Some(kind)
+                            && gvk.get("group").and_then(|g| g.as_str()) == Some(group)
+                            && gvk.get("version").and_then(|v| v.as_str()) == Some(version)
+                    })
+                })
+                .unwrap_or(false)
+        })
+    }) else {
+        return ListKeys::new();
+    };
+
+    let mut keys = ListKeys::new();
+    collect_keys(root, schemas, "", &mut keys, 0, &mut Vec::new());
+    keys
+}
+
+/// Follow `$ref`, including the `allOf`-wrapped form Kubernetes emits.
+fn resolve<'a>(
+    node: &'a serde_json::Value,
+    schemas: &'a serde_json::Value,
+) -> (&'a serde_json::Value, Option<String>) {
+    let reference = node
+        .get("$ref")
+        .or_else(|| {
+            node.get("allOf")
+                .and_then(|all| all.as_array())
+                .filter(|all| all.len() == 1)
+                .and_then(|all| all[0].get("$ref"))
+        })
+        .and_then(|r| r.as_str());
+
+    match reference {
+        Some(reference) => {
+            let name = reference.rsplit('/').next().unwrap_or_default().to_string();
+            match schemas.get(&name) {
+                Some(target) => (target, Some(name)),
+                None => (node, None),
+            }
+        }
+        None => (node, None),
+    }
+}
+
+/// Depth and a seen-set on the schema name, because `$ref` cycles exist — JSONSchemaProps refers to
+/// itself — and would otherwise recurse forever.
+fn collect_keys(
+    node: &serde_json::Value,
+    schemas: &serde_json::Value,
+    path: &str,
+    keys: &mut ListKeys,
+    depth: usize,
+    seen: &mut Vec<String>,
+) {
+    const MAX_DEPTH: usize = 12;
+    if depth > MAX_DEPTH {
+        return;
+    }
+
+    let (node, _) = resolve(node, schemas);
+    let Some(properties) = node.get("properties").and_then(|p| p.as_object()) else {
+        return;
+    };
+
+    for (name, property) in properties {
+        let child_path = if path.is_empty() {
+            name.clone()
+        } else {
+            format!("{path}.{name}")
+        };
+        let (property, _) = resolve(property, schemas);
+
+        let (next, reference) = if property.get("type").and_then(|t| t.as_str()) == Some("array") {
+            if let Some(map_keys) = property
+                .get("x-kubernetes-list-map-keys")
+                .and_then(|k| k.as_array())
+            {
+                let fields: Vec<String> = map_keys
+                    .iter()
+                    .filter_map(|k| k.as_str().map(str::to_string))
+                    .collect();
+                if !fields.is_empty() {
+                    keys.insert(child_path.clone(), fields);
+                }
+            }
+            match property.get("items") {
+                Some(items) => {
+                    let (_, reference) = resolve(items, schemas);
+                    (items, reference)
+                }
+                None => continue,
+            }
+        } else {
+            let (_, reference) = resolve(property, schemas);
+            (property, reference)
+        };
+
+        if let Some(reference) = &reference {
+            if seen.contains(reference) {
+                continue;
+            }
+            seen.push(reference.clone());
+        }
+        collect_keys(next, schemas, &child_path, keys, depth + 1, seen);
+        if reference.is_some() {
+            seen.pop();
+        }
+    }
 }

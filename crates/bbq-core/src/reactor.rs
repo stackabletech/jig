@@ -135,6 +135,12 @@ pub trait Reactor: Send + Sync {
 
     async fn namespace_exists(&self, name: &str) -> Result<bool>;
 
+    /// Which fields identify the elements of each list in this kind, read from the API's own schema.
+    ///
+    /// Empty is always a valid answer and means "match every list positionally", so a cluster that
+    /// cannot serve its schema degrades to the old behaviour instead of failing assertions.
+    async fn list_keys(&self, api_version: &str, kind: &str) -> Result<crate::assertion::ListKeys>;
+
     /// Warning events in a namespace, newest last.
     ///
     /// Diagnostic only, so a failure here must never mask the failure being diagnosed — callers
@@ -163,6 +169,7 @@ pub struct MockReactor {
     undeletable_kinds: Arc<Mutex<HashSet<KindRef>>>,
     namespace_stuck: Arc<Mutex<bool>>,
     warning_events: Arc<Mutex<Vec<ClusterEvent>>>,
+    list_keys: Arc<Mutex<crate::assertion::ListKeys>>,
 }
 
 #[derive(Debug, Clone)]
@@ -193,7 +200,13 @@ impl MockReactor {
             undeletable_kinds: Arc::new(Mutex::new(HashSet::new())),
             namespace_stuck: Arc::new(Mutex::new(false)),
             warning_events: Arc::new(Mutex::new(Vec::new())),
+            list_keys: Arc::new(Mutex::new(Default::default())),
         }
+    }
+
+    /// Which lists this mock claims are identified by key, for tests of by-key matching.
+    pub fn set_list_keys(&self, keys: crate::assertion::ListKeys) {
+        *self.list_keys.lock().expect("lock poisoned") = keys;
     }
 
     /// What the cluster would report as going wrong, for tests that check diagnostics are surfaced.
@@ -593,6 +606,14 @@ impl Reactor for MockReactor {
 
     async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {
         Ok(self.warning_events.lock().expect("lock poisoned").clone())
+    }
+
+    async fn list_keys(
+        &self,
+        _api_version: &str,
+        _kind: &str,
+    ) -> Result<crate::assertion::ListKeys> {
+        Ok(self.list_keys.lock().expect("lock poisoned").clone())
     }
 
     async fn run_command(&self, command: &str) -> Result<CommandOutput> {

@@ -190,6 +190,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "http",
  "k8s-openapi",
  "kube",
  "petgraph",
