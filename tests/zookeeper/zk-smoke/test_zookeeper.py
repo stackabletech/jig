@@ -4,8 +4,6 @@ import requests
 import time
 import sys
 
-sys.tracebacklimit = 0
-
 
 def print_request_error_and_sleep(message, err, retry_count):
     print("[" + str(retry_count) + "] " + message, err)
@@ -73,12 +71,21 @@ def metric_value(text, name):
 
 def check_monitoring(hosts):
     for host in hosts:
-        # test for the jmx exporter metrics
-        url = host + ":9505"
+        # The jmx exporter. Note the path: ":9505" on its own serves the exporter's HTML landing
+        # page, which answers 200 while containing no metrics at all — so asserting the status code
+        # of the bare port tests that a web server is running and nothing about monitoring.
+        url = host + ":9505/metrics"
         response = try_get(url)
 
         if not response.ok:
             print("Error for [" + url + "]: could not access monitoring")
+            exit(-1)
+
+        # An exporter that starts but exports nothing is the failure worth catching, and it is
+        # indistinguishable from a healthy one by status code alone.
+        heap = metric_value(response.text, 'jvm_memory_max_bytes{area="heap"}')
+        if heap is None or heap <= 0:
+            print("Error for [" + url + "]: no JVM heap metric, got " + str(heap))
             exit(-1)
 
         # test for the native metrics
