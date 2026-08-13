@@ -224,3 +224,98 @@ fn ignores_metadata_labels_assertion_label() {
     let actual = yaml("metadata:\n  name: foo\nstatus:\n  replicas: 1");
     assert!(match_fields(&expected, &actual).is_ok());
 }
+
+// Matching lists by key rather than position. Which field identifies an element is read from the
+// Kubernetes schema by the caller and passed in — `env` by name, `ports` by containerPort+protocol,
+// `volumeMounts` by mountPath — so there is no per-kind table here and no guessing.
+
+use bbq_core::assertion::{match_fields_with_keys, ListKeys};
+
+fn keys(pairs: &[(&str, &[&str])]) -> ListKeys {
+    pairs
+        .iter()
+        .map(|(path, ks)| (path.to_string(), ks.iter().map(|k| k.to_string()).collect()))
+        .collect()
+}
+
+#[test]
+fn an_env_var_is_found_by_name_not_position() {
+    // The case that keeps `check-overrides` in shell: the operator emits MYID_OFFSET into the same
+    // array, so the var under test is never at a fixed index.
+    let expected = yaml("env:\n  - name: COMMON_VAR\n    value: group-value");
+    let actual = yaml(
+        "env:\n  - name: MYID_OFFSET\n    value: \"10\"\n  - name: COMMON_VAR\n    value: group-value",
+    );
+    let k = keys(&[("env", &["name"])]);
+    assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
+}
+
+#[test]
+fn reordering_a_keyed_list_does_not_break_the_assertion() {
+    let expected = yaml("env:\n  - name: A\n    value: one\n  - name: B\n    value: two");
+    let actual = yaml("env:\n  - name: B\n    value: two\n  - name: A\n    value: one");
+    let k = keys(&[("env", &["name"])]);
+    assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
+}
+
+#[test]
+fn a_wrong_value_is_still_caught_when_matching_by_key() {
+    // The control: without this, matching by key could pass by finding nothing to compare.
+    let expected = yaml("env:\n  - name: A\n    value: one");
+    let actual = yaml("env:\n  - name: B\n    value: two\n  - name: A\n    value: WRONG");
+    let k = keys(&[("env", &["name"])]);
+    let diff = match_fields_with_keys(&expected, &actual, &k).unwrap_err();
+    assert_eq!(diff.mismatches[0].actual, "WRONG");
+}
+
+#[test]
+fn a_missing_element_is_reported_by_its_key_not_an_index() {
+    let expected = yaml("env:\n  - name: ABSENT\n    value: x");
+    let actual = yaml("env:\n  - name: A\n    value: one");
+    let k = keys(&[("env", &["name"])]);
+    let diff = match_fields_with_keys(&expected, &actual, &k).unwrap_err();
+    let path = diff.mismatches[0].path();
+    assert!(
+        path.contains("ABSENT"),
+        "the path should name the element, since its index is meaningless: {path}"
+    );
+}
+
+#[test]
+fn a_list_needing_two_keys_matches_on_both() {
+    // ports is keyed on containerPort *and* protocol, so a single-key rule picks the wrong element.
+    let expected = yaml("ports:\n  - containerPort: 2181\n    protocol: UDP\n    name: udp-port");
+    let actual = yaml(
+        "ports:\n  - containerPort: 2181\n    protocol: TCP\n    name: tcp-port\n  - containerPort: 2181\n    protocol: UDP\n    name: udp-port",
+    );
+    let k = keys(&[("ports", &["containerPort", "protocol"])]);
+    assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
+}
+
+#[test]
+fn a_list_with_no_declared_keys_is_still_positional() {
+    // command and args are atomic in the schema: order is the meaning. Nothing declared, so nothing
+    // changes from today's behaviour.
+    let expected = yaml("command:\n  - sh\n  - -c");
+    let actual = yaml("command:\n  - sh\n  - -c\n  - echo hi");
+    assert!(match_fields_with_keys(&expected, &actual, &ListKeys::new()).is_ok());
+
+    let swapped = yaml("command:\n  - -c\n  - sh");
+    assert!(match_fields_with_keys(&expected, &swapped, &ListKeys::new()).is_err());
+}
+
+#[test]
+fn keys_are_looked_up_by_path_with_indices_removed() {
+    // The schema says `spec.template.spec.containers.env`; the document path runs through an index.
+    let expected = yaml(
+        "spec:\n  template:\n    spec:\n      containers:\n        - name: zookeeper\n          env:\n            - name: WANTED\n              value: yes-please",
+    );
+    let actual = yaml(
+        "spec:\n  template:\n    spec:\n      containers:\n        - name: vector\n          env: []\n        - name: zookeeper\n          env:\n            - name: OTHER\n              value: x\n            - name: WANTED\n              value: yes-please",
+    );
+    let k = keys(&[
+        ("spec.template.spec.containers", &["name"]),
+        ("spec.template.spec.containers.env", &["name"]),
+    ]);
+    assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
+}

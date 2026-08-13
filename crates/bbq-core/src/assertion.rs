@@ -94,17 +94,60 @@ impl std::fmt::Display for FieldDiff {
     }
 }
 
+/// Which fields identify the elements of a list, keyed by document path with array indices removed —
+/// `spec.template.spec.containers.env` rather than `spec.template.spec.containers[0].env`.
+///
+/// Read from the Kubernetes schema by the caller (`x-kubernetes-list-map-keys`) rather than guessed
+/// here, because guessing is wrong for half the lists that matter: `ports` is identified by
+/// `containerPort` *and* `protocol` together, and `volumeMounts` by `mountPath`, not by the `name`
+/// they also carry. A list with no entry here keeps positional matching, which is both today's
+/// behaviour and the right one for lists the schema calls `atomic` — `command` and `args`, where
+/// position *is* the meaning.
+pub type ListKeys = std::collections::HashMap<String, Vec<String>>;
+
 /// Compare expected fields against actual. Extra fields in actual are ignored.
 /// Returns Ok(()) if all expected fields match, or Err(FieldDiff) with mismatches.
 pub fn match_fields(expected: &Value, actual: &Value) -> Result<(), FieldDiff> {
+    match_fields_with_keys(expected, actual, &ListKeys::new())
+}
+
+/// As `match_fields`, but lists named in `keys` are matched by those fields instead of by position.
+///
+/// The reason this exists: the operator emits `MYID_OFFSET` into the same env array a test wants to
+/// assert on, so the interesting element is never at a fixed index and a positional assertion breaks
+/// whenever the operator reorders.
+pub fn match_fields_with_keys(
+    expected: &Value,
+    actual: &Value,
+    keys: &ListKeys,
+) -> Result<(), FieldDiff> {
     let cleaned = strip_assertion_labels(expected);
     let mut mismatches = Vec::new();
-    compare_values(&cleaned, actual, &mut Vec::new(), &mut mismatches);
+    compare_values(&cleaned, actual, &mut Vec::new(), &mut mismatches, keys);
     if mismatches.is_empty() {
         Ok(())
     } else {
         Err(FieldDiff { mismatches })
     }
+}
+
+/// The schema path for a document path: array indices and key labels dropped, since the schema
+/// describes `containers.env` while the document walks through `containers[name=zookeeper].env`.
+fn schema_path(path: &[String]) -> String {
+    path.iter()
+        .filter(|segment| !segment.starts_with('['))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// The values identifying one element, or None if it does not carry all the key fields.
+fn key_of(element: &Value, key_fields: &[String]) -> Option<Vec<Value>> {
+    let mapping = element.as_mapping()?;
+    key_fields
+        .iter()
+        .map(|field| mapping.get(Value::String(field.clone())).cloned())
+        .collect()
 }
 
 /// Remove the bbq assertion label from metadata.labels, and remove
@@ -210,6 +253,7 @@ fn compare_values(
     actual: &Value,
     path: &mut Vec<String>,
     mismatches: &mut Vec<Mismatch>,
+    keys: &ListKeys,
 ) {
     // Before the mapping arm: a matcher looks like a one-key mapping but stands for a scalar.
     if let Some(pattern) = regex_pattern(expected) {
@@ -232,7 +276,7 @@ fn compare_values(
                 path.push(key_name(key));
 
                 match act_map.get(key) {
-                    Some(act_val) => compare_values(exp_val, act_val, path, mismatches),
+                    Some(act_val) => compare_values(exp_val, act_val, path, mismatches, keys),
                     None => mismatches.push(Mismatch {
                         segments: path.clone(),
                         expected: format_value(exp_val),
@@ -260,19 +304,63 @@ fn compare_values(
             }
         }
         (Value::Sequence(exp_seq), Value::Sequence(act_seq)) => {
-            for (i, exp_item) in exp_seq.iter().enumerate() {
-                path.push(format!("[{i}]"));
+            match keys.get(&schema_path(path)) {
+                // Identified by field: find each declared element wherever it is, and label it by
+                // its key so a diff reads `env[name=COMMON_VAR]` rather than an index that means
+                // nothing to the person reading it.
+                Some(key_fields) => {
+                    for exp_item in exp_seq {
+                        let wanted = key_of(exp_item, key_fields);
+                        let label = match &wanted {
+                            Some(values) => format!(
+                                "[{}]",
+                                key_fields
+                                    .iter()
+                                    .zip(values)
+                                    .map(|(field, value)| format!("{field}={}", format_value(value)))
+                                    .collect::<Vec<_>>()
+                                    .join(",")
+                            ),
+                            None => "[?]".to_string(),
+                        };
+                        path.push(label);
 
-                match act_seq.get(i) {
-                    Some(act_item) => compare_values(exp_item, act_item, path, mismatches),
-                    None => mismatches.push(Mismatch {
-                        segments: path.clone(),
-                        expected: format_value(exp_item),
-                        actual: "<missing>".to_string(),
-                    }),
+                        let found = wanted
+                            .as_ref()
+                            .and_then(|w| act_seq.iter().find(|a| key_of(a, key_fields).as_ref() == Some(w)));
+
+                        match found {
+                            Some(act_item) => {
+                                compare_values(exp_item, act_item, path, mismatches, keys)
+                            }
+                            None => mismatches.push(Mismatch {
+                                segments: path.clone(),
+                                expected: format_value(exp_item),
+                                actual: "<missing>".to_string(),
+                            }),
+                        }
+
+                        path.pop();
+                    }
                 }
+                None => {
+                    for (i, exp_item) in exp_seq.iter().enumerate() {
+                        path.push(format!("[{i}]"));
 
-                path.pop();
+                        match act_seq.get(i) {
+                            Some(act_item) => {
+                                compare_values(exp_item, act_item, path, mismatches, keys)
+                            }
+                            None => mismatches.push(Mismatch {
+                                segments: path.clone(),
+                                expected: format_value(exp_item),
+                                actual: "<missing>".to_string(),
+                            }),
+                        }
+
+                        path.pop();
+                    }
+                }
             }
         }
         _ => {
