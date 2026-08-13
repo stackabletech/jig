@@ -588,10 +588,10 @@ status:
   rolegroup at offset 10, server.20 the secondary at offset 20. A broken offset would collide the
   ids and this is where it would show.
 
-  `$bbq/exact` is dropped when a Vector aggregator is configured. The operator then adds a
-  vector.yaml key and a vector appender inside logback.xml, and neither has been observed against a
-  real aggregator, so asserting their absence would be a guess. The three keys below are still
-  checked in that case, just not exclusively.
+  `$bbq/exact` now applies with a Vector aggregator too. It used to be dropped, on the assumption
+  that the operator added a vector.yaml key *and* a vector appender inside logback.xml. Checked
+  against a real aggregator 2026-08-12: only vector.yaml is added, logback.xml is untouched. So the
+  exact match holds in both modes and turning logging on no longer quietly weakens the test.
 #}
 {% set client_tls = dimensions.use_server_tls or dimensions.use_client_auth_tls %}
 {% if client_tls %}{% set port = 2282 %}{% else %}{% set port = 2181 %}{% endif %}
@@ -605,8 +605,18 @@ metadata:
   labels:
     bbq.stackable.tech/assertion: exists
 data:
-{%- if not env.VECTOR_AGGREGATOR %}
   $bbq/exact: true
+{%- if env.VECTOR_AGGREGATOR %}
+  # With an aggregator the operator adds one key and changes nothing else — observed 2026-08-12
+  # against a real aggregator, which is also how we learned logback.xml is *not* touched, contrary
+  # to what the work list assumed.
+  #
+  # Asserted as "present and not empty" rather than byte-for-byte: it is 174 lines of generated
+  # vector config that will change with every vector and operator release, so declaring it exactly
+  # buys a test that breaks on every upgrade without ever catching a bug. This should read
+  # `$bbq/notEmpty: true`; the regex is what expresses it with today's matchers — `(?s)` so `.`
+  # spans newlines. See the work list.
+  vector.yaml: {$bbq/regex: '(?s).+'}
 {%- endif %}
   logback.xml: |
     <configuration>
