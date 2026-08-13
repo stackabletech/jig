@@ -196,6 +196,22 @@ spec:
             requests:
               cpu: 250m
               memory: 512Mi
+          # envOverrides, merged. The role sets COMMON_VAR and ROLE_VAR; this group overrides
+          # COMMON_VAR and adds GROUP_VAR, so group-value winning here is the merge working.
+          # Compare the secondary rolegroup below, which keeps role-value — that pair is the actual
+          # claim, and the shell this replaced only ever checked one side of it.
+          #
+          # Matched by `name` rather than position: the operator emits MYID_OFFSET and four more
+          # into the same array, so nothing here sits at a fixed index.
+          env:
+            - name: COMMON_VAR
+              value: group-value
+            - name: GROUP_VAR
+              value: group-value
+            - name: ROLE_VAR
+              value: role-value
+            - name: MYID_OFFSET
+              value: "10"
 {% if env.VECTOR_AGGREGATOR %}
         - name: vector
 {% endif %}
@@ -240,6 +256,16 @@ spec:
             requests:
               cpu: 300m # From podOverrides
               memory: 512Mi
+          # This rolegroup declares no envOverrides, so COMMON_VAR must still be the *role's*
+          # value. That is the half that proves the primary group's override did not leak across
+          # rolegroups, and nothing tested it before.
+          env:
+            - name: COMMON_VAR
+              value: role-value
+            - name: ROLE_VAR
+              value: role-value
+            - name: MYID_OFFSET
+              value: "20"
 {% if env.VECTOR_AGGREGATOR %}
         - name: vector
 {% endif %}

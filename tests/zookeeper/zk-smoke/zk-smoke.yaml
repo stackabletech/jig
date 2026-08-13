@@ -22,22 +22,14 @@ tasks:
     steps:
       - manifests: zookeeper.yaml
 
-  - id: check-overrides
+  # Was `check-overrides`, three yq greps deep. Both halves of that check are now declarative and
+  # live where they belong: configOverrides in the exact zoo.cfg assertion, envOverrides in the
+  # StatefulSet assertion — both in zookeeper.yaml, both polled by install-zookeeper. What is left
+  # is the one thing that genuinely needs a shell, reading a file out of a running container.
+  - id: check-containerdebug
     needs: [install-zookeeper]
     timeout: 2m
     steps:
-      # envOverrides only. The configOverrides greps that used to sit here are covered by the
-      # exact zoo.cfg assertion in zookeeper.yaml, which checks the whole rendered file rather
-      # than three greps — upstream dropped them from 11-assert for the same reason.
-      #
-      # These stay shell because the operator emits MYID_OFFSET into the same env array and bbq
-      # matches arrays positionally, so a declarative assertion would break whenever the operator
-      # reorders them. A by-name array matcher would fix that.
-      - run: |
-          set -euo pipefail
-          kubectl -n {{ namespace }} get sts test-zk-server-primary -o yaml | yq -e '.spec.template.spec.containers[] | select (.name == "zookeeper") | .env[] | select (.name == "COMMON_VAR" and .value == "group-value")'
-          kubectl -n {{ namespace }} get sts test-zk-server-primary -o yaml | yq -e '.spec.template.spec.containers[] | select (.name == "zookeeper") | .env[] | select (.name == "GROUP_VAR" and .value == "group-value")'
-          kubectl -n {{ namespace }} get sts test-zk-server-primary -o yaml | yq -e '.spec.template.spec.containers[] | select (.name == "zookeeper") | .env[] | select (.name == "ROLE_VAR" and .value == "role-value")'
       # The pod writes this file at startup, so it is legitimately absent for the first seconds.
       - assert: |
           kubectl exec -n {{ namespace }} --container zookeeper test-zk-server-primary-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
