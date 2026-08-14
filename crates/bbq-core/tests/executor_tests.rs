@@ -79,7 +79,7 @@ async fn executor_creates_and_deletes_namespace() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -110,7 +110,7 @@ async fn executor_applies_manifests() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -152,7 +152,7 @@ async fn executor_assertion_passes_immediately() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -194,7 +194,7 @@ async fn executor_assertion_timeout() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -231,7 +231,7 @@ async fn executor_dag_ordering() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -268,7 +268,7 @@ async fn executor_run_step() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -298,7 +298,7 @@ async fn executor_cleanup_on_success_only() {
     };
 
     let _ = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -331,7 +331,7 @@ async fn cleanup_is_timed_separately_from_the_run() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -364,7 +364,7 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -399,7 +399,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -454,7 +454,7 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let started = std::time::Instant::now();
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
     let elapsed = started.elapsed();
@@ -495,7 +495,7 @@ async fn run_step_is_bounded_by_the_deadline() {
 
     let started = std::time::Instant::now();
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
     let elapsed = started.elapsed();
@@ -533,7 +533,7 @@ async fn assert_step_retries_until_the_command_succeeds() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -566,7 +566,7 @@ async fn assert_step_fails_when_the_deadline_passes() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -601,7 +601,7 @@ async fn run_step_captures_output_when_it_succeeds() {
     };
 
     runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -634,7 +634,7 @@ async fn run_step_captures_output_when_it_fails() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -671,7 +671,7 @@ async fn assert_step_captures_output_of_the_attempt_that_passed() {
     };
 
     runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -702,7 +702,7 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -742,7 +742,7 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -785,7 +785,7 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -823,7 +823,7 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -877,7 +877,7 @@ async fn cleanup_failure_is_reported_not_swallowed() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -934,7 +934,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -988,7 +988,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), tx)
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 

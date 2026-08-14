@@ -193,6 +193,28 @@ Tera templates with context variables:
 - `{{ consts.key }}` — from `bbq.yaml` consts
 - `{{ env.VAR }}` — environment variables (empty string if missing, falsy in conditionals)
 - `{{ dimensions.key }}` — current dimension values (once dimensions are implemented)
+- `{{ facts.cluster.key }}` — properties of the cluster under test, detected at startup
+
+### Cluster facts
+
+A dimension is something a run *varies*; a fact is something the run *finds*. `openshift` is the
+second: a run cannot choose to be on OpenShift, so declaring it as a dimension made every case
+expand over a value half of which could never be true. It is detected from the API group list
+(`*.openshift.io`) and read as `{{ facts.cluster.openshift }}`, most often in a task's `if:`.
+
+Detected values are printed before the run starts (`cluster facts: openshift=false (detected)`) and
+`--fact openshift=true` overrides one, which is how the OpenShift path gets exercised without an
+OpenShift cluster. The line says which of the two happened. An unknown name is an error rather than
+a silently inert flag, so `--fact openshfit=true` reports `unknown fact 'openshfit' — bbq knows:
+openshift`.
+
+Adding a fact means `KNOWN_FACTS` and a detector in `facts.rs`, plus a test in
+`crates/bbq-core/tests/facts_tests.rs`. Detection takes the API group list rather than a live
+client, so it stays a pure function.
+
+Because a skipped task is now the normal way an OpenShift-only step behaves everywhere, `if:` says
+why it decided either way: `Skipped: condition '...' is false`, and `running: condition '...' is
+true` when it fires.
 
 ### Naming Convention
 

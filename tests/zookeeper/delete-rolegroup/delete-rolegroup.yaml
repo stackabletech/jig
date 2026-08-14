@@ -5,11 +5,10 @@
 # `bbq.stackable.tech/assertion: absent`.
 dimensions:
   - zookeeper_version
-  - openshift
 
 tasks:
   - id: patch-namespace
-    if: dimensions.openshift
+    if: facts.cluster.openshift
     steps:
       - run: >
           kubectl patch namespace {{ namespace }}

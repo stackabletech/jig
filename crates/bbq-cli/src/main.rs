@@ -96,6 +96,10 @@ enum Commands {
         #[arg(long = "set", value_parser = parse_key_value)]
         sets: Vec<(String, String)>,
 
+        /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
+        #[arg(long = "fact", value_parser = parse_key_value)]
+        facts: Vec<(String, String)>,
+
         /// Run all dimension combinations
         #[arg(long)]
         all: bool,
@@ -350,6 +354,7 @@ async fn main() -> anyhow::Result<()> {
         Commands::Run {
             case,
             cleanup,
+            facts: fact_overrides,
             fail_fast,
             config,
             test_directory,
@@ -448,6 +453,15 @@ async fn main() -> anyhow::Result<()> {
 
             let style = Style::new(color.into());
             let reactor = Arc::new(KubeReactor::new().await?);
+
+            // Facts about the target cluster, detected once per run: they describe the cluster, not
+            // the test, so they do not vary by case or combination. Printed rather than applied
+            // silently — a run that behaves differently for a reason it never mentioned is the
+            // failure mode this feature would otherwise introduce.
+            let groups = bbq_core::reactor::Reactor::api_groups(reactor.as_ref()).await?;
+            let mut facts = bbq_core::facts::ClusterFacts::detect(&groups);
+            facts.apply_overrides(&fact_overrides.into_iter().collect())?;
+            println!("cluster facts: {}", facts.summary());
 
             tokio::spawn(handle_interrupt(reactor.clone(), opts.clone(), style));
 
@@ -644,6 +658,7 @@ async fn main() -> anyhow::Result<()> {
                         &opts,
                         &matrix_opts,
                         &combinations,
+                        &facts,
                         reactor.clone(),
                         tx,
                     )
@@ -858,7 +873,7 @@ async fn main() -> anyhow::Result<()> {
 
                     let result = runner
                         .run_scenario(
-                            &tc.name, &scenario, &config, &tc.dir, &opts, &dims, tx,
+                            &tc.name, &scenario, &config, &tc.dir, &opts, &dims, &facts, tx,
                         )
                         .await?;
 
@@ -998,7 +1013,14 @@ async fn main() -> anyhow::Result<()> {
             let scenario = Scenario::from_file(&tc.scenario_file)?;
             let overrides: HashMap<String, String> = sets.into_iter().collect();
             let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
-            let renderer = TemplateRenderer::new("bbq-preview-ns", &config.consts, &dims)?;
+            // `render` never touches a cluster, so nothing can be detected: facts default to their
+            // undetected values. A case whose `if:` reads a fact renders its false branch here.
+            let renderer = TemplateRenderer::new(
+                "bbq-preview-ns",
+                &config.consts,
+                &dims,
+                &bbq_core::facts::ClusterFacts::detect(&[]),
+            )?;
 
             println!("# Scenario: {}", tc.name);
             println!("# Tasks: {}", scenario.tasks.len());

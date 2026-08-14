@@ -13,11 +13,10 @@ dimensions:
   # Newest version only, matching which cases upstream puts on `zookeeper-latest`: this
   # exercises operator behaviour, which does not vary by ZooKeeper patch version.
   - zookeeper_version: last
-  - openshift
 
 tasks:
   - id: patch-namespace
-    if: dimensions.openshift
+    if: facts.cluster.openshift
     steps:
       - run: >
           kubectl patch namespace {{ namespace }}

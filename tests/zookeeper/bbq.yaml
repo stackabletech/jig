@@ -18,29 +18,21 @@ dimensions:
     type: bool
   use_client_auth_tls:
     type: bool
-  openshift:
-    type: bool
 
-default_preset: dev
+# No `dev` preset and no `default_preset`: `dev` existed only to pin `openshift: "false"` so a local
+# run would not expand over a dimension that is really a property of the cluster. bbq detects that
+# now, so a plain `bbq run` needs no preset at all.
 
 presets:
-  dev:
-    set:
-      openshift: "false"
   nightly:
     set:
       zookeeper_version: last
       use_server_tls: "true"
       use_client_auth_tls: "true"
-      openshift: "false"
-  # Mirrors the openshift suite in the operator repos: pin every dimension to its last value,
-  # then force the ones this suite is actually about.
-  openshift:
-    default: last
-    set:
-      use_server_tls: "true"
-      use_client_auth_tls: "true"
-      openshift: "true"
+  # Upstream's `openshift` suite is deliberately not translated. It pinned `openshift: "true"` plus
+  # the TLS dimensions, and with detection the first half is "run on an OpenShift cluster" while the
+  # second half is what `nightly` already does. A preset for it would differ from `nightly` in
+  # nothing.
   # Mirrors smoke-latest: one case, everything pinned to last.
   smoke_latest:
     cases:

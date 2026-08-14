@@ -84,6 +84,7 @@ impl Runner {
         test_dir: &Path,
         opts: &RunOptions,
         dimensions: &HashMap<String, serde_yaml::Value>,
+        facts: &crate::facts::ClusterFacts,
         event_tx: mpsc::UnboundedSender<Event>,
     ) -> Result<RunResult> {
         let start = Instant::now();
@@ -105,7 +106,7 @@ impl Runner {
         crate::interrupt::register_namespace(&namespace);
 
         // Build template renderer
-        let renderer = TemplateRenderer::new(&namespace, &config.consts, dimensions)?;
+        let renderer = TemplateRenderer::new(&namespace, &config.consts, dimensions, facts)?;
 
         // Build DAG
         let mut dag = TaskDag::build(&scenario.tasks)?;
@@ -158,6 +159,15 @@ impl Runner {
                         });
                         continue;
                     }
+
+                    // Say so when a condition *passes* too. A skip explains itself today; a task
+                    // that ran because of an `if:` looks identical to one with no condition at all,
+                    // and with facts in play "why did this run here and not there" is exactly the
+                    // question being asked.
+                    let _ = event_tx.send(Event::TaskConditionMet {
+                        task_id: task_id.clone(),
+                        condition: condition.clone(),
+                    });
                 }
 
                 dag.mark_running(task_id);

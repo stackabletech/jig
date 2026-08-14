@@ -16,6 +16,12 @@ pub enum Event {
         task_id: String,
         error: String,
     },
+    /// A task ran *because* its `if:` held. The skip case is already reported; without this the
+    /// passing case is invisible, so "why did this run" has no answer in the output.
+    TaskConditionMet {
+        task_id: String,
+        condition: String,
+    },
     TaskSkipped {
         task_id: String,
         reason: String,

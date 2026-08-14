@@ -76,7 +76,7 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &simple_scenario, &config, test_dir, &opts, &HashMap::new(), tx)
+        .run_scenario("smoke", &simple_scenario, &config, test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -178,7 +178,7 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &scenario, &config, test_dir, &opts, &HashMap::new(), tx)
+        .run_scenario("smoke", &scenario, &config, test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -233,7 +233,7 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &scenario, &config, test_dir, &opts, &HashMap::new(), tx)
+        .run_scenario("smoke", &scenario, &config, test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 
@@ -290,7 +290,7 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &config, test_dir, &opts, &dims, tx)
+        .run_scenario("test", &scenario, &config, test_dir, &opts, &dims, &bbq_core::facts::ClusterFacts::detect(&[]), tx)
         .await
         .unwrap();
 

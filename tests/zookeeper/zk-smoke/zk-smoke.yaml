@@ -2,7 +2,6 @@ dimensions:
   - zookeeper_version
   - use_server_tls
   - use_client_auth_tls
-  - openshift
 
 tasks:
   - id: setup
@@ -10,7 +9,7 @@ tasks:
       - manifests: setup/limit-range.yaml
 
   - id: patch-namespace
-    if: dimensions.openshift
+    if: facts.cluster.openshift
     steps:
       - run: >
           kubectl patch namespace {{ namespace }}

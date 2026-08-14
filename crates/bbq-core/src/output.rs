@@ -423,6 +423,9 @@ impl EventFormatter {
                 command.lines().next().unwrap_or(command),
                 render_output(stdout, stderr, s)
             ),
+            Event::TaskConditionMet { task_id, condition } => {
+                format!("{ts} [{task_id}] running: condition '{condition}' is true")
+            }
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
             Event::CleanupCompleted { elapsed } => {
                 format!("{ts} Cleanup done ({:.1}s)", elapsed.as_secs_f64())

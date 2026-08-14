@@ -12,6 +12,7 @@ impl TemplateRenderer {
         namespace: &str,
         consts: &HashMap<String, String>,
         dimensions: &HashMap<String, serde_yaml::Value>,
+        facts: &crate::facts::ClusterFacts,
     ) -> Result<Self> {
         let mut context = TeraContext::new();
         context.insert("namespace", namespace);
@@ -21,6 +22,10 @@ impl TemplateRenderer {
         context.insert("env", &env_vars);
 
         context.insert("dimensions", dimensions);
+        // Facts about the target cluster, as `facts.cluster.<name>`. Separate from `dimensions`
+        // (what this run varies) and from `env` (process environment), because it is neither: it is
+        // what bbq found when it looked.
+        context.insert("facts", &facts.to_template_value());
 
         Ok(Self { context })
     }

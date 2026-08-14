@@ -75,6 +75,7 @@ tasks:
             &opts,
             &MatrixOptions { parallel: 1 },
             &combinations,
+            &bbq_core::facts::ClusterFacts::detect(&[]),
             Arc::new(reactor),
             tx,
         )
@@ -154,6 +155,7 @@ tasks:
         &default_opts(),
         &matrix_opts,
         &combinations,
+        &bbq_core::facts::ClusterFacts::detect(&[]),
         reactor,
         tokio::sync::mpsc::unbounded_channel().0,
     )
@@ -218,6 +220,7 @@ tasks:
         &opts,
         &matrix_opts,
         &combinations,
+        &bbq_core::facts::ClusterFacts::detect(&[]),
         reactor,
         tokio::sync::mpsc::unbounded_channel().0,
     )

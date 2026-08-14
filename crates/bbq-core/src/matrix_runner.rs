@@ -41,6 +41,7 @@ impl MatrixRunner {
         opts: &RunOptions,
         matrix_opts: &MatrixOptions,
         combinations: &[HashMap<String, serde_yaml::Value>],
+        facts: &crate::facts::ClusterFacts,
         reactor: Arc<dyn Reactor>,
         event_tx: mpsc::UnboundedSender<MatrixEvent>,
     ) -> Result<MatrixResult> {
@@ -65,6 +66,7 @@ impl MatrixRunner {
             let dims = dims.clone();
             let test_dir = test_dir.to_path_buf();
             let name = name.to_string();
+            let facts = facts.clone();
             let cancel = cancel.clone();
             let event_tx = event_tx.clone();
 
@@ -92,7 +94,7 @@ impl MatrixRunner {
                 });
 
                 let result = runner
-                    .run_scenario(&name, &scenario, &config, &test_dir, &opts, &dims, tx)
+                    .run_scenario(&name, &scenario, &config, &test_dir, &opts, &dims, &facts, tx)
                     .await;
 
                 // run_scenario drops its sender, so the forwarder finishes once drained.

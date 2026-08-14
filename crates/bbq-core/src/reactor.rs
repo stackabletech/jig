@@ -135,6 +135,12 @@ pub trait Reactor: Send + Sync {
 
     async fn namespace_exists(&self, name: &str) -> Result<bool>;
 
+    /// Every API group/version the cluster serves, e.g. `apps/v1`, `route.openshift.io/v1`.
+    ///
+    /// Raw data on purpose: what those groups *mean* is `facts::ClusterFacts::detect`, which is pure
+    /// and therefore testable without a cluster.
+    async fn api_groups(&self) -> Result<Vec<String>>;
+
     /// Which fields identify the elements of each list in this kind, read from the API's own schema.
     ///
     /// Empty is always a valid answer and means "match every list positionally", so a cluster that
@@ -170,6 +176,7 @@ pub struct MockReactor {
     namespace_stuck: Arc<Mutex<bool>>,
     warning_events: Arc<Mutex<Vec<ClusterEvent>>>,
     list_keys: Arc<Mutex<crate::assertion::ListKeys>>,
+    api_groups: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -201,7 +208,14 @@ impl MockReactor {
             namespace_stuck: Arc::new(Mutex::new(false)),
             warning_events: Arc::new(Mutex::new(Vec::new())),
             list_keys: Arc::new(Mutex::new(Default::default())),
+            api_groups: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    /// What the cluster claims to serve, for tests of fact detection.
+    pub fn set_api_groups(&self, groups: &[&str]) {
+        *self.api_groups.lock().expect("lock poisoned") =
+            groups.iter().map(|g| g.to_string()).collect();
     }
 
     /// Which lists this mock claims are identified by key, for tests of by-key matching.
@@ -606,6 +620,10 @@ impl Reactor for MockReactor {
 
     async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {
         Ok(self.warning_events.lock().expect("lock poisoned").clone())
+    }
+
+    async fn api_groups(&self) -> Result<Vec<String>> {
+        Ok(self.api_groups.lock().expect("lock poisoned").clone())
     }
 
     async fn list_keys(

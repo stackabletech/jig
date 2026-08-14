@@ -190,6 +190,10 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
         Event::CleanupCompleted { elapsed } => {
             record.elapsed_ms = Some(elapsed.as_millis());
         }
+        Event::TaskConditionMet { task_id, condition } => {
+            record.task = Some(task_id.clone());
+            record.message = Some(format!("condition '{condition}' is true"));
+        }
         Event::CleanupStarted => {}
     }
 
@@ -230,6 +234,7 @@ fn kind_of(event: &Event) -> &'static str {
         Event::AssertPassed { .. } => "assert_passed",
         Event::AssertFailed { .. } => "assert_failed",
         Event::CleanupStarted => "cleanup_started",
+        Event::TaskConditionMet { .. } => "task_condition_met",
         Event::CleanupCompleted { .. } => "cleanup_completed",
         Event::CleanupFailed { .. } => "cleanup_failed",
     }

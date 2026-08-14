@@ -249,6 +249,29 @@ impl Reactor for KubeReactor {
         }
     }
 
+    async fn api_groups(&self) -> Result<Vec<String>> {
+        let discovery = Discovery::new(self.client.clone())
+            .run()
+            .await
+            .context("failed to run API discovery")?;
+
+        Ok(discovery
+            .groups()
+            .flat_map(|group| {
+                group
+                    .versions()
+                    .map(|version| {
+                        if group.name().is_empty() {
+                            version.to_string()
+                        } else {
+                            format!("{}/{version}", group.name())
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect())
+    }
+
     /// Reads `x-kubernetes-list-map-keys` out of the API's own OpenAPI v3 schema, so which field
     /// identifies a list element is looked up rather than guessed. Cached per api_version: the
     /// document is ~640KB for apps/v1 and every assertion on the same kind would otherwise refetch.
