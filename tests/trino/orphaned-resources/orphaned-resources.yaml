@@ -1,0 +1,37 @@
+# Migrated from trino-operator tests/templates/kuttl/orphaned-resources.
+#
+# The claim: removing a rolegroup from a TrinoCluster removes everything the operator created for it,
+# and leaves the other rolegroup alone. Two roles, two rolegroups each, then one rolegroup is deleted
+# from both roles and ten objects have to disappear.
+#
+# This is the case that exercises negative assertions, which ZooKeeper never did.
+dimensions:
+  # Newest only, as upstream's `trino-latest` does for this case: it tests operator behaviour, which
+  # does not vary by Trino version.
+  - trino_version: last
+  - openshift
+
+tasks:
+  - id: patch-namespace
+    if: dimensions.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
+  - id: install-trino
+    needs: [patch-namespace]
+    # Upstream allows 1200s. Trino is slow to start and the image is large.
+    timeout: 20m
+    steps:
+      - manifests: trino.yaml
+
+  - id: remove-rolegroups
+    needs: [install-trino]
+    timeout: 10m
+    steps:
+      # Upstream applies a *partial* CR here — `roleGroups: {remove: null}` — which server-side apply
+      # cannot express: to bbq an apply is the desired state, so a partial document would leave the
+      # rolegroups exactly where they are. This is the full CR without them, which is what actually
+      # says "these are gone". See docs/migrating-an-operator.md.
+      - manifests: trino-without-remove.yaml

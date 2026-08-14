@@ -1,0 +1,27 @@
+# Trino's equivalent of tests/test-definition.yaml, converted as cases are migrated rather than all
+# at once — only what a migrated case actually uses is declared here.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.trino_version`).
+consts: {}
+
+dimensions:
+  # Upstream carries `trino` (477, 479, 481) *and* `trino-latest` (481) because beku cannot express
+  # "newest only" per case. Here it is one dimension and a case says so itself:
+  # `- trino_version: last`. Keep the list in version order — `last` is positional, not semver.
+  trino_version:
+    type: image
+    values: ["477", "479", "481"]
+    default: "481"
+  openshift:
+    type: bool
+
+default_preset: dev
+
+presets:
+  dev:
+    set:
+      openshift: "false"
+  nightly:
+    set:
+      trino_version: last
+      openshift: "false"
