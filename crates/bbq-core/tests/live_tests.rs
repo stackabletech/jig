@@ -1,4 +1,6 @@
-use bbq_core::live::{compose_block, format_duration, pane_rows, UnitState, UnitStatus};
+use bbq_core::live::{
+    compose_block, compose_record, format_duration, pane_rows, UnitState, UnitStatus,
+};
 use bbq_core::style::Style;
 use std::time::Duration;
 
@@ -114,6 +116,45 @@ fn a_finished_unit_collapses_to_one_line_without_detail() {
         "a finished unit should not keep showing what it was doing: {:?}",
         lines[0]
     );
+}
+
+#[test]
+fn a_skipped_unit_keeps_the_reason_it_was_skipped() {
+    // The counter-case to the test above: a skipped unit's detail is not what it *was* doing, it is
+    // the whole outcome. With the live block up nothing else prints it, so dropping it here means a
+    // conditional task disappears from the run with no explanation anywhere.
+    let units = vec![unit(
+        "patch-namespace",
+        UnitStatus::Skipped,
+        "skipped: condition 'facts.cluster.openshift' is false",
+    )];
+    let lines = compose_block(&units, None, 200, 100, &Style::plain());
+
+    assert!(lines[0].contains("facts.cluster.openshift"), "{:?}", lines[0]);
+    assert!(
+        !lines[0].contains("12s"),
+        "a skipped unit never ran, so its elapsed time is not a measurement: {:?}",
+        lines[0]
+    );
+}
+
+#[test]
+fn the_scrollback_record_keeps_the_reason_a_task_was_skipped() {
+    // The block is erased when the run ends and this is what replaces it. On a passing run it is
+    // the *only* thing left: no failure report, and with the block up the Skipped event was never
+    // printed, so a reason dropped here is a reason nowhere.
+    let units = vec![
+        unit("install-zookeeper", UnitStatus::Passed, ""),
+        unit(
+            "patch-namespace",
+            UnitStatus::Skipped,
+            "skipped: condition 'facts.cluster.openshift' is false",
+        ),
+    ];
+    let lines = compose_record(&units, None, 200, &Style::plain());
+
+    assert!(!lines[0].contains("skipped"), "{:?}", lines[0]);
+    assert!(lines[1].contains("facts.cluster.openshift"), "{:?}", lines[1]);
 }
 
 #[test]

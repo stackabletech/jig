@@ -68,13 +68,17 @@ cargo run -- run --case zk-smoke --test-directory tests/zookeeper      # run aga
 cargo run -- list cases --test-directory tests/zookeeper               # list test cases
 
 # See the failure UX at any time. All deliberately fail, in 15-30s, and need a cluster but no CRDs.
-# The first three pull no images; stuck-pod attempts a pull it cannot satisfy, which is its point, so
-# it works on a cluster with no registry access at all. They live outside tests/ so `bbq run` never
+# Only stuck-pod pulls an image, and it attempts a pull it cannot satisfy, which is its point — so it
+# works on a cluster with no registry access at all. They live outside tests/ so `bbq run` never
 # picks them up.
 cargo run -- run --case broken --test-directory examples/failing/tests       # report, skips, output
 cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact diff
 cargo run -- run --case regex-drift --test-directory examples/failing/tests  # $bbq/regex diff
 cargo run -- run --case stuck-pod --test-directory examples/failing/tests    # cluster diagnostics
+
+# The matrix half of the failure UX: --all gives one failing and one passing combination, so the
+# report has to say which one it belongs to. Add --parallel 2 to watch both rows at once.
+cargo run -- run --case some-fail --test-directory examples/failing/tests --all --parallel 2
 ```
 
 Run these after touching anything that renders output. The failure report accumulated four separate
@@ -202,11 +206,10 @@ second: a run cannot choose to be on OpenShift, so declaring it as a dimension m
 expand over a value half of which could never be true. It is detected from the API group list
 (`*.openshift.io`) and read as `{{ facts.cluster.openshift }}`, most often in a task's `if:`.
 
-Detected values are printed before the run starts (`cluster facts: openshift=false (detected)`) and
-`--fact openshift=true` overrides one, which is how the OpenShift path gets exercised without an
-OpenShift cluster. The line says which of the two happened. An unknown name is an error rather than
-a silently inert flag, so `--fact openshfit=true` reports `unknown fact 'openshfit' — bbq knows:
-openshift`.
+Detected values are printed in the startup block (see below) and `--fact openshift=true` overrides
+one, which is how the OpenShift path gets exercised without an OpenShift cluster. The line says
+which of the two happened. An unknown name is an error rather than a silently inert flag, so
+`--fact openshfit=true` reports `unknown fact 'openshfit' — bbq knows: openshift`.
 
 Adding a fact means `KNOWN_FACTS` and a detector in `facts.rs`, plus a test in
 `crates/bbq-core/tests/facts_tests.rs`. Detection takes the API group list rather than a live
@@ -214,7 +217,21 @@ client, so it stays a pure function.
 
 Because a skipped task is now the normal way an OpenShift-only step behaves everywhere, `if:` says
 why it decided either way: `Skipped: condition '...' is false`, and `running: condition '...' is
-true` when it fires.
+true` when it fires. The live view carries the same reason on the skipped row, since with the block
+up nothing else prints it and a passing run leaves no failure report to carry it instead.
+
+### The startup block
+
+Everything the run decided before it started, in one block with a blank line under it:
+
+```
+cluster        k3d-bbq (https://0.0.0.0:37967/)
+cluster facts  openshift=false (detected)
+```
+
+`preset`, `assertions` and `cleanup` lines appear only when they are not the default, since those
+three change what a green run means. Cluster identity is unconditional and first: it is the one that
+makes a run destructive in the wrong place.
 
 ### Naming Convention
 

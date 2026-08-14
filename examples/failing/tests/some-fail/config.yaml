@@ -1,0 +1,21 @@
+# Applied: whatever this combination's variant is.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-config
+  namespace: "{{ namespace }}"
+data:
+  variant: "{{ dimensions.variant }}"
+---
+# Asserted: always `b`. So variant=b passes in under a second and variant=a polls to the deadline,
+# which is the split this demo exists for. Without --all the default variant is `a`, so a plain run
+# still fails like every other case in this directory.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  variant: "b"

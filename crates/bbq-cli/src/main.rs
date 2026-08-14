@@ -178,6 +178,16 @@ enum CleanupArg {
     Never,
 }
 
+/// Only reached for the non-default modes, which is why `on-success` says nothing about keeping a
+/// failed namespace — that is what the startup block is not printing.
+fn cleanup_description(mode: CleanupMode) -> &'static str {
+    match mode {
+        CleanupMode::Always => "always (--cleanup always) — failed namespaces are deleted too",
+        CleanupMode::OnSuccess => "on-success",
+        CleanupMode::Never => "never (--cleanup never) — namespaces are left behind",
+    }
+}
+
 impl From<CleanupArg> for CleanupMode {
     fn from(arg: CleanupArg) -> Self {
         match arg {
@@ -383,13 +393,13 @@ async fn main() -> anyhow::Result<()> {
                 None
             };
 
-            if let Some(ref name) = effective_preset {
+            let preset_line = effective_preset.as_ref().map(|name| {
                 if preset.is_some() {
-                    println!("Using preset: {name}");
+                    name.clone()
                 } else {
-                    println!("Using default preset: {name}");
+                    format!("{name} (default)")
                 }
-            }
+            });
 
             let cli_overrides: HashMap<String, String> = sets.into_iter().collect();
             let preset_default = effective_preset
@@ -461,7 +471,24 @@ async fn main() -> anyhow::Result<()> {
             let groups = bbq_core::reactor::Reactor::api_groups(reactor.as_ref()).await?;
             let mut facts = bbq_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
-            println!("cluster facts: {}", facts.summary());
+
+            // Everything the run decided before it started, in one block with a blank line under
+            // it: the alternative is a few unlabelled lines that read like the first test's output.
+            // Cluster identity first because it is the one that makes a run destructive in the
+            // wrong place, and `--cleanup`/`--no-assertions` because they silently change what a
+            // green run means.
+            println!("cluster        {}", reactor.cluster());
+            println!("cluster facts  {}", facts.summary());
+            if let Some(preset_line) = preset_line {
+                println!("preset         {preset_line}");
+            }
+            if !opts.assertions_enabled {
+                println!("assertions     disabled (--no-assertions)");
+            }
+            if !matches!(opts.cleanup, CleanupMode::OnSuccess) {
+                println!("cleanup        {}", cleanup_description(opts.cleanup));
+            }
+            println!();
 
             tokio::spawn(handle_interrupt(reactor.clone(), opts.clone(), style));
 
@@ -817,10 +844,10 @@ async fn main() -> anyhow::Result<()> {
                                 }
                                 Event::TaskSkipped { task_id, reason } => {
                                     if let Some(i) = index_of(task_id) {
-                                        let reason = reason.clone();
+                                        let detail = format!("skipped: {reason}");
                                         live.update(i, |u| {
                                             u.status = UnitStatus::Skipped;
-                                            u.detail = reason;
+                                            u.detail = detail;
                                         });
                                     }
                                 }

@@ -1,0 +1,17 @@
+# What a matrix failure looks like when the failing combination is not the only one: with `--all`
+# this is one red row and one green row, and only the red one gets a report block.
+#
+# The other demos here are single combinations, so they cannot show the two things that only appear
+# in a matrix: which combination a report block belongs to, and a passing row sitting next to a
+# failing one while both are on screen.
+#
+# Deliberately fails in ~15s. Needs a cluster but pulls no images and needs no CRDs.
+dimensions:
+  - variant
+
+tasks:
+  - id: check
+    # Short: the assertion can never pass for variant=a, so this is how long the demo takes.
+    timeout: 15s
+    steps:
+      - manifests: config.yaml

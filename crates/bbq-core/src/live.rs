@@ -132,15 +132,18 @@ pub fn compose_block(
     }
 
     for unit in units {
-        let timing = if unit.status == UnitStatus::Pending {
+        // A skipped unit never ran, so its 0s is not a measurement — and it would sit where the
+        // reader is looking for the reason.
+        let timing = if matches!(unit.status, UnitStatus::Pending | UnitStatus::Skipped) {
             String::new()
         } else {
             format_duration(unit.elapsed)
         };
 
         // A finished unit stops reporting what it was doing; that detail is stale and the row is
-        // now just an outcome.
-        let detail = if unit.status.is_finished() {
+        // now just an outcome. A skipped one is the exception: it never did anything, so its detail
+        // *is* the outcome, and without it the row cannot say why it was skipped.
+        let detail = if unit.status.is_finished() && unit.status != UnitStatus::Skipped {
             ""
         } else {
             unit.detail.as_str()
@@ -190,6 +193,51 @@ pub fn compose_block(
     // Never exceed the budget, whatever the arithmetic above did. Overrunning is what breaks the
     // cursor-up erase and leaves debris on screen.
     lines.truncate(height);
+    lines
+}
+
+/// What the block leaves behind in scrollback once the run ends. Pure, for the same reason
+/// `compose_block` is: this is the only permanent record a *passing* run produces.
+///
+/// Status lines only — the panes were live context, not a record. A skipped unit keeps its detail,
+/// because "why" is the whole content of that row and there is no failure report to carry it.
+pub fn compose_record(
+    units: &[UnitState],
+    summary: Option<&str>,
+    width: usize,
+    style: &Style,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(summary) = summary {
+        lines.push(style.bold(&truncate(summary, width)));
+    }
+
+    for unit in units {
+        let (detail, timing) = if unit.status == UnitStatus::Skipped {
+            (unit.detail.clone(), String::new())
+        } else {
+            (String::new(), format_duration(unit.elapsed))
+        };
+        let parts = [
+            unit.status.glyph().to_string(),
+            unit.tag.clone(),
+            unit.label.clone(),
+            detail,
+            timing,
+        ];
+        let plain = parts
+            .iter()
+            .filter(|p| !p.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let truncated = truncate(&plain, width);
+        lines.push(match unit.status {
+            UnitStatus::Passed => style.green(&truncated),
+            UnitStatus::Failed => style.red(&truncated),
+            _ => style.dim(&truncated),
+        });
+    }
     lines
 }
 
@@ -466,32 +514,7 @@ impl LiveDisplay {
         self.phase = None;
 
         let (width, _) = self.size();
-        let mut final_lines = Vec::new();
-        if let Some(summary) = self.summary() {
-            final_lines.push(self.style.bold(&truncate(&summary, width)));
-        }
-        // Status lines only: the panes were live context, not a record.
-        for unit in &self.units {
-            let parts = [
-                unit.status.glyph().to_string(),
-                unit.tag.clone(),
-                unit.label.clone(),
-                format_duration(unit.elapsed),
-            ];
-            let plain = parts
-                .iter()
-                .filter(|p| !p.is_empty())
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(" ");
-            let truncated = truncate(&plain, width);
-            final_lines.push(match unit.status {
-                UnitStatus::Passed => self.style.green(&truncated),
-                UnitStatus::Failed => self.style.red(&truncated),
-                _ => self.style.dim(&truncated),
-            });
-        }
-        final_lines
+        compose_record(&self.units, self.summary().as_deref(), width, &self.style)
     }
 
     fn size(&self) -> (usize, usize) {

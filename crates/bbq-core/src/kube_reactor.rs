@@ -15,19 +15,41 @@ use crate::reactor::{ClusterEvent, CommandOutput, DeleteGrace, KindRef, Reactor,
 
 pub struct KubeReactor {
     client: Client,
+    cluster: String,
     /// One OpenAPI document per api_version. ~640KB each, and every assertion would otherwise refetch.
     schema_cache: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
 }
 
 impl KubeReactor {
     pub async fn new() -> Result<Self> {
-        let client = Client::try_default()
+        let config = kube::Config::infer()
             .await
-            .context("failed to create Kubernetes client")?;
+            .context("failed to read Kubernetes configuration")?;
+        let cluster = describe_cluster(&config);
+        let client = Client::try_from(config).context("failed to create Kubernetes client")?;
         Ok(Self {
             client,
+            cluster,
             schema_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
+    }
+
+    /// Which cluster this run is pointed at, for the startup line.
+    pub fn cluster(&self) -> &str {
+        &self.cluster
+    }
+}
+
+/// The context name is what a human recognises; the URL is what bbq actually talks to, and the two
+/// disagree the moment somebody edits a kubeconfig. In-cluster there is no context, only the URL.
+fn describe_cluster(config: &kube::Config) -> String {
+    let url = config.cluster_url.to_string();
+    match kube::config::Kubeconfig::read()
+        .ok()
+        .and_then(|kubeconfig| kubeconfig.current_context)
+    {
+        Some(context) => format!("{context} ({url})"),
+        None => url,
     }
 }
 
