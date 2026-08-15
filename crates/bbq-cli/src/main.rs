@@ -1099,6 +1099,7 @@ async fn main() -> anyhow::Result<()> {
                 &config.consts,
                 &dims,
                 &bbq_core::facts::ClusterFacts::detect(&[]),
+                &tc.dir,
             )?;
 
             println!("# Scenario: {}", tc.name);

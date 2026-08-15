@@ -26,7 +26,7 @@ pub struct Runner {
 /// what pushed those signatures past any reasonable argument count. None of them vary once a run
 /// has started.
 struct RunContext<'a> {
-    test_dir: &'a Path,
+    case_dir: &'a Path,
     renderer: &'a TemplateRenderer,
     namespace: &'a str,
     opts: &'a RunOptions,
@@ -81,7 +81,7 @@ impl Runner {
         name: &str,
         scenario: &Scenario,
         config: &Config,
-        test_dir: &Path,
+        case_dir: &Path,
         opts: &RunOptions,
         dimensions: &HashMap<String, serde_yaml::Value>,
         facts: &crate::facts::ClusterFacts,
@@ -106,7 +106,7 @@ impl Runner {
         crate::interrupt::register_namespace(&namespace);
 
         // Build template renderer
-        let renderer = TemplateRenderer::new(&namespace, &config.consts, dimensions, facts)?;
+        let renderer = TemplateRenderer::new(&namespace, &config.consts, dimensions, facts, case_dir)?;
 
         // Build DAG
         let mut dag = TaskDag::build(&scenario.tasks)?;
@@ -114,7 +114,7 @@ impl Runner {
         // Execute DAG
         let applied = AppliedLog::default();
         let ctx = RunContext {
-            test_dir,
+            case_dir,
             renderer: &renderer,
             namespace: &namespace,
             opts,
@@ -444,7 +444,7 @@ impl Runner {
         };
 
         let program = ctx.renderer.render_string(&spec.program)?;
-        let host_path = ctx.test_dir.join(&program);
+        let host_path = ctx.case_dir.join(&program);
         // Checked because it is the one mistake `bbq render` can catch for free, and because a
         // typo'd filename otherwise costs a whole cluster run to discover. Existence only — nothing
         // reads the file, so a compiled binary is as valid as a shell script.
@@ -613,7 +613,7 @@ impl Runner {
         // Every assertion that did not match, so one run reports every mistake in the file rather
         // than the first one.
         let mut failures: Vec<String> = Vec::new();
-        let file_path = ctx.test_dir.join(path);
+        let file_path = ctx.case_dir.join(path);
         let raw_content = std::fs::read_to_string(&file_path)
             .with_context(|| format!("failed to read manifest file: {}", file_path.display()))?;
 

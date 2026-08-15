@@ -39,4 +39,4 @@ tasks:
       # reason it belongs in *this* case: a rolegroup given too little memory comes up ready and
       # never registers, which is exactly the failure a resources test should see and the
       # StatefulSet assertions above cannot.
-      - assert: ./tests/trino/check_workers.sh {{ namespace }} 3
+      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 3"

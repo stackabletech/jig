@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use std::collections::HashMap;
+use std::path::Path;
 use tera::Context as TeraContext;
 use tera::Tera;
 
@@ -9,15 +10,19 @@ pub struct TemplateRenderer {
 }
 
 impl TemplateRenderer {
+    /// `case_dir` is the directory of the case being rendered. It supplies `{{ test_dir }}`, which
+    /// is its parent — see [`test_dir_of`].
     pub fn new(
         namespace: &str,
         consts: &HashMap<String, String>,
         dimensions: &HashMap<String, serde_yaml::Value>,
         facts: &crate::facts::ClusterFacts,
+        case_dir: &Path,
     ) -> Result<Self> {
         let mut context = TeraContext::new();
         context.insert("namespace", namespace);
         context.insert("consts", consts);
+        context.insert("test_dir", &test_dir_of(case_dir).to_string_lossy());
 
         let env_vars: HashMap<String, String> = std::env::vars().collect();
         context.insert("env", &env_vars);
@@ -46,4 +51,19 @@ impl TemplateRenderer {
         Tera::one_off(template, &self.context, false)
             .context("failed to render template")
     }
+}
+
+/// The directory a case can share files with its siblings through, exposed as `{{ test_dir }}`.
+///
+/// It is the case directory's parent, because `discover_test_cases` builds every case directory as
+/// `<test-directory>/<name>`. Absolute, so a command using it does not depend on where bbq was
+/// started, and so the same case works when it moves into an operator repo and `tests/trino/`
+/// becomes `tests/`.
+///
+/// Falls back to the path as given when it cannot be canonicalised. That only happens for a
+/// directory that does not exist, which every other part of the run reports better than a template
+/// variable could.
+fn test_dir_of(case_dir: &Path) -> std::path::PathBuf {
+    let absolute = std::fs::canonicalize(case_dir).unwrap_or_else(|_| case_dir.to_path_buf());
+    absolute.parent().unwrap_or(&absolute).to_path_buf()
 }

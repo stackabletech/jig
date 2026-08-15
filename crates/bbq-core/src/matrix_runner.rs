@@ -37,7 +37,7 @@ impl MatrixRunner {
         name: &str,
         scenario: &Scenario,
         config: &Config,
-        test_dir: &Path,
+        case_dir: &Path,
         opts: &RunOptions,
         matrix_opts: &MatrixOptions,
         combinations: &[HashMap<String, serde_yaml::Value>],
@@ -64,7 +64,7 @@ impl MatrixRunner {
             let config = config.clone();
             let opts = opts.clone();
             let dims = dims.clone();
-            let test_dir = test_dir.to_path_buf();
+            let case_dir = case_dir.to_path_buf();
             let name = name.to_string();
             let facts = facts.clone();
             let cancel = cancel.clone();
@@ -94,7 +94,7 @@ impl MatrixRunner {
                 });
 
                 let result = runner
-                    .run_scenario(&name, &scenario, &config, &test_dir, &opts, &dims, &facts, tx)
+                    .run_scenario(&name, &scenario, &config, &case_dir, &opts, &dims, &facts, tx)
                     .await;
 
                 // run_scenario drops its sender, so the forwarder finishes once drained.

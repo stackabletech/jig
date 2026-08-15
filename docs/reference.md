@@ -36,6 +36,22 @@ A directory is a test case if it contains `<dirname>.yaml`. There is no list to 
 ./check.sh` runs wherever you started bbq. That inconsistency is a wart, not a design. Don't put
 relative paths in shell commands.
 
+### Sharing a file between cases
+
+A file two cases both need goes in the test directory, next to `bbq.yaml`, and steps reach it as
+`{{ test_dir }}`:
+
+```yaml
+- assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 3"
+```
+
+The path is absolute, so it does not depend on where you started bbq, and it survives the case
+moving into an operator repo where `tests/trino/` becomes `tests/`. Quote the string: a YAML scalar
+starting with `{` is otherwise read as a flow mapping.
+
+The scope is one operator. Two operators' cases live in directories that become separate repos, so
+a file both want gets copied, not shared.
+
 Each combination gets its own namespace, `bbq-<case>-<random>`, labelled
 `app.kubernetes.io/managed-by=bbq`. Clean up after an interrupted run with:
 
@@ -460,6 +476,7 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | `{{ dimensions.<key> }}` | this combination's value; `.version` and `.custom_image` for an image dimension |
 | `{{ facts.cluster.<key> }}` | detected properties of the cluster |
 | `{{ vars.<name> }}` | this task's `vars:` bindings |
+| `{{ test_dir }}` | absolute path to the test directory, for files shared between cases |
 | `{{ env.<VAR> }}` | environment; empty string when unset, which is falsy in a conditional |
 
 Scenario files are parsed as YAML **before** templating, the opposite way round from manifests. Each

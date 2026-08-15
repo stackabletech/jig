@@ -9,8 +9,10 @@
 # Trino's REST API is unauthenticated in these cases (no `authentication` in clusterConfig), so this
 # needs no credentials. Runs on the host; only the HTTP call happens inside the pod.
 #
-# Lives at the root of tests/trino/ rather than in a case directory because two cases want it. That
-# is a convention invented here, not something bbq knows about — see TODO.
+# Lives at the root of tests/trino/ rather than in a case directory because three cases want it.
+# Callers reach it as `{{ test_dir }}/check_workers.sh`: the test directory is a case's sibling
+# scope, and addressing it that way is what keeps the path working from any working directory and
+# after this suite moves into the operator repo, where tests/trino/ becomes tests/.
 set -euo pipefail
 
 NAMESPACE="$1"
