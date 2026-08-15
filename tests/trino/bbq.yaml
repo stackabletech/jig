@@ -13,6 +13,24 @@ dimensions:
     values: ["477", "479", "481"]
     default: "481"
 
+  # How a client reaches the coordinator. **One dimension, not upstream's `use-tls` x
+  # `use-authentication` pair**, because authentication does nothing without TLS: the CR only gains
+  # its `authentication:` block when both flags are true, and so does the check script's config. So
+  # `use-authentication=true, use-tls=false` is byte-for-byte the same test as both being false, and
+  # two of upstream's eight combinations buy nothing. Three values instead of a pair with an
+  # impossible corner: six combinations for the same coverage.
+  #
+  # `exclude:` constraints would be the general answer, and are still wanted for pairs that do not
+  # collapse like this one — but a state that cannot exist is better made unrepresentable than
+  # declared and then filtered.
+  client_security:
+    values: ["none", "tls", "tls_auth"]
+    default: "none"
+
+  # Coordinator-to-worker TLS, which is genuinely independent of how clients connect.
+  use_internal_tls:
+    type: bool
+
 # No `dev` preset and no `default_preset`: `dev` existed only to pin `openshift: "false"` so a local
 # run would not expand over a dimension that is really a property of the cluster. bbq detects that
 # now, so a plain `bbq run` needs no preset at all.

@@ -15,6 +15,17 @@ set -euo pipefail
 
 NAMESPACE="$1"
 EXPECTED_WORKERS="$2"
+# How a client reaches this coordinator, matching the `client_security` dimension. Defaults to
+# plaintext, which is every case that does not set TLS. `--insecure` is right here and only here:
+# the call is made from inside the coordinator's own pod to itself, so there is no transport to
+# authenticate — `tls/check_tls.py` is what tests whether the certificate is trusted.
+MODE="${3:-none}"
+case "$MODE" in
+  none)     ENDPOINT="http://localhost:8080"  ; CURL_AUTH=() ;;
+  tls)      ENDPOINT="https://localhost:8443" ; CURL_AUTH=(--insecure) ;;
+  tls_auth) ENDPOINT="https://localhost:8443" ; CURL_AUTH=(--insecure -u admin:admin) ;;
+  *) echo "[FAIL] unknown client_security mode '$MODE'"; exit 1 ;;
+esac
 
 # Derived rather than passed: every case here has exactly one coordinator rolegroup, and the
 # rolegroup's name is the only thing that differs between them.
@@ -28,10 +39,11 @@ fi
 QUERY="SELECT count(*) FROM system.runtime.nodes WHERE coordinator = false AND state = 'active'"
 
 exec_curl() {
-  kubectl exec -n "$NAMESPACE" "$COORDINATOR" -c trino -- curl -sf --max-time 10 "$@"
+  kubectl exec -n "$NAMESPACE" "$COORDINATOR" -c trino -- \
+    curl -sf --max-time 10 "${CURL_AUTH[@]}" "$@"
 }
 
-response=$(exec_curl -X POST -H "X-Trino-User: bbq" --data "$QUERY" localhost:8080/v1/statement)
+response=$(exec_curl -X POST -H "X-Trino-User: admin" --data "$QUERY" "$ENDPOINT/v1/statement")
 
 # Trino answers with a chain of pages: follow nextUri until one carries `data`, or the query fails.
 # Bounded rather than `while true` so a stuck query fails the test instead of hanging to the task

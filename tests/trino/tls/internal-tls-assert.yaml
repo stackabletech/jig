@@ -1,0 +1,53 @@
+# Coordinator-to-worker TLS, as far as the rendered config can show it.
+#
+# Upstream greps the ConfigMap's YAML three times for the *presence* of a key name and never looks
+# at a value. Two of those greps prove less than they appear to:
+#
+#   internal-communication.shared-secret=${ENV:INTERNAL_SECRET}
+#
+# is a placeholder, so matching the key name says nothing about whether a secret exists — and
+# `internal-communication.https.truststore.key` matches a line whose value is the literal
+# `changeit`, which is the same in every deployment and cannot be wrong.
+#
+# What can actually be wrong is the **path**: point internal communication at `/stackable/server_tls`
+# — the client-facing material — and the coordinator and worker authenticate each other with the
+# wrong CA. That is the pair asserted here, and it is what distinguishes internal TLS from server
+# TLS in the rendered config at all.
+#
+# Three claims about one file need three documents, because a matcher replaces the whole value and
+# there is only one value. That is the case for a line-in-a-file matcher, in full; see TODO.
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-coordinator-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  config.properties:
+    $bbq/regex: '(?s).*\ninternal-communication\.https\.keystore\.path=/stackable/internal_tls/keystore\.p12\n.*'
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-coordinator-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  config.properties:
+    $bbq/regex: '(?s).*\ninternal-communication\.https\.truststore\.path=/stackable/internal_tls/truststore\.p12\n.*'
+---
+# A shared secret must be *set*, not merely mentioned. `.+` after the `=` is the whole point: an
+# empty value is what a broken generator produces and what a grep for the key name cannot see.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-coordinator-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  config.properties:
+    $bbq/regex: '(?s).*\ninternal-communication\.shared-secret=.+\n.*'
