@@ -1,13 +1,3 @@
-{% if env.VECTOR_AGGREGATOR %}
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: vector-aggregator-discovery
-  namespace: "{{ namespace }}"
-data:
-  ADDRESS: "{{ env.VECTOR_AGGREGATOR }}"
-{% endif %}
 ---
 apiVersion: zookeeper.stackable.tech/v1alpha1
 kind: ZookeeperCluster
@@ -21,14 +11,10 @@ spec:
 {%- endif %}
     productVersion: "{{ dimensions.zookeeper_version.version }}"
     pullPolicy: IfNotPresent
-{% if env.VECTOR_AGGREGATOR %}
-  clusterConfig:
-    vectorAggregatorConfigMapName: vector-aggregator-discovery
-{% endif %}
   servers:
     config:
       logging:
-        enableVectorAgent: {% if env.VECTOR_AGGREGATOR %}true{% else %}false{% endif %}
+        enableVectorAgent: false
       resources:
         storage:
           data:
@@ -54,9 +40,6 @@ spec:
     spec:
       containers:
         - name: zookeeper
-{% if env.VECTOR_AGGREGATOR %}
-        - name: vector
-{% endif %}
 status:
   readyReplicas: 1
   replicas: 1

@@ -78,6 +78,12 @@ Porting faithfully preserves gaps, and the gaps do not announce themselves. Ask:
   the preceding *stop* already achieved — so the assertion matches on the first poll and an operator
   that ignored the pause entirely passes. The tell is an assertion whose expected value is unchanged
   from the previous step's.
+- **Does an environment variable decide what the test asserts?** Upstream gates the whole Vector
+  sidecar on `VECTOR_AGGREGATOR` being set, in every case, so nothing in the matrix shows it and an
+  ordinary CI run asserts a different suite from a nightly one. Split the variable's two jobs: a
+  *value* from outside the run is fine, its *presence* used as a hidden switch is not. Then decide
+  where the feature belongs — usually one case that always has it on, rather than a branch in six
+  files that is invisible either way.
 - **Does "ready" mean "working" for this product?** `readyReplicas` is a probe passing, not a
   cluster that formed. A Trino worker registers with its coordinator around twelve seconds after its
   pod goes ready; ZooKeeper servers can each come up standalone without finding a quorum. If a step

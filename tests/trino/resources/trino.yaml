@@ -1,13 +1,3 @@
-{% if env.VECTOR_AGGREGATOR %}
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: vector-aggregator-discovery
-  namespace: "{{ namespace }}"
-data:
-  ADDRESS: "{{ env.VECTOR_AGGREGATOR }}"
-{% endif %}
 ---
 # Four rolegroups, one per way of arriving at a resource setting. That is the whole case: the
 # coordinator takes the operator's defaults, and the three worker groups take the role's config, a
@@ -28,13 +18,10 @@ spec:
     # No catalogs: this case is about how resources are computed, so Trino needs nothing to connect
     # to in order to stand up.
     catalogLabelSelector: {}
-{% if env.VECTOR_AGGREGATOR %}
-    vectorAggregatorConfigMapName: vector-aggregator-discovery
-{% endif %}
   coordinators:
     config:
       logging:
-        enableVectorAgent: {% if env.VECTOR_AGGREGATOR %}true{% else %}false{% endif %}
+        enableVectorAgent: false
     roleGroups:
       # Declares no resources at all, so everything asserted for it is the operator's default.
       resources-default:
@@ -44,7 +31,7 @@ spec:
       # Upstream's comment: "Let the test run faster".
       gracefulShutdownTimeout: 5s
       logging:
-        enableVectorAgent: {% if env.VECTOR_AGGREGATOR %}true{% else %}false{% endif %}
+        enableVectorAgent: false
       resources:
         cpu:
           min: 300m

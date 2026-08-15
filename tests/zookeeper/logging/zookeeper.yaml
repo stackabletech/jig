@@ -67,6 +67,21 @@ spec:
                 custom:
                   configMap: zk-log-config
 ---
+#
+# Everything below is about the Vector sidecar itself, and it lives here rather than in `zk-smoke`
+# because this is the only case with an aggregator to ship to. Upstream asserts the container by
+# name and nothing else, in every case, whenever an environment variable happens to be set.
+#
+# The six env vars are the ones that can be *silently* wrong. The test for inclusion is whether
+# anything else would notice: a bad VECTOR_CONFIG_YAML or a bad config mount crashes vector, so
+# `readyReplicas` already covers those, and DATA_DIR, VECTOR_LOG and VECTOR_FILE_LOG_LEVEL are
+# defaults nobody chose, so asserting them only breaks when vector changes them. What is left are
+# the six that leave a healthy, ready container shipping nothing or shipping unattributable logs.
+#
+# `check-log-aggregation` proves logs arrive. These prove the operator wired the thing that carries
+# them, which is the half that fails silently: the aggregator simply receives less than it should
+# and no assertion anywhere notices.
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -74,6 +89,40 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      containers:
+        - name: vector
+          # Declared in a different order from the live object on purpose, so this fails under
+          # positional matching and passes as written.
+          env:
+            # The whole reason the sidecar exists: it finds the aggregator through the discovery
+            # ConfigMap named in `vectorAggregatorConfigMapName`. Point this at the wrong ConfigMap
+            # or the wrong key and vector starts, stays ready, and ships to nowhere.
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: zookeeper-vector-aggregator-discovery
+                  key: ADDRESS
+            # What the log events say they came from — and the aggregator's own config filters on
+            # exactly these, so the rolegroup below reporting the same pair is a failure that would
+            # otherwise show up as "some counter did not move" three tasks later.
+            - name: ROLE_NAME
+              value: server
+            - name: ROLE_GROUP_NAME
+              value: automatic-log-config
+            - name: CLUSTER_NAME
+              value: test-zk
+            # Downward API rather than a literal, so a rename cannot desync it. Worth asserting
+            # because `metadata.name` is an equally valid-looking fieldPath and would be wrong.
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # The directory vector tails. Wrong, and it tails an empty one forever.
+            - name: LOG_DIR
+              value: /stackable/log
 status:
   readyReplicas: 1
   replicas: 1
@@ -85,6 +134,47 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      containers:
+        # The other half of the rolegroup-attribution claim: identical to the group above except
+        # ROLE_GROUP_NAME, which is what makes the two documents together a test rather than two
+        # copies of one.
+        - name: vector
+          env:
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: zookeeper-vector-aggregator-discovery
+                  key: ADDRESS
+            - name: ROLE_NAME
+              value: server
+            - name: ROLE_GROUP_NAME
+              value: custom-log-config
+            - name: CLUSTER_NAME
+              value: test-zk
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: LOG_DIR
+              value: /stackable/log
 status:
   readyReplicas: 1
   replicas: 1
+---
+# The config the sidecar actually reads. Asserted as present-and-not-empty rather than byte-exact:
+# it is ~174 lines of generated vector config that changes with every vector and operator release,
+# so declaring it exactly buys a test that breaks on upgrades without catching a bug. This should
+# read `$bbq/notEmpty: true`; the regex is how today's matchers spell it, `(?s)` so `.` spans
+# newlines. See the work list.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-zk-server-automatic-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  vector.yaml: {$bbq/regex: '(?s).+'}

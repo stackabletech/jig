@@ -1,13 +1,3 @@
-{% if env.VECTOR_AGGREGATOR %}
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: vector-aggregator-discovery
-  namespace: "{{ namespace }}"
-data:
-  ADDRESS: "{{ env.VECTOR_AGGREGATOR }}"
-{% endif %}
 ---
 apiVersion: zookeeper.stackable.tech/v1alpha1
 kind: ZookeeperCluster
@@ -24,13 +14,10 @@ spec:
   clusterConfig:
     tls:
       serverSecretClass: null
-{% if env.VECTOR_AGGREGATOR %}
-    vectorAggregatorConfigMapName: vector-aggregator-discovery
-{% endif %}
   servers:
     config:
       logging:
-        enableVectorAgent: {% if env.VECTOR_AGGREGATOR %}true{% else %}false{% endif %}
+        enableVectorAgent: false
       resources:
         storage:
           data:
