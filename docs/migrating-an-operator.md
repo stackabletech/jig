@@ -73,6 +73,15 @@ Porting faithfully preserves gaps, and the gaps do not announce themselves. Ask:
   writes and then asserting that condition is the operator confirming its own opinion. Pair it with
   an independent observation (`cluster-operation` does this correctly: it asserts `replicas: 0`
   next to the condition).
+- **Was the assertion already true when it was made?** If so it proves nothing about the step that
+  precedes it. Trino and ZooKeeper both pause reconciliation and then assert `replicas: 0`, which
+  the preceding *stop* already achieved — so the assertion matches on the first poll and an operator
+  that ignored the pause entirely passes. The tell is an assertion whose expected value is unchanged
+  from the previous step's.
+- **Does "ready" mean "working" for this product?** `readyReplicas` is a probe passing, not a
+  cluster that formed. A Trino worker registers with its coordinator around twelve seconds after its
+  pod goes ready; ZooKeeper servers can each come up standalone without finding a quorum. If a step
+  claims the cluster is back, it needs an observation from the product, not from the StatefulSet.
 - **For every field you add: would anything else notice if it were wrong?** This is the rule for
   deciding what goes in, and it cuts both ways. A field whose wrongness crashes the pod is already
   covered by `readyReplicas`. A field that is a default nobody chose only fails when the upstream
