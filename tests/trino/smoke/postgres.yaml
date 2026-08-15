@@ -1,0 +1,10 @@
+# Hive's metastore backend. The credentials are a fixture, matched to postgres-values.yaml.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-credentials
+  namespace: "{{ namespace }}"
+type: Opaque
+stringData:
+  username: hive
+  password: hive

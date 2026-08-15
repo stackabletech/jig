@@ -1,0 +1,82 @@
+# helm values, rendered by bbq as a Tera template before being piped to helm.
+#
+# The `bitnamilegacy/*` repositories are load-bearing, not cosmetic: bitnami emptied `bitnami/minio`
+# entirely and pruned the old `bitnami/postgresql` tags, so the chart's own defaults now 404.
+# Dropping these overrides fails with an image-pull error that looks nothing like its cause.
+# Replacing both fixtures outright is tracked separately.
+---
+global:
+  security:
+    allowInsecureImages: true # needed starting with Chart version 14.9.0 if modifying images
+
+image:
+  repository: bitnamilegacy/minio
+clientImage:
+  repository: bitnamilegacy/minio-client
+defaultInitContainers:
+  volumePermissions: # volumePermissions moved under defaultInitContainers starting with Chart version 17.0.0
+    enabled: false
+    image:
+      repository: bitnamilegacy/os-shell
+console:
+  image:
+    repository: bitnamilegacy/minio-object-browser
+
+mode: standalone
+disableWebUI: false
+extraEnvVars:
+  - name: MINIO_LOG_LEVEL
+    value: DEBUG
+
+#defaultBuckets: hive
+
+provisioning:
+  enabled: true
+  buckets:
+    - name: trino
+  usersExistingSecrets:
+    - centralized-minio-users
+  resources:
+    requests:
+      memory: 1Gi
+      cpu: "512m"
+    limits:
+      memory: "1Gi"
+      cpu: "1"
+  podSecurityContext:
+    enabled: false
+  containerSecurityContext:
+    enabled: false
+
+# volumePermissions can be removed starting with Chart version 17.0.0, moved under defaultInitContainers
+volumePermissions:
+  enabled: false
+  image:
+    repository: bitnamilegacy/os-shell
+
+podSecurityContext:
+  enabled: false
+
+containerSecurityContext:
+  enabled: false
+
+persistence:
+  enabled: false
+
+resources:
+  requests:
+    memory: 1Gi
+    cpu: "512m"
+  limits:
+    memory: "1Gi"
+    cpu: "1"
+
+auth:
+  existingSecret: minio-credentials
+
+service:
+  type: NodePort
+
+tls:
+  enabled: true
+  existingSecret: minio-tls-certificates

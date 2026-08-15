@@ -2,7 +2,15 @@
 # at once — only what a migrated case actually uses is declared here.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.trino_version`).
-consts: {}
+# Fixture versions the tests do not distinguish. Consts rather than dimensions on purpose: a
+# dimension is something the run *varies*, and nothing in any case tells one ZooKeeper patch release
+# from another. Upstream declares `zookeeper` as a dimension with two values, which doubles the cost
+# of `smoke` — its most expensive case — for an axis whose only assertion is that the ZooKeeper pod
+# became ready. That is zookeeper-operator's test to run, not Trino's.
+consts:
+  zookeeper_version: "3.9.5"
+  hdfs_version: "3.5.0"
+  opa_version: "1.16.2"
 
 dimensions:
   # Upstream carries `trino` (477, 479, 481) *and* `trino-latest` (481) because beku cannot express
@@ -30,6 +38,14 @@ dimensions:
   # Coordinator-to-worker TLS, which is genuinely independent of how clients connect.
   use_internal_tls:
     type: bool
+
+  # Kept as a dimension where the fixture versions above are not, because Hive is in the data path:
+  # Trino reaches its tables through the metastore, so both values exercise a protocol Trino speaks.
+  # The distinguishing assertion is the query at the end of `smoke`, not a readiness check.
+  hive_version:
+    type: image
+    values: ["3.1.3", "4.2.0"]
+    default: "4.2.0"
 
 # No `dev` preset and no `default_preset`: `dev` existed only to pin `openshift: "false"` so a local
 # run would not expand over a dimension that is really a property of the cluster. bbq detects that

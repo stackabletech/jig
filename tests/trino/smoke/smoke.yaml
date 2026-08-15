@@ -1,0 +1,82 @@
+# Migrated from trino-operator tests/templates/kuttl/smoke.
+#
+# The big one: six fixtures stand up before Trino does, and the claim is that Trino can plan and
+# execute a query that reaches all the way through them — OPA for authorization, Hive for metadata,
+# HDFS and MinIO for storage.
+#
+# Fixture versions are consts rather than dimensions, except Hive. Upstream expands over ZooKeeper's
+# two patch releases as well, which doubles the cost of the most expensive case in the suite for an
+# axis whose only assertion is that the ZooKeeper pod became ready. See bbq.yaml.
+dimensions:
+  - trino_version
+  - hive_version
+
+tasks:
+  - id: patch-namespace
+    if: facts.cluster.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
+  - id: setup
+    needs: [patch-namespace]
+    steps:
+      - manifests: setup.yaml
+
+  # Everything below hangs off `setup`, and the fixtures that do not depend on each other are
+  # independent tasks so the DAG says so. They still run one after another today — bbq does not run
+  # tasks in parallel — but the dependencies are the documentation either way.
+  - id: install-minio
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "12.6.4"
+          values: minio-values.yaml
+      - manifests: minio-assert.yaml
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: postgres.yaml
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "12.5.6"
+          values: postgres-values.yaml
+      - manifests: postgres-assert.yaml
+
+  - id: install-zookeeper
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 15m
+    steps:
+      - manifests: hdfs.yaml
+
+  - id: install-opa
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+      # A shell wait, where every other fixture asserts declaratively. OPA is a DaemonSet, so
+      # "ready" means `numberReady == desiredNumberScheduled` — a comparison between two fields,
+      # which bbq cannot express. Hardcoding `numberReady: 1` would pass here and be wrong on any
+      # cluster with more than one node. See TODO.
+      - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
+
+  - id: install-hive
+    needs: [install-hdfs, install-postgres, install-minio]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
