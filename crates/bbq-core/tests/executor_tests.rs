@@ -54,6 +54,7 @@ fn default_opts() -> RunOptions {
         fail_fast: false,
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
+        max_timeout: None,
         cleanup_timeout: Duration::from_secs(60),
     }
 }
@@ -973,8 +974,9 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     opts.timeout = Duration::from_millis(200);
     opts.poll_interval = Duration::from_millis(50);
 
-    // ready_tasks() sorts alphabetically, so the failing task runs first and the independent
-    // one is still pending when fail-fast kicks in.
+    // Unblocked tasks run in declaration order, so the failing one is declared first and the
+    // independent one is still pending when fail-fast kicks in. Order is the point of the test, so
+    // it is stated here rather than left to how the ids happen to sort.
     let scenario = Scenario {
         dimensions: vec![],
         consts: Default::default(),

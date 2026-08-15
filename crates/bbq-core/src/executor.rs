@@ -40,6 +40,13 @@ pub struct RunOptions {
     pub cleanup: CleanupMode,
     pub fail_fast: bool,
     pub timeout: Duration,
+    /// A ceiling on every task deadline, including one a task declares for itself.
+    ///
+    /// Distinct from `timeout`, which is only the *default* for tasks that declare none — a case
+    /// with `timeout: 20m` in the file rightly ignores that. This is for the other question, "does
+    /// this assertion fail at all", where the honest deadline makes checking a deliberate break
+    /// cost twenty minutes. Never right for a real run.
+    pub max_timeout: Option<Duration>,
     pub poll_interval: Duration,
     /// Bounds the whole ordered teardown, including waiting for the namespace to actually go.
     pub cleanup_timeout: Duration,
@@ -127,12 +134,17 @@ impl Runner {
         let mut reported_skips: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut any_failed = false;
         'dag: while !dag.is_done() {
+            // One task per pass, so a task unblocked by the one that just finished takes its
+            // declared place immediately rather than waiting for the next batch. Without this,
+            // `install-hdfs` ran after `install-opa` despite being declared before it, because it
+            // was still blocked on ZooKeeper when the batch was chosen — true, and not something a
+            // reader should have to reconstruct.
             let ready = dag.ready_tasks();
-            if ready.is_empty() {
+            let Some(task_id) = ready.first() else {
                 break;
-            }
+            };
 
-            for task_id in &ready {
+            {
                 // Stop starting work once interrupted, so the signal handler tears down a
                 // namespace that is standing still rather than one still being applied to.
                 if crate::interrupt::is_interrupted() {
@@ -178,7 +190,10 @@ impl Runner {
                     task_id: task_id.clone(),
                 });
 
-                let task_timeout = task.timeout.unwrap_or(opts.timeout);
+                let task_timeout = match opts.max_timeout {
+                    Some(ceiling) => task.timeout.unwrap_or(opts.timeout).min(ceiling),
+                    None => task.timeout.unwrap_or(opts.timeout),
+                };
 
                 // Read the task's `vars:` before its steps, and hand them a renderer that knows
                 // them. Done here rather than in `execute_task` so the borrow of the per-task

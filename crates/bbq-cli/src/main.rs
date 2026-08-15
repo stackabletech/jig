@@ -61,6 +61,11 @@ enum Commands {
         #[arg(long, default_value = "5s")]
         poll_interval: String,
 
+        /// Cap every task deadline, including one a case declares for itself (e.g. 2m). For
+        /// checking that something fails at all, not for a real run.
+        #[arg(long, value_name = "DUR")]
+        max_timeout: Option<String>,
+
         /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
         #[arg(long, default_value = "10m")]
         cleanup_timeout: String,
@@ -398,6 +403,7 @@ async fn main() -> anyhow::Result<()> {
             test_directory,
             timeout,
             poll_interval,
+            max_timeout,
             cleanup_timeout,
             color,
             verbose,
@@ -487,6 +493,7 @@ async fn main() -> anyhow::Result<()> {
                 cleanup_timeout: parse_duration_str(&cleanup_timeout)?,
                 timeout: parse_duration_str(&timeout)?,
                 poll_interval: parse_duration_str(&poll_interval)?,
+                max_timeout: max_timeout.as_deref().map(parse_duration_str).transpose()?,
             };
 
             let style = Style::new(color.into());

@@ -330,3 +330,34 @@ fn the_block_never_exceeds_its_height_budget() {
         );
     }
 }
+
+/// An assertion contributes one pane line, not two.
+///
+/// The pane is a handful of rows. A "started" line costs one to say what the completion line says
+/// with an outcome and a duration attached, and the row header is already showing whichever
+/// assertion is in flight — so four rows were spending two on one assertion and a third repeating
+/// the header.
+#[test]
+fn an_assertion_starting_adds_no_pane_line() {
+    use bbq_core::events::Event;
+    use bbq_core::live::pane_line;
+
+    assert_eq!(
+        pane_line(&Event::AssertionPolling {
+            task_id: "install-hdfs".to_string(),
+            kind: "StatefulSet".to_string(),
+            name: "hdfs-datanode-default".to_string(),
+        }),
+        None
+    );
+
+    assert_eq!(
+        pane_line(&Event::AssertionMatched {
+            task_id: "install-hdfs".to_string(),
+            kind: "StatefulSet".to_string(),
+            name: "hdfs-datanode-default".to_string(),
+            elapsed: std::time::Duration::from_secs(60),
+        }),
+        Some("assert StatefulSet/hdfs-datanode-default ok (1m 00s)".to_string())
+    );
+}

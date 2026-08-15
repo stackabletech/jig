@@ -449,6 +449,12 @@ impl Reactor for KubeReactor {
             }
 
             let mut reported = false;
+            // Whether the kubelet had anything to say at all, as distinct from whether any of it
+            // was worth printing. The two were conflated, so a finished Job — whose only container
+            // status is the `Completed` skipped below — fell through to the phase fallback and was
+            // listed as a problem.
+            let observed = status.init_container_statuses.iter().flatten().count()
+                + status.container_statuses.iter().flatten().count();
             let containers = status
                 .init_container_statuses
                 .iter()
@@ -482,9 +488,11 @@ impl Reactor for KubeReactor {
                 reported = true;
             }
 
-            // Nothing container-level to say, so fall back to the phase. This is the never-scheduled
-            // case, where `containerStatuses` is empty and Pending is the whole story.
-            if !reported {
+            // No container statuses at all, so fall back to the phase. This is the never-scheduled
+            // case — Pending, or a pod evicted before its containers started — where the phase is
+            // the whole story. Deliberately not "nothing was reported": a container we chose to
+            // skip is not the same as a container we never saw.
+            if !reported && observed == 0 {
                 troubled.push(PodTrouble {
                     pod: name,
                     container: "-".to_string(),

@@ -627,6 +627,7 @@ repo with one operator, `bbq run --all` needs no flags.
 | `--fail-fast` | off | stop on the first failure |
 | `--timeout <dur>` | `5m` | default task deadline |
 | `--poll-interval <dur>` | `5s` | how often an assertion is re-checked |
+| `--max-timeout <dur>` | | cap *every* task deadline, including one a case declares; for checking that something fails at all |
 | `--cleanup <when>` | `on-success` | `always`, `on-success`, `never` |
 | `--cleanup-timeout <dur>` | `10m` | for the ordered teardown, including waiting for the namespace |
 | `--progress <mode>` | `auto` | `auto` is a live block on a terminal; `plain` is one line per event, for CI |
@@ -640,6 +641,11 @@ repo with one operator, `bbq run --all` needs no flags.
 
 A failing run leaves its namespace behind, since bbq runs against throwaway clusters and a failure is
 when you want to look at the pods. See the `kubectl delete ns -l` line under [Layout](#layout).
+
+`--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
+right, since the case knows how long its product takes. `--max-timeout` is the other thing: a
+ceiling over all of them. Use it when you have deliberately broken an assertion and want to know
+that it fails, without waiting out an honest deadline to find out.
 
 `--parallel` does not cross case boundaries. A run of several cases finishes one before starting the
 next, so it only overlaps combinations within a case.

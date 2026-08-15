@@ -18,6 +18,8 @@ pub struct TaskDag {
     graph: DiGraph<String, ()>,
     node_indices: HashMap<String, NodeIndex>,
     states: HashMap<String, TaskState>,
+    /// Where each task sits in the scenario file. Unblocked tasks run in this order.
+    declared: HashMap<String, usize>,
 }
 
 impl std::fmt::Debug for TaskDag {
@@ -34,10 +36,13 @@ impl TaskDag {
         let mut node_indices = HashMap::new();
         let mut states = HashMap::new();
 
-        for task in tasks {
+        let mut declared = HashMap::new();
+
+        for (position, task) in tasks.iter().enumerate() {
             let idx = graph.add_node(task.id.clone());
             node_indices.insert(task.id.clone(), idx);
             states.insert(task.id.clone(), TaskState::Pending);
+            declared.insert(task.id.clone(), position);
         }
 
         for task in tasks {
@@ -62,6 +67,7 @@ impl TaskDag {
             graph,
             node_indices,
             states,
+            declared,
         })
     }
 
@@ -83,7 +89,11 @@ impl TaskDag {
                 ready.push(id.clone());
             }
         }
-        ready.sort();
+        // Declaration order, not alphabetical. A scenario is a written list, and running the
+        // unblocked part of it in the order it is written is what a reader assumes — sorting by id
+        // put `install-opa` before `install-postgres` for no reason anyone could name, while the
+        // live view listed them the other way round because it shows file order.
+        ready.sort_by_key(|id| self.declared.get(id).copied().unwrap_or(usize::MAX));
         ready
     }
 

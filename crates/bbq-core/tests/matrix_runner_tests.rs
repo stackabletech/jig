@@ -15,6 +15,7 @@ fn default_opts() -> RunOptions {
         fail_fast: false,
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
+        max_timeout: None,
         cleanup_timeout: Duration::from_secs(60),
     }
 }

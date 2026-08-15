@@ -298,7 +298,11 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
         // silence reads as a hang.
         Event::Holding { what, window, .. } => Some(format!("holding {what} for {window:.0?}")),
         Event::Held { what, window, .. } => Some(format!("held {what} for {window:.0?}")),
-        Event::AssertionPolling { kind, name, .. } => Some(format!("assert {kind}/{name}")),
+        // Deliberately no line for an assertion *starting*. The pane is a handful of rows, and a
+        // start line costs one of them to say what the completion line below says with an outcome
+        // attached — while the row header is already showing whichever assertion is in flight. Four
+        // rows of pane were spending two on one assertion and a third duplicating the header.
+        Event::AssertionPolling { .. } => None,
         Event::AssertionMatched { kind, name, elapsed, .. } => Some(format!(
             "assert {kind}/{name} ok ({})",
             format_duration(*elapsed)

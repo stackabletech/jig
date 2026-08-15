@@ -101,3 +101,36 @@ fn diamond_dependency() {
     dag.mark_completed("c");
     assert_eq!(dag.ready_tasks(), vec!["d"]);
 }
+
+/// Unblocked tasks run in the order the scenario declares them, not alphabetically.
+///
+/// Sorting by id put `install-opa` before `install-postgres` for no reason a reader could name,
+/// while the live view listed them the other way round because it shows file order — so the ticks
+/// lit up in an order that did not match the list they were in.
+#[test]
+fn ready_tasks_come_back_in_declaration_order() {
+    let tasks = vec![
+        task("zebra", &[], vec![]),
+        task("apple", &[], vec![]),
+        task("mango", &[], vec![]),
+    ];
+    let dag = TaskDag::build(&tasks).unwrap();
+
+    assert_eq!(dag.ready_tasks(), vec!["zebra", "apple", "mango"]);
+}
+
+/// Declaration order applies to whatever is unblocked *now*, so a task whose dependency finishes
+/// late still takes its declared position among the tasks it is ready alongside.
+#[test]
+fn declaration_order_survives_dependencies_completing() {
+    let tasks = vec![
+        task("zebra", &["gate"], vec![]),
+        task("gate", &[], vec![]),
+        task("apple", &["gate"], vec![]),
+    ];
+    let mut dag = TaskDag::build(&tasks).unwrap();
+
+    assert_eq!(dag.ready_tasks(), vec!["gate"]);
+    dag.mark_completed("gate");
+    assert_eq!(dag.ready_tasks(), vec!["zebra", "apple"]);
+}
