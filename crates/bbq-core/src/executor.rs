@@ -516,9 +516,16 @@ impl Runner {
                 window,
             });
 
+            // Which assertion gave way, so the failure can name it the way any other assertion
+            // failure does rather than pointing at the file.
+            let broke: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
             let outcome = hold_for(window, deadline, ctx.opts.poll_interval, || async {
                 for spec in &held {
-                    self.check_assertion(spec, ctx).await?;
+                    if let Err(e) = self.check_assertion(spec, ctx).await {
+                        *broke.lock().expect("lock poisoned") =
+                            Some((spec.kind.clone(), spec.name.clone()));
+                        return Err(e);
+                    }
                 }
                 Ok(())
             })
@@ -533,16 +540,23 @@ impl Runner {
                     });
                 }
                 Err(e) => {
+                    let (kind, name) = broke
+                        .lock()
+                        .expect("lock poisoned")
+                        .clone()
+                        .unwrap_or_else(|| ("remains".to_string(), path.to_string()));
                     let _ = ctx.event_tx.send(Event::AssertionFailed {
                         task_id: task_id.to_string(),
-                        kind: "remains".to_string(),
-                        name: path.to_string(),
+                        kind: kind.clone(),
+                        name: name.clone(),
                         diff: format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await),
                     });
-                    // The error carries which of the two happened — the claim went wrong, or the
-                    // task ran out of deadline before the window could prove anything. Replacing it
-                    // with one message would report a timeout as a regression.
-                    anyhow::bail!("{path}: {e:#}");
+                    // `{e}` rather than `{e:#}`: the top of the chain says which of the two
+                    // happened — the claim gave way, or the task ran out of deadline before the
+                    // window could prove anything — and the diff underneath it is already on the
+                    // event above. Flattening the whole chain into the task error is what printed
+                    // one failure three times.
+                    anyhow::bail!("{kind}/{name}: {e}");
                 }
             }
         }
