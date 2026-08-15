@@ -55,13 +55,16 @@ tasks:
       # plaintext combinations simply never open it, and a conditional here would have to be
       # indented inside this block scalar to survive YAML parsing — the scenario file is parsed
       # before anything templates it.
-      - run: |
-          set -euo pipefail
-          kubectl cp -n {{ namespace }} tests/trino/tls/check_tls.py trino-test-helper-0:/tmp
-          kubectl cp -n {{ namespace }} tests/trino/tls/untrusted-cert.crt trino-test-helper-0:/stackable/untrusted-cert.crt
+      # The cert stays a `kubectl cp`: it is a data file the program opens at a path it hardcodes,
+      # and shipping extra files alongside a program is deliberately not part of `program:` until a
+      # second case wants it.
+      - run: >
+          kubectl cp -n {{ namespace }} tests/trino/tls/untrusted-cert.crt
+          trino-test-helper-0:/stackable/untrusted-cert.crt
       # `run:`, not `assert:`. install-trino already asserted readyReplicas and the helper is up, so
       # there is nothing left to converge on — a refused connection is the answer, not a not-yet.
       # Upstream retries this to a 300s deadline, which is T17: a deterministic verdict retried.
-      - run: >
-          kubectl exec -n {{ namespace }} trino-test-helper-0 --
-          python /tmp/check_tls.py -n {{ namespace }} -m {{ dimensions.client_security }}
+      - run:
+          program: check_tls.py
+          pod: trino-test-helper-0
+          args: ["-n", "{{ namespace }}", "-m", "{{ dimensions.client_security }}"]

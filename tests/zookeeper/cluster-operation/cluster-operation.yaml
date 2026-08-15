@@ -36,15 +36,14 @@ tasks:
   - id: write-znode
     needs: [install-zookeeper]
     timeout: 5m
+    vars:
+      server: {apiVersion: v1, kind: ConfigMap, name: test-zk, field: data.ZOOKEEPER_HOSTS}
     steps:
-      - run: >
-          kubectl cp -n {{ namespace }} tests/zookeeper/cluster-operation/test_durability.sh
-          test-zk-server-default-0:/tmp --container=zookeeper
-      - run: |
-          set -euo pipefail
-          SERVER=$(kubectl get cm test-zk -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_HOSTS}')
-          kubectl exec -n {{ namespace }} test-zk-server-default-0 --container=zookeeper -- \
-            /tmp/test_durability.sh write "$SERVER"
+      - run:
+          program: test_durability.sh
+          pod: test-zk-server-default-0
+          container: zookeeper
+          args: [write, "{{ vars.server }}"]
 
   # After write-znode, not just after install-zookeeper: stopping the cluster before the probe is
   # written would make the check below pass on an empty cluster.
@@ -94,17 +93,18 @@ tasks:
   - id: verify-znode
     needs: [restart-zookeeper]
     timeout: 5m
+    # Read again rather than carried over from write-znode: the pod was destroyed and recreated in
+    # between, and a value cached across that would be a claim about a cluster that no longer
+    # exists. bbq copies the program in again for the same reason, without being told to.
+    vars:
+      server: {apiVersion: v1, kind: ConfigMap, name: test-zk, field: data.ZOOKEEPER_HOSTS}
     steps:
-      # The pod was deleted and recreated, so the script has to be copied in again.
-      - run: >
-          kubectl cp -n {{ namespace }} tests/zookeeper/cluster-operation/test_durability.sh
-          test-zk-server-default-0:/tmp --container=zookeeper
       # `run:`, not `assert:`. restart-zookeeper already asserted readyReplicas: 1, so the readiness
       # probe has passed and the server is accepting connections — there is nothing left to converge
       # on. The data either survived or it did not, and an `assert:` would retry that verdict until
       # the task deadline before reporting it.
-      - run: |
-          set -euo pipefail
-          SERVER=$(kubectl get cm test-zk -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_HOSTS}')
-          kubectl exec -n {{ namespace }} test-zk-server-default-0 --container=zookeeper -- \
-            /tmp/test_durability.sh verify "$SERVER"
+      - run:
+          program: test_durability.sh
+          pod: test-zk-server-default-0
+          container: zookeeper
+          args: [verify, "{{ vars.server }}"]

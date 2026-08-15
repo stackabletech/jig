@@ -8,6 +8,7 @@ fn task(id: &str, needs: &[&str], steps: Vec<Step>) -> Task {
         timeout: None,
         steps,
         if_condition: None,
+        vars: Default::default(),
     }
 }
 

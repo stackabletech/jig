@@ -45,6 +45,13 @@ pub enum Event {
         name: String,
         elapsed: Duration,
     },
+    /// A `vars:` binding was read. Printed because a run that behaves differently for a value it
+    /// never mentioned is the same failure mode cluster facts were made to avoid.
+    VarBound {
+        task_id: String,
+        name: String,
+        value: String,
+    },
     /// A `remains:` window has started. Emitted so the live view does not sit silent for it — with
     /// nothing printed, holding for thirty seconds is indistinguishable from being stuck.
     Holding {

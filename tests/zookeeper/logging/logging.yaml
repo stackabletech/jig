@@ -64,9 +64,7 @@ tasks:
     needs: [test-helper]
     timeout: 5m
     steps:
-      - run: >
-          kubectl cp -n {{ namespace }} tests/zookeeper/logging/test_log_aggregation.py
-          zk-test-helper-0:/tmp
-      - assert: >
-          kubectl exec -n {{ namespace }} zk-test-helper-0 --
-          python /tmp/test_log_aggregation.py -n {{ namespace }}
+      - assert:
+          program: test_log_aggregation.py
+          pod: zk-test-helper-0
+          args: ["-n", "{{ namespace }}"]

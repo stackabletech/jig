@@ -166,6 +166,63 @@ carrying minutes-old scheduling and readiness warnings from its own startup — 
 printed as the cause of a field mismatch on a perfectly healthy object. A converged namespace with
 a wrong value in it now adds nothing to the failure, which is correct: the diff is the whole story.
 
+### `vars:` — read a value out of the live cluster
+
+A task declares what it needs to read; its steps get it as `{{ vars.<name> }}`.
+
+```yaml
+- id: check-znode-behaviour
+  vars:
+    server:   {apiVersion: v1, kind: ConfigMap, name: test-znode, field: data.ZOOKEEPER_HOSTS}
+    chroot_a: {apiVersion: v1, kind: ConfigMap, name: test-znode, field: data.ZOOKEEPER_CHROOT}
+  steps:
+    - run:
+        program: test_znode.sh
+        pod: test-zk-server-default-0
+        container: zookeeper
+        args: ["{{ vars.server }}", "{{ vars.chroot_a }}"]
+```
+
+**The field path is the one bbq's diffs print** — dotted, a quoted segment when it contains a dot,
+`[n]` for an array index: `data."zoo.cfg"`, `status.ingressAddresses[0].address`. So a path copied
+out of a failure can be pasted into a binding. The quoting is not decoration: Kubernetes keys
+contain dots, which is why paths are a `Vec<String>` and not a joined string everywhere in
+`assertion.rs`.
+
+Per *task*, not per scenario, because re-reading is usually correct — `cluster-operation` reads the
+same discovery address before and after a restart, and the pod in between was destroyed and
+recreated. A binding polls until the field is readable, bounded by the task deadline; a missing
+field names the keys that *are* there. Every bound value is printed, for the same reason cluster
+facts are: a run that behaves differently for a value it never mentioned is a bad debugging story.
+
+### `program:` — run a program inside a pod
+
+`run:` and `assert:` take either a shell command (a string, as always) or a mapping, which is a
+program bbq copies into a pod and runs there. The run-once versus retry-until distinction stays
+exactly where it was.
+
+```yaml
+- assert:
+    program: test_zookeeper.py     # relative to the case directory, like manifests:
+    pod: zk-test-helper-0
+    container: zookeeper           # only when the pod has more than one
+    args: ["-n", "{{ namespace }}"]
+```
+
+`program`, not `script`: it is as likely to be a compiled binary as a shell script. bbq marks the
+file executable and runs it, so the kernel picks between a shebang and an ELF header — **nothing
+reads the file's contents.** The only check is that it exists, which `bbq render` also makes, since
+a typo'd filename is exactly the mistake render exists to catch before a cluster round-trip.
+
+bbq owns the path inside the pod, so no test invents a `/tmp` convention. `args` is a list, so
+nothing has to think about shell quoting. The copy happens on every run — `cluster-operation`
+invokes the same program either side of a restart, and the pod in between is a different pod. A
+failed copy and a failed program report differently, and the output names the program rather than
+the `kubectl exec` that carried it.
+
+Not part of it, deliberately: shipping extra data files alongside the program. Trino's `tls` copies
+a certificate its program opens at a hardcoded path, and one case is not enough to design for.
+
 ### `remains:` — the claim has to keep being true
 
 Every other assertion polls until it matches and then passes, which can only ever prove a state was

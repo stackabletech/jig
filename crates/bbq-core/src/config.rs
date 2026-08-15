@@ -534,6 +534,31 @@ pub struct Task {
     pub steps: Vec<Step>,
     #[serde(rename = "if")]
     pub if_condition: Option<String>,
+    /// Values read out of the live cluster before this task's steps run, available to them as
+    /// `{{ vars.<name> }}`.
+    #[serde(default)]
+    pub vars: HashMap<String, VarBinding>,
+}
+
+/// One `vars:` entry: a field of one live resource.
+///
+/// Declared per *task* rather than per scenario because re-reading is usually the correct thing.
+/// `cluster-operation` needs the same discovery address before and after a restart, and between
+/// those two points the pod was destroyed and recreated — a value cached from the first read would
+/// be a claim about a cluster that no longer exists.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VarBinding {
+    /// Required, as it is on an assertion document. Resolving a bare `kind` the way kubectl does
+    /// means searching every API group, and one line of flow-style YAML is not worth that.
+    #[serde(rename = "apiVersion")]
+    pub api_version: String,
+    pub kind: String,
+    pub name: String,
+    /// Dotted path into the resource, in the syntax bbq's diffs already print: quote a segment
+    /// containing a dot, index an array with `[n]`. So `data."zoo.cfg"` and
+    /// `status.ingressAddresses[0].address`.
+    pub field: String,
 }
 
 #[derive(Debug, Clone)]
@@ -560,13 +585,68 @@ pub struct ManifestsStep {
 
 #[derive(Debug, Clone)]
 pub struct RunStep {
-    pub command: String,
+    pub command: Command,
     pub timeout: Option<Duration>,
+}
+
+/// What a `run:` or `assert:` step executes.
+///
+/// A string is a shell command on bbq's host, as it always was. A mapping is a program copied into
+/// a pod and run there — the same distinction `run:` and `assert:` already draw between running
+/// once and retrying stays exactly where it is, which is why this is not a third step type.
+#[derive(Debug, Clone)]
+pub enum Command {
+    Shell(String),
+    Program(ProgramSpec),
+}
+
+impl Command {
+    /// The shell text of a shell command, for tests and for callers that only understand strings.
+    pub fn as_shell(&self) -> Option<&str> {
+        match self {
+            Command::Shell(command) => Some(command),
+            Command::Program(_) => None,
+        }
+    }
+
+    /// For events and error messages, before templating.
+    pub fn describe(&self) -> String {
+        match self {
+            Command::Shell(command) => command.clone(),
+            Command::Program(spec) => {
+                let mut out = spec.program.clone();
+                if !spec.args.is_empty() {
+                    out.push(' ');
+                    out.push_str(&spec.args.join(" "));
+                }
+                format!("{out} (in {})", spec.pod)
+            }
+        }
+    }
+}
+
+/// A program bbq copies into a pod and runs there.
+///
+/// `program`, not `script`: it is as likely to be a compiled binary as a shell script, and bbq does
+/// not care — it marks the file executable and runs it, so the kernel picks between a shebang and
+/// an ELF header. Nothing reads the file's contents.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgramSpec {
+    /// Resolved against the *case* directory, like `manifests:` — not against bbq's working
+    /// directory the way a shell command's paths are.
+    pub program: String,
+    pub pod: String,
+    /// Only needed when the pod has more than one container.
+    pub container: Option<String>,
+    /// A list rather than a string, so nothing has to think about shell quoting.
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct AssertStep {
-    pub command: String,
+    pub command: Command,
     pub timeout: Option<Duration>,
     /// How long the command must keep exiting 0 after it first does.
     pub remains: Option<Duration>,
@@ -592,8 +672,8 @@ impl<'de> Deserialize<'de> for Step {
         #[serde(deny_unknown_fields)]
         struct RawStep {
             manifests: Option<String>,
-            run: Option<String>,
-            assert: Option<String>,
+            run: Option<serde_yaml::Value>,
+            assert: Option<serde_yaml::Value>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             timeout: Option<Duration>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
@@ -604,7 +684,10 @@ impl<'de> Deserialize<'de> for Step {
         let timeout = raw.timeout;
         let remains = raw.remains;
 
-        match (raw.manifests, raw.run, raw.assert) {
+        let run = raw.run.map(parse_command).transpose()?;
+        let assert = raw.assert.map(parse_command).transpose()?;
+
+        match (raw.manifests, run, assert) {
             (Some(path), None, None) => Ok(Step::Manifests(ManifestsStep {
                 path,
                 timeout,
@@ -629,6 +712,25 @@ impl<'de> Deserialize<'de> for Step {
                 "a step must have exactly one of 'manifests', 'run' or 'assert'",
             )),
         }
+    }
+}
+
+/// A string is a shell command; a mapping is a program in a pod.
+fn parse_command<E: serde::de::Error>(value: serde_yaml::Value) -> std::result::Result<Command, E> {
+    match value {
+        serde_yaml::Value::String(command) => Ok(Command::Shell(command)),
+        mapping @ serde_yaml::Value::Mapping(_) => serde_yaml::from_value(mapping)
+            .map(Command::Program)
+            .map_err(|e| {
+                serde::de::Error::custom(format!(
+                    "a mapping under 'run'/'assert' is a program in a pod and needs 'program' and \
+                     'pod' (optionally 'container' and 'args'): {e}"
+                ))
+            }),
+        other => Err(serde::de::Error::custom(format!(
+            "'run'/'assert' takes a shell command as a string, or a mapping to run a program in a \
+             pod, got {other:?}"
+        ))),
     }
 }
 

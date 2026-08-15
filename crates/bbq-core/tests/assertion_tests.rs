@@ -448,3 +448,52 @@ fn an_unrelated_file_is_not_offered_as_a_near_miss() {
     let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
     assert!(rendered.contains("<no similar line>"), "{rendered}");
 }
+
+// --- reading a field for `vars:` ----------------------------------------------------------------
+
+fn resource() -> serde_yaml::Value {
+    serde_yaml::from_str(
+        "data:\n  ZOOKEEPER_HOSTS: zk:2181\n  zoo.cfg: |\n    tickTime=2000\nstatus:\n  ingressAddresses:\n    - address: 10.0.0.1\n      ports:\n        https: 30629\n",
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_field_path_is_the_one_the_diffs_print() {
+    use bbq_core::assertion::read_field;
+    // Quoting a segment with a dot, and indexing an array — so a path copied out of a failure can
+    // be pasted into a binding.
+    assert_eq!(
+        read_field(&resource(), r#"data."zoo.cfg""#).unwrap().as_str(),
+        Some("tickTime=2000\n")
+    );
+    assert_eq!(
+        read_field(&resource(), "status.ingressAddresses[0].ports.https")
+            .unwrap()
+            .as_u64(),
+        Some(30629)
+    );
+}
+
+#[test]
+fn an_unquoted_dotted_key_is_not_silently_split_into_something_that_works() {
+    use bbq_core::assertion::read_field;
+    // `data.zoo.cfg` means data -> zoo -> cfg, and there is no `zoo`. Failing is right; the quoted
+    // form above is how you say the other thing.
+    assert!(read_field(&resource(), "data.zoo.cfg").is_err());
+}
+
+#[test]
+fn a_missing_field_names_the_keys_that_are_there() {
+    use bbq_core::assertion::read_field;
+    // ZOOKEEPER_HOST against ZOOKEEPER_HOSTS should be an answer, not a hunt.
+    let err = read_field(&resource(), "data.ZOOKEEPER_HOST").unwrap_err();
+    assert!(err.contains("ZOOKEEPER_HOSTS"), "{err}");
+}
+
+#[test]
+fn walking_off_the_end_of_a_list_says_how_long_it_is() {
+    use bbq_core::assertion::read_field;
+    let err = read_field(&resource(), "status.ingressAddresses[3].address").unwrap_err();
+    assert!(err.contains("1 element"), "{err}");
+}

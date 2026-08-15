@@ -164,6 +164,49 @@ enum ListCommands {
     },
 }
 
+/// Show what a step will execute, and check what can be checked without a cluster.
+///
+/// For a program that means its path: `render` exists so a typo does not cost a cluster round-trip,
+/// and a misspelled `program:` is exactly that mistake. Nothing reads the file — a compiled binary
+/// is as valid as a script — so existence is the whole check.
+fn render_command(
+    command: &bbq_core::config::Command,
+    renderer: &TemplateRenderer,
+    case_dir: &Path,
+) -> anyhow::Result<()> {
+    match command {
+        bbq_core::config::Command::Shell(shell) => {
+            println!("{}", renderer.render_string(shell)?);
+        }
+        bbq_core::config::Command::Program(spec) => {
+            let program = renderer.render_string(&spec.program)?;
+            let path = case_dir.join(&program);
+            if !path.exists() {
+                anyhow::bail!(
+                    "program '{program}' does not exist at {} — the path is relative to the case \
+                     directory",
+                    path.display()
+                );
+            }
+            let mut args = Vec::new();
+            for arg in &spec.args {
+                args.push(renderer.render_string(arg)?);
+            }
+            println!(
+                "{} {} (in {}{})",
+                path.display(),
+                args.join(" "),
+                renderer.render_string(&spec.pod)?,
+                match &spec.container {
+                    Some(c) => format!(", container {}", renderer.render_string(c)?),
+                    None => String::new(),
+                }
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The config sits inside the test directory, mirroring where `test-definition.yaml` lives in an
 /// operator repo. Deriving the default from `--test-directory` is what lets an operator repo run
 /// `bbq run --all` with no flags at all.
@@ -1064,6 +1107,29 @@ async fn main() -> anyhow::Result<()> {
 
             for task in &scenario.tasks {
                 println!("# Task: {}", task.id);
+
+                // No cluster here, so a `vars:` binding cannot be read. Substituting the binding
+                // itself keeps the rest of the template renderable *and* makes `render` the way to
+                // see what a task is about to read out of the cluster.
+                let renderer = if task.vars.is_empty() {
+                    renderer.clone()
+                } else {
+                    let mut names: Vec<&String> = task.vars.keys().collect();
+                    names.sort();
+                    let placeholders: HashMap<String, String> = names
+                        .iter()
+                        .map(|name| {
+                            let b = &task.vars[*name];
+                            println!(
+                                "# reads {}: {}/{}.{}",
+                                name, b.kind, b.name, b.field
+                            );
+                            ((*name).clone(), format!("<{}/{}.{}>", b.kind, b.name, b.field))
+                        })
+                        .collect();
+                    renderer.with_vars(&placeholders)
+                };
+
                 for step in &task.steps {
                     match step {
                         bbq_core::config::Step::Manifests(step) => {
@@ -1092,14 +1158,12 @@ async fn main() -> anyhow::Result<()> {
                             }
                         }
                         bbq_core::config::Step::Run(step) => {
-                            let rendered = renderer.render_string(&step.command)?;
                             println!("# run:");
-                            println!("{rendered}");
+                            render_command(&step.command, &renderer, &tc.dir)?;
                         }
                         bbq_core::config::Step::Assert(step) => {
-                            let rendered = renderer.render_string(&step.command)?;
                             println!("# assert:");
-                            println!("{rendered}");
+                            render_command(&step.command, &renderer, &tc.dir)?;
                         }
                     }
                 }

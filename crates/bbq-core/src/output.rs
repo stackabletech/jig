@@ -325,6 +325,9 @@ impl EventFormatter {
             Event::TaskSkipped { task_id, reason } => {
                 format!("{ts} [{task_id}] {}: {reason}", s.yellow("Skipped"))
             }
+            Event::VarBound { task_id, name, value } => {
+                format!("{ts} [{task_id}] {} {name} = {value}", s.cyan("bound "))
+            }
             Event::Holding {
                 task_id,
                 what,

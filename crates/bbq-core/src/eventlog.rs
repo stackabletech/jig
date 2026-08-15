@@ -106,6 +106,10 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.message = Some(reason.clone());
         }
+        Event::VarBound { task_id, name, value } => {
+            record.task = Some(task_id.clone());
+            record.message = Some(format!("{name}={value}"));
+        }
         Event::Holding {
             task_id,
             what,
@@ -240,6 +244,7 @@ fn kind_of(event: &Event) -> &'static str {
         Event::ManifestApplied { .. } => "manifest_applied",
         Event::AssertionPolling { .. } => "assertion_polling",
         Event::AssertionMatched { .. } => "assertion_matched",
+        Event::VarBound { .. } => "var_bound",
         Event::Holding { .. } => "holding",
         Event::Held { .. } => "held",
         Event::AssertionFailed { .. } => "assertion_failed",

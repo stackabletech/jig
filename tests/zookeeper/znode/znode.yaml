@@ -31,20 +31,20 @@ tasks:
   - id: check-znode-behaviour
     needs: [install-zookeeper]
     timeout: 5m
+    # The two chroots and the connection string only exist once the operator has reconciled, so they
+    # are read off the discovery ConfigMaps rather than declared. Reading them is what the operator's
+    # discovery contract is *for*, and saying so here is the point — the shell version spelled it as
+    # three jsonpath queries and you had to know the contract to see what they meant.
+    vars:
+      server:   {apiVersion: v1, kind: ConfigMap, name: test-znode,   field: data.ZOOKEEPER_HOSTS}
+      chroot_a: {apiVersion: v1, kind: ConfigMap, name: test-znode,   field: data.ZOOKEEPER_CHROOT}
+      chroot_b: {apiVersion: v1, kind: ConfigMap, name: test-znode-b, field: data.ZOOKEEPER_CHROOT}
     steps:
-      - run: >
-          kubectl cp -n {{ namespace }} tests/zookeeper/znode/test_znode.sh
-          test-zk-server-default-0:/tmp --container=zookeeper
-      # The chroots are only knowable at run time, so they are read off the discovery ConfigMaps and
-      # passed in. A step that could bind a live resource field to a variable would make this
-      # declarative; see the work list.
-      - run: |
-          set -euo pipefail
-          SERVER=$(kubectl get cm test-znode -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_HOSTS}')
-          CHROOT_A=$(kubectl get cm test-znode -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_CHROOT}')
-          CHROOT_B=$(kubectl get cm test-znode-b -n {{ namespace }} -o jsonpath='{.data.ZOOKEEPER_CHROOT}')
-          kubectl exec -n {{ namespace }} test-zk-server-default-0 --container=zookeeper -- \
-            /tmp/test_znode.sh "$SERVER" "$CHROOT_A" "$CHROOT_B"
+      - run:
+          program: test_znode.sh
+          pod: test-zk-server-default-0
+          container: zookeeper
+          args: ["{{ vars.server }}", "{{ vars.chroot_a }}", "{{ vars.chroot_b }}"]
 
   # After the behaviour check, not alongside it: this points the ConfigMap at a chroot that was never
   # created, so anything testing real client behaviour has to have run already.

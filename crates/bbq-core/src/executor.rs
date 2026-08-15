@@ -177,8 +177,44 @@ impl Runner {
 
                 let task_timeout = task.timeout.unwrap_or(opts.timeout);
 
+                // Read the task's `vars:` before its steps, and hand them a renderer that knows
+                // them. Done here rather than in `execute_task` so the borrow of the per-task
+                // renderer lives exactly as long as the task does.
+                let task_renderer;
+                let mut task_ctx = RunContext { ..ctx };
+                if !task.vars.is_empty() {
+                    let deadline = Instant::now() + task_timeout;
+                    match self.resolve_vars(task_id, &task.vars, deadline, &ctx).await {
+                        Ok(vars) => {
+                            task_renderer = renderer.with_vars(&vars);
+                            task_ctx.renderer = &task_renderer;
+                        }
+                        Err(e) => {
+                            any_failed = true;
+                            dag.mark_failed(task_id);
+                            let _ = event_tx.send(Event::TaskFailed {
+                                task_id: task_id.clone(),
+                                error: format!("{e:#}"),
+                            });
+                            for task in &scenario.tasks {
+                                if dag.is_skipped(&task.id) && reported_skips.insert(task.id.clone())
+                                {
+                                    let _ = event_tx.send(Event::TaskSkipped {
+                                        task_id: task.id.clone(),
+                                        reason: format!("dependency '{task_id}' failed"),
+                                    });
+                                }
+                            }
+                            if opts.fail_fast {
+                                break 'dag;
+                            }
+                            continue;
+                        }
+                    }
+                }
+
                 match self
-                    .execute_task(task_id, &task.steps, task_timeout, &ctx)
+                    .execute_task(task_id, &task.steps, task_timeout, &task_ctx)
                     .await
                 {
                     Ok(()) => {
@@ -385,6 +421,136 @@ impl Runner {
             }
         }
         Ok(())
+    }
+
+    /// Turn a step's command into the shell line that runs it, plus how to describe it.
+    ///
+    /// A shell command is itself. A program is copied into its pod, marked executable, and the line
+    /// becomes a `kubectl exec`. The description is what the *test* said — `test_znode.sh a b c (in
+    /// pod)` — because moving the kubectl plumbing out of the scenario file and into the output
+    /// would not have moved it anywhere.
+    async fn prepare_command(
+        &self,
+        command: &crate::config::Command,
+        ctx: &RunContext<'_>,
+    ) -> Result<(String, String)> {
+        use crate::config::Command;
+        let spec = match command {
+            Command::Shell(command) => {
+                let rendered = ctx.renderer.render_string(command)?;
+                return Ok((rendered.clone(), rendered));
+            }
+            Command::Program(spec) => spec,
+        };
+
+        let program = ctx.renderer.render_string(&spec.program)?;
+        let host_path = ctx.test_dir.join(&program);
+        // Checked because it is the one mistake `bbq render` can catch for free, and because a
+        // typo'd filename otherwise costs a whole cluster run to discover. Existence only — nothing
+        // reads the file, so a compiled binary is as valid as a shell script.
+        if !host_path.exists() {
+            anyhow::bail!(
+                "program '{program}' does not exist at {} — the path is relative to the case \
+                 directory",
+                host_path.display()
+            );
+        }
+
+        let pod = ctx.renderer.render_string(&spec.pod)?;
+        let container = match &spec.container {
+            Some(name) => format!(" --container={}", ctx.renderer.render_string(name)?),
+            None => String::new(),
+        };
+        let mut args = Vec::new();
+        for arg in &spec.args {
+            args.push(shell_quote(&ctx.renderer.render_string(arg)?));
+        }
+
+        // bbq owns the path inside the pod, so no test has to invent a convention for it.
+        let basename = std::path::Path::new(&program)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| program.clone());
+        let remote = format!("/tmp/bbq-{basename}");
+
+        // Copied on every run rather than cached: `cluster-operation` invokes the same program
+        // before and after a restart, and the pod in between was destroyed and recreated.
+        let copy = format!(
+            "kubectl cp -n {ns} {host} {pod}:{remote}{container} && \
+             kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
+            ns = ctx.namespace,
+            host = host_path.display(),
+        );
+        let output = self.reactor.run_command(&copy).await?;
+        if output.exit_code != 0 {
+            anyhow::bail!(
+                "could not copy {program} into {pod}: {}",
+                output.stderr.trim()
+            );
+        }
+
+        let invocation = format!(
+            "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
+            ns = ctx.namespace,
+            args = if args.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", args.join(" "))
+            },
+        );
+        let described = format!(
+            "{program}{} (in {pod})",
+            if spec.args.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", args.join(" "))
+            }
+        );
+        Ok((invocation, described))
+    }
+
+    /// Read a task's `vars:` out of the live cluster.
+    ///
+    /// Polled rather than read once: `needs:` usually guarantees the resource exists by now, but
+    /// not always, and a race that fails intermittently is the worst kind to debug. The machinery
+    /// is the same one assertions use, so this costs nothing.
+    async fn resolve_vars(
+        &self,
+        task_id: &str,
+        vars: &HashMap<String, crate::config::VarBinding>,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<HashMap<String, String>> {
+        let mut resolved = HashMap::new();
+        // Sorted so a run is reproducible and the events come out in a stable order; a HashMap
+        // would otherwise reorder them between runs for no reason.
+        let mut names: Vec<&String> = vars.keys().collect();
+        names.sort();
+
+        for name in names {
+            let binding = &vars[name];
+            let value = poll_until(deadline, ctx.opts.poll_interval, || async {
+                let object = self
+                    .reactor
+                    .get(ctx.namespace, &binding.api_version, &binding.kind, &binding.name)
+                    .await?;
+                crate::assertion::read_field(&object, &binding.field)
+                    .map(format_scalar)
+                    .map_err(|e| {
+                        anyhow::anyhow!("{}/{}: {e}", binding.kind, binding.name)
+                    })
+            })
+            .await
+            .with_context(|| format!("var '{name}' never became readable"))?;
+
+            let _ = ctx.event_tx.send(Event::VarBound {
+                task_id: task_id.to_string(),
+                name: name.clone(),
+                value: value.clone(),
+            });
+            resolved.insert(name.clone(), value);
+        }
+        Ok(resolved)
     }
 
     /// One evaluation of one assertion. Shared by the poll-until-it-matches phase and the
@@ -598,15 +764,15 @@ impl Runner {
     async fn execute_run_step(
         &self,
         task_id: &str,
-        command: &str,
+        command: &crate::config::Command,
         deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
-        let rendered_command = ctx.renderer.render_string(command)?;
+        let (rendered_command, described) = self.prepare_command(command, ctx).await?;
 
         let _ = ctx.event_tx.send(Event::RunStarted {
             task_id: task_id.to_string(),
-            command: rendered_command.clone(),
+            command: described.clone(),
         });
 
         // A hung command used to hang bbq forever: run: had no timeout at all.
@@ -668,18 +834,18 @@ impl Runner {
     async fn execute_assert_step(
         &self,
         task_id: &str,
-        command: &str,
+        command: &crate::config::Command,
         deadline: Instant,
         remains: Option<Duration>,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         let interval = ctx.opts.poll_interval;
-        let rendered_command = ctx.renderer.render_string(command)?;
+        let (rendered_command, described) = self.prepare_command(command, ctx).await?;
         let start = Instant::now();
 
         let _ = ctx.event_tx.send(Event::AssertStarted {
             task_id: task_id.to_string(),
-            command: rendered_command.clone(),
+            command: described.clone(),
         });
 
         // Remembers the last attempt so a failure can report what the command actually said,
@@ -816,6 +982,22 @@ impl AppliedLog {
 }
 
 /// A step never outlives its task: an explicit per-step timeout can only shorten the window.
+/// A bound value reaches a template as text, so a port number and a hostname read the same way.
+/// Wrap an argument so a space or a quote in a value cannot become shell syntax. Only reached for
+/// a program's `args`, which is the one place bbq builds a shell line out of test-supplied values.
+fn shell_quote(arg: &str) -> String {
+    format!("'{}'", arg.replace('\'', r"'\''"))
+}
+
+fn format_scalar(value: &serde_yaml::Value) -> String {
+    match value {
+        serde_yaml::Value::String(s) => s.clone(),
+        serde_yaml::Value::Number(n) => n.to_string(),
+        serde_yaml::Value::Bool(b) => b.to_string(),
+        other => serde_yaml::to_string(other).unwrap_or_default().trim_end().to_string(),
+    }
+}
+
 fn step_deadline(task_deadline: Instant, step_timeout: Option<Duration>) -> Instant {
     match step_timeout {
         Some(timeout) => task_deadline.min(Instant::now() + timeout),

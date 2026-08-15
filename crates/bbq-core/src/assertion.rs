@@ -522,3 +522,109 @@ fn format_value(v: &Value) -> String {
         other => format!("{other:?}"),
     }
 }
+
+/// Read one field out of a resource, addressed the way bbq's diffs print a path.
+///
+/// The syntax is deliberately the same one `Mismatch::path` produces: dotted segments, a quoted
+/// segment when it contains a dot, `[n]` for an array index. So a path copied out of a failure can
+/// be pasted into a `vars:` binding — `data."zoo.cfg"`, `status.ingressAddresses[0].address`.
+///
+/// The quoting is not decoration. Kubernetes keys contain dots (`zoo.cfg`, `logback.xml`), which is
+/// why paths are a `Vec<String>` everywhere else in this file rather than a joined string.
+pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String> {
+    let mut current = value;
+    let mut walked = String::new();
+
+    for step in parse_path(path)? {
+        if !walked.is_empty() {
+            walked.push('.');
+        }
+        match step {
+            PathStep::Key(key) => {
+                walked.push_str(&key);
+                current = current.get(&key).ok_or_else(|| {
+                    // Naming the keys that *are* there turns `ZOOKEEPER_HOST` against
+                    // `ZOOKEEPER_HOSTS` into an answer rather than a hunt.
+                    match current.as_mapping() {
+                        Some(map) => {
+                            let keys: Vec<String> =
+                                map.keys().filter_map(|k| k.as_str()).map(str::to_string).collect();
+                            format!("no '{walked}' — this level has: {}", keys.join(", "))
+                        }
+                        None => format!("no '{walked}' — that level is not a mapping"),
+                    }
+                })?;
+            }
+            PathStep::Index(index) => {
+                walked.push_str(&format!("[{index}]"));
+                let seq = current
+                    .as_sequence()
+                    .ok_or_else(|| format!("no '{walked}' — that level is not a list"))?;
+                current = seq.get(index).ok_or_else(|| {
+                    format!("no '{walked}' — the list has {} element(s)", seq.len())
+                })?;
+            }
+        }
+    }
+    Ok(current)
+}
+
+enum PathStep {
+    Key(String),
+    Index(usize),
+}
+
+fn parse_path(path: &str) -> Result<Vec<PathStep>, String> {
+    let mut steps = Vec::new();
+    let mut chars = path.chars().peekable();
+    let mut segment = String::new();
+
+    // Pushed on `.`, on `[`, and at the end — an empty one is only an error mid-path, since a
+    // trailing index legitimately leaves nothing behind it.
+    macro_rules! flush {
+        () => {
+            if !segment.is_empty() {
+                steps.push(PathStep::Key(std::mem::take(&mut segment)));
+            }
+        };
+    }
+
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                // A quoted segment runs to the closing quote, dots and all.
+                for c in chars.by_ref() {
+                    if c == '"' {
+                        break;
+                    }
+                    segment.push(c);
+                }
+                if segment.is_empty() {
+                    return Err(format!("empty quoted segment in path {path:?}"));
+                }
+            }
+            '.' => flush!(),
+            '[' => {
+                flush!();
+                let mut digits = String::new();
+                for c in chars.by_ref() {
+                    if c == ']' {
+                        break;
+                    }
+                    digits.push(c);
+                }
+                let index = digits
+                    .parse::<usize>()
+                    .map_err(|_| format!("'[{digits}]' in path {path:?} is not an index"))?;
+                steps.push(PathStep::Index(index));
+            }
+            c => segment.push(c),
+        }
+    }
+    flush!();
+
+    if steps.is_empty() {
+        return Err(format!("path {path:?} is empty"));
+    }
+    Ok(steps)
+}

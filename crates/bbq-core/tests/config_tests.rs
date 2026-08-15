@@ -110,7 +110,7 @@ tasks:
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
     match &scenario.tasks[0].steps[0] {
         Step::Assert(step) => {
-            assert_eq!(step.command, "kubectl get pods");
+            assert_eq!(step.command.as_shell(), Some("kubectl get pods"));
             assert_eq!(step.timeout, None);
         }
         other => panic!("expected Assert step, got {other:?}"),
@@ -295,7 +295,7 @@ fn parse_scenario_step_types() {
 
     // check has a run step
     match &scenario.tasks[3].steps[0] {
-        Step::Run(step) => assert!(step.command.contains("kubectl get pods")),
+        Step::Run(step) => assert!(step.command.as_shell().unwrap().contains("kubectl get pods")),
         _ => panic!("expected Run step"),
     }
 }

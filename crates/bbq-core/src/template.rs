@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use tera::Context as TeraContext;
 use tera::Tera;
 
+#[derive(Clone)]
 pub struct TemplateRenderer {
     context: TeraContext,
 }
@@ -28,6 +29,17 @@ impl TemplateRenderer {
         context.insert("facts", &facts.to_template_value());
 
         Ok(Self { context })
+    }
+
+    /// A copy of this renderer with `vars` added, for one task.
+    ///
+    /// Per task rather than per scenario because that is the scope the bindings are declared in,
+    /// and because two tasks reading the same field at different times should get different
+    /// answers — that is the point of reading them live.
+    pub fn with_vars(&self, vars: &std::collections::HashMap<String, String>) -> Self {
+        let mut context = self.context.clone();
+        context.insert("vars", vars);
+        Self { context }
     }
 
     pub fn render_string(&self, template: &str) -> Result<String> {

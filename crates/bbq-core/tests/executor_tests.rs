@@ -26,14 +26,14 @@ fn manifests_step_remaining(path: &str, remains: Duration) -> Step {
 
 fn run_step(command: &str) -> Step {
     Step::Run(RunStep {
-        command: command.to_string(),
+        command: bbq_core::config::Command::Shell(command.to_string()),
         timeout: None,
     })
 }
 
 fn assert_step(command: &str) -> Step {
     Step::Assert(AssertStep {
-        command: command.to_string(),
+        command: bbq_core::config::Command::Shell(command.to_string()),
         timeout: None,
         remains: None,
     })
@@ -41,7 +41,7 @@ fn assert_step(command: &str) -> Step {
 
 fn assert_step_remaining(command: &str, remains: Duration) -> Step {
     Step::Assert(AssertStep {
-        command: command.to_string(),
+        command: bbq_core::config::Command::Shell(command.to_string()),
         timeout: None,
         remains: Some(remains),
     })
@@ -93,6 +93,7 @@ async fn executor_creates_and_deletes_namespace() {
             timeout: None,
             steps: vec![],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -123,6 +124,7 @@ async fn executor_applies_manifests() {
             timeout: None,
             steps: vec![manifests_step("setup/rbac.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -165,6 +167,7 @@ async fn executor_assertion_passes_immediately() {
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -207,6 +210,7 @@ async fn executor_assertion_timeout() {
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -237,6 +241,7 @@ async fn executor_dag_ordering() {
                 timeout: None,
                 steps: vec![],
                 if_condition: None,
+                vars: Default::default(),
             },
             Task {
                 id: "second".to_string(),
@@ -244,6 +249,7 @@ async fn executor_dag_ordering() {
                 timeout: None,
                 steps: vec![],
                 if_condition: None,
+                vars: Default::default(),
             },
         ],
     };
@@ -282,6 +288,7 @@ async fn executor_run_step() {
             timeout: None,
             steps: vec![run_step("echo hello\n")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -312,6 +319,7 @@ async fn executor_cleanup_on_success_only() {
             timeout: None,
             steps: vec![],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -345,6 +353,7 @@ async fn cleanup_is_timed_separately_from_the_run() {
             timeout: None,
             steps: vec![],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -378,6 +387,7 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
             timeout: None,
             steps: vec![],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -412,6 +422,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -466,6 +477,7 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
             timeout: None,
             steps: vec![manifests_step("three-asserts.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -508,6 +520,7 @@ async fn run_step_is_bounded_by_the_deadline() {
             timeout: None,
             steps: vec![run_step("sleep forever")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -547,6 +560,7 @@ async fn assert_step_retries_until_the_command_succeeds() {
             timeout: None,
             steps: vec![assert_step("check-zk")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -580,6 +594,7 @@ async fn assert_step_fails_when_the_deadline_passes() {
             timeout: None,
             steps: vec![assert_step("never-ok")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -615,6 +630,7 @@ async fn run_step_captures_output_when_it_succeeds() {
             timeout: None,
             steps: vec![run_step("echo hi")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -648,6 +664,7 @@ async fn run_step_captures_output_when_it_fails() {
             timeout: None,
             steps: vec![run_step("boom")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -685,6 +702,7 @@ async fn assert_step_captures_output_of_the_attempt_that_passed() {
             timeout: None,
             steps: vec![assert_step("check-zk")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -715,6 +733,7 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
             timeout: None,
             steps: vec![manifests_step("absent.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -755,6 +774,7 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
             timeout: None,
             steps: vec![manifests_step("absent.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -799,6 +819,7 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
             timeout: None,
             steps: vec![],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -836,6 +857,7 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
             timeout: None,
             steps: vec![manifests_step("setup/rbac.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -891,6 +913,7 @@ async fn cleanup_failure_is_reported_not_swallowed() {
             timeout: None,
             steps: vec![],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -939,6 +962,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
                 timeout: None,
                 steps: vec![manifests_step("zookeeper.yaml")],
                 if_condition: None,
+                vars: Default::default(),
             },
             Task {
                 id: "zzz-independent".to_string(),
@@ -946,6 +970,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
                 timeout: None,
                 steps: vec![],
                 if_condition: None,
+                vars: Default::default(),
             },
         ],
     };
@@ -1003,6 +1028,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -1069,6 +1095,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
                 Duration::from_millis(120),
             )],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -1126,6 +1153,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
                 Duration::from_millis(400),
             )],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -1184,6 +1212,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
                 Duration::from_secs(5),
             )],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -1232,6 +1261,7 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
             timeout: None,
             steps: vec![assert_step_remaining("check-it", Duration::from_millis(300))],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -1267,6 +1297,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -1443,6 +1474,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
             timeout: None,
             steps: vec![manifests_step("mixed-asserts.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -1516,6 +1548,7 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
             timeout: None,
             steps: vec![manifests_step("three-asserts.yaml")],
             if_condition: None,
+            vars: Default::default(),
         }],
     };
 
@@ -1529,4 +1562,138 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
         .filter(|e| matches!(e, Event::AssertionFailed { diff, .. } if diff.contains("a namespace-wide complaint")))
         .count();
     assert_eq!(carrying, 1, "the cluster's state is per namespace, not per assertion");
+}
+
+// --- `vars:` and `program:` ---------------------------------------------------------------------
+
+fn var_task(field: &str) -> Task {
+    let mut vars = HashMap::new();
+    vars.insert(
+        "server".to_string(),
+        bbq_core::config::VarBinding {
+            api_version: "v1".to_string(),
+            kind: "ConfigMap".to_string(),
+            name: "test-zk".to_string(),
+            field: field.to_string(),
+        },
+    );
+    Task {
+        id: "check".to_string(),
+        needs: vec![],
+        timeout: None,
+        steps: vec![run_step("echo {{ vars.server }}")],
+        if_condition: None,
+        vars,
+    }
+}
+
+async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(150);
+    opts.poll_interval = Duration::from_millis(30);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![task],
+    };
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+    (result.passed, collect_events(rx))
+}
+
+#[tokio::test]
+async fn a_bound_var_reaches_the_step_that_uses_it() {
+    let reactor = MockReactor::new();
+    let cm: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: test-zk\ndata:\n  ZOOKEEPER_HOSTS: zk:2181",
+    )
+    .unwrap();
+    reactor.set_resource("v1", "ConfigMap", "test-zk", cm);
+    reactor.set_command_result("echo zk:2181", 0, "zk:2181", "");
+
+    let (passed, events) = run_task(reactor, var_task("data.ZOOKEEPER_HOSTS")).await;
+
+    assert!(passed, "the step's command should have rendered to `echo zk:2181`");
+    // Reported, not silent: a run that behaves differently for a value it never mentioned is the
+    // failure mode cluster facts were built to avoid.
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::VarBound { name, value, .. } if name == "server" && value == "zk:2181"
+    )));
+}
+
+#[tokio::test]
+async fn a_var_that_never_resolves_fails_the_task_without_running_its_steps() {
+    let reactor = MockReactor::new();
+    let cm: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: test-zk\ndata:\n  OTHER: x",
+    )
+    .unwrap();
+    reactor.set_resource("v1", "ConfigMap", "test-zk", cm);
+
+    let (passed, events) = run_task(reactor, var_task("data.ZOOKEEPER_HOSTS")).await;
+
+    assert!(!passed);
+    // Running the steps anyway would mean rendering `{{ vars.server }}` against nothing, and the
+    // error would be about a template rather than about the cluster.
+    assert!(!has_event(&events, |e| matches!(e, Event::RunStarted { .. })));
+
+    let error = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    assert!(error.contains("server"), "{error}");
+    assert!(error.contains("OTHER"), "the keys that are there belong in it: {error}");
+}
+
+#[tokio::test]
+async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![Step::Run(bbq_core::config::RunStep {
+                command: bbq_core::config::Command::Program(bbq_core::config::ProgramSpec {
+                    program: "no_such_program.sh".to_string(),
+                    pod: "some-pod-0".to_string(),
+                    container: None,
+                    args: vec![],
+                }),
+                timeout: None,
+            })],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let error = collect_events(rx)
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    // Named so the reader knows the path is case-relative rather than relative to bbq's cwd, which
+    // is the thing that would otherwise be guessed at.
+    assert!(error.contains("no_such_program.sh"), "{error}");
+    assert!(error.contains("case directory"), "{error}");
 }
