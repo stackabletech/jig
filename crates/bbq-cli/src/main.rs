@@ -653,6 +653,9 @@ async fn main() -> anyhow::Result<()> {
                                         Event::AssertStarted { task_id, .. } => {
                                             Some(format!("{task_id}: assert"))
                                         }
+                                        Event::HelmInstalling { task_id, release, chart } => {
+                                            Some(format!("{task_id}: helm install {release} ({chart})"))
+                                        }
                                         Event::Holding { task_id, window, .. } => {
                                             Some(format!("{task_id}: holding for {window:.0?}"))
                                         }

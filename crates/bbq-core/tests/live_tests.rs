@@ -361,3 +361,31 @@ fn an_assertion_starting_adds_no_pane_line() {
         Some("assert StatefulSet/hdfs-datanode-default ok (1m 00s)".to_string())
     );
 }
+
+/// A helm install is the longest single thing a fixture-heavy case does, and it shipped invisible:
+/// the row ran for twenty seconds with nothing under it, because the events were formatted for
+/// `--progress plain` and never added to the live view, which is a separate path.
+#[test]
+fn a_helm_install_reports_when_it_finishes() {
+    use bbq_core::events::Event;
+    use bbq_core::live::pane_line;
+
+    // Nothing while it runs: the row header carries that, same as an assertion.
+    assert_eq!(
+        pane_line(&Event::HelmInstalling {
+            task_id: "install-minio".to_string(),
+            release: "minio".to_string(),
+            chart: "minio".to_string(),
+        }),
+        None
+    );
+
+    assert_eq!(
+        pane_line(&Event::HelmInstalled {
+            task_id: "install-minio".to_string(),
+            release: "minio".to_string(),
+            elapsed: std::time::Duration::from_secs(6),
+        }),
+        Some("helm minio ok (6s)".to_string())
+    );
+}

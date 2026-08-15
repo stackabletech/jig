@@ -303,6 +303,13 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
         // attached — while the row header is already showing whichever assertion is in flight. Four
         // rows of pane were spending two on one assertion and a third duplicating the header.
         Event::AssertionPolling { .. } => None,
+        // Same rule as an assertion: the header says what is installing, the pane records that it
+        // did and how long it took.
+        Event::HelmInstalling { .. } => None,
+        Event::HelmInstalled { release, elapsed, .. } => Some(format!(
+            "helm {release} ok ({})",
+            format_duration(*elapsed)
+        )),
         Event::AssertionMatched { kind, name, elapsed, .. } => Some(format!(
             "assert {kind}/{name} ok ({})",
             format_duration(*elapsed)
