@@ -5,6 +5,9 @@
 - **`docs/reference.md`** — the language: every config key, step type, directive, template variable
   and CLI flag, written for someone writing a test. **A user-visible feature is not finished until
   it is in there.** This file is the contributor half and does not repeat it.
+  `crates/bbq-cli/tests/reference_tests.rs` enforces it for directives, cluster facts, template
+  variables and CLI flags — each list is read from the code that defines it, so a new one fails the
+  build until it is documented. It checks presence, never correctness.
 - **`DECISIONS.md`** — why bbq is shaped the way it is: the greenfield rule, what replaced kuttl
   and beku, the poll-until-deadline and teardown designs, defaults, viewer direction. Read this
   before changing anything structural. The reference says what a feature does; this says why it is

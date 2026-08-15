@@ -36,6 +36,13 @@ pub const REGEX_KEY: &str = "$bbq/regex";
 /// the claim, and a matcher that quietly required it is the trap the regex version fell into.
 pub const LINES_KEY: &str = "$bbq/lines";
 
+/// Every `$bbq/` directive there is.
+///
+/// One list, so the parser's "unknown directive" message and the check that each one is documented
+/// cannot disagree with each other or with reality. Adding a directive without adding it here makes
+/// the parser reject it, so this cannot be forgotten the way a doc section can.
+pub const KNOWN_DIRECTIVES: &[&str] = &[EXACT_KEY, REGEX_KEY, LINES_KEY];
+
 /// Compile an assertion pattern. Anchored on both ends, so the pattern has to describe the entire
 /// value rather than appear somewhere inside it.
 ///

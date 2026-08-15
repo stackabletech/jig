@@ -43,7 +43,8 @@ pub struct ClusterFacts {
 }
 
 /// Every fact bbq knows how to report, so a typo in an override can be caught and named.
-const KNOWN_FACTS: &[&str] = &["openshift"];
+/// Public so a test can check each one is documented; see `KNOWN_DIRECTIVES` for the same idea.
+pub const KNOWN_FACTS: &[&str] = &["openshift"];
 
 impl ClusterFacts {
     /// Derive facts from the cluster's API groups.

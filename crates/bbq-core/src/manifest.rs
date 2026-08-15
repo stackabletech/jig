@@ -139,7 +139,12 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         "lines" => validate_lines(map, val)?,
                         _ => bail!(
                             "unknown directive '{BBQ_DIRECTIVE_PREFIX}{name}' — known directives \
-                             are '{EXACT_KEY}', '{REGEX_KEY}' and '{LINES_KEY}'"
+                             are {}",
+                            crate::assertion::KNOWN_DIRECTIVES
+                                .iter()
+                                .map(|d| format!("'{d}'"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
                         ),
                     }
                 }

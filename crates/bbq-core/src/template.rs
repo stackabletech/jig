@@ -47,6 +47,15 @@ impl TemplateRenderer {
         Self { context }
     }
 
+    /// The top-level names a template can read. Derived from the context rather than listed, so
+    /// the check that each one is documented cannot fall behind what the renderer actually offers.
+    pub fn variable_names(&self) -> Vec<String> {
+        match self.context.clone().into_json() {
+            serde_json::Value::Object(map) => map.keys().cloned().collect(),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn render_string(&self, template: &str) -> Result<String> {
         Tera::one_off(template, &self.context, false)
             .context("failed to render template")
