@@ -80,3 +80,27 @@ tasks:
     timeout: 15m
     steps:
       - manifests: hive.yaml
+
+  - id: install-trino
+    needs: [install-hive, install-opa]
+    # Upstream allows 600s. Trino is slow to start and the image is large.
+    timeout: 20m
+    steps:
+      - manifests: trino.yaml
+      # Seventeen documents in one file rather than seventeen steps, so a mistake in one does not
+      # hide the other sixteen: bbq evaluates them all and names every failure.
+      - manifests: trino-assert.yaml
+
+  - id: check-containerdebug
+    needs: [install-trino]
+    timeout: 5m
+    steps:
+      # Legitimately imperative: it reads a file out of a running container and asks whether it
+      # parses. `run:`, not `assert:`, because install-trino already waited for readiness — the file
+      # is either valid JSON or it is not, and retrying that verdict to the deadline says nothing.
+      - run: >
+          kubectl exec -n {{ namespace }} --container trino trino-coordinator-default-0
+          -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+      - run: >
+          kubectl exec -n {{ namespace }} --container trino trino-worker-default-0
+          -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
