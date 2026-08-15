@@ -1095,7 +1095,11 @@ async fn main() -> anyhow::Result<()> {
             // undetected values. A case whose `if:` reads a fact renders its false branch here.
             let renderer = TemplateRenderer::new(
                 "bbq-preview-ns",
-                &config.consts,
+                &bbq_core::config::merge_consts(
+                    &config.consts,
+                    &scenario.consts,
+                    &config.dimensions,
+                )?,
                 &dims,
                 &bbq_core::facts::ClusterFacts::detect(&[]),
                 &tc.dir,

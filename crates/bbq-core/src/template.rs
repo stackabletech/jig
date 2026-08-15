@@ -14,7 +14,7 @@ impl TemplateRenderer {
     /// is its parent — see [`test_dir_of`].
     pub fn new(
         namespace: &str,
-        consts: &HashMap<String, String>,
+        consts: &HashMap<String, serde_yaml::Value>,
         dimensions: &HashMap<String, serde_yaml::Value>,
         facts: &crate::facts::ClusterFacts,
         case_dir: &Path,

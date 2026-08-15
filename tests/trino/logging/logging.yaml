@@ -8,6 +8,16 @@
 # config is four StatefulSets and four distinct (ROLE_NAME, ROLE_GROUP_NAME) pairs, where ZooKeeper's
 # has one role and two groups. That is the reason to run it: the sidecar assertions ZooKeeper's
 # `logging` owns are a 1×2 claim there and a 2×2 claim here.
+# The four pods the Vector sidecar has to attribute correctly: two roles x two rolegroups. It is a
+# table rather than four blocks because the claim under test is precisely that these four pairs are
+# *distinct*, and four near-identical copies is what gets that wrong.
+consts:
+  sidecars:
+    - {role: coordinator, group: automatic-log-config}
+    - {role: coordinator, group: custom-log-config, custom: true}
+    - {role: worker, group: automatic-log-config}
+    - {role: worker, group: custom-log-config, custom: true}
+
 dimensions:
   # All three versions, matching upstream. Unlike `listener`, cross-version coverage is defensible
   # here: what is under test is whether the Vector agent can parse what this Trino version writes,

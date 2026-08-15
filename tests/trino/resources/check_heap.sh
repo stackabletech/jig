@@ -12,14 +12,13 @@ set -euo pipefail
 
 NAMESPACE="$1"
 
-# pod:expected_heap_mib — the same four rolegroups, and the same numbers the ConfigMap assertions
-# declare, so the two halves cannot silently drift apart.
-TARGETS=(
-  "trino-coordinator-resources-default-0:3276"
-  "trino-worker-resources-from-role-0:2457"
-  "trino-worker-resources-from-role-group-0:3276"
-  "trino-worker-resources-from-pod-overrides-0:2457"
-)
+# pod:expected_heap_mib pairs, passed in by the scenario from `consts.rolegroups` rather than
+# repeated here. That table used to live in three places and nothing kept them in step.
+TARGETS=("${@:2}")
+if [ ${#TARGETS[@]} -eq 0 ]; then
+  echo "[FAIL] no targets given — expected pod:heap_mib pairs after the namespace"
+  exit 1
+fi
 
 for target in "${TARGETS[@]}"; do
   pod="${target%%:*}"

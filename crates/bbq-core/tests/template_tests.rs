@@ -93,7 +93,7 @@ fn interpolate_string_dimension() {
 #[test]
 fn interpolate_consts() {
     let mut consts = HashMap::new();
-    consts.insert("zk_version".to_string(), "3.9.4".to_string());
+    consts.insert("zk_version".to_string(), serde_yaml::Value::from("3.9.4"));
     let renderer = TemplateRenderer::new("test-ns", &consts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
     let result = renderer.render_string("version: {{ consts.zk_version }}").unwrap();
     assert_eq!(result, "version: 3.9.4");

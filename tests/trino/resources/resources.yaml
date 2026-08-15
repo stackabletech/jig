@@ -4,6 +4,22 @@
 # rolegroup override of it, and a Kubernetes podOverride — and each one lands where it should
 # without leaking into the others. Then the operator's heap arithmetic has to follow the memory
 # limit it ended up with.
+# The four rolegroups and what the operator should compute for each. One table, because it was
+# previously written out three times — the StatefulSet assertions, the jvm.config assertions and a
+# bash array in check_heap.sh — with nothing keeping them in step. A number changed in one of those
+# is a test that passes while asserting something else.
+#
+# `heap` is 80% of the memory limit rounded down to whole MiB, which is the operator's arithmetic
+# and the thing `check-heap` exists to check independently. It is written out rather than computed
+# here on purpose: a table that derives the expected value the same way the product does asserts
+# nothing.
+consts:
+  rolegroups:
+    - {name: coordinator-resources-default,    cpu_min: 500m, cpu_max: "2",   memory: 4Gi, heap: 3276}
+    - {name: worker-resources-from-role,       cpu_min: 300m, cpu_max: 600m,  memory: 3Gi, heap: 2457}
+    - {name: worker-resources-from-role-group, cpu_min: 400m, cpu_max: 800m,  memory: 4Gi, heap: 3276}
+    - {name: worker-resources-from-pod-overrides, cpu_min: 310m, cpu_max: 610m, memory: 3Gi, heap: 2457}
+
 dimensions:
   # Newest only, as upstream's `trino-latest` does for this case: it tests how the operator computes
   # resources, which does not vary by Trino version.
@@ -34,7 +50,11 @@ tasks:
       # `run:`, not `assert:`. install-trino already asserted readyReplicas, so every JVM has
       # started and there is nothing left to converge on — the heap is what it is. An `assert:`
       # would retry that verdict to the task deadline before reporting it.
-      - run: ./check_heap.sh {{ namespace }}
+      # The table is passed in rather than repeated inside the script: `run:` steps are templated,
+      # which is what makes one table reach a shell array too.
+      - run: >
+          ./check_heap.sh {{ namespace }}
+          {% for row in consts.rolegroups %}trino-{{ row.name }}-0:{{ row.heap }} {% endfor %}
       # Three worker rolegroups, so three workers have to have joined. Not upstream's, and the
       # reason it belongs in *this* case: a rolegroup given too little memory comes up ready and
       # never registers, which is exactly the failure a resources test should see and the

@@ -179,7 +179,47 @@ tasks:
       - run: kubectl -n {{ namespace }} get pods
 ```
 
-Two top-level keys, `dimensions:` and `tasks:`. An unknown key is an error.
+Three top-level keys, `dimensions:`, `consts:` and `tasks:`. An unknown key is an error.
+
+### `consts:`
+
+Data this case's templates read, in the same `consts.` namespace as `bbq.yaml`'s. Values are any
+YAML, so a case can declare a **table** and iterate it:
+
+```yaml
+consts:
+  rolegroups:
+    - {name: coordinator-default, cpu_max: "2",   memory: 4Gi, heap: 3276}
+    - {name: worker-from-role,    cpu_max: 600m,  memory: 3Gi, heap: 2457}
+```
+
+```yaml
+{% for row in consts.rolegroups %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-{{ row.name }}
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  jvm.config:
+    $bbq/lines: ["-Xms{{ row.heap }}m", "-Xmx{{ row.heap }}m"]
+{% endfor %}
+```
+
+The table is visible everywhere the renderer reaches, which includes `run:` steps — so a shell
+script can be handed the same rows rather than keeping its own copy:
+
+```yaml
+- run: >
+    ./check_heap.sh {{ namespace }}
+    {% for row in consts.rolegroups %}trino-{{ row.name }}-0:{{ row.heap }} {% endfor %}
+```
+
+A name declared both here and in `bbq.yaml`, or both here and as a dimension, is an error. Neither
+is resolved silently: the first would make a template's meaning depend on a file you are not
+reading, and the second would make every combination render identically and pass.
 
 ### `dimensions:`
 

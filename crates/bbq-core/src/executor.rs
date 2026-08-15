@@ -106,7 +106,10 @@ impl Runner {
         crate::interrupt::register_namespace(&namespace);
 
         // Build template renderer
-        let renderer = TemplateRenderer::new(&namespace, &config.consts, dimensions, facts, case_dir)?;
+        // The case's own consts join bbq.yaml's, so a table declared beside the tasks that use it
+        // is visible to every manifest, assertion and `run:` step in the case.
+        let consts = crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
+        let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir)?;
 
         // Build DAG
         let mut dag = TaskDag::build(&scenario.tasks)?;

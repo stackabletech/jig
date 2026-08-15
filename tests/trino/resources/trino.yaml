@@ -65,11 +65,12 @@ spec:
                     cpu: 310m
                   limits:
                     cpu: 610m
+{% for row in consts.rolegroups %}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: trino-coordinator-resources-default
+  name: trino-{{ row.name }}
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: exists
@@ -84,87 +85,13 @@ spec:
           resources:
             requests:
               $bbq/exact: true
-              cpu: 500m
-              memory: 4Gi
+              cpu: {{ row.cpu_min }}
+              memory: {{ row.memory }}
             limits:
               $bbq/exact: true
-              cpu: "2"
-              memory: 4Gi
+              cpu: "{{ row.cpu_max }}"
+              memory: {{ row.memory }}
 status:
   readyReplicas: 1
   replicas: 1
----
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: trino-worker-resources-from-role
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-spec:
-  template:
-    spec:
-      containers:
-        - name: trino
-          resources:
-            requests:
-              $bbq/exact: true
-              cpu: 300m
-              memory: 3Gi
-            limits:
-              $bbq/exact: true
-              cpu: 600m
-              memory: 3Gi
-status:
-  readyReplicas: 1
-  replicas: 1
----
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: trino-worker-resources-from-role-group
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-spec:
-  template:
-    spec:
-      containers:
-        - name: trino
-          resources:
-            requests:
-              $bbq/exact: true
-              cpu: 400m
-              memory: 4Gi
-            limits:
-              $bbq/exact: true
-              cpu: 800m
-              memory: 4Gi
-status:
-  readyReplicas: 1
-  replicas: 1
----
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: trino-worker-resources-from-pod-overrides
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-spec:
-  template:
-    spec:
-      containers:
-        - name: trino
-          resources:
-            requests:
-              $bbq/exact: true
-              cpu: 310m
-              memory: 3Gi
-            limits:
-              $bbq/exact: true
-              cpu: 610m
-              memory: 3Gi
-status:
-  readyReplicas: 1
-  replicas: 1
+{% endfor %}

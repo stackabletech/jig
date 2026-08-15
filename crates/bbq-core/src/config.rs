@@ -8,7 +8,9 @@ use std::time::Duration;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(default)]
-    pub consts: HashMap<String, String>,
+    /// Data the templates read. `Value` rather than `String` because a const is as likely to be a
+    /// table as a scalar — see `Scenario::consts`, which shares this namespace.
+    pub consts: HashMap<String, serde_yaml::Value>,
     #[serde(default)]
     pub dimensions: HashMap<String, DimensionDef>,
     #[serde(default)]
@@ -420,7 +422,48 @@ pub fn expand_matrix_with_pins(
 pub struct Scenario {
     #[serde(default)]
     pub dimensions: Vec<ScenarioDimension>,
+    /// Data this case's templates read, in the same `consts.` namespace as `bbq.yaml`'s.
+    ///
+    /// Exists because several cases are built around a **table** — four rolegroups against the
+    /// resources the operator should compute for each, four pods against the log attribution each
+    /// should report — and that table had nowhere to live. Written out per document it appears
+    /// three or four times across manifests, assertions and a shell script, with nothing keeping
+    /// the copies in step; a number changed in one of them is a test that passes while asserting
+    /// something else.
+    ///
+    /// Case-scoped rather than global because a table is about one case. Tera can iterate it
+    /// (`{% for row in consts.rolegroups %}`) from anywhere the renderer reaches, which includes
+    /// `run:` steps — the part a manifest-only mechanism could not have covered.
+    #[serde(default)]
+    pub consts: HashMap<String, serde_yaml::Value>,
     pub tasks: Vec<Task>,
+}
+
+/// The `consts` a case's templates see: `bbq.yaml`'s, plus the case's own.
+///
+/// A name in both is an error rather than one shadowing the other. A case quietly overriding a
+/// global would make a template's meaning depend on a file the reader is not looking at, which is
+/// the same failure the const/dimension collision check exists to prevent.
+pub fn merge_consts(
+    config: &HashMap<String, serde_yaml::Value>,
+    scenario: &HashMap<String, serde_yaml::Value>,
+    dimensions: &HashMap<String, DimensionDef>,
+) -> Result<HashMap<String, serde_yaml::Value>> {
+    let mut merged = config.clone();
+    for (name, value) in scenario {
+        if config.contains_key(name) {
+            anyhow::bail!(
+                "'{name}' is declared as a const in both bbq.yaml and this case — remove one,                  rather than leaving which wins to the reader"
+            );
+        }
+        if dimensions.contains_key(name) {
+            anyhow::bail!(
+                "'{name}' is declared as both a case const and a dimension — templates reading                  consts.{name} would ignore the dimension and every combination would be                  identical. Remove it from one of the two."
+            );
+        }
+        merged.insert(name.clone(), value.clone());
+    }
+    Ok(merged)
 }
 
 /// One entry in a case's `dimensions:` list, either a bare name or a name with a selector:

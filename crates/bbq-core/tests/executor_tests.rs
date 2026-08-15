@@ -87,6 +87,7 @@ async fn executor_creates_and_deletes_namespace() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "empty".to_string(),
             needs: vec![],
@@ -118,6 +119,7 @@ async fn executor_applies_manifests() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "setup".to_string(),
             needs: vec![],
@@ -161,6 +163,7 @@ async fn executor_assertion_passes_immediately() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -204,6 +207,7 @@ async fn executor_assertion_timeout() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -234,6 +238,7 @@ async fn executor_dag_ordering() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![
             Task {
                 id: "first".to_string(),
@@ -282,6 +287,7 @@ async fn executor_run_step() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "cmd".to_string(),
             needs: vec![],
@@ -313,6 +319,7 @@ async fn executor_cleanup_on_success_only() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "ok".to_string(),
             needs: vec![],
@@ -347,6 +354,7 @@ async fn cleanup_is_timed_separately_from_the_run() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "ok".to_string(),
             needs: vec![],
@@ -381,6 +389,7 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "ok".to_string(),
             needs: vec![],
@@ -416,6 +425,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -471,6 +481,7 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -514,6 +525,7 @@ async fn run_step_is_bounded_by_the_deadline() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "hangs".to_string(),
             needs: vec![],
@@ -554,6 +566,7 @@ async fn assert_step_retries_until_the_command_succeeds() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "verify".to_string(),
             needs: vec![],
@@ -588,6 +601,7 @@ async fn assert_step_fails_when_the_deadline_passes() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "verify".to_string(),
             needs: vec![],
@@ -624,6 +638,7 @@ async fn run_step_captures_output_when_it_succeeds() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
@@ -658,6 +673,7 @@ async fn run_step_captures_output_when_it_fails() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
@@ -696,6 +712,7 @@ async fn assert_step_captures_output_of_the_attempt_that_passed() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "verify".to_string(),
             needs: vec![],
@@ -727,6 +744,7 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "removed".to_string(),
             needs: vec![],
@@ -768,6 +786,7 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "removed".to_string(),
             needs: vec![],
@@ -813,6 +832,7 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "noop".to_string(),
             needs: vec![],
@@ -851,6 +871,7 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
     // setup/rbac.yaml applies a ServiceAccount then a RoleBinding that references it.
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "setup".to_string(),
             needs: vec![],
@@ -907,6 +928,7 @@ async fn cleanup_failure_is_reported_not_swallowed() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "noop".to_string(),
             needs: vec![],
@@ -955,6 +977,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     // one is still pending when fail-fast kicks in.
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![
             Task {
                 id: "aaa-fails".to_string(),
@@ -1022,6 +1045,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1086,6 +1110,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1144,6 +1169,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1203,6 +1229,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1255,6 +1282,7 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
@@ -1291,6 +1319,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1468,6 +1497,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1542,6 +1572,7 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1596,6 +1627,7 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![task],
     };
     let result = runner
@@ -1661,6 +1693,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
@@ -1715,6 +1748,7 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
 
     let scenario = Scenario {
         dimensions: vec![],
+        consts: Default::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],

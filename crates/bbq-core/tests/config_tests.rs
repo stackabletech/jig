@@ -1,6 +1,7 @@
 use bbq_core::config::{Config, Scenario, Step};
 use std::path::Path;
 use std::time::Duration;
+use std::collections::HashMap;
 
 #[test]
 fn parse_dimensions_bool_type() {
@@ -298,4 +299,52 @@ fn parse_scenario_step_types() {
         Step::Run(step) => assert!(step.command.as_shell().unwrap().contains("kubectl get pods")),
         _ => panic!("expected Run step"),
     }
+}
+
+/// A case's own consts join `bbq.yaml`'s, so a table can live beside the tasks that use it.
+#[test]
+fn case_consts_join_the_global_ones() {
+    let mut config = HashMap::new();
+    config.insert("registry".to_string(), serde_yaml::Value::from("oci.example"));
+    let mut scenario = HashMap::new();
+    scenario.insert(
+        "rolegroups".to_string(),
+        serde_yaml::from_str("- {name: a}\n- {name: b}").unwrap(),
+    );
+
+    let merged =
+        bbq_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap();
+
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged["rolegroups"].as_sequence().unwrap().len(), 2);
+}
+
+/// Shadowing is refused rather than resolved. A case quietly overriding a global would make a
+/// template's meaning depend on a file the reader is not looking at.
+#[test]
+fn a_case_const_may_not_shadow_a_global_one() {
+    let mut config = HashMap::new();
+    config.insert("registry".to_string(), serde_yaml::Value::from("oci.example"));
+    let mut scenario = HashMap::new();
+    scenario.insert("registry".to_string(), serde_yaml::Value::from("elsewhere"));
+
+    let err = bbq_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap_err();
+    assert!(format!("{err}").contains("both bbq.yaml and this case"), "{err}");
+}
+
+/// Same silent-false-pass the global const/dimension check exists to prevent: templates reading
+/// `consts.x` would ignore the dimension and every combination would render identically.
+#[test]
+fn a_case_const_may_not_shadow_a_dimension() {
+    let mut dimensions = HashMap::new();
+    dimensions.insert(
+        "trino_version".to_string(),
+        serde_yaml::from_str::<bbq_core::config::DimensionDef>("values: [\"1\"]\ndefault: \"1\"")
+            .unwrap(),
+    );
+    let mut scenario = HashMap::new();
+    scenario.insert("trino_version".to_string(), serde_yaml::Value::from("2"));
+
+    let err = bbq_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions).unwrap_err();
+    assert!(format!("{err}").contains("every combination would be"), "{err}");
 }

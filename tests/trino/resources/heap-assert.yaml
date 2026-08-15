@@ -5,53 +5,23 @@
 #
 # Upstream greps three of these four ConfigMaps for `-Xmx` and never checks `-Xms`. Both are
 # asserted here, since a heap that starts small and grows is a different JVM from one that does not.
+# The fourth, `resources-from-pod-overrides`, is not checked upstream at all: it is the one that
+# would catch a podOverride on cpu leaking into the memory calculation.
 #
 # Asserting jvm.config exactly is not the alternative: it carries Trino's own recommended arguments,
 # which change with the product, and this case pins the newest version. `$bbq/lines` says the one
 # thing that is the claim.
 
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: trino-coordinator-resources-default
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-data:
-  jvm.config:
-    $bbq/lines: ["-Xms3276m", "-Xmx3276m"]
+{% for row in consts.rolegroups %}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: trino-worker-resources-from-role
+  name: trino-{{ row.name }}
   namespace: "{{ namespace }}"
   labels:
     bbq.stackable.tech/assertion: exists
 data:
   jvm.config:
-    $bbq/lines: ["-Xms2457m", "-Xmx2457m"]
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: trino-worker-resources-from-role-group
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-data:
-  jvm.config:
-    $bbq/lines: ["-Xms3276m", "-Xmx3276m"]
----
-# Not checked upstream at all. It is the one that would catch a podOverride on cpu leaking into the
-# memory calculation, which is the only way this group differs from `resources-from-role`.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: trino-worker-resources-from-pod-overrides
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-data:
-  jvm.config:
-    $bbq/lines: ["-Xms2457m", "-Xmx2457m"]
+    $bbq/lines: ["-Xms{{ row.heap }}m", "-Xmx{{ row.heap }}m"]
+{% endfor %}
