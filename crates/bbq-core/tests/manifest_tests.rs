@@ -398,3 +398,60 @@ spec:
     let err = parse_manifest_documents(yaml).unwrap_err();
     assert!(format!("{err:#}").contains("not labelled as an assertion"));
 }
+
+// Every one of these is a mistake that would otherwise be a mismatch rediscovered on every poll,
+// so the assertion runs to the task deadline and then reports something far from the typo.
+
+#[test]
+fn an_empty_lines_matcher_is_rejected() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: c
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  conf:
+    $bbq/lines: []
+"#;
+    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    assert!(err.contains("asserts nothing"), "{err}");
+}
+
+#[test]
+fn a_lines_entry_containing_a_newline_is_rejected() {
+    // It can never equal a single line, so it would fail forever with a diff that reads as though
+    // the text is simply absent.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: c
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  conf:
+    $bbq/lines: ["alpha\nbeta"]
+"#;
+    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    assert!(err.contains("newline"), "{err}");
+}
+
+#[test]
+fn a_lines_matcher_with_a_sibling_key_is_rejected() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: c
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  conf:
+    $bbq/lines: ["alpha"]
+    other: value
+"#;
+    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    assert!(err.contains("only key"), "{err}");
+}

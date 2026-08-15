@@ -348,3 +348,103 @@ fn one_element_missing_its_key_makes_the_whole_list_positional() {
     let k = keys(&[("env", &["name"])]);
     assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
 }
+
+// --- `$bbq/lines` -------------------------------------------------------------------------------
+//
+// The claim it exists for: a handful of lines in a generated config file are the assertion and the
+// rest moves with the product. Every use of it before it existed was a regex, and two of those went
+// wrong on the first attempt — the escaping and the newline handling are fiddly in exactly the way
+// a list of strings is not.
+
+fn jvm_config() -> serde_yaml::Value {
+    serde_yaml::from_str(
+        "data:\n  jvm.config: |\n    -server\n    # Heap settings\n    -Xms3276m\n    -Xmx3276m\n    -XX:+UseG1GC\n",
+    )
+    .unwrap()
+}
+
+#[test]
+fn declared_lines_are_found_wherever_they_are_in_the_file() {
+    // Declared in the opposite order to the file, and not adjacent to each other. Neither is part
+    // of the claim, and the regex spelling of this accidentally required both.
+    let expected: serde_yaml::Value = serde_yaml::from_str(
+        "data:\n  jvm.config:\n    $bbq/lines: [\"-XX:+UseG1GC\", \"-Xms3276m\"]\n",
+    )
+    .unwrap();
+
+    assert!(match_fields(&expected, &jvm_config()).is_ok());
+}
+
+#[test]
+fn a_line_that_is_not_there_is_reported_with_the_one_the_file_has_instead() {
+    // The overwhelmingly common failure is the right key with the wrong value, so naming the near
+    // miss is the difference between "something is missing" and a diagnosis.
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  jvm.config:\n    $bbq/lines: [\"-Xmx4096m\"]\n").unwrap();
+
+    let diff = match_fields(&expected, &jvm_config()).unwrap_err();
+    let rendered = diff.to_string();
+    assert!(rendered.contains("-Xmx4096m"), "{rendered}");
+    assert!(
+        rendered.contains("-Xmx3276m"),
+        "the near miss is the whole point of the failure message: {rendered}"
+    );
+}
+
+#[test]
+fn a_substring_is_not_a_line() {
+    // The trap `$bbq/regex` was anchored to avoid, in the other spelling: `-Xmx3276` appears inside
+    // the file and asserting it must not pass, or the matcher under-constrains exactly the way
+    // upstream's `grep quorum_size` does.
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  jvm.config:\n    $bbq/lines: [\"-Xmx3276\"]\n").unwrap();
+
+    assert!(match_fields(&expected, &jvm_config()).is_err());
+}
+
+#[test]
+fn trailing_whitespace_in_the_file_does_not_hide_a_line() {
+    // Invisible in a generated config and would otherwise produce a failure nobody can read.
+    let actual: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  conf: \"alpha   \\nbeta\\n\"\n").unwrap();
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  conf:\n    $bbq/lines: [\"alpha\"]\n").unwrap();
+
+    assert!(match_fields(&expected, &actual).is_ok());
+}
+
+#[test]
+fn leading_whitespace_is_part_of_the_line() {
+    // Indentation is meaningful in a YAML or XML file embedded in a ConfigMap, so it is not trimmed.
+    let actual: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  conf: \"  indented\\n\"\n").unwrap();
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  conf:\n    $bbq/lines: [\"indented\"]\n").unwrap();
+
+    assert!(match_fields(&expected, &actual).is_err());
+}
+
+#[test]
+fn a_one_character_difference_in_the_middle_is_still_found() {
+    // The case a prefix heuristic misses, and the one where seeing the near miss matters most.
+    let actual: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  conf: \"-Xmx3276m\\n\"\n").unwrap();
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  conf:\n    $bbq/lines: [\"-Xms3276m\"]\n").unwrap();
+
+    let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
+    assert!(rendered.contains("-Xmx3276m"), "{rendered}");
+}
+
+#[test]
+fn an_unrelated_file_is_not_offered_as_a_near_miss() {
+    // A wrong guess is worse than none: it sends the reader after a line that has nothing to do
+    // with the one they declared.
+    let actual: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  conf: \"-server\\nlog.format=json\\n\"\n").unwrap();
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  conf:\n    $bbq/lines: [\"-Xmx3276m\"]\n").unwrap();
+
+    let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
+    assert!(rendered.contains("<no similar line>"), "{rendered}");
+}

@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_yaml::Value;
 
-use crate::assertion::{compile_pattern, EXACT_KEY, REGEX_KEY};
+use crate::assertion::{compile_pattern, EXACT_KEY, LINES_KEY, REGEX_KEY};
 
 pub const ASSERTION_LABEL_KEY: &str = "bbq.stackable.tech/assertion";
 
@@ -136,9 +136,10 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                             }
                         }
                         "regex" => validate_regex(map, val)?,
+                        "lines" => validate_lines(map, val)?,
                         _ => bail!(
                             "unknown directive '{BBQ_DIRECTIVE_PREFIX}{name}' — known directives \
-                             are '{EXACT_KEY}' and '{REGEX_KEY}'"
+                             are '{EXACT_KEY}', '{REGEX_KEY}' and '{LINES_KEY}'"
                         ),
                     }
                 }
@@ -178,6 +179,52 @@ fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
     if !siblings.is_empty() {
         bail!(
             "'{REGEX_KEY}' replaces the value it stands in for, so it must be the only key, but \
+             this mapping also declares {}. Move them up a level, or drop the matcher",
+            siblings.join(", ")
+        );
+    }
+
+    Ok(())
+}
+
+/// A `$bbq/lines` matcher is a non-empty list of whole lines, and is the only key in its mapping.
+///
+/// Checked here rather than at match time for the same reason as the regex: every one of these
+/// mistakes would otherwise be a mismatch rediscovered on every poll, so the assertion runs to the
+/// task deadline and then reports something far from the typo.
+fn validate_lines(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
+    let Some(lines) = val.as_sequence() else {
+        bail!("'{LINES_KEY}' must be a list of lines, got {val:?}");
+    };
+
+    if lines.is_empty() {
+        bail!("'{LINES_KEY}' is empty, so it asserts nothing — list the lines, or drop the matcher");
+    }
+
+    for line in lines {
+        let Some(text) = line.as_str() else {
+            bail!("'{LINES_KEY}' entries must be strings, got {line:?}");
+        };
+        // A "line" spanning a newline can never equal one, so it would fail forever with a diff
+        // that looks like the text is simply absent.
+        if text.contains('\n') {
+            bail!(
+                "'{LINES_KEY}' entry {text:?} contains a newline, so it can never match a single \
+                 line — list each line separately"
+            );
+        }
+    }
+
+    let siblings: Vec<String> = map
+        .keys()
+        .filter_map(|k| k.as_str())
+        .filter(|k| *k != LINES_KEY)
+        .map(|k| format!("'{k}'"))
+        .collect();
+
+    if !siblings.is_empty() {
+        bail!(
+            "'{LINES_KEY}' replaces the value it stands in for, so it must be the only key, but \
              this mapping also declares {}. Move them up a level, or drop the matcher",
             siblings.join(", ")
         );

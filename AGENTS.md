@@ -229,6 +229,22 @@ asymmetry with `$bbq/exact`, which is a *sibling* key flagging the mapping it si
 `$bbq/regex` *is* the value. That is why a matcher may not have sibling keys: it would have nothing
 to mean, so it is rejected at parse time.
 
+`$bbq/lines: [...]`, also a value's only key, asserts that each entry appears as a **complete line**
+of the value. For a generated config file where a handful of lines are the claim and the rest moves
+with the product — Trino's `jvm.config` heap settings, its internal-TLS keystore paths.
+Order-independent, and the lines need not be adjacent: neither is part of the claim, and the regex
+spelling of this accidentally required both. Trailing whitespace in the file is ignored, leading
+whitespace is not (indentation is part of a line in YAML or XML).
+
+It exists because the regex version kept going wrong. `(?s).*\n-Xms3276m\n(.*\n)?-Xmx3276m\n.*`
+is what "these two lines are in this file" used to look like, and a first attempt at it cost a
+five-minute cluster round-trip by demanding a newline between two adjacent lines. A failure now
+names the declared line and the nearest line the file actually has, which is almost always the same
+key with a different value.
+
+Not a substitute for `$bbq/regex`: a claim about the *shape* of a value — a uid, or "present and
+non-empty" — is still a pattern.
+
 `$bbq/` is a reserved prefix with the same guard as the label: an unknown directive is an error, and
 a directive in a document *not* labelled as an assertion is an error too, since it would otherwise
 be applied to the cluster.

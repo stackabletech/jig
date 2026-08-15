@@ -6,13 +6,9 @@
 # Upstream greps three of these four ConfigMaps for `-Xmx` and never checks `-Xms`. Both are
 # asserted here, since a heap that starts small and grows is a different JVM from one that does not.
 #
-# The regex is a workaround, not a design. The claim is "these two lines appear in this file", and
-# this is how you spell that today — see TODO. Note the `(.*\n)?` rather than `.*\n`: the two lines
-# are adjacent, so a pattern demanding a newline between them cannot match. Getting that wrong cost
-# a five-minute cluster round-trip, which is the argument for the feature better than any of this.
-#
 # Asserting jvm.config exactly is not the alternative: it carries Trino's own recommended arguments,
-# which change with the product, and this case pins the newest version.
+# which change with the product, and this case pins the newest version. `$bbq/lines` says the one
+# thing that is the claim.
 
 apiVersion: v1
 kind: ConfigMap
@@ -22,7 +18,8 @@ metadata:
   labels:
     bbq.stackable.tech/assertion: exists
 data:
-  jvm.config: {$bbq/regex: '(?s).*\n-Xms3276m\n(.*\n)?-Xmx3276m\n.*'}
+  jvm.config:
+    $bbq/lines: ["-Xms3276m", "-Xmx3276m"]
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -32,7 +29,8 @@ metadata:
   labels:
     bbq.stackable.tech/assertion: exists
 data:
-  jvm.config: {$bbq/regex: '(?s).*\n-Xms2457m\n(.*\n)?-Xmx2457m\n.*'}
+  jvm.config:
+    $bbq/lines: ["-Xms2457m", "-Xmx2457m"]
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -42,7 +40,8 @@ metadata:
   labels:
     bbq.stackable.tech/assertion: exists
 data:
-  jvm.config: {$bbq/regex: '(?s).*\n-Xms3276m\n(.*\n)?-Xmx3276m\n.*'}
+  jvm.config:
+    $bbq/lines: ["-Xms3276m", "-Xmx3276m"]
 ---
 # Not checked upstream at all. It is the one that would catch a podOverride on cpu leaking into the
 # memory calculation, which is the only way this group differs from `resources-from-role`.
@@ -54,4 +53,5 @@ metadata:
   labels:
     bbq.stackable.tech/assertion: exists
 data:
-  jvm.config: {$bbq/regex: '(?s).*\n-Xms2457m\n(.*\n)?-Xmx2457m\n.*'}
+  jvm.config:
+    $bbq/lines: ["-Xms2457m", "-Xmx2457m"]

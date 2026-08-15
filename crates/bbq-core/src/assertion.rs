@@ -22,6 +22,20 @@ pub const EXACT_KEY: &str = "$bbq/exact";
 /// The pattern must match the value **whole** (see `compile_pattern`).
 pub const REGEX_KEY: &str = "$bbq/regex";
 
+/// `$bbq/lines: [...]`, written as a mapping's only key, asserts that each entry appears as a
+/// complete line of the value. For a generated config file where a handful of lines are the claim
+/// and the rest moves with the product.
+///
+/// Every use of this before it existed was a regex — `(?s).*\n-Xmx3276m\n(.*\n)?-Xmx...` — and
+/// those went wrong twice on the first attempt, once at the cost of a five-minute cluster run,
+/// because the escaping and the newline handling are fiddly in exactly the way a list of strings is
+/// not. `$bbq/exact` is not the alternative: `jvm.config` and `config.properties` carry a
+/// generated shared secret and a dozen keys that change every release.
+///
+/// Order-independent on purpose. The lines being adjacent, or in the order declared, is not part of
+/// the claim, and a matcher that quietly required it is the trap the regex version fell into.
+pub const LINES_KEY: &str = "$bbq/lines";
+
 /// Compile an assertion pattern. Anchored on both ends, so the pattern has to describe the entire
 /// value rather than appear somewhere inside it.
 ///
@@ -260,6 +274,10 @@ fn compare_values(
         match_regex(pattern, actual, path, mismatches);
         return;
     }
+    if let Some(wanted) = expected_lines(expected) {
+        match_lines(&wanted, actual, path, mismatches);
+        return;
+    }
 
     match (expected, actual) {
         (Value::Mapping(exp_map), Value::Mapping(act_map)) => {
@@ -389,6 +407,83 @@ fn compare_values(
 /// Only scalars have text to match, so a mapping or sequence is a mismatch rather than a pass — as
 /// is a pattern that does not compile, which the parse-time guard normally catches first. Both err
 /// towards failing, since a false pass is the one outcome an assertion must never produce.
+/// The wanted lines of a `$bbq/lines` matcher, if that is what this expected value is.
+fn expected_lines(expected: &Value) -> Option<Vec<String>> {
+    expected
+        .as_mapping()
+        .filter(|map| map.len() == 1)
+        .and_then(|map| map.get(LINES_KEY))
+        .and_then(|v| v.as_sequence())
+        .map(|seq| {
+            seq.iter()
+                .map(|line| line.as_str().unwrap_or_default().to_string())
+                .collect()
+        })
+}
+
+fn match_lines(
+    wanted: &[String],
+    actual: &Value,
+    path: &[String],
+    mismatches: &mut Vec<Mismatch>,
+) {
+    let Value::String(text) = actual else {
+        mismatches.push(Mismatch {
+            segments: path.to_vec(),
+            expected: format!("lines: {}", wanted.join(", ")),
+            actual: format_value(actual),
+        });
+        return;
+    };
+
+    // Trailing whitespace is stripped from the file's lines but not from what was declared: a
+    // trailing space in a generated config is invisible and would otherwise produce a failure
+    // nobody can read. Leading whitespace is kept — indentation is part of a line in YAML or XML.
+    let present: Vec<&str> = text.lines().map(str::trim_end).collect();
+
+    for line in wanted {
+        if present.contains(&line.as_str()) {
+            continue;
+        }
+        mismatches.push(Mismatch {
+            segments: path.to_vec(),
+            expected: format!("line {line:?}"),
+            actual: match nearest_line(line, &present) {
+                // The overwhelmingly common failure is the right key with the wrong value, so
+                // saying which line the file has instead is the difference between "something is
+                // missing" and a diagnosis.
+                Some(near) => format!("{near:?}"),
+                None => "<no similar line>".to_string(),
+            },
+        });
+    }
+}
+
+/// The line in the file most like `wanted`, if any is like it at all.
+///
+/// Measured as how much of the start and the end the two share. A prefix alone is not enough: it
+/// finds `key=wrong-value`, which is the common case, and misses `-Xms3276m` against `-Xmx3276m`,
+/// where the difference is one character in the middle and the reader needs to see it most.
+fn nearest_line<'a>(wanted: &str, present: &[&'a str]) -> Option<&'a str> {
+    present
+        .iter()
+        .map(|line| (shared_ends(wanted, line), *line))
+        .filter(|(shared, _)| *shared * 2 >= wanted.chars().count())
+        .max_by_key(|(shared, _)| *shared)
+        .map(|(_, line)| line)
+}
+
+/// Characters shared at the start plus characters shared at the end, never counting more than
+/// either string has.
+fn shared_ends(a: &str, b: &str) -> usize {
+    let common = |x: &mut dyn Iterator<Item = (char, char)>| {
+        x.take_while(|(p, q)| p == q).count()
+    };
+    let front = common(&mut a.chars().zip(b.chars()));
+    let back = common(&mut a.chars().rev().zip(b.chars().rev()));
+    (front + back).min(a.chars().count()).min(b.chars().count())
+}
+
 fn match_regex(pattern: &str, actual: &Value, path: &[String], mismatches: &mut Vec<Mismatch>) {
     let text = match actual {
         Value::String(s) => Some(s.clone()),
