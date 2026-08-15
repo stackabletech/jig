@@ -444,6 +444,9 @@ impl Runner {
     ) -> Result<()> {
         // The assertions this file has already proven, in declaration order, for the hold below.
         let mut held: Vec<&crate::manifest::AssertionSpec> = Vec::new();
+        // Every assertion that did not match, so one run reports every mistake in the file rather
+        // than the first one.
+        let mut failures: Vec<String> = Vec::new();
         let file_path = ctx.test_dir.join(path);
         let raw_content = std::fs::read_to_string(&file_path)
             .with_context(|| format!("failed to read manifest file: {}", file_path.display()))?;
@@ -487,16 +490,26 @@ impl Runner {
                             held.push(spec);
                         }
                         Err(e) => {
+                            // What the cluster is complaining about is a property of the namespace,
+                            // not of one assertion, so it is fetched for the first failure and not
+                            // repeated underneath every one after it.
+                            let complaints = if failures.is_empty() {
+                                self.cluster_complaints(ctx.namespace).await
+                            } else {
+                                String::new()
+                            };
                             let _ = ctx.event_tx.send(Event::AssertionFailed {
                                 task_id: task_id.to_string(),
                                 kind: spec.kind.clone(),
                                 name: spec.name.clone(),
-                                diff: format!(
-                                    "{e:#}{}",
-                                    self.cluster_complaints(ctx.namespace).await
-                                ),
+                                diff: format!("{e:#}{complaints}"),
                             });
-                            anyhow::bail!("assertion timeout for {}/{}", spec.kind, spec.name);
+                            failures.push(format!("{}/{}", spec.kind, spec.name));
+                            // Deliberately no bail. Stopping here is what made a wrong assertion
+                            // cost one cluster round-trip *per mistake*: the rest of the file was
+                            // never evaluated, so three typos took three runs to find. The deadline
+                            // has usually gone by now, which is fine — `poll_until` still attempts
+                            // once, and anything the cluster already satisfies matches on it.
                         }
                     }
                 }
@@ -504,6 +517,19 @@ impl Runner {
                     // Assertions disabled (demo mode), skip
                 }
             }
+        }
+
+        if !failures.is_empty() {
+            // Named rather than counted: the report replays each diff above this line, and the
+            // names are what tie this summary to them.
+            if failures.len() == 1 {
+                anyhow::bail!("{} never matched", failures[0]);
+            }
+            anyhow::bail!(
+                "{} assertions in {path} never matched: {}",
+                failures.len(),
+                failures.join(", ")
+            );
         }
 
         // Every assertion in the file is now true. If the step asked for it, keep all of them under

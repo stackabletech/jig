@@ -14,6 +14,27 @@ data:
   # `$bbq/exact` it is the whole point.
   operator.added.this: "a key nobody asserted"
 ---
+# A second ConfigMap, also wrong, and the reason this demo has two: reporting only the first
+# mismatch meant one wrong field per cluster round-trip, so a file with three typos took three runs
+# to find them. Both are reported now, in declaration order.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: second-config
+  namespace: "{{ namespace }}"
+data:
+  replicas: "3"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: second-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  replicas: "7"
+---
 # Asserted second, exactly. Two deliberate disagreements with what was applied:
 #   1. log.level differs by one line inside a four-line file
 #   2. operator.added.this exists live but is not declared here

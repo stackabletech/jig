@@ -1413,3 +1413,120 @@ async fn a_healthy_namespace_adds_nothing_to_a_failure() {
     assert!(!diff.contains("pods that are not ready"), "{diff}");
     assert!(!diff.contains("what the cluster reported"), "{diff}");
 }
+
+#[tokio::test]
+async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
+    // The cost this removes: reporting only the first mismatch means one wrong field per cluster
+    // round-trip, and a file with three typos takes three runs to find them. On a product that
+    // takes 30s to install, that is the dominant cost of writing a test.
+    let reactor = MockReactor::new();
+    for (name, ready) in [("wrong-first", 0), ("correct-middle", 1), ("wrong-last", 0)] {
+        let value: serde_yaml::Value = serde_yaml::from_str(&format!(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: {name}\nstatus:\n  readyReplicas: {ready}"
+        ))
+        .unwrap();
+        reactor.set_resource("apps/v1", "StatefulSet", name, value);
+    }
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(150);
+    opts.poll_interval = Duration::from_millis(30);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("mixed-asserts.yaml")],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+
+    let failed: Vec<String> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::AssertionFailed { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        failed,
+        vec!["wrong-first", "wrong-last"],
+        "both mistakes have to be reported, in declaration order"
+    );
+
+    // The one in the middle is correct, and has to be evaluated even though the first assertion
+    // already spent the deadline — otherwise "report everything" would just mean "fail everything".
+    assert!(
+        has_event(&events, |e| matches!(
+            e,
+            Event::AssertionMatched { name, .. } if name == "correct-middle"
+        )),
+        "a correct assertion after a failing one must still be seen to match"
+    );
+
+    let error = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    assert!(error.contains("wrong-first") && error.contains("wrong-last"), "{error}");
+}
+
+#[tokio::test]
+async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
+    // Three failures used to mean three identical copies of the namespace's warning events, which
+    // is the same volume problem that made the old diagnostics unreadable.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[bbq_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "Failed".to_string(),
+        object: "Pod/somewhere-else".to_string(),
+        message: "a namespace-wide complaint".to_string(),
+        count: 1,
+        age: Some(Duration::from_secs(2)),
+    }]);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(120);
+    opts.poll_interval = Duration::from_millis(30);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("three-asserts.yaml")],
+            if_condition: None,
+        }],
+    };
+
+    runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    let carrying: usize = collect_events(rx)
+        .iter()
+        .filter(|e| matches!(e, Event::AssertionFailed { diff, .. } if diff.contains("a namespace-wide complaint")))
+        .count();
+    assert_eq!(carrying, 1, "the cluster's state is per namespace, not per assertion");
+}

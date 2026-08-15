@@ -135,6 +135,20 @@ tasks:
         remains: 30s
 ```
 
+### A failing file reports every mistake, not the first
+
+Assertions in one `manifests:` file are all evaluated, even after one has failed. Stopping at the
+first meant a wrong field cost one cluster round-trip *per mistake* — three typos, three runs, and
+on a product that takes 30s to install that is the dominant cost of writing a test.
+
+The first failure has normally spent the step's deadline by the time it gives up, so the ones after
+it get a single attempt rather than a wait. That is the right trade: anything the cluster already
+satisfies matches on that attempt, and anything that does not is a mistake you wanted to hear about.
+`exact-drift` is the two-mistake demo, and it still finishes in 15s.
+
+The task error names them all; the report replays each diff. The cluster diagnostics are attached to
+the *first* failure only — they describe the namespace, not an assertion.
+
 ### What a failure says about the cluster
 
 A failed assertion appends two things, and only when there is something to say:
