@@ -1,0 +1,97 @@
+# Migrated from trino-operator tests/templates/kuttl/cluster-operation.
+#
+# Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
+# conditions and what actually happened to the StatefulSets — and, unlike upstream, whether Trino
+# still works at the end.
+#
+# kuttl re-declared the whole TrinoCluster for each transition. Here the transitions are patches, so
+# the cluster is declared once. A native `patch:` step would make these declarative again — see TODO.
+dimensions:
+  # Newest only, as upstream's `trino-latest` does for this case: it tests operator behaviour, which
+  # does not vary by Trino version.
+  - trino_version: last
+
+tasks:
+  - id: patch-namespace
+    if: facts.cluster.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
+  - id: install-trino
+    needs: [patch-namespace]
+    # Upstream allows 1200s. Trino is slow to start and the image is large.
+    timeout: 20m
+    steps:
+      - manifests: trino.yaml
+      # --timeout=0 means "check once": bbq's assert: owns the retrying and the deadline, so the
+      # timeout is not declared twice.
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          trinocluster/trino --timeout=0
+      # Not upstream's, and the reason the restart below means anything: a ready worker pod is not a
+      # worker that joined the cluster. This is the baseline the same check re-establishes at the end.
+      - assert: ./tests/trino/check_workers.sh {{ namespace }} 1
+
+  - id: stop-trino
+    needs: [install-trino]
+    timeout: 10m
+    steps:
+      - run: >
+          kubectl -n {{ namespace }} patch trinocluster/trino --type=merge
+          -p '{"spec":{"clusterOperation":{"stopped":true,"reconciliationPaused":false}}}'
+      - manifests: stopped-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=stopped
+          trinocluster/trino --timeout=0
+
+  - id: pause-trino
+    needs: [stop-trino]
+    timeout: 10m
+    steps:
+      # Note `stopped: false` alongside the pause. That is the actual experiment: the CR now says
+      # "run", and the only reason the cluster must stay down is that reconciliation is paused.
+      - run: >
+          kubectl -n {{ namespace }} patch trinocluster/trino --type=merge
+          -p '{"spec":{"clusterOperation":{"stopped":false,"reconciliationPaused":true}}}'
+      # **This sleep is load-bearing, and it is a workaround.** The assertion below is already true
+      # the instant it is made — the stop left both StatefulSets at zero — so bbq matches on the
+      # first poll and passes before the operator could have reacted to `stopped: false` at all. An
+      # operator that ignored `reconciliationPaused` entirely would still pass. Upstream has exactly
+      # this hole, and so does ZooKeeper's version of the case.
+      #
+      # What the claim needs is "this stays true for a while", which no assertion here can express.
+      # Thirty seconds is comfortably longer than the operator's reconcile loop, so it does catch
+      # the realistic failure — an operator that scales straight back up. It does not catch a
+      # transient blip. See TODO for the `remains:` this wants.
+      - run: sleep 30
+      - manifests: paused-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
+          trinocluster/trino --timeout=0
+
+  - id: restart-trino
+    needs: [pause-trino]
+    timeout: 20m
+    steps:
+      - run: >
+          kubectl -n {{ namespace }} patch trinocluster/trino --type=merge
+          -p '{"spec":{"clusterOperation":{"stopped":false,"reconciliationPaused":false}}}'
+      - manifests: running-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          trinocluster/trino --timeout=0
+
+  - id: verify-cluster
+    needs: [restart-trino]
+    timeout: 5m
+    steps:
+      # The point of the whole case. Upstream stops at `readyReplicas: 1`, which a worker that never
+      # rejoined the coordinator satisfies perfectly well — so a restart that left Trino unable to
+      # plan a query would pass. This runs one.
+      #
+      # `assert:`, not `run:`: worker registration is genuinely something to converge on. The pod
+      # passes its readiness probe before it has announced itself to the coordinator, so this is a
+      # real wait rather than a verdict being retried.
+      - assert: ./tests/trino/check_workers.sh {{ namespace }} 1

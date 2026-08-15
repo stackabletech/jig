@@ -1,0 +1,22 @@
+# Identical to stopped-assert.yaml, and that is the point rather than an oversight: the CR now says
+# `stopped: false`, so "still zero" is the only observable difference between a paused operator and
+# one that ignored the pause.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: trino-coordinator-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+status:
+  replicas: 0
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: trino-worker-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+status:
+  replicas: 0

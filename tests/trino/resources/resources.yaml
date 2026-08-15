@@ -1,0 +1,42 @@
+# Migrated from trino-operator tests/templates/kuttl/resources.
+#
+# The claim: a resource setting can arrive four ways — the operator's default, the role's config, a
+# rolegroup override of it, and a Kubernetes podOverride — and each one lands where it should
+# without leaking into the others. Then the operator's heap arithmetic has to follow the memory
+# limit it ended up with.
+dimensions:
+  # Newest only, as upstream's `trino-latest` does for this case: it tests how the operator computes
+  # resources, which does not vary by Trino version.
+  - trino_version: last
+
+tasks:
+  - id: patch-namespace
+    if: facts.cluster.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
+  - id: install-trino
+    needs: [patch-namespace]
+    # Upstream allows 600s. Trino is slow to start and the image is large.
+    timeout: 20m
+    steps:
+      - manifests: trino.yaml
+
+  # Separate from install-trino so a failure says which half broke: the resources the operator put
+  # on the pod, or the heap it derived from them.
+  - id: check-heap
+    needs: [install-trino]
+    timeout: 5m
+    steps:
+      - manifests: heap-assert.yaml
+      # `run:`, not `assert:`. install-trino already asserted readyReplicas, so every JVM has
+      # started and there is nothing left to converge on — the heap is what it is. An `assert:`
+      # would retry that verdict to the task deadline before reporting it.
+      - run: ./tests/trino/resources/check_heap.sh {{ namespace }}
+      # Three worker rolegroups, so three workers have to have joined. Not upstream's, and the
+      # reason it belongs in *this* case: a rolegroup given too little memory comes up ready and
+      # never registers, which is exactly the failure a resources test should see and the
+      # StatefulSet assertions above cannot.
+      - assert: ./tests/trino/check_workers.sh {{ namespace }} 3
