@@ -146,9 +146,10 @@ impl Reactor for KubeReactor {
         Ok(())
     }
 
-    async fn run_command(&self, command: &str) -> Result<CommandOutput> {
+    async fn run_command(&self, command: &str, cwd: &std::path::Path) -> Result<CommandOutput> {
         let output = tokio::process::Command::new("bash")
             .args(["-euo", "pipefail", "-c", command])
+            .current_dir(cwd)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             // Without this a timed-out command keeps running after bbq stops waiting for it.

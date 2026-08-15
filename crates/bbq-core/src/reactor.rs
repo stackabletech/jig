@@ -2,6 +2,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use serde_yaml::Value;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -125,7 +126,12 @@ pub trait Reactor: Send + Sync {
     ) -> Result<Value>;
     async fn create_namespace(&self, name: &str) -> Result<()>;
     async fn delete_namespace(&self, name: &str) -> Result<()>;
-    async fn run_command(&self, command: &str) -> Result<CommandOutput>;
+    /// Run a shell command with `cwd` as its working directory.
+    ///
+    /// The directory is a parameter rather than inherited from bbq's own process, so a `run:` step
+    /// resolves `./check.sh` against the case directory the way `manifests:` and `program:` already
+    /// do. Inheriting it made a case's paths depend on where bbq was started.
+    async fn run_command(&self, command: &str, cwd: &Path) -> Result<CommandOutput>;
 
     /// Deletable, namespaced kinds whose API group ends with `group_suffix`. Lets teardown find
     /// every Stackable CR without hardcoding product names.
@@ -199,6 +205,10 @@ pub struct MockReactor {
     command_successes: Arc<Mutex<HashMap<String, usize>>>,
     hanging_commands: Arc<Mutex<HashSet<String>>>,
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
+    /// Working directory each command was given, in call order. Recorded rather than acted on: the
+    /// mock spawns nothing, so this is the only way to test that the executor anchors a `run:` step
+    /// to the case directory.
+    command_dirs: Arc<Mutex<Vec<std::path::PathBuf>>>,
     delayed_resources: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
     /// Resources that *change* at a point in time — the opposite of `delayed_resources`, which
     /// models something appearing. This models something that was true going wrong, which is the
@@ -238,6 +248,7 @@ impl MockReactor {
             command_successes: Arc::new(Mutex::new(HashMap::new())),
             hanging_commands: Arc::new(Mutex::new(HashSet::new())),
             command_attempts: Arc::new(Mutex::new(HashMap::new())),
+            command_dirs: Arc::new(Mutex::new(Vec::new())),
             delayed_resources: Arc::new(Mutex::new(HashMap::new())),
             changing_resources: Arc::new(Mutex::new(HashMap::new())),
             objects: Arc::new(Mutex::new(HashMap::new())),
@@ -405,6 +416,11 @@ impl MockReactor {
             .lock()
             .expect("lock poisoned")
             .insert(command.to_string());
+    }
+
+    /// The working directory of each command run, in call order.
+    pub fn command_dirs(&self) -> Vec<std::path::PathBuf> {
+        self.command_dirs.lock().expect("lock poisoned").clone()
     }
 
     pub fn command_attempts(&self, command: &str) -> usize {
@@ -720,7 +736,12 @@ impl Reactor for MockReactor {
         Ok(self.list_keys.lock().expect("lock poisoned").clone())
     }
 
-    async fn run_command(&self, command: &str) -> Result<CommandOutput> {
+    /// The mock spawns nothing, so `cwd` is recorded rather than applied.
+    async fn run_command(&self, command: &str, cwd: &Path) -> Result<CommandOutput> {
+        self.command_dirs
+            .lock()
+            .expect("lock poisoned")
+            .push(cwd.to_path_buf());
         *self
             .command_attempts
             .lock()

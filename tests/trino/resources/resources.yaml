@@ -34,7 +34,7 @@ tasks:
       # `run:`, not `assert:`. install-trino already asserted readyReplicas, so every JVM has
       # started and there is nothing left to converge on — the heap is what it is. An `assert:`
       # would retry that verdict to the task deadline before reporting it.
-      - run: ./tests/trino/resources/check_heap.sh {{ namespace }}
+      - run: ./check_heap.sh {{ namespace }}
       # Three worker rolegroups, so three workers have to have joined. Not upstream's, and the
       # reason it belongs in *this* case: a rolegroup given too little memory comes up ready and
       # never registers, which is exactly the failure a resources test should see and the

@@ -35,4 +35,4 @@ tasks:
       - manifests: listener-assert.yaml
       # `assert:`, not `run:`. A node port is allocated and programmed into kube-proxy after the
       # pods are ready, so this is a real wait rather than a verdict being retried.
-      - assert: ./tests/trino/listener/check_listener.sh {{ namespace }} 1
+      - assert: ./check_listener.sh {{ namespace }} 1

@@ -59,7 +59,7 @@ tasks:
       # and shipping extra files alongside a program is deliberately not part of `program:` until a
       # second case wants it.
       - run: >
-          kubectl cp -n {{ namespace }} tests/trino/tls/untrusted-cert.crt
+          kubectl cp -n {{ namespace }} untrusted-cert.crt
           trino-test-helper-0:/stackable/untrusted-cert.crt
       # `run:`, not `assert:`. install-trino already asserted readyReplicas and the helper is up, so
       # there is nothing left to converge on — a refused connection is the answer, not a not-yet.

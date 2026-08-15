@@ -41,7 +41,7 @@ tasks:
             --namespace {{ namespace }} \
             --version 0.52.0 \
             --repo https://helm.vector.dev \
-            --values tests/trino/logging/vector-aggregator-values.yaml \
+            --values vector-aggregator-values.yaml \
           {%- if env.VECTOR_AGGREGATOR %}
             --set customConfig.sinks.aggregator.type=vector \
             --set customConfig.sinks.aggregator.inputs[0]=vector \
@@ -60,7 +60,7 @@ tasks:
       # stayed at zero, which is only meaningful because invalid events were fed in.
       - run: >
           kubectl create configmap prepared-logs
-          --from-file=tests/trino/logging/prepared-logs.airlift.json
+          --from-file=prepared-logs.airlift.json
           --namespace={{ namespace }}
       - manifests: log-config.yaml
 

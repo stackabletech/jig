@@ -1697,3 +1697,43 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
     assert!(error.contains("no_such_program.sh"), "{error}");
     assert!(error.contains("case directory"), "{error}");
 }
+
+/// A `run:` step is anchored to the case directory, so `./check.sh` in a scenario file means the
+/// script sitting next to it — the same rule `manifests:` and `program:` already follow.
+///
+/// Before this, a shell command inherited bbq's own working directory, so every case that touched a
+/// file had to spell out the path from the repo root. Those paths only worked from one directory and
+/// broke outright when a case moved into its operator's repo.
+#[tokio::test]
+async fn a_run_step_is_anchored_to_the_case_directory() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("./check.sh", 0, "", "");
+    reactor.set_command_result("./verify.sh", 0, "", "");
+    let reactor = Arc::new(reactor);
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("./check.sh"), assert_step("./verify.sh")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let case_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    runner
+        .run_scenario("test", &scenario, &empty_config(), case_dir, &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    let dirs = reactor.command_dirs();
+    assert_eq!(dirs.len(), 2, "both steps should have run: {dirs:?}");
+    for dir in dirs {
+        assert_eq!(dir, case_dir);
+    }
+}

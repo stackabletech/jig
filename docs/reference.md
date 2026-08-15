@@ -32,9 +32,9 @@ tests/                        # --test-directory, defaults to ./tests
 
 A directory is a test case if it contains `<dirname>.yaml`. There is no list to register it in.
 
-`manifests:` and `program:` resolve against the case directory. Shell commands do not: `run:
-./check.sh` runs wherever you started bbq. That inconsistency is a wart, not a design. Don't put
-relative paths in shell commands.
+**Every relative path in a case is relative to the case directory.** `manifests:`, `program:`, and a
+shell command's own paths: `run: ./check.sh` runs the script sitting next to the scenario file, and
+`run:` and `assert:` execute with the case directory as their working directory.
 
 ### Sharing a file between cases
 
@@ -282,6 +282,10 @@ wait for it, then apply the next thing".
 ### `run:` and `assert:`
 
 `run:` executes once; exit 0 passes. `assert:` retries until it exits 0 or the deadline passes.
+
+Both run with the case directory as the working directory, under `bash -euo pipefail`. So a script
+next to the scenario file is `./check.sh`, and one shared with a sibling case is
+`{{ test_dir }}/check.sh`.
 
 Both take a shell command as a string, or a mapping to run a program inside a pod:
 

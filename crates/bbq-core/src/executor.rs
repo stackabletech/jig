@@ -475,13 +475,17 @@ impl Runner {
 
         // Copied on every run rather than cached: `cluster-operation` invokes the same program
         // before and after a restart, and the pod in between was destroyed and recreated.
+        // Absolute: this runs with the case directory as its working directory, so a case-relative
+        // path would be resolved against itself. Existence was just checked, so canonicalising
+        // cannot fail for a reason the message above has not already covered.
+        let host_path = host_path.canonicalize().unwrap_or(host_path);
         let copy = format!(
             "kubectl cp -n {ns} {host} {pod}:{remote}{container} && \
              kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
             ns = ctx.namespace,
             host = host_path.display(),
         );
-        let output = self.reactor.run_command(&copy).await?;
+        let output = self.reactor.run_command(&copy, ctx.case_dir).await?;
         if output.exit_code != 0 {
             anyhow::bail!(
                 "could not copy {program} into {pod}: {}",
@@ -779,7 +783,7 @@ impl Runner {
         let output = match with_deadline(
             deadline,
             &format!("command '{rendered_command}'"),
-            self.reactor.run_command(&rendered_command),
+            self.reactor.run_command(&rendered_command, ctx.case_dir),
         )
         .await
         {
@@ -856,7 +860,7 @@ impl Runner {
             let output = with_deadline(
                 deadline,
                 &format!("assert command '{rendered_command}'"),
-                self.reactor.run_command(&rendered_command),
+                self.reactor.run_command(&rendered_command, ctx.case_dir),
             )
             .await?;
 
@@ -888,7 +892,7 @@ impl Runner {
 
                     if let Err(e) =
                         hold_for(window, deadline, interval, || async {
-                            let output = self.reactor.run_command(&rendered_command).await?;
+                            let output = self.reactor.run_command(&rendered_command, ctx.case_dir).await?;
                             if output.exit_code == 0 {
                                 Ok(())
                             } else {
