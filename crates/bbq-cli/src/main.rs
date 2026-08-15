@@ -926,6 +926,53 @@ async fn main() -> anyhow::Result<()> {
                                         });
                                     }
                                 }
+                                // A chart install is the longest single thing a fixture-heavy case
+                                // does, and it emits nothing until it finishes.
+                                Event::HelmInstalling { task_id, release, chart } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let detail = format!("helm install {release} ({chart})");
+                                        live.update(i, |u| u.detail = detail);
+                                    }
+                                }
+                                // Every step sets the row, including the quick ones. Not for their
+                                // own sake: the row is never *cleared*, so a step that set nothing
+                                // left the previous step's text in place — a task running a shell
+                                // command while its row still claimed to be waiting for a
+                                // StatefulSet. Absent is confusing; stale is a lie.
+                                Event::ManifestApplying { task_id, path } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let detail = format!("apply {path}");
+                                        live.update(i, |u| u.detail = detail);
+                                    }
+                                }
+                                Event::RunStarted { task_id, command } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let detail = format!(
+                                            "run {}",
+                                            command.lines().next().unwrap_or(command)
+                                        );
+                                        live.update(i, |u| u.detail = detail);
+                                    }
+                                }
+                                // An `assert:` retries until its deadline, so it is the other long
+                                // silence. The matrix path has always set this; without it here,
+                                // dropping the pane's start line left `assert:` showing nothing.
+                                Event::AssertStarted { task_id, command } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let detail = format!(
+                                            "assert {}",
+                                            command.lines().next().unwrap_or(command)
+                                        );
+                                        live.update(i, |u| u.detail = detail);
+                                    }
+                                }
+                                // Resolving a binding polls the cluster, so this is the same shape.
+                                Event::VarBound { task_id, name, .. } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let detail = format!("read {name}");
+                                        live.update(i, |u| u.detail = detail);
+                                    }
+                                }
                                 Event::RunCompleted { task_id, stdout, stderr, .. }
                                 | Event::RunFailed { task_id, stdout, stderr, .. } => {
                                     if let Some(i) = index_of(task_id) {
