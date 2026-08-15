@@ -612,11 +612,25 @@ Takes `--case` (required), `--set`, `--config`, `--test-directory`.
 ### `bbq list cases`
 
 ```bash
-bbq list cases --test-directory tests/zookeeper --expanded
+bbq list cases --test-directory tests/trino --expanded
 ```
 
-Takes `--case`, `--expanded` (show every dimension combination), `--preset`, `--config`,
-`--test-directory`.
+```
+logging (3 combinations)
+  trino_version=477
+  trino_version=479
+  trino_version=481  (default)
+tls (6 combinations)
+  client_security=none trino_version=481 use_internal_tls=true
+  ...
+
+6 cases, 13 combinations
+```
+
+`--expanded` is how you find out what a case costs before paying for it, and whether a selector or
+a preset narrowed anything. `(default)` marks the combination a plain `bbq run` picks.
+
+Takes `--case`, `--expanded`, `--preset`, `--config`, `--test-directory`.
 
 ## Reading the output
 
@@ -627,7 +641,12 @@ What the run decided before it started:
 ```
 cluster        k3d-bbq (https://0.0.0.0:37967/)
 cluster facts  openshift=false (detected)
+plan           6 cases, 13 combinations
 ```
+
+`plan` is what the run is about to do, after `--case`, `--set`, `--preset` and each case's own
+selectors have been applied. It appears even when it says `1 case, 1 combination`, because the
+question it answers is whether your narrowing did what you meant.
 
 `preset`, `assertions` and `cleanup` lines appear only when they are not the default, since those
 three change what a green run means. Cluster identity is unconditional and first, being the one that

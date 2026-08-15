@@ -265,23 +265,6 @@ impl From<ColorArg> for ColorChoice {
     }
 }
 
-fn format_dimensions(dims: &HashMap<String, serde_yaml::Value>) -> String {
-    let mut pairs: Vec<_> = dims.iter().collect();
-    pairs.sort_by_key(|(k, _): &(&String, _)| (*k).clone());
-    pairs
-        .iter()
-        .map(|(k, v)| {
-            let val = match v {
-                serde_yaml::Value::Bool(b) => b.to_string(),
-                serde_yaml::Value::String(s) => s.clone(),
-                other => format!("{other:?}"),
-            };
-            format!("{k}={val}")
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 /// Machine-readable results, written to a file rather than stdout so it cannot interleave with
 /// the live output of a parallel run.
 fn write_json_report(
@@ -522,8 +505,21 @@ async fn main() -> anyhow::Result<()> {
             // Cluster identity first because it is the one that makes a run destructive in the
             // wrong place, and `--cleanup`/`--no-assertions` because they silently change what a
             // green run means.
+            // What is about to run, before it starts running. Unconditional, and printed even
+            // when it is "1 case, 1 combination": the question it answers is whether `--set` or a
+            // preset narrowed things the way you meant, and that is exactly as worth answering
+            // when the answer is one.
+            let planned = bbq_core::plan::plan(
+                &config,
+                &filtered,
+                &overrides,
+                preset_default.as_deref(),
+                is_matrix_run(all, preset.as_deref(), config.default_preset.as_deref()),
+            )?;
+
             println!("cluster        {}", reactor.cluster());
             println!("cluster facts  {}", facts.summary());
+            println!("plan           {}", planned.summary());
             if let Some(preset_line) = preset_line {
                 println!("preset         {preset_line}");
             }
@@ -1043,33 +1039,34 @@ async fn main() -> anyhow::Result<()> {
                         filtered
                     };
 
-                    for tc in &cases_to_show {
-                        let scenario = Scenario::from_file(&tc.scenario_file)?;
-                        let pins = apply_preset_default(
-                            &config.dimensions,
-                            &scenario.dimensions,
-                            &preset_pins,
-                            preset_default.as_deref(),
-                        )?;
-                        let combos = expand_matrix_with_pins(
-                            &config.dimensions,
-                            &scenario.dimensions,
-                            &pins,
-                        )?;
-                        let defaults = resolve_dimensions(
-                            &config.dimensions,
-                            &scenario.dimensions,
-                            &HashMap::new(),
-                        )?;
-                        for combo in &combos {
-                            let dim_str = format_dimensions(combo);
-                            if *combo == defaults {
-                                println!("  {} [{}]  (default)", tc.name, dim_str);
+                    let plan = bbq_core::plan::plan(
+                        &config,
+                        &cases_to_show,
+                        &preset_pins,
+                        preset_default.as_deref(),
+                        true,
+                    )?;
+
+                    for case in &plan.cases {
+                        // The per-case count first: which case is expensive is the thing you are
+                        // usually here to find out, and counting rows by eye is what this replaces.
+                        println!(
+                            "{} ({} {})",
+                            case.name,
+                            case.combinations.len(),
+                            if case.combinations.len() == 1 {
+                                "combination"
                             } else {
-                                println!("  {} [{}]", tc.name, dim_str);
+                                "combinations"
                             }
+                        );
+                        for combination in &case.combinations {
+                            let marker = if combination.is_default { "  (default)" } else { "" };
+                            println!("  {}{marker}", combination.label());
                         }
                     }
+                    println!();
+                    println!("{}", plan.summary());
                 } else {
                     for tc in &filtered {
                         println!("{}", tc.name);
