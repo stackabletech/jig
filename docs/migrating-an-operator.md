@@ -73,6 +73,16 @@ Porting faithfully preserves gaps, and the gaps do not announce themselves. Ask:
   writes and then asserting that condition is the operator confirming its own opinion. Pair it with
   an independent observation (`cluster-operation` does this correctly: it asserts `replicas: 0`
   next to the condition).
+- **For every field you add: would anything else notice if it were wrong?** This is the rule for
+  deciding what goes in, and it cuts both ways. A field whose wrongness crashes the pod is already
+  covered by `readyReplicas`. A field that is a default nobody chose only fails when the upstream
+  default moves. What earns a line is the field that leaves everything healthy and green while
+  being wrong — the vector sidecar's `VECTOR_AGGREGATOR_ADDRESS` points at a discovery ConfigMap,
+  and pointing it at the wrong key gives you a ready container shipping logs to nowhere.
+
+  This matters most right after `bbq snapshot` (once it exists): a generated assertion declares
+  everything the object has, which fails on every release for reasons nobody cares about. This pass
+  is what turns that characterisation test into a specification.
 
 Findings here usually belong **upstream** in the operator repo, not only in bbq, or the two copies
 drift and the next migration inherits the same holes. Record them either way.
