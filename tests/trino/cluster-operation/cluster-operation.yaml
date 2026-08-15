@@ -55,18 +55,16 @@ tasks:
       - run: >
           kubectl -n {{ namespace }} patch trinocluster/trino --type=merge
           -p '{"spec":{"clusterOperation":{"stopped":false,"reconciliationPaused":true}}}'
-      # **This sleep is load-bearing, and it is a workaround.** The assertion below is already true
-      # the instant it is made — the stop left both StatefulSets at zero — so bbq matches on the
+      # `remains:` is the whole reason this task is a test. Zero replicas is *already* true when the
+      # assertion is made — the stop before it saw to that — so an ordinary assertion matches on the
       # first poll and passes before the operator could have reacted to `stopped: false` at all. An
-      # operator that ignored `reconciliationPaused` entirely would still pass. Upstream has exactly
-      # this hole, and so does ZooKeeper's version of the case.
+      # operator that ignored `reconciliationPaused` entirely would sail through it. Upstream has
+      # exactly that hole, and so did this file until the window existed.
       #
-      # What the claim needs is "this stays true for a while", which no assertion here can express.
-      # Thirty seconds is comfortably longer than the operator's reconcile loop, so it does catch
-      # the realistic failure — an operator that scales straight back up. It does not catch a
-      # transient blip. See TODO for the `remains:` this wants.
-      - run: sleep 30
+      # Thirty seconds is comfortably longer than the operator's reconcile loop. It catches an
+      # operator that scales back up; it samples rather than watches, so it does not catch a blip.
       - manifests: paused-assert.yaml
+        remains: 30s
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
           trinocluster/trino --timeout=0

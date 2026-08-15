@@ -106,6 +106,20 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.message = Some(reason.clone());
         }
+        Event::Holding {
+            task_id,
+            what,
+            window,
+        }
+        | Event::Held {
+            task_id,
+            what,
+            window,
+        } => {
+            record.task = Some(task_id.clone());
+            record.message = Some(what.clone());
+            record.elapsed_ms = Some(window.as_millis());
+        }
         Event::ManifestApplying { task_id, path } | Event::ManifestApplied { task_id, path } => {
             record.task = Some(task_id.clone());
             record.message = Some(path.clone());
@@ -226,6 +240,8 @@ fn kind_of(event: &Event) -> &'static str {
         Event::ManifestApplied { .. } => "manifest_applied",
         Event::AssertionPolling { .. } => "assertion_polling",
         Event::AssertionMatched { .. } => "assertion_matched",
+        Event::Holding { .. } => "holding",
+        Event::Held { .. } => "held",
         Event::AssertionFailed { .. } => "assertion_failed",
         Event::RunStarted { .. } => "run_started",
         Event::RunCompleted { .. } => "run_completed",

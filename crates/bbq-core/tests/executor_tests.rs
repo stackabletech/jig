@@ -12,6 +12,15 @@ fn manifests_step(path: &str) -> Step {
     Step::Manifests(ManifestsStep {
         path: path.to_string(),
         timeout: None,
+        remains: None,
+    })
+}
+
+fn manifests_step_remaining(path: &str, remains: Duration) -> Step {
+    Step::Manifests(ManifestsStep {
+        path: path.to_string(),
+        timeout: None,
+        remains: Some(remains),
     })
 }
 
@@ -26,6 +35,15 @@ fn assert_step(command: &str) -> Step {
     Step::Assert(AssertStep {
         command: command.to_string(),
         timeout: None,
+        remains: None,
+    })
+}
+
+fn assert_step_remaining(command: &str, remains: Duration) -> Step {
+    Step::Assert(AssertStep {
+        command: command.to_string(),
+        timeout: None,
+        remains: Some(remains),
     })
 }
 
@@ -1015,4 +1033,214 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
         reported.contains("x12"),
         "a repeat count is a signal on its own: {reported}"
     );
+}
+
+// --- `remains:` --------------------------------------------------------------------------------
+//
+// The reason this exists at all: every other assertion here proves a state was *reached*, which
+// cannot express "the operator did not act". Trino and ZooKeeper both ship a pause test that
+// asserts a value the previous step already made true, so it matches on the first poll and an
+// operator ignoring the pause passes.
+
+#[tokio::test]
+async fn a_claim_that_stays_true_survives_its_remains_window() {
+    let reactor = MockReactor::new();
+    let matching: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
+    )
+    .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step_remaining(
+                "zookeeper.yaml",
+                Duration::from_millis(120),
+            )],
+            if_condition: None,
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+    // Both events matter on a green run: without `Held` there is no way to tell the window
+    // happened from `remains:` being silently ignored.
+    assert!(has_event(&events, |e| matches!(e, Event::Holding { .. })));
+    assert!(has_event(&events, |e| matches!(e, Event::Held { .. })));
+}
+
+#[tokio::test]
+async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
+    let reactor = MockReactor::new();
+    let matching: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
+    )
+    .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+
+    // Matches when the assertion is first made, then goes wrong 60ms in. This is the operator
+    // scaling back up despite the pause, and *no* poll-until-true assertion can see it.
+    let scaled_up: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 3\n  replicas: 3",
+    )
+    .unwrap();
+    reactor.change_resource_after(
+        "apps/v1",
+        "StatefulSet",
+        "zookeeper-server-default",
+        Duration::from_millis(60),
+        scaled_up,
+    );
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step_remaining(
+                "zookeeper.yaml",
+                Duration::from_millis(400),
+            )],
+            if_condition: None,
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    // It matched first — otherwise this would be an ordinary assertion failure and would prove
+    // nothing about the window.
+    assert!(has_event(&events, |e| matches!(e, Event::AssertionMatched { .. })));
+    assert!(has_event(&events, |e| matches!(e, Event::Holding { .. })));
+    assert!(!has_event(&events, |e| matches!(e, Event::Held { .. })));
+
+    let failure = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    assert!(
+        failure.contains("stopped matching"),
+        "the failure has to say the claim went wrong rather than never arrived: {failure}"
+    );
+}
+
+#[tokio::test]
+async fn running_out_of_task_deadline_mid_window_is_a_failure() {
+    let reactor = MockReactor::new();
+    let matching: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
+    )
+    .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+    // Deliberately shorter than the window below.
+    opts.timeout = Duration::from_millis(100);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step_remaining(
+                "zookeeper.yaml",
+                Duration::from_secs(5),
+            )],
+            if_condition: None,
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    // Asking for five seconds of evidence and accepting a tenth of one is how an assertion goes
+    // quietly vacuous, which is the thing `remains:` exists to remove.
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    let failure = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    assert!(
+        failure.contains("deadline"),
+        "the failure should point at the task timeout, not at the claim: {failure}"
+    );
+}
+
+#[tokio::test]
+async fn an_assert_command_must_keep_passing_for_its_remains_window() {
+    let reactor = MockReactor::new();
+    // Two successful runs, then it starts failing: the check passes, the window opens, and the
+    // thing it was checking goes wrong underneath it.
+    reactor.set_command_result("check-it", 0, "ok", "");
+    reactor.fail_command_after("check-it", 2);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![assert_step_remaining("check-it", Duration::from_millis(300))],
+            if_condition: None,
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::Holding { .. })));
+    assert!(!has_event(&events, |e| matches!(e, Event::Held { .. })));
 }

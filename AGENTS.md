@@ -75,6 +75,7 @@ cargo run -- run --case broken --test-directory examples/failing/tests       # r
 cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact diff
 cargo run -- run --case regex-drift --test-directory examples/failing/tests  # $bbq/regex diff
 cargo run -- run --case stuck-pod --test-directory examples/failing/tests    # cluster diagnostics
+cargo run -- run --case wont-hold --test-directory examples/failing/tests    # a `remains:` window
 
 # The matrix half of the failure UX: --all gives one failing and one passing combination, so the
 # report has to say which one it belongs to. Add --parallel 2 to watch both rows at once.
@@ -130,7 +131,40 @@ tasks:
     needs: [deploy]
     steps:
       - run: kubectl exec ...      # shell command, exit 0 = pass
+      - manifests: paused.yaml     # apply + poll, then keep checking for 30s
+        remains: 30s
 ```
+
+### `remains:` — the claim has to keep being true
+
+Every other assertion polls until it matches and then passes, which can only ever prove a state was
+*reached*. It cannot express "the operator did not act", and that is a claim two of our cases make.
+
+The instance that forced it: `cluster-operation` pauses reconciliation while setting
+`stopped: false`, so the CR says run and only the pause keeps the cluster down. The assertion is
+`replicas: 0` — already true from the stop in the previous step. It matched on the first poll, so an
+operator that ignored `reconciliationPaused` entirely passed. Upstream Trino and ZooKeeper both
+still have that hole. **The tell is an assertion whose expected value is unchanged from the previous
+step's.**
+
+`remains: 30s` on a `manifests:` step holds *every* assertion in the file at once — "for the next 30
+seconds all of this stays true" — rather than each in turn, which would take three times as long
+for three documents and never overlap their windows. On an `assert:` step the command has to keep
+exiting 0. It is rejected on a `run:` step, which executes once, since a `remains:` that quietly did
+nothing is the vacuous assertion this exists to remove.
+
+Two things it deliberately does:
+
+- **Running out of the task deadline mid-window is a failure**, not a pass. Asking for thirty
+  seconds of evidence and accepting ten is how an assertion goes quiet. No second timeout is
+  introduced — `remains:` is a duration inside the task's existing deadline.
+- **The failure says which happened**: `held for 10.0s of 20.0s, then stopped matching` with the
+  diff from the moment it broke, or a message naming the task deadline.
+
+**It samples, it does not observe.** Checks run at `--poll-interval`, so a regression that persists
+is caught and one shorter than the interval is caught only by luck. Catching a blip — a
+`readyReplicas` that dips and recovers — needs a watch instead of a poll; the syntax would not
+change, only the fidelity.
 
 ### Co-located Assertions
 

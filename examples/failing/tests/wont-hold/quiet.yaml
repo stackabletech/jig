@@ -1,0 +1,8 @@
+# Applied: something that is true right now.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: drifting
+  namespace: "{{ namespace }}"
+data:
+  state: quiet

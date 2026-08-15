@@ -325,6 +325,26 @@ impl EventFormatter {
             Event::TaskSkipped { task_id, reason } => {
                 format!("{ts} [{task_id}] {}: {reason}", s.yellow("Skipped"))
             }
+            Event::Holding {
+                task_id,
+                what,
+                window,
+            } => {
+                format!(
+                    "{ts} [{task_id}] {} {what} for {window:.0?}",
+                    s.cyan("holding")
+                )
+            }
+            Event::Held {
+                task_id,
+                what,
+                window,
+            } => {
+                format!(
+                    "{ts} [{task_id}] {} {what} for {window:.0?}",
+                    s.green("held  ")
+                )
+            }
             Event::ManifestApplying { task_id, path } => {
                 format!("{ts} [{task_id}] {} {path}", s.cyan("apply "))
             }

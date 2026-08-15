@@ -164,9 +164,14 @@ pub struct MockReactor {
     namespaces_deleted: Arc<Mutex<Vec<String>>>,
     namespace_deletion_error: Arc<Mutex<Option<String>>>,
     command_failures: Arc<Mutex<HashMap<String, usize>>>,
+    command_successes: Arc<Mutex<HashMap<String, usize>>>,
     hanging_commands: Arc<Mutex<HashSet<String>>>,
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
     delayed_resources: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
+    /// Resources that *change* at a point in time — the opposite of `delayed_resources`, which
+    /// models something appearing. This models something that was true going wrong, which is the
+    /// only way to test a `remains:` window without a cluster.
+    changing_resources: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
     /// Live objects per kind: (name, labels). Teardown deletes from here.
     objects: Arc<Mutex<HashMap<KindRef, Vec<MockObject>>>>,
     discoverable_kinds: Arc<Mutex<Vec<KindRef>>>,
@@ -197,9 +202,11 @@ impl MockReactor {
             namespaces_deleted: Arc::new(Mutex::new(Vec::new())),
             namespace_deletion_error: Arc::new(Mutex::new(None)),
             command_failures: Arc::new(Mutex::new(HashMap::new())),
+            command_successes: Arc::new(Mutex::new(HashMap::new())),
             hanging_commands: Arc::new(Mutex::new(HashSet::new())),
             command_attempts: Arc::new(Mutex::new(HashMap::new())),
             delayed_resources: Arc::new(Mutex::new(HashMap::new())),
+            changing_resources: Arc::new(Mutex::new(HashMap::new())),
             objects: Arc::new(Mutex::new(HashMap::new())),
             discoverable_kinds: Arc::new(Mutex::new(Vec::new())),
             namespace_live: Arc::new(Mutex::new(true)),
@@ -316,6 +323,33 @@ impl MockReactor {
             .lock()
             .expect("lock poisoned")
             .insert(key, (Instant::now() + delay, value));
+    }
+
+    /// Serve the resource as set until `delay` has passed, then serve `value` instead. Models an
+    /// operator acting when it should not have — the failure a `remains:` window exists to catch.
+    pub fn change_resource_after(
+        &self,
+        api_version: &str,
+        kind: &str,
+        name: &str,
+        delay: Duration,
+        value: Value,
+    ) {
+        let key = format!("{api_version}/{kind}/{name}");
+        self.changing_resources
+            .lock()
+            .expect("lock poisoned")
+            .insert(key, (Instant::now() + delay, value));
+    }
+
+    /// Let `command` exit 0 for its first `successes` invocations, then exit 1 for good. The
+    /// mirror of `fail_command_times`, for the same reason `change_resource_after` mirrors
+    /// `set_resource_after`.
+    pub fn fail_command_after(&self, command: &str, successes: usize) {
+        self.command_successes
+            .lock()
+            .expect("lock poisoned")
+            .insert(command.to_string(), successes);
     }
 
     /// Make `command` exit 1 for its first `times` invocations, then behave normally. Models a
@@ -469,6 +503,16 @@ impl Reactor for MockReactor {
             } else {
                 Err(anyhow::anyhow!("resource not ready yet: {key}"))
             };
+        }
+
+        if let Some((changes_at, value)) = self
+            .changing_resources
+            .lock()
+            .expect("lock poisoned")
+            .get(&key)
+            && Instant::now() >= *changes_at
+        {
+            return Ok(value.clone());
         }
 
         self.resources
@@ -661,6 +705,26 @@ impl Reactor for MockReactor {
                 _ => false,
             }
         };
+
+        let exhausted_successes = {
+            let mut successes = self.command_successes.lock().expect("lock poisoned");
+            match successes.get_mut(command) {
+                Some(0) => true,
+                Some(count) => {
+                    *count -= 1;
+                    false
+                }
+                None => false,
+            }
+        };
+
+        if exhausted_successes {
+            return Ok(CommandOutput {
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: format!("mock: {command} stopped passing"),
+            });
+        }
 
         if remaining_failures {
             return Ok(CommandOutput {

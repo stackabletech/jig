@@ -45,6 +45,20 @@ pub enum Event {
         name: String,
         elapsed: Duration,
     },
+    /// A `remains:` window has started. Emitted so the live view does not sit silent for it — with
+    /// nothing printed, holding for thirty seconds is indistinguishable from being stuck.
+    Holding {
+        task_id: String,
+        what: String,
+        window: Duration,
+    },
+    /// A `remains:` window elapsed with the claim still true. Worth its own line on a *passing*
+    /// run: without it there is no way to tell the hold happened from `remains:` being ignored.
+    Held {
+        task_id: String,
+        what: String,
+        window: Duration,
+    },
     AssertionFailed {
         task_id: String,
         kind: String,

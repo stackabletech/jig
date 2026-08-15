@@ -68,7 +68,13 @@ tasks:
           kubectl -n {{ namespace }} patch zookeepercluster/test-zk --type=merge
           -p '{"spec":{"clusterOperation":{"stopped":false,"reconciliationPaused":true}}}'
       # Reconciliation is paused, so the StatefulSet must stay at zero despite stopped: false.
+      #
+      # `remains:` is what makes that a claim rather than a restatement: zero replicas is already
+      # true from the stop above, so without a window this matches on the first poll and passes
+      # before the operator could have acted on `stopped: false`. It could not fail. Upstream
+      # zookeeper-operator still cannot.
       - manifests: paused-assert.yaml
+        remains: 30s
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
           zookeepercluster/test-zk --timeout=0

@@ -11,7 +11,7 @@ use crate::config::{Config, Scenario, Step};
 use crate::dag::TaskDag;
 use crate::events::Event;
 use crate::manifest::{parse_manifest_documents, AssertionMode, ManifestDocument};
-use crate::poll::{poll_until, with_deadline};
+use crate::poll::{hold_for, poll_until, with_deadline};
 use crate::reactor::{CommandOutput, KindRef, Reactor, ResourceRef};
 use crate::teardown::ordered_teardown;
 use crate::template::TemplateRenderer;
@@ -323,7 +323,7 @@ impl Runner {
             match step {
                 Step::Manifests(step) => {
                     self.execute_manifests_step(
-                        task_id, &step.path, deadline, ctx,
+                        task_id, &step.path, deadline, step.remains, ctx,
                     )
                     .await?;
                 }
@@ -332,7 +332,7 @@ impl Runner {
                         .await?;
                 }
                 Step::Assert(step) => {
-                    self.execute_assert_step(task_id, &step.command, deadline, ctx)
+                    self.execute_assert_step(task_id, &step.command, deadline, step.remains, ctx)
                         .await?;
                 }
             }
@@ -340,13 +340,63 @@ impl Runner {
         Ok(())
     }
 
+    /// One evaluation of one assertion. Shared by the poll-until-it-matches phase and the
+    /// `remains:` hold, so the two can never disagree about what "matching" means.
+    async fn check_assertion(
+        &self,
+        spec: &crate::manifest::AssertionSpec,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        match spec.mode {
+            AssertionMode::Exists => {
+                // No extra context: the reactor's message already names the resource, and doubling
+                // it up is noise in the failure report.
+                let actual = self
+                    .reactor
+                    .get(ctx.namespace, &spec.api_version, &spec.kind, &spec.name)
+                    .await?;
+                // Which lists are identified by a key rather than by position. An unreadable schema
+                // is not a failure: no keys means positional, which is what bbq did before it could
+                // ask.
+                let keys = self
+                    .reactor
+                    .list_keys(&spec.api_version, &spec.kind)
+                    .await
+                    .unwrap_or_default();
+                match match_fields_with_keys(&spec.expected_fields, &actual, &keys) {
+                    Ok(()) => Ok(()),
+                    Err(field_diff) => Err(anyhow::anyhow!(render_diff(
+                        &spec.kind,
+                        &spec.name,
+                        &field_diff
+                    ))),
+                }
+            }
+            // Deletion is not instant, so this polls like any other assertion.
+            AssertionMode::Absent => {
+                let exists = self
+                    .reactor
+                    .resource_exists(ctx.namespace, &spec.api_version, &spec.kind, &spec.name)
+                    .await?;
+                if exists {
+                    anyhow::bail!("{}/{} still exists", spec.kind, spec.name)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
     async fn execute_manifests_step(
         &self,
         task_id: &str,
         path: &str,
         deadline: Instant,
+        remains: Option<Duration>,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
+        // The assertions this file has already proven, in declaration order, for the hold below.
+        let mut held: Vec<&crate::manifest::AssertionSpec> = Vec::new();
         let file_path = ctx.test_dir.join(path);
         let raw_content = std::fs::read_to_string(&file_path)
             .with_context(|| format!("failed to read manifest file: {}", file_path.display()))?;
@@ -374,59 +424,10 @@ impl Runner {
 
                     let start = Instant::now();
 
-                    let outcome = match spec.mode {
-                        AssertionMode::Exists => {
-                            poll_until(deadline, ctx.opts.poll_interval, || async {
-                                // No extra context: the reactor's message already names the
-                                // resource, and doubling it up is noise in the failure report.
-                                let actual = self
-                                    .reactor
-                                    .get(ctx.namespace, &spec.api_version, &spec.kind, &spec.name)
-                                    .await?;
-                                // Which lists are identified by a key rather than by position. An
-                                // unreadable schema is not a failure: no keys means positional,
-                                // which is what bbq did before it could ask.
-                                let keys = self
-                                    .reactor
-                                    .list_keys(&spec.api_version, &spec.kind)
-                                    .await
-                                    .unwrap_or_default();
-                                match match_fields_with_keys(&spec.expected_fields, &actual, &keys) {
-                                    Ok(()) => Ok(()),
-                                    Err(field_diff) => Err(anyhow::anyhow!(render_diff(
-                                        &spec.kind,
-                                        &spec.name,
-                                        &field_diff
-                                    ))),
-                                }
-                            })
-                            .await
-                        }
-                        // Deletion is not instant, so this polls like any other assertion.
-                        AssertionMode::Absent => {
-                            poll_until(deadline, ctx.opts.poll_interval, || async {
-                                let exists = self
-                                    .reactor
-                                    .resource_exists(
-                                        ctx.namespace,
-                                        &spec.api_version,
-                                        &spec.kind,
-                                        &spec.name,
-                                    )
-                                    .await?;
-                                if exists {
-                                    anyhow::bail!(
-                                        "{}/{} still exists",
-                                        spec.kind,
-                                        spec.name
-                                    )
-                                } else {
-                                    Ok(())
-                                }
-                            })
-                            .await
-                        }
-                    };
+                    let outcome = poll_until(deadline, ctx.opts.poll_interval, || {
+                        self.check_assertion(spec, ctx)
+                    })
+                    .await;
 
                     match outcome {
                         Ok(()) => {
@@ -436,6 +437,7 @@ impl Runner {
                                 name: spec.name.clone(),
                                 elapsed: start.elapsed(),
                             });
+                            held.push(spec);
                         }
                         Err(e) => {
                             let _ = ctx.event_tx.send(Event::AssertionFailed {
@@ -453,6 +455,47 @@ impl Runner {
                 }
                 ManifestDocument::Assert(_) => {
                     // Assertions disabled (demo mode), skip
+                }
+            }
+        }
+
+        // Every assertion in the file is now true. If the step asked for it, keep all of them under
+        // observation together — one window covering the file, not one window each.
+        if let (Some(window), false) = (remains, held.is_empty()) {
+            let what = format!("{} assertion(s) in {path}", held.len());
+            let _ = ctx.event_tx.send(Event::Holding {
+                task_id: task_id.to_string(),
+                what: what.clone(),
+                window,
+            });
+
+            let outcome = hold_for(window, deadline, ctx.opts.poll_interval, || async {
+                for spec in &held {
+                    self.check_assertion(spec, ctx).await?;
+                }
+                Ok(())
+            })
+            .await;
+
+            match outcome {
+                Ok(()) => {
+                    let _ = ctx.event_tx.send(Event::Held {
+                        task_id: task_id.to_string(),
+                        what,
+                        window,
+                    });
+                }
+                Err(e) => {
+                    let _ = ctx.event_tx.send(Event::AssertionFailed {
+                        task_id: task_id.to_string(),
+                        kind: "remains".to_string(),
+                        name: path.to_string(),
+                        diff: format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await),
+                    });
+                    // The error carries which of the two happened — the claim went wrong, or the
+                    // task ran out of deadline before the window could prove anything. Replacing it
+                    // with one message would report a timeout as a regression.
+                    anyhow::bail!("{path}: {e:#}");
                 }
             }
         }
@@ -540,6 +583,7 @@ impl Runner {
         task_id: &str,
         command: &str,
         deadline: Instant,
+        remains: Option<Duration>,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         let interval = ctx.opts.poll_interval;
@@ -582,6 +626,43 @@ impl Runner {
 
         match outcome {
             Ok(_) => {
+                if let Some(window) = remains {
+                    let _ = ctx.event_tx.send(Event::Holding {
+                        task_id: task_id.to_string(),
+                        what: rendered_command.clone(),
+                        window,
+                    });
+
+                    if let Err(e) =
+                        hold_for(window, deadline, interval, || async {
+                            let output = self.reactor.run_command(&rendered_command).await?;
+                            if output.exit_code == 0 {
+                                Ok(())
+                            } else {
+                                anyhow::bail!("exited with code {}", output.exit_code)
+                            }
+                        })
+                        .await
+                    {
+                        let error = format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
+                        let _ = ctx.event_tx.send(Event::AssertFailed {
+                            task_id: task_id.to_string(),
+                            command: rendered_command,
+                            error: error.clone(),
+                            elapsed: start.elapsed(),
+                            stdout: stdout.clone(),
+                            stderr: stderr.clone(),
+                        });
+                        anyhow::bail!("{error}");
+                    }
+
+                    let _ = ctx.event_tx.send(Event::Held {
+                        task_id: task_id.to_string(),
+                        what: rendered_command.clone(),
+                        window,
+                    });
+                }
+
                 let _ = ctx.event_tx.send(Event::AssertPassed {
                     task_id: task_id.to_string(),
                     command: rendered_command,

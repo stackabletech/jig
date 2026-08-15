@@ -550,6 +550,12 @@ pub enum Step {
 pub struct ManifestsStep {
     pub path: String,
     pub timeout: Option<Duration>,
+    /// How long every assertion in this file must *keep* matching after it first does.
+    ///
+    /// The whole file is held at once rather than each document in turn: "for the next 30 seconds
+    /// all of this stays true" is the claim, and holding three documents in sequence would both
+    /// take three times as long and never have their windows overlap.
+    pub remains: Option<Duration>,
 }
 
 #[derive(Debug, Clone)]
@@ -562,6 +568,8 @@ pub struct RunStep {
 pub struct AssertStep {
     pub command: String,
     pub timeout: Option<Duration>,
+    /// How long the command must keep exiting 0 after it first does.
+    pub remains: Option<Duration>,
 }
 
 impl Step {
@@ -588,15 +596,35 @@ impl<'de> Deserialize<'de> for Step {
             assert: Option<String>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             timeout: Option<Duration>,
+            #[serde(default, deserialize_with = "deserialize_optional_duration")]
+            remains: Option<Duration>,
         }
 
         let raw = RawStep::deserialize(deserializer)?;
         let timeout = raw.timeout;
+        let remains = raw.remains;
 
         match (raw.manifests, raw.run, raw.assert) {
-            (Some(path), None, None) => Ok(Step::Manifests(ManifestsStep { path, timeout })),
-            (None, Some(command), None) => Ok(Step::Run(RunStep { command, timeout })),
-            (None, None, Some(command)) => Ok(Step::Assert(AssertStep { command, timeout })),
+            (Some(path), None, None) => Ok(Step::Manifests(ManifestsStep {
+                path,
+                timeout,
+                remains,
+            })),
+            // `run:` executes once and reports, so there is nothing to keep being true. Rejected
+            // rather than ignored: a `remains:` that silently does nothing is the vacuous assertion
+            // this whole feature exists to remove.
+            (None, Some(command), None) if remains.is_none() => {
+                Ok(Step::Run(RunStep { command, timeout }))
+            }
+            (None, Some(_), None) => Err(serde::de::Error::custom(
+                "'remains' is not valid on a 'run' step, which executes once — use 'assert' if the \
+                 command should keep passing",
+            )),
+            (None, None, Some(command)) => Ok(Step::Assert(AssertStep {
+                command,
+                timeout,
+                remains,
+            })),
             _ => Err(serde::de::Error::custom(
                 "a step must have exactly one of 'manifests', 'run' or 'assert'",
             )),

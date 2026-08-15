@@ -605,6 +605,9 @@ async fn main() -> anyhow::Result<()> {
                                         Event::AssertStarted { task_id, .. } => {
                                             Some(format!("{task_id}: assert"))
                                         }
+                                        Event::Holding { task_id, window, .. } => {
+                                            Some(format!("{task_id}: holding for {window:.0?}"))
+                                        }
                                         Event::CleanupStarted => Some("cleaning up".to_string()),
                                         _ => None,
                                     };
@@ -849,6 +852,12 @@ async fn main() -> anyhow::Result<()> {
                                             u.status = UnitStatus::Skipped;
                                             u.detail = detail;
                                         });
+                                    }
+                                }
+                                Event::Holding { task_id, what, window } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let detail = format!("holding {what} for {window:.0?}");
+                                        live.update(i, |u| u.detail = detail);
                                     }
                                 }
                                 Event::AssertionPolling { task_id, kind, name } => {

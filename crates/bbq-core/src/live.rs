@@ -294,6 +294,10 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
     use crate::events::Event;
     match event {
         Event::ManifestApplying { path, .. } => Some(format!("apply {path}")),
+        // A hold produces no other output for its whole window, which is the shape T84 was about:
+        // silence reads as a hang.
+        Event::Holding { what, window, .. } => Some(format!("holding {what} for {window:.0?}")),
+        Event::Held { what, window, .. } => Some(format!("held {what} for {window:.0?}")),
         Event::AssertionPolling { kind, name, .. } => Some(format!("assert {kind}/{name}")),
         Event::AssertionMatched { kind, name, elapsed, .. } => Some(format!(
             "assert {kind}/{name} ok ({})",
