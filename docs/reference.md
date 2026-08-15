@@ -98,7 +98,11 @@ Declaring the same name as both a const and a dimension is an error. Templates r
 
 ### `consts:`
 
-A flat map of strings, read as `{{ consts.<name> }}`.
+Static data the templates read, as `{{ consts.<name> }}`. Values are any YAML — a scalar, or a table
+to iterate. A case can add its own in the same namespace; see
+[the scenario's `consts:`](#consts-1), which is where a table about one case belongs.
+
+Not the same thing as a dimension. A const is fixed; a dimension is what the run varies.
 
 ### `dimensions:`
 
@@ -220,6 +224,16 @@ script can be handed the same rows rather than keeping its own copy:
 A name declared both here and in `bbq.yaml`, or both here and as a dimension, is an error. Neither
 is resolved silently: the first would make a template's meaning depend on a file you are not
 reading, and the second would make every combination render identically and pass.
+
+**A table is not a dimension.** A dimension multiplies runs: three versions means three namespaces,
+each passing or failing on its own. A table describes what exists inside *one* run — four rolegroups
+in one cluster, asserted together. The test is whether the rows could be run in separate namespaces
+without losing the claim. For `resources` they could not: the whole point is that a role's config, a
+rolegroup's override and a `podOverride` coexist without leaking into each other, which is
+unobservable one at a time.
+
+The other tell is selectability. `--set` picks a dimension value; nothing picks a table row, because
+rows are not alternatives.
 
 ### `dimensions:`
 
