@@ -329,6 +329,11 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
     wait_for_stop_signal().await;
     bbq_core::interrupt::mark_interrupted();
 
+    // The live block repaints on a ticker from the printer task. It stands down as soon as it sees
+    // the interrupt flag set above, but that is one tick away — printing before it does means the
+    // repaint erases whatever we said.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
     let namespaces = bbq_core::interrupt::outstanding_namespaces();
     if namespaces.is_empty() {
         println!("

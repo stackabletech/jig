@@ -533,9 +533,27 @@ impl LiveDisplay {
     }
 
     pub fn refresh(&mut self) {
+        // Ctrl+C hands the terminal to the interrupt handler, which prints its teardown progress
+        // with plain `println!` from another task. Repainting over that both erased its output and
+        // left a half-drawn block behind, so the run looked like it had ignored the signal.
+        if crate::interrupt::is_interrupted() {
+            self.stand_down();
+            return;
+        }
         if self.enabled {
             self.erase();
             self.draw();
+        }
+    }
+
+    /// Give up the terminal without writing a record, for an interrupted run.
+    ///
+    /// `finish` is the orderly version and leaves a summary behind; there is nothing to summarise
+    /// here, and the interrupt handler is about to say what it is doing instead.
+    pub fn stand_down(&mut self) {
+        if self.enabled {
+            self.erase();
+            self.enabled = false;
         }
     }
 
