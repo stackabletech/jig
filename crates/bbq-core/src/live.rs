@@ -318,10 +318,17 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
             "$ {}",
             command.lines().next().unwrap_or(command)
         )),
-        Event::AssertStarted { command, .. } => Some(format!(
-            "assert $ {}",
-            command.lines().next().unwrap_or(command)
+        // No start line: the row header already carries the command. Same rule as an assertion.
+        Event::AssertStarted { .. } => None,
+        Event::AssertPassed { command, elapsed, .. } => Some(format!(
+            "assert $ {} ok ({})",
+            command.lines().next().unwrap_or(command),
+            format_duration(*elapsed)
         )),
+        // A bound value reaches the pane for the same reason it reaches the plain output: a run
+        // that behaves differently for a value it never mentioned is a bad debugging story, and
+        // resolving one polls the cluster, so the task is otherwise silent while it happens.
+        Event::VarBound { name, value, .. } => Some(format!("{name} = {value}")),
         Event::RunCompleted { stdout, stderr, .. } | Event::RunFailed { stdout, stderr, .. } => {
             let mut lines: Vec<String> = Vec::new();
             for stream in [stdout, stderr] {
@@ -333,7 +340,26 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
 "))
         }
         Event::CleanupStarted => Some("cleaning up".to_string()),
-        _ => None,
+
+        // Listed rather than caught by a `_`, so adding an event to `events.rs` does not compile
+        // until someone decides whether the live view should show it. `helm:` shipped invisible
+        // because a catch-all here silently swallowed both of its events.
+        //
+        // These say nothing about *activity* within a unit: they are the unit's own lifecycle,
+        // which the row already shows, or they belong to the failure report rather than a
+        // four-line pane.
+        Event::ScenarioStarted { .. }
+        | Event::ScenarioCompleted { .. }
+        | Event::TaskStarted { .. }
+        | Event::TaskCompleted { .. }
+        | Event::TaskFailed { .. }
+        | Event::TaskConditionMet { .. }
+        | Event::TaskSkipped { .. }
+        | Event::ManifestApplied { .. }
+        | Event::AssertionFailed { .. }
+        | Event::AssertFailed { .. }
+        | Event::CleanupCompleted { .. }
+        | Event::CleanupFailed { .. } => None,
     }
 }
 

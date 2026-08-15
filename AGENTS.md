@@ -186,10 +186,11 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 
 1. Add variant to `Event` enum in `events.rs`
 2. Add formatting in `EventFormatter::format` in `output.rs` — this is the `--progress plain` view
-3. **Add it to the live view too, which is a separate path and easy to forget.** `live.rs`'s
-   `pane_line` for the unit's scrolling history, and the `detail` match in `main.rs` for the row
-   header that says what a unit is doing *right now*. `helm:` shipped without either, so a chart
-   install showed a running row with nothing under it for the whole install
+3. **Add it to the live view too, which is a separate path.** `live.rs`'s `pane_line` for the
+   unit's scrolling history, and the `detail` match in `main.rs` for the row header that says what
+   a unit is doing *right now*. `pane_line` has no catch-all arm on purpose, so this one will not
+   compile until you decide — `helm:` shipped invisible because it used to have one. The `detail`
+   match in `main.rs` still does, so that half is on you
 4. Emit it from `executor.rs` at the right point
 5. Update `output_tests.rs` and `live_tests.rs`
 
