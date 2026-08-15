@@ -27,7 +27,7 @@ async fn mock_reactor_get_returns_configured_value() {
 async fn mock_reactor_run_command_returns_configured_result() {
     let reactor = MockReactor::new();
     reactor.set_command_result("echo hello", 0, "hello\n", "");
-    let result = reactor.run_command("echo hello", std::path::Path::new(".")).await.unwrap();
+    let result = reactor.run_command("echo hello", std::path::Path::new("."), None).await.unwrap();
     assert_eq!(result.exit_code, 0);
     assert_eq!(result.stdout, "hello\n");
 }

@@ -98,6 +98,21 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
         Event::TaskStarted { task_id } | Event::TaskCompleted { task_id } => {
             record.task = Some(task_id.clone());
         }
+        Event::HelmInstalling {
+            task_id, release, ..
+        } => {
+            record.task = Some(task_id.clone());
+            record.message = Some(release.clone());
+        }
+        Event::HelmInstalled {
+            task_id,
+            release,
+            elapsed,
+        } => {
+            record.task = Some(task_id.clone());
+            record.message = Some(release.clone());
+            record.elapsed_ms = Some(elapsed.as_millis() );
+        }
         Event::TaskFailed { task_id, error } => {
             record.task = Some(task_id.clone());
             record.message = Some(error.clone());
@@ -240,6 +255,8 @@ fn kind_of(event: &Event) -> &'static str {
         Event::TaskCompleted { .. } => "task_completed",
         Event::TaskFailed { .. } => "task_failed",
         Event::TaskSkipped { .. } => "task_skipped",
+        Event::HelmInstalling { .. } => "helm_installing",
+        Event::HelmInstalled { .. } => "helm_installed",
         Event::ManifestApplying { .. } => "manifest_applying",
         Event::ManifestApplied { .. } => "manifest_applied",
         Event::AssertionPolling { .. } => "assertion_polling",

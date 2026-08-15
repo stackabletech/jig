@@ -1737,3 +1737,68 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
         assert_eq!(dir, case_dir);
     }
 }
+
+fn helm_step(release: &str, chart: &str, repo: Option<&str>, version: Option<&str>) -> Step {
+    Step::Helm(bbq_core::config::HelmStep {
+        release: release.to_string(),
+        chart: chart.to_string(),
+        repo: repo.map(str::to_string),
+        version: version.map(str::to_string),
+        values: None,
+        timeout: None,
+    })
+}
+
+/// Always `helm upgrade --install`, which is idempotent and covers the one upstream case that
+/// wanted `upgrade` without a second knob.
+#[test]
+fn a_helm_step_builds_an_idempotent_pinned_install() {
+    let renderer = bbq_core::template::TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &bbq_core::facts::ClusterFacts::detect(&[]),
+        Path::new("."),
+    )
+    .unwrap();
+
+    let Step::Helm(step) = helm_step(
+        "vector-aggregator",
+        "vector",
+        Some("https://helm.vector.dev"),
+        Some("0.52.0"),
+    ) else {
+        unreachable!()
+    };
+
+    assert_eq!(
+        bbq_core::executor::helm_command(&step, "bbq-logging-1234", &renderer).unwrap(),
+        "helm upgrade 'vector-aggregator' 'vector' --install --namespace 'bbq-logging-1234' \
+         --repo 'https://helm.vector.dev' --version '0.52.0'"
+    );
+}
+
+/// Values reach helm on stdin, so nothing is written to disk and there is no temp file to leak.
+#[test]
+fn helm_values_are_passed_on_stdin() {
+    let renderer = bbq_core::template::TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &bbq_core::facts::ClusterFacts::detect(&[]),
+        Path::new("."),
+    )
+    .unwrap();
+
+    let step = bbq_core::config::HelmStep {
+        release: "r".to_string(),
+        chart: "c".to_string(),
+        repo: None,
+        version: None,
+        values: Some("values.yaml".to_string()),
+        timeout: None,
+    };
+
+    let command = bbq_core::executor::helm_command(&step, "ns", &renderer).unwrap();
+    assert!(command.ends_with("--values -"), "{command}");
+}

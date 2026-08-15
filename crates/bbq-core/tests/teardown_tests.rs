@@ -1,5 +1,5 @@
 use bbq_core::reactor::{KindRef, MockReactor, Reactor, ResourceRef};
-use bbq_core::teardown::ordered_teardown;
+use bbq_core::teardown::{ordered_teardown, Applied};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -53,14 +53,14 @@ async fn deletes_recorded_resources_in_reverse_apply_order() {
 
     // Applied in dependency order: ZooKeeper first, then HDFS which depends on it.
     let applied = vec![
-        ResourceRef {
+        Applied::Resource(ResourceRef {
             kind: zk_cluster(),
             name: "test-zk".to_string(),
-        },
-        ResourceRef {
+        }),
+        Applied::Resource(ResourceRef {
             kind: hdfs.clone(),
             name: "test-hdfs".to_string(),
-        },
+        }),
     ];
 
     ordered_teardown(&reactor, "bbq-test", &applied, deadline(), INTERVAL)
@@ -224,4 +224,46 @@ async fn is_usable_through_a_trait_object() {
     ordered_teardown(reactor.as_ref(), "bbq-test", &[], deadline(), INTERVAL)
         .await
         .unwrap();
+}
+
+/// A helm release is removed at its *reverse* position, not first and not last.
+///
+/// That ordering is the whole reason a release lives in the same log as applied resources: a chart
+/// that stood up postgres before a CR that uses it has to be uninstalled after that CR is gone.
+#[tokio::test]
+async fn a_helm_release_is_uninstalled_at_its_reverse_position() {
+    let reactor = MockReactor::new();
+
+    // Applied in this order: a Secret, then the chart, then a CR that depends on the chart.
+    let applied = vec![
+        Applied::Resource(ResourceRef {
+            kind: KindRef::new("v1", "Secret"),
+            name: "credentials".to_string(),
+        }),
+        Applied::Release("postgresql".to_string()),
+        Applied::Resource(ResourceRef {
+            kind: zk_cluster(),
+            name: "test-zk".to_string(),
+        }),
+    ];
+
+    ordered_teardown(&reactor, "bbq-test", &applied, deadline(), INTERVAL)
+        .await
+        .unwrap();
+
+    let log = reactor.teardown_log();
+    let position = |needle: &str| {
+        log.iter()
+            .position(|entry| entry.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} missing from teardown log: {log:?}"))
+    };
+
+    let cr = position("test-zk");
+    let release = position("uninstall_release postgresql");
+    let secret = position("credentials");
+
+    assert!(
+        cr < release && release < secret,
+        "reverse apply order is CR, then release, then Secret — got {log:?}"
+    );
 }

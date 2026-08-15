@@ -569,6 +569,36 @@ pub enum Step {
     Run(RunStep),
     /// Run a command until it exits 0 or the deadline passes.
     Assert(AssertStep),
+    /// Install a helm chart into the test namespace.
+    Helm(HelmStep),
+}
+
+/// A helm chart the test needs standing up before the thing under test.
+///
+/// Always `helm upgrade --install`: idempotent, and it covers the one upstream case that wanted
+/// `upgrade` without a second knob to explain.
+///
+/// No `wait:`. Assertions already wait, so the chart's readiness is stated where every other
+/// readiness claim is, and there is one deadline rather than two that can disagree.
+///
+/// No `set:` either. The values file is rendered, so a conditional that used to be four `--set`
+/// flags threaded through a shell continuation is now a `{% if %}` in the values file.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HelmStep {
+    pub release: String,
+    pub chart: String,
+    /// Omitted for a chart already on disk. Set, and `version` becomes required.
+    pub repo: Option<String>,
+    /// Required alongside `repo`. An unpinned chart makes the test irreproducible: the fixture
+    /// moves under you and a green run goes red with no commit to blame, which costs more than the
+    /// debugging session because it teaches everyone to distrust every red.
+    pub version: Option<String>,
+    /// Rendered as a Tera template like a manifest, then piped to helm on stdin. Nothing reaches
+    /// disk, so there is no temp file to clean up and no rendered copy to go stale.
+    pub values: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_duration")]
+    pub timeout: Option<Duration>,
 }
 
 #[derive(Debug, Clone)]
@@ -659,6 +689,7 @@ impl Step {
             Step::Manifests(step) => step.timeout,
             Step::Run(step) => step.timeout,
             Step::Assert(step) => step.timeout,
+            Step::Helm(step) => step.timeout,
         }
     }
 }
@@ -674,6 +705,7 @@ impl<'de> Deserialize<'de> for Step {
             manifests: Option<String>,
             run: Option<serde_yaml::Value>,
             assert: Option<serde_yaml::Value>,
+            helm: Option<serde_yaml::Value>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             timeout: Option<Duration>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
@@ -684,34 +716,76 @@ impl<'de> Deserialize<'de> for Step {
         let timeout = raw.timeout;
         let remains = raw.remains;
 
-        let run = raw.run.map(parse_command).transpose()?;
-        let assert = raw.assert.map(parse_command).transpose()?;
+        // Counted rather than matched as a tuple: with four kinds the tuple arms outnumber the
+        // cases they describe, and the "exactly one" rule is the thing worth stating.
+        let kinds = [
+            raw.manifests.is_some(),
+            raw.run.is_some(),
+            raw.assert.is_some(),
+            raw.helm.is_some(),
+        ];
+        if kinds.iter().filter(|present| **present).count() != 1 {
+            return Err(serde::de::Error::custom(
+                "a step must have exactly one of 'manifests', 'run', 'assert' or 'helm'",
+            ));
+        }
 
-        match (raw.manifests, run, assert) {
-            (Some(path), None, None) => Ok(Step::Manifests(ManifestsStep {
+        if let Some(path) = raw.manifests {
+            return Ok(Step::Manifests(ManifestsStep {
                 path,
                 timeout,
                 remains,
-            })),
-            // `run:` executes once and reports, so there is nothing to keep being true. Rejected
-            // rather than ignored: a `remains:` that silently does nothing is the vacuous assertion
-            // this whole feature exists to remove.
-            (None, Some(command), None) if remains.is_none() => {
-                Ok(Step::Run(RunStep { command, timeout }))
-            }
-            (None, Some(_), None) => Err(serde::de::Error::custom(
-                "'remains' is not valid on a 'run' step, which executes once — use 'assert' if the \
-                 command should keep passing",
-            )),
-            (None, None, Some(command)) => Ok(Step::Assert(AssertStep {
-                command,
+            }));
+        }
+
+        if let Some(value) = raw.assert {
+            return Ok(Step::Assert(AssertStep {
+                command: parse_command(value)?,
                 timeout,
                 remains,
-            })),
-            _ => Err(serde::de::Error::custom(
-                "a step must have exactly one of 'manifests', 'run' or 'assert'",
-            )),
+            }));
         }
+
+        // `run:` executes once and reports, so there is nothing to keep being true. Rejected rather
+        // than ignored: a `remains:` that silently does nothing is the vacuous assertion this whole
+        // feature exists to remove. Same for `helm:`, which installs once.
+        if let Some(value) = raw.run {
+            if remains.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'remains' is not valid on a 'run' step, which executes once — use 'assert' if \
+                     the command should keep passing",
+                ));
+            }
+            return Ok(Step::Run(RunStep {
+                command: parse_command(value)?,
+                timeout,
+            }));
+        }
+
+        let value = raw.helm.expect("exactly one kind, checked above");
+        if remains.is_some() {
+            return Err(serde::de::Error::custom(
+                "'remains' is not valid on a 'helm' step, which installs once — assert what the \
+                 chart produced instead",
+            ));
+        }
+        let mut step: HelmStep = serde_yaml::from_value(value).map_err(|e| {
+            serde::de::Error::custom(format!(
+                "a 'helm' step needs 'release' and 'chart' (optionally 'repo', 'version', \
+                 'values'): {e}"
+            ))
+        })?;
+        // Checked here rather than at install time so `bbq render` catches it, and because an
+        // unpinned chart is the kind of mistake whose cost arrives weeks later.
+        if step.repo.is_some() && step.version.is_none() {
+            return Err(serde::de::Error::custom(format!(
+                "helm release '{}' sets 'repo' but no 'version' — pin the chart, or the test stops \
+                 being reproducible the next time the repo publishes",
+                step.release
+            )));
+        }
+        step.timeout = step.timeout.or(timeout);
+        Ok(Step::Helm(step))
     }
 }
 

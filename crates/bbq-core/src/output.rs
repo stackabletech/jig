@@ -388,6 +388,19 @@ impl EventFormatter {
                     render_detail(diff, s)
                 )
             }
+            Event::HelmInstalling {
+                task_id,
+                release,
+                chart,
+            } => format!("{ts} [{task_id}] helm: installing {release} ({chart})"),
+            Event::HelmInstalled {
+                task_id,
+                release,
+                elapsed,
+            } => format!(
+                "{ts} [{task_id}] helm: {release} installed ({:.1}s)",
+                elapsed.as_secs_f64()
+            ),
             Event::RunStarted { task_id, command } => {
                 let short = command.lines().next().unwrap_or(command);
                 format!("{ts} [{task_id}] Running: {short}")

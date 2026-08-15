@@ -18,25 +18,17 @@ tasks:
     needs: [patch-namespace]
     timeout: 10m
     steps:
-      # bbq has no native helm: step yet, so this stays a run:. The values file is plain YAML:
-      # bbq only renders manifests, so a templated helm values file would reach helm unrendered.
-      # The one conditional kuttl had in it (forwarding to an external aggregator) is expressed
-      # as --set flags here, which the scenario file itself does template.
-      - run: |
-          set -euo pipefail
-          helm install zookeeper-vector-aggregator vector \
-            --namespace {{ namespace }} \
-            --version 0.52.0 \
-            --repo https://helm.vector.dev \
-            --values vector-aggregator-values.yaml \
-          {%- if env.VECTOR_AGGREGATOR %}
-            --set customConfig.sinks.aggregator.type=vector \
-            --set customConfig.sinks.aggregator.inputs[0]=vector \
-            --set customConfig.sinks.aggregator.address={{ env.VECTOR_AGGREGATOR }} \
-            --set customConfig.sinks.aggregator.buffer.when_full=drop_newest \
-          {%- endif %}
-      # No --wait: the assertion below is what waits, and one waiting mechanism gives one
-      # timeout and one error message.
+      - helm:
+          release: zookeeper-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.52.0"
+          # Rendered like a manifest, so the external-aggregator conditional lives in the values
+          # file where it reads as YAML, rather than as four --set flags spliced into a shell
+          # continuation. bbq pipes it to helm on stdin; nothing is written to disk.
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits: the assertion below is what waits, so there is one deadline and one
+      # error message rather than two that can disagree.
       - manifests: vector-aggregator-assert.yaml
 
   - id: prepared-logs

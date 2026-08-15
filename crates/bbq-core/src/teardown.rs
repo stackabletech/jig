@@ -27,6 +27,17 @@ const NOT_STACKABLE_MANAGED: &str = "stackable.tech/vendor notin (Stackable)";
 
 /// Pod-owning workload controllers. Unmanaged instances (test helpers, MinIO/Keycloak/LDAP/KDC)
 /// are deleted directly; Stackable-managed ones are excluded and go via their CR.
+/// One thing this run created, in the order it was created.
+///
+/// Reversed at teardown, so dependents go before what they depend on. A helm release sits in the
+/// same list as an applied resource because the ordering question is the same one: a chart that
+/// stood up postgres before a CR that uses it has to be uninstalled after that CR is gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Applied {
+    Resource(ResourceRef),
+    Release(String),
+}
+
 fn workload_kinds() -> Vec<KindRef> {
     vec![
         KindRef::new("apps/v1", "StatefulSet"),
@@ -58,20 +69,33 @@ fn pod() -> KindRef {
 pub async fn ordered_teardown(
     reactor: &dyn Reactor,
     namespace: &str,
-    applied: &[ResourceRef],
+    applied: &[Applied],
     deadline: Instant,
     interval: Duration,
 ) -> Result<()> {
-    // 0. What we applied, newest first. Best-effort and unwaited: the sweep and the waits below
+    // 0. What we created, newest first. Best-effort and unwaited: the sweep and the waits below
     //    are what guarantee the namespace is actually clear.
     tracing::debug!(
-        "teardown: deleting {} recorded resources in reverse apply order",
+        "teardown: removing {} recorded items in reverse apply order",
         applied.len()
     );
-    for resource in applied.iter().rev() {
-        tracing::debug!("teardown: deleting recorded {resource}");
-        if let Err(e) = reactor.delete(namespace, resource).await {
-            tracing::warn!("teardown: deleting recorded {resource} failed: {e:#}");
+    for item in applied.iter().rev() {
+        match item {
+            Applied::Resource(resource) => {
+                tracing::debug!("teardown: deleting recorded {resource}");
+                if let Err(e) = reactor.delete(namespace, resource).await {
+                    tracing::warn!("teardown: deleting recorded {resource} failed: {e:#}");
+                }
+            }
+            // Unwaited like everything else in this step. A chart's namespaced resources go with
+            // the namespace regardless; what this reaches is anything cluster-scoped the chart
+            // created, which nothing else in teardown can see because bbq never applied it.
+            Applied::Release(release) => {
+                tracing::debug!("teardown: uninstalling release {release}");
+                if let Err(e) = reactor.uninstall_release(namespace, release).await {
+                    tracing::warn!("teardown: uninstalling release {release} failed: {e:#}");
+                }
+            }
         }
     }
 

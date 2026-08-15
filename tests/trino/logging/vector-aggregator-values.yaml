@@ -1,6 +1,5 @@
 ---
-# Plain YAML, not a bbq template: helm reads this file directly, so anything bbq would have to
-# render has to be a --set flag in the scenario instead.
+# Rendered as a Tera template by the `helm:` step that names it, then piped to helm on stdin.
 #
 # One filter per (pod, container) the test expects to hear from. The check asserts every one of
 # these counters moved, so a filter here that never matches fails the test — which is what makes
@@ -139,3 +138,13 @@ customConfig:
     test:
       inputs: [filtered*]
       type: blackhole
+{%- if env.VECTOR_AGGREGATOR %}
+    # Forward everything on to an aggregator outside the run, when one is configured. `drop_newest`
+    # so back pressure from it cannot fail a test that is not about it.
+    aggregator:
+      inputs: [vector]
+      type: vector
+      address: {{ env.VECTOR_AGGREGATOR }}
+      buffer:
+        when_full: drop_newest
+{%- endif %}

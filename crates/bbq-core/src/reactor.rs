@@ -131,7 +131,15 @@ pub trait Reactor: Send + Sync {
     /// The directory is a parameter rather than inherited from bbq's own process, so a `run:` step
     /// resolves `./check.sh` against the case directory the way `manifests:` and `program:` already
     /// do. Inheriting it made a case's paths depend on where bbq was started.
-    async fn run_command(&self, command: &str, cwd: &Path) -> Result<CommandOutput>;
+    ///
+    /// `stdin` is what a `helm:` step feeds its rendered values through, so nothing is written to
+    /// disk. `None` leaves the child's stdin closed.
+    async fn run_command(
+        &self,
+        command: &str,
+        cwd: &Path,
+        stdin: Option<&str>,
+    ) -> Result<CommandOutput>;
 
     /// Deletable, namespaced kinds whose API group ends with `group_suffix`. Lets teardown find
     /// every Stackable CR without hardcoding product names.
@@ -163,6 +171,14 @@ pub trait Reactor: Send + Sync {
         kind: &str,
         name: &str,
     ) -> Result<bool>;
+
+    /// Uninstall a helm release. Absent releases are not an error, for the same reason `delete` is
+    /// forgiving: teardown races whatever else is removing things.
+    ///
+    /// A method rather than a `run_command` in `teardown.rs` because teardown is where *order*
+    /// matters, and a semantic call is what lets the mock record it next to the deletes it has to
+    /// interleave with.
+    async fn uninstall_release(&self, namespace: &str, release: &str) -> Result<()>;
 
     /// Delete one object. Absent objects are not an error — teardown races GC by design.
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()>;
@@ -205,6 +221,9 @@ pub struct MockReactor {
     command_successes: Arc<Mutex<HashMap<String, usize>>>,
     hanging_commands: Arc<Mutex<HashSet<String>>>,
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
+    /// Stdin each command was given, in call order. A `helm:` step's rendered values arrive this
+    /// way, so this is how a test reads them back.
+    command_stdins: Arc<Mutex<Vec<Option<String>>>>,
     /// Working directory each command was given, in call order. Recorded rather than acted on: the
     /// mock spawns nothing, so this is the only way to test that the executor anchors a `run:` step
     /// to the case directory.
@@ -249,6 +268,7 @@ impl MockReactor {
             hanging_commands: Arc::new(Mutex::new(HashSet::new())),
             command_attempts: Arc::new(Mutex::new(HashMap::new())),
             command_dirs: Arc::new(Mutex::new(Vec::new())),
+            command_stdins: Arc::new(Mutex::new(Vec::new())),
             delayed_resources: Arc::new(Mutex::new(HashMap::new())),
             changing_resources: Arc::new(Mutex::new(HashMap::new())),
             objects: Arc::new(Mutex::new(HashMap::new())),
@@ -421,6 +441,11 @@ impl MockReactor {
     /// The working directory of each command run, in call order.
     pub fn command_dirs(&self) -> Vec<std::path::PathBuf> {
         self.command_dirs.lock().expect("lock poisoned").clone()
+    }
+
+    /// The stdin of each command run, in call order.
+    pub fn command_stdins(&self) -> Vec<Option<String>> {
+        self.command_stdins.lock().expect("lock poisoned").clone()
     }
 
     pub fn command_attempts(&self, command: &str) -> usize {
@@ -645,6 +670,14 @@ impl Reactor for MockReactor {
             .unwrap_or_default())
     }
 
+    async fn uninstall_release(&self, _namespace: &str, release: &str) -> Result<()> {
+        self.teardown_log
+            .lock()
+            .expect("lock poisoned")
+            .push(format!("uninstall_release {release}"));
+        Ok(())
+    }
+
     async fn delete_collection(
         &self,
         _namespace: &str,
@@ -736,8 +769,17 @@ impl Reactor for MockReactor {
         Ok(self.list_keys.lock().expect("lock poisoned").clone())
     }
 
-    /// The mock spawns nothing, so `cwd` is recorded rather than applied.
-    async fn run_command(&self, command: &str, cwd: &Path) -> Result<CommandOutput> {
+    /// The mock spawns nothing, so `cwd` and `stdin` are recorded rather than applied.
+    async fn run_command(
+        &self,
+        command: &str,
+        cwd: &Path,
+        stdin: Option<&str>,
+    ) -> Result<CommandOutput> {
+        self.command_stdins
+            .lock()
+            .expect("lock poisoned")
+            .push(stdin.map(str::to_string));
         self.command_dirs
             .lock()
             .expect("lock poisoned")

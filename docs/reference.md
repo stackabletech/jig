@@ -261,8 +261,8 @@ what you want anyway, since the pod in between may have been recreated.
 
 ## Steps
 
-A step has exactly one of `manifests:`, `run:` or `assert:`, plus optional `timeout:` and
-`remains:`. Steps run in order.
+A step has exactly one of `manifests:`, `run:`, `assert:` or `helm:`, plus optional `timeout:`
+and `remains:`. Steps run in order.
 
 ```yaml
 steps:
@@ -316,6 +316,44 @@ itself.
 
 With a shell command, put `--timeout=0` on `kubectl wait`. `assert:` already owns the retrying and
 the deadline, and two deadlines can disagree.
+
+### `helm:`
+
+Install a chart into the test namespace.
+
+```yaml
+- helm:
+    release: vector-aggregator
+    chart: vector
+    repo: https://helm.vector.dev
+    version: "0.52.0"
+    values: vector-aggregator-values.yaml
+```
+
+| Key | |
+| --- | --- |
+| `release:` | required |
+| `chart:` | required |
+| `repo:` | chart repository URL; omit for a chart already on disk |
+| `version:` | **required when `repo:` is set** |
+| `values:` | a values file, relative to the case directory |
+
+Always `helm upgrade --install`, so re-running a case is safe and there is no separate upgrade mode
+to choose.
+
+**The values file is a template**, rendered exactly like a manifest, so it can read
+`{{ namespace }}`, `{{ dimensions.* }}` and the rest of the context. It is piped to helm on stdin,
+so nothing is written to disk. `bbq render` prints the rendered values, which is the only way to see
+what helm will actually be given.
+
+**`version:` is required with `repo:`** because an unpinned chart makes the test irreproducible: the
+fixture moves under you and a green run goes red with no commit to blame.
+
+**It never waits.** Assert what the chart produced in a following step, so the deadline and the
+error message are the same ones every other readiness claim uses.
+
+At teardown the release is uninstalled at its reverse position among everything else the run
+created, so a chart standing up a dependency is removed after whatever depended on it.
 
 ### `timeout:`
 

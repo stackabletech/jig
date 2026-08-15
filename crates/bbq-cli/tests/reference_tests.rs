@@ -119,7 +119,7 @@ fn long_flags(help: &str) -> Vec<String> {
 #[test]
 fn every_step_key_is_documented() {
     let reference = reference();
-    for key in ["manifests", "run", "assert", "timeout", "remains"] {
+    for key in ["manifests", "run", "assert", "helm", "timeout", "remains"] {
         assert!(
             reference.contains(&format!("`{key}:`")),
             "step key `{key}:` is not in docs/reference.md — add it under Steps"

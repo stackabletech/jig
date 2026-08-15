@@ -13,7 +13,7 @@ use crate::events::Event;
 use crate::manifest::{parse_manifest_documents, AssertionMode, ManifestDocument};
 use crate::poll::{hold_for, poll_until, with_deadline};
 use crate::reactor::{CommandOutput, KindRef, Reactor, ResourceRef};
-use crate::teardown::ordered_teardown;
+use crate::teardown::{Applied, ordered_teardown};
 use crate::template::TemplateRenderer;
 
 pub struct Runner {
@@ -418,6 +418,9 @@ impl Runner {
                     self.execute_assert_step(task_id, &step.command, deadline, step.remains, ctx)
                         .await?;
                 }
+                Step::Helm(step) => {
+                    self.execute_helm_step(task_id, step, ctx).await?;
+                }
             }
         }
         Ok(())
@@ -485,7 +488,7 @@ impl Runner {
             ns = ctx.namespace,
             host = host_path.display(),
         );
-        let output = self.reactor.run_command(&copy, ctx.case_dir).await?;
+        let output = self.reactor.run_command(&copy, ctx.case_dir, None).await?;
         if output.exit_code != 0 {
             anyhow::bail!(
                 "could not copy {program} into {pod}: {}",
@@ -765,6 +768,67 @@ impl Runner {
         Ok(())
     }
 
+    /// Install a chart, and record the release so teardown removes it at its reverse position.
+    ///
+    /// No deadline is enforced here beyond the task's own: helm blocks until it has applied the
+    /// chart, and the readiness of what it applied is an assertion's job in a later step.
+    async fn execute_helm_step(
+        &self,
+        task_id: &str,
+        step: &crate::config::HelmStep,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let release = ctx.renderer.render_string(&step.release)?;
+        let command = helm_command(step, ctx.namespace, ctx.renderer)?;
+
+        // Rendered like a manifest, then piped in, so a values file can read `{{ namespace }}` and
+        // the rest of the context without anything reaching disk.
+        let values = match &step.values {
+            Some(path) => {
+                let file = ctx.case_dir.join(ctx.renderer.render_string(path)?);
+                let raw = std::fs::read_to_string(&file).with_context(|| {
+                    format!(
+                        "failed to read helm values {} — the path is relative to the case directory",
+                        file.display()
+                    )
+                })?;
+                Some(ctx.renderer.render_string(&raw).with_context(|| {
+                    format!("failed to render helm values {}", file.display())
+                })?)
+            }
+            None => None,
+        };
+
+        let _ = ctx.event_tx.send(Event::HelmInstalling {
+            task_id: task_id.to_string(),
+            release: release.clone(),
+            chart: ctx.renderer.render_string(&step.chart)?,
+        });
+
+        // Recorded before the call, not after: a helm install that fails partway has still created
+        // resources, and teardown has to know about the release either way.
+        ctx.applied.record_release(&release);
+
+        let started = Instant::now();
+        let output = self
+            .reactor
+            .run_command(&command, ctx.case_dir, values.as_deref())
+            .await?;
+        if output.exit_code != 0 {
+            anyhow::bail!(
+                "helm release '{release}' failed: {}",
+                output.stderr.trim()
+            );
+        }
+
+        let _ = ctx.event_tx.send(Event::HelmInstalled {
+            task_id: task_id.to_string(),
+            release,
+            elapsed: started.elapsed(),
+        });
+        Ok(())
+    }
+
     async fn execute_run_step(
         &self,
         task_id: &str,
@@ -783,7 +847,7 @@ impl Runner {
         let output = match with_deadline(
             deadline,
             &format!("command '{rendered_command}'"),
-            self.reactor.run_command(&rendered_command, ctx.case_dir),
+            self.reactor.run_command(&rendered_command, ctx.case_dir, None),
         )
         .await
         {
@@ -860,7 +924,7 @@ impl Runner {
             let output = with_deadline(
                 deadline,
                 &format!("assert command '{rendered_command}'"),
-                self.reactor.run_command(&rendered_command, ctx.case_dir),
+                self.reactor.run_command(&rendered_command, ctx.case_dir, None),
             )
             .await?;
 
@@ -892,7 +956,7 @@ impl Runner {
 
                     if let Err(e) =
                         hold_for(window, deadline, interval, || async {
-                            let output = self.reactor.run_command(&rendered_command, ctx.case_dir).await?;
+                            let output = self.reactor.run_command(&rendered_command, ctx.case_dir, None).await?;
                             if output.exit_code == 0 {
                                 Ok(())
                             } else {
@@ -955,9 +1019,19 @@ impl Runner {
 /// them when their CR goes, and they appear asynchronously long after the step returns, so there
 /// is no honest window in which to watch for them.
 #[derive(Default)]
-struct AppliedLog(std::sync::Mutex<Vec<ResourceRef>>);
+struct AppliedLog(std::sync::Mutex<Vec<Applied>>);
 
 impl AppliedLog {
+    /// A helm release, recorded in the same log as applied resources so teardown removes it at its
+    /// reverse position. That ordering is the point: a chart installed before a CR that depends on
+    /// it has to be uninstalled after that CR is gone.
+    fn record_release(&self, release: &str) {
+        self.0
+            .lock()
+            .expect("lock poisoned")
+            .push(Applied::Release(release.to_string()));
+    }
+
     fn record(&self, resource: &serde_yaml::Value) {
         let (Some(api_version), Some(kind), Some(name)) = (
             resource.get("apiVersion").and_then(|v| v.as_str()),
@@ -974,15 +1048,53 @@ impl AppliedLog {
         self.0
             .lock()
             .expect("lock poisoned")
-            .push(ResourceRef {
+            .push(Applied::Resource(ResourceRef {
                 kind: KindRef::new(api_version, kind),
                 name: name.to_string(),
-            });
+            }));
     }
 
-    fn in_apply_order(&self) -> Vec<ResourceRef> {
+    fn in_apply_order(&self) -> Vec<Applied> {
         self.0.lock().expect("lock poisoned").clone()
     }
+}
+
+/// The `helm upgrade --install` line for a step.
+///
+/// Pure, so the interesting half of a `helm:` step is testable without a reactor, a cluster, or a
+/// helm binary. Always `upgrade --install`: idempotent, and it covers `upgrade` without a knob.
+///
+/// `--values -` reads the rendered values from stdin. Nothing is written to disk, so there is no
+/// temp file to clean up and no stale copy to read by accident.
+pub fn helm_command(
+    step: &crate::config::HelmStep,
+    namespace: &str,
+    renderer: &TemplateRenderer,
+) -> Result<String> {
+    let mut parts = vec![
+        "helm".to_string(),
+        "upgrade".to_string(),
+        shell_quote(&renderer.render_string(&step.release)?),
+        shell_quote(&renderer.render_string(&step.chart)?),
+        "--install".to_string(),
+        "--namespace".to_string(),
+        shell_quote(namespace),
+    ];
+
+    if let Some(repo) = &step.repo {
+        parts.push("--repo".to_string());
+        parts.push(shell_quote(&renderer.render_string(repo)?));
+    }
+    if let Some(version) = &step.version {
+        parts.push("--version".to_string());
+        parts.push(shell_quote(&renderer.render_string(version)?));
+    }
+    if step.values.is_some() {
+        parts.push("--values".to_string());
+        parts.push("-".to_string());
+    }
+
+    Ok(parts.join(" "))
 }
 
 /// A step never outlives its task: an explicit per-step timeout can only shorten the window.

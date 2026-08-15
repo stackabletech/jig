@@ -159,6 +159,8 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 5. Add relevant events to `events.rs` if needed
 6. Update `EventFormatter` in `output.rs`
 7. Document it in `docs/reference.md` under Steps
+8. If it creates something teardown has to remove, record it in `AppliedLog` — that log is walked in
+   reverse, which is how ordering between a fixture and what depends on it comes out right
 
 ### Adding a New Assertion Feature
 

@@ -66,6 +66,18 @@ pub enum Event {
         what: String,
         window: Duration,
     },
+    /// A `helm:` step started. Charts are slow and helm prints nothing until it finishes, so
+    /// without this the live view sits silent through the longest step in the task.
+    HelmInstalling {
+        task_id: String,
+        release: String,
+        chart: String,
+    },
+    HelmInstalled {
+        task_id: String,
+        release: String,
+        elapsed: Duration,
+    },
     AssertionFailed {
         task_id: String,
         kind: String,

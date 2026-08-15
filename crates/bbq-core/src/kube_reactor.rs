@@ -146,23 +146,63 @@ impl Reactor for KubeReactor {
         Ok(())
     }
 
-    async fn run_command(&self, command: &str, cwd: &std::path::Path) -> Result<CommandOutput> {
-        let output = tokio::process::Command::new("bash")
+    async fn run_command(
+        &self,
+        command: &str,
+        cwd: &std::path::Path,
+        stdin: Option<&str>,
+    ) -> Result<CommandOutput> {
+        let mut builder = tokio::process::Command::new("bash");
+        builder
             .args(["-euo", "pipefail", "-c", command])
             .current_dir(cwd)
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             // Without this a timed-out command keeps running after bbq stops waiting for it.
-            .kill_on_drop(true)
-            .output()
-            .await
-            .context("failed to execute command")?;
+            .kill_on_drop(true);
+
+        let output = match stdin {
+            None => builder.output().await.context("failed to execute command")?,
+            Some(input) => {
+                use tokio::io::AsyncWriteExt;
+                let mut child = builder.spawn().context("failed to execute command")?;
+                // Dropped after writing so the child sees EOF; helm's `-f -` blocks until it does.
+                let mut pipe = child.stdin.take().expect("stdin was piped above");
+                pipe.write_all(input.as_bytes())
+                    .await
+                    .context("failed to write stdin to command")?;
+                drop(pipe);
+                child
+                    .wait_with_output()
+                    .await
+                    .context("failed to execute command")?
+            }
+        };
 
         Ok(CommandOutput {
             exit_code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&output.stdout).to_string(),
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
         })
+    }
+
+    async fn uninstall_release(&self, namespace: &str, release: &str) -> Result<()> {
+        // `--ignore-not-found` so a release that never installed, or that went with something else,
+        // is not reported as a teardown failure.
+        let command =
+            format!("helm uninstall {release} --namespace {namespace} --ignore-not-found");
+        let output = self
+            .run_command(&command, std::path::Path::new("."), None)
+            .await?;
+        if output.exit_code != 0 {
+            anyhow::bail!("helm uninstall {release} failed: {}", output.stderr.trim());
+        }
+        Ok(())
     }
 
     async fn discover_kinds(&self, group_suffix: &str) -> Result<Vec<KindRef>> {

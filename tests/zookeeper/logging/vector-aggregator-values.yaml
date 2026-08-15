@@ -1,3 +1,4 @@
+# Rendered as a Tera template by the `helm:` step that names it, then piped to helm on stdin.
 ---
 role: Aggregator
 service:
@@ -66,3 +67,13 @@ customConfig:
     test:
       inputs: [filtered*]
       type: blackhole
+{%- if env.VECTOR_AGGREGATOR %}
+    # Forward everything on to an aggregator outside the run, when one is configured. `drop_newest`
+    # so back pressure from it cannot fail a test that is not about it.
+    aggregator:
+      inputs: [vector]
+      type: vector
+      address: {{ env.VECTOR_AGGREGATOR }}
+      buffer:
+        when_full: drop_newest
+{%- endif %}

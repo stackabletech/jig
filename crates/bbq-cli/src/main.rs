@@ -364,6 +364,8 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
     bbq_core::interrupt::mark_tearing_down();
     for namespace in namespaces {
         let deadline = std::time::Instant::now() + opts.cleanup_timeout;
+        // The case directory is only the working directory for a `helm uninstall`, and by here the
+        // run is already over. `.` keeps the interrupt path from needing state it does not have.
         match bbq_core::teardown::ordered_teardown(
             reactor.as_ref(),
             &namespace,
@@ -1165,6 +1167,34 @@ async fn main() -> anyhow::Result<()> {
                         bbq_core::config::Step::Assert(step) => {
                             println!("# assert:");
                             render_command(&step.command, &renderer, &tc.dir)?;
+                        }
+                        bbq_core::config::Step::Helm(step) => {
+                            println!("# helm:");
+                            println!(
+                                "{}",
+                                bbq_core::executor::helm_command(
+                                    step,
+                                    "bbq-preview-ns",
+                                    &renderer
+                                )?
+                            );
+                            // The values are the half you cannot otherwise see. Rendered here for
+                            // the same reason `render` exists at all: a mistake in them costs a
+                            // chart install to discover.
+                            if let Some(path) = &step.values {
+                                let file = tc.dir.join(renderer.render_string(path)?);
+                                let raw = std::fs::read_to_string(&file).with_context(|| {
+                                    format!(
+                                        "failed to read helm values {} — the path is relative to \
+                                         the case directory",
+                                        file.display()
+                                    )
+                                })?;
+                                println!("# values ({}):", file.display());
+                                for line in renderer.render_string(&raw)?.lines() {
+                                    println!("  {line}");
+                                }
+                            }
                         }
                     }
                 }
