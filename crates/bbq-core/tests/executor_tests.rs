@@ -985,6 +985,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
         object: "Pod/zookeeper-server-default-0".to_string(),
         message: "Failed to pull image \"zookeeper:9.9.9\": not found".to_string(),
         count: 12,
+        age: Some(Duration::from_secs(3)),
     }]);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -1243,4 +1244,172 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
     let events = collect_events(rx);
     assert!(has_event(&events, |e| matches!(e, Event::Holding { .. })));
     assert!(!has_event(&events, |e| matches!(e, Event::Held { .. })));
+}
+
+/// The scenario every diagnostics test wants: one assertion that can never match, so the failure
+/// arrives at the deadline the way a real one does.
+async fn failure_diagnostics(reactor: MockReactor) -> String {
+    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(200);
+    opts.poll_interval = Duration::from_millis(50);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("zookeeper.yaml")],
+            if_condition: None,
+        }],
+    };
+
+    runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    collect_events(rx)
+        .iter()
+        .find_map(|e| match e {
+            Event::AssertionFailed { diff, .. } => Some(diff.clone()),
+            _ => None,
+        })
+        .expect("the assertion should have failed")
+}
+
+#[tokio::test]
+async fn warnings_the_cluster_has_moved_on_from_are_not_reported_as_the_cause() {
+    // An assertion only ever fails at its deadline, so a namespace that converged normally always
+    // has minutes-old scheduling and readiness warnings from its own startup by then. Reporting
+    // those as the cause of a field mismatch on a healthy object is what this filters out — it was
+    // nine lines of recovered history above the one line that mattered.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[
+        bbq_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "FailedScheduling".to_string(),
+            object: "Pod/zookeeper-server-default-0".to_string(),
+            message: "waiting for the ephemeral volume controller".to_string(),
+            count: 1,
+            age: Some(Duration::from_secs(240)),
+        },
+        bbq_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "Unhealthy".to_string(),
+            object: "Pod/zookeeper-server-default-0".to_string(),
+            message: "Readiness probe failed: connection refused".to_string(),
+            count: 4,
+            age: Some(Duration::from_secs(180)),
+        },
+    ]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(
+        !diff.contains("what the cluster reported"),
+        "a cluster with nothing current to say should say nothing: {diff}"
+    );
+}
+
+#[tokio::test]
+async fn an_undatable_warning_counts_as_stale() {
+    // It cannot be shown to be current, and letting unknowns through would put the noise back.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[bbq_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "FailedScheduling".to_string(),
+        object: "Pod/zookeeper-server-default-0".to_string(),
+        message: "no nodes available".to_string(),
+        count: 1,
+        age: None,
+    }]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(!diff.contains("what the cluster reported"), "{diff}");
+}
+
+#[tokio::test]
+async fn a_pod_that_is_still_broken_is_reported_however_old_its_events_are() {
+    // The reason unready pods exist alongside events rather than instead of them: the kubelet backs
+    // an image pull off to five minutes, so a pod stuck for ten has a stale last event and is very
+    // much still stuck. State cannot go stale; history can.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[bbq_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "Failed".to_string(),
+        object: "Pod/zookeeper-server-default-0".to_string(),
+        message: "Failed to pull image".to_string(),
+        count: 9,
+        age: Some(Duration::from_secs(290)),
+    }]);
+    reactor.set_unready_pods(&[bbq_core::reactor::PodTrouble {
+        pod: "zookeeper-server-default-0".to_string(),
+        container: "zookeeper".to_string(),
+        reason: "ImagePullBackOff".to_string(),
+        message: "Back-off pulling image \"zookeeper:9.9.9\"".to_string(),
+    }]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(diff.contains("pods that are not ready"), "{diff}");
+    assert!(diff.contains("ImagePullBackOff"), "{diff}");
+    // The event itself is stale and stays out; the pod carries the same news, currently.
+    assert!(!diff.contains("what the cluster reported"), "{diff}");
+}
+
+#[tokio::test]
+async fn an_event_about_a_pod_already_listed_is_not_repeated() {
+    // Both halves would otherwise print the same image-pull failure back to back, which is the
+    // duplication Lars objected to in the report. The pod's status is the shorter, current telling.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[
+        bbq_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "Failed".to_string(),
+            object: "Pod/zookeeper-server-default-0".to_string(),
+            message: "Failed to pull image".to_string(),
+            count: 2,
+            age: Some(Duration::from_secs(3)),
+        },
+        // A different object, so nothing above covers it and it has to survive.
+        bbq_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "BuildDiscoveryConfig".to_string(),
+            object: "ZookeeperCluster/test-zk".to_string(),
+            message: "listener has no ingress addresses".to_string(),
+            count: 1,
+            age: Some(Duration::from_secs(5)),
+        },
+    ]);
+    reactor.set_unready_pods(&[bbq_core::reactor::PodTrouble {
+        pod: "zookeeper-server-default-0".to_string(),
+        container: "zookeeper".to_string(),
+        reason: "ImagePullBackOff".to_string(),
+        message: "Back-off pulling image".to_string(),
+    }]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(diff.contains("ImagePullBackOff"), "{diff}");
+    assert!(
+        !diff.contains("Failed to pull image"),
+        "the pod is already listed, so its event history is the same news twice: {diff}"
+    );
+    assert!(
+        diff.contains("BuildDiscoveryConfig"),
+        "an operator complaint has no pod to point at and must survive: {diff}"
+    );
+}
+
+#[tokio::test]
+async fn a_healthy_namespace_adds_nothing_to_a_failure() {
+    // The common case, and the one that was broken: the object exists, everything is running, and
+    // a declared field simply does not match. The cluster has no opinion and should offer none.
+    let diff = failure_diagnostics(MockReactor::new()).await;
+    assert!(!diff.contains("pods that are not ready"), "{diff}");
+    assert!(!diff.contains("what the cluster reported"), "{diff}");
 }

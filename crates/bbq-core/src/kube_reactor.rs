@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use k8s_openapi::api::core::v1::{Event, Namespace};
+use k8s_openapi::api::core::v1::{Event, Namespace, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1 as metav1;
 use kube::{
     api::{Api, DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams},
@@ -11,7 +11,9 @@ use serde_yaml::Value;
 use std::process::Stdio;
 
 use crate::assertion::ListKeys;
-use crate::reactor::{ClusterEvent, CommandOutput, DeleteGrace, KindRef, Reactor, ResourceRef};
+use crate::reactor::{
+    ClusterEvent, CommandOutput, DeleteGrace, KindRef, PodTrouble, Reactor, ResourceRef,
+};
 
 pub struct KubeReactor {
     client: Client,
@@ -351,18 +353,25 @@ impl Reactor for KubeReactor {
                     (None, Some(name)) => name,
                     _ => "<unknown>".to_string(),
                 };
-                let stamp = event
+                // Three sources on purpose: the legacy `lastTimestamp` is null on events written
+                // through events.k8s.io/v1, which is what the scheduler uses — measured, a
+                // FailedScheduling event carries only `eventTime`.
+                let when = event
                     .last_timestamp
                     .or(event.event_time.map(|t| metav1::Time(t.0)))
-                    .map(|t| t.0.to_rfc3339());
+                    .or(event.metadata.creation_timestamp.clone());
+                let age = when.as_ref().and_then(|t| {
+                    (chrono::Utc::now() - t.0).to_std().ok()
+                });
                 (
-                    stamp,
+                    when.map(|t| t.0.to_rfc3339()),
                     ClusterEvent {
                         event_type: event.type_.unwrap_or_default(),
                         reason: event.reason.unwrap_or_default(),
                         object,
                         message: event.message.unwrap_or_default(),
                         count: event.count.unwrap_or(1),
+                        age,
                     },
                 )
             })
@@ -372,6 +381,78 @@ impl Reactor for KubeReactor {
         // read than a timeline.
         collected.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(collected.into_iter().map(|(_, event)| event).collect())
+    }
+
+    /// Read straight off each pod's status rather than from events, so a problem that has stopped
+    /// producing events still shows up. `containerStatuses` is empty on a pod that was never
+    /// scheduled, which is why the pod phase is the fallback.
+    async fn unready_pods(&self, namespace: &str) -> Result<Vec<PodTrouble>> {
+        let api: Api<Pod> = Api::namespaced(self.client.clone(), namespace);
+        let pods = api
+            .list(&ListParams::default())
+            .await
+            .with_context(|| format!("failed to list pods in {namespace}"))?;
+
+        let mut troubled = Vec::new();
+        for pod in pods {
+            let name = pod.metadata.name.clone().unwrap_or_default();
+            let Some(status) = pod.status else { continue };
+
+            let ready = status
+                .conditions
+                .iter()
+                .flatten()
+                .any(|c| c.type_ == "Ready" && c.status == "True");
+            if ready {
+                continue;
+            }
+
+            let mut reported = false;
+            let containers = status
+                .init_container_statuses
+                .iter()
+                .flatten()
+                .chain(status.container_statuses.iter().flatten());
+            for container in containers {
+                let state = container.state.as_ref();
+                let (reason, message) = match state {
+                    Some(s) if s.waiting.is_some() => {
+                        let w = s.waiting.as_ref().expect("checked");
+                        (w.reason.clone(), w.message.clone())
+                    }
+                    Some(s) if s.terminated.is_some() => {
+                        let t = s.terminated.as_ref().expect("checked");
+                        (t.reason.clone(), t.message.clone())
+                    }
+                    _ => continue,
+                };
+                // A container merely starting up says `ContainerCreating` or `PodInitializing`, and
+                // reporting those on a failure would be the same noise this whole method replaces.
+                let Some(reason) = reason else { continue };
+                if matches!(reason.as_str(), "ContainerCreating" | "PodInitializing" | "Completed") {
+                    continue;
+                }
+                troubled.push(PodTrouble {
+                    pod: name.clone(),
+                    container: container.name.clone(),
+                    reason,
+                    message: message.unwrap_or_default(),
+                });
+                reported = true;
+            }
+
+            // Nothing container-level to say, so fall back to the phase. This is the never-scheduled
+            // case, where `containerStatuses` is empty and Pending is the whole story.
+            if !reported {
+                troubled.push(PodTrouble {
+                    pod: name,
+                    container: "-".to_string(),
+                    reason: status.phase.unwrap_or_else(|| "Unknown".to_string()),
+                    message: String::new(),
+                });
+            }
+        }
+        Ok(troubled)
     }
 
     async fn namespace_exists(&self, name: &str) -> Result<bool> {

@@ -135,6 +135,23 @@ tasks:
         remains: 30s
 ```
 
+### What a failure says about the cluster
+
+A failed assertion appends two things, and only when there is something to say:
+
+- **`pods that are not ready`** — current state, read off each pod's `containerStatuses`. Cannot go
+  stale, which matters because the kubelet backs an image pull off to five minutes and a pod stuck
+  for ten has no recent events at all.
+- **`what the cluster reported`** — Warning events from the last 60 seconds, for anything the pod
+  list does not already cover. An operator refusing to reconcile creates no pod, so its complaint
+  has nothing else to point at.
+
+Events older than that are dropped, and so are events about a pod already listed above. An
+assertion only ever fails at its *deadline*, so by then a namespace that came up normally is
+carrying minutes-old scheduling and readiness warnings from its own startup — those were being
+printed as the cause of a field mismatch on a perfectly healthy object. A converged namespace with
+a wrong value in it now adds nothing to the failure, which is correct: the diff is the whole story.
+
 ### `remains:` — the claim has to keep being true
 
 Every other assertion polls until it matches and then passes, which can only ever prove a state was

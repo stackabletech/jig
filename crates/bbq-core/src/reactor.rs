@@ -65,6 +65,34 @@ pub struct ClusterEvent {
     /// How many times this event has repeated. Kubernetes coalesces, so a count of 40 is a signal in
     /// itself.
     pub count: i32,
+    /// How long ago this last occurred. `None` when the event carries no usable timestamp at all,
+    /// which is treated as stale — an undatable complaint cannot be shown to be current.
+    pub age: Option<Duration>,
+}
+
+/// A pod that is not Ready, and the container status that says why.
+///
+/// The counterpart to `ClusterEvent` and the reason both exist: an event is *history* and goes
+/// stale, this is *state* and cannot. A pod wedged in ImagePullBackOff for ten minutes stops
+/// producing events once the kubelet's backoff caps out, and still shows up here.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PodTrouble {
+    pub pod: String,
+    pub container: String,
+    /// e.g. `ImagePullBackOff`, `CrashLoopBackOff`, `CreateContainerConfigError`, or `Pending` for a
+    /// pod that was never scheduled.
+    pub reason: String,
+    pub message: String,
+}
+
+impl std::fmt::Display for PodTrouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Pod/{} ({}) {}", self.pod, self.container, self.reason)?;
+        if !self.message.is_empty() {
+            write!(f, ": {}", self.message)?;
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Display for ClusterEvent {
@@ -152,6 +180,10 @@ pub trait Reactor: Send + Sync {
     /// Diagnostic only, so a failure here must never mask the failure being diagnosed — callers
     /// report what they got and carry on.
     async fn warning_events(&self, namespace: &str) -> Result<Vec<ClusterEvent>>;
+
+    /// Pods in the namespace that are not Ready, and why. Current state rather than history, so
+    /// unlike `warning_events` this cannot go stale while the problem persists.
+    async fn unready_pods(&self, namespace: &str) -> Result<Vec<PodTrouble>>;
 }
 
 // -- Mock Reactor for testing --
@@ -180,6 +212,7 @@ pub struct MockReactor {
     undeletable_kinds: Arc<Mutex<HashSet<KindRef>>>,
     namespace_stuck: Arc<Mutex<bool>>,
     warning_events: Arc<Mutex<Vec<ClusterEvent>>>,
+    unready_pods: Arc<Mutex<Vec<PodTrouble>>>,
     list_keys: Arc<Mutex<crate::assertion::ListKeys>>,
     api_groups: Arc<Mutex<Vec<String>>>,
 }
@@ -214,6 +247,7 @@ impl MockReactor {
             undeletable_kinds: Arc::new(Mutex::new(HashSet::new())),
             namespace_stuck: Arc::new(Mutex::new(false)),
             warning_events: Arc::new(Mutex::new(Vec::new())),
+            unready_pods: Arc::new(Mutex::new(Vec::new())),
             list_keys: Arc::new(Mutex::new(Default::default())),
             api_groups: Arc::new(Mutex::new(Vec::new())),
         }
@@ -233,6 +267,10 @@ impl MockReactor {
     /// What the cluster would report as going wrong, for tests that check diagnostics are surfaced.
     pub fn set_warning_events(&self, events: &[ClusterEvent]) {
         *self.warning_events.lock().expect("lock poisoned") = events.to_vec();
+    }
+
+    pub fn set_unready_pods(&self, pods: &[PodTrouble]) {
+        *self.unready_pods.lock().expect("lock poisoned") = pods.to_vec();
     }
 
     /// Objects of these kinds survive deletion, like a pod wedged on a CSI mount.
@@ -660,6 +698,10 @@ impl Reactor for MockReactor {
 
     async fn namespace_exists(&self, _name: &str) -> Result<bool> {
         Ok(*self.namespace_live.lock().expect("lock poisoned"))
+    }
+
+    async fn unready_pods(&self, _namespace: &str) -> Result<Vec<PodTrouble>> {
+        Ok(self.unready_pods.lock().expect("lock poisoned").clone())
     }
 
     async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {

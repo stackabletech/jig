@@ -284,26 +284,73 @@ impl Runner {
     ///
     /// Diagnostics must never mask the failure they are explaining, so a broken lookup here degrades
     /// to a note instead of an error, and the assertion failure is reported either way.
+    /// What the cluster has to say about a failure, if anything.
+    ///
+    /// Two sources, because neither is sufficient alone. **Unready pods are state** and cannot go
+    /// stale: a pod wedged in ImagePullBackOff stops producing events once the kubelet's backoff
+    /// caps out at five minutes, and is still unready. **Warning events are history** and cover
+    /// what has no pod to point at — an operator that refuses to reconcile creates nothing, so
+    /// there is no unready pod, only its complaint.
+    ///
+    /// Events are filtered by age, which is the whole point of this function's second version. An
+    /// assertion only ever fails at its deadline, so by then a namespace that converged normally
+    /// has minutes-old scheduling and readiness-probe warnings from its own startup — and those
+    /// were being reported as the cause of a field mismatch on a healthy object. Nine lines of
+    /// recovered history above the one line that mattered.
     async fn cluster_complaints(&self, namespace: &str) -> String {
         const MAX_EVENTS: usize = 10;
+        /// Twelve default poll intervals. A complaint that has not recurred in this long is
+        /// describing a moment the cluster has already moved on from; anything still genuinely
+        /// broken is either still emitting or is sitting in the unready list above.
+        const STILL_CURRENT: Duration = Duration::from_secs(60);
+
+        let mut out = String::new();
+
+        // Named here so their events can be left out below: a pod's current status says the same
+        // thing more briefly and more accurately than its event history does.
+        let mut covered: Vec<String> = Vec::new();
+        match self.reactor.unready_pods(namespace).await {
+            Ok(pods) if !pods.is_empty() => {
+                out.push_str("\n\npods that are not ready:");
+                for pod in &pods {
+                    out.push_str(&format!("\n  {pod}"));
+                    covered.push(format!("Pod/{}", pod.pod));
+                }
+            }
+            Ok(_) => {}
+            Err(e) => out.push_str(&format!("\n\ncould not read pods: {e:#}")),
+        }
 
         let events = match self.reactor.warning_events(namespace).await {
-            Ok(events) if events.is_empty() => return String::new(),
             Ok(events) => events,
-            Err(e) => return format!("\n\ncould not read cluster events: {e:#}"),
+            Err(e) => {
+                out.push_str(&format!("\n\ncould not read cluster events: {e:#}"));
+                return out;
+            }
         };
 
-        // Newest last from the reactor, and the newest are the ones worth keeping when trimming.
-        let skipped = events.len().saturating_sub(MAX_EVENTS);
-        let shown = events.iter().skip(skipped);
+        // An event with no usable timestamp is treated as stale: it cannot be shown to be current,
+        // and the alternative is letting undatable events back in as noise. An event about a pod
+        // already listed above is dropped for a different reason — it is the same news twice, and
+        // the shorter, current telling is already on screen.
+        let current: Vec<_> = events
+            .iter()
+            .filter(|event| event.age.is_some_and(|age| age <= STILL_CURRENT))
+            .filter(|event| !covered.contains(&event.object))
+            .collect();
 
-        let mut out = String::from("\n\nwhat the cluster reported:");
-        if skipped > 0 {
-            out.push_str(&format!("\n  ... {skipped} earlier warning(s)"));
+        if !current.is_empty() {
+            // Newest last from the reactor, and the newest are the ones worth keeping when trimming.
+            let skipped = current.len().saturating_sub(MAX_EVENTS);
+            out.push_str("\n\nwhat the cluster reported:");
+            if skipped > 0 {
+                out.push_str(&format!("\n  ... {skipped} earlier warning(s)"));
+            }
+            for event in current.iter().skip(skipped) {
+                out.push_str(&format!("\n  {event}"));
+            }
         }
-        for event in shown {
-            out.push_str(&format!("\n  {event}"));
-        }
+
         out
     }
 
