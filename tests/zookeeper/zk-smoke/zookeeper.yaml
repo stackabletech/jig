@@ -213,7 +213,46 @@ spec:
             - name: MYID_OFFSET
               value: "10"
 {% if env.VECTOR_AGGREGATOR %}
+        # Upstream asserts this container by name and nothing else. The six env vars below are the
+        # ones that can be *silently* wrong: the test for inclusion is whether anything else in the
+        # suite would notice. A bad VECTOR_CONFIG_YAML or a bad config mount crashes vector, so
+        # `readyReplicas` at the bottom of this document already covers those. These six leave the
+        # container running and ready while it ships nothing, or ships logs nobody can attribute.
+        #
+        # Left out for that reason: VECTOR_CONFIG_YAML (readiness), and DATA_DIR, VECTOR_LOG and
+        # VECTOR_FILE_LOG_LEVEL, which are vector's own state directory and verbosity — asserting a
+        # default nobody chose only breaks the test when vector changes it.
         - name: vector
+          # Declared in a different order from the live object on purpose, so this fails under
+          # positional matching and passes as written. Same guard as the zookeeper container above.
+          env:
+            # The whole reason the sidecar exists: it finds the aggregator through the discovery
+            # ConfigMap named in `vectorAggregatorConfigMapName`. Point this at the wrong ConfigMap
+            # or the wrong key and vector starts, stays ready, and ships to nowhere.
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: vector-aggregator-discovery
+                  key: ADDRESS
+            # What the log events say they came from. Compare the secondary StatefulSet below, where
+            # ROLE_GROUP_NAME is the only one of the six that differs — that pair is the claim, and
+            # both rolegroups reporting `primary` is the failure it catches. Nothing else would: the
+            # aggregator would receive every line and be unable to attribute any of it.
+            - name: ROLE_NAME
+              value: server
+            - name: ROLE_GROUP_NAME
+              value: primary
+            - name: CLUSTER_NAME
+              value: test-zk
+            # Downward API rather than a literal, so a rename cannot desync it. Worth asserting
+            # because `metadata.name` is an equally valid-looking fieldPath and would be wrong.
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # The directory vector tails. Wrong, and it tails an empty one forever.
+            - name: LOG_DIR
+              value: /stackable/log
 {% endif %}
 status:
   readyReplicas: 2
@@ -267,7 +306,28 @@ spec:
             - name: MYID_OFFSET
               value: "20"
 {% if env.VECTOR_AGGREGATOR %}
+        # The other half of the rolegroup-attribution claim. Everything here is identical to the
+        # primary group's vector container except ROLE_GROUP_NAME, which is what makes the two
+        # documents together a test rather than two copies of one.
         - name: vector
+          env:
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: vector-aggregator-discovery
+                  key: ADDRESS
+            - name: ROLE_NAME
+              value: server
+            - name: ROLE_GROUP_NAME
+              value: secondary
+            - name: CLUSTER_NAME
+              value: test-zk
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: LOG_DIR
+              value: /stackable/log
 {% endif %}
 status:
   readyReplicas: 1
