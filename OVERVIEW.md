@@ -1,7 +1,8 @@
 # bbq — What it is and why it exists
 
-> Internal overview. For the agent/contributor guide see [AGENTS.md](AGENTS.md); for why bbq is
-> shaped this way see [DECISIONS.md](DECISIONS.md). The backlog is tracked outside this repo.
+> Internal overview. To write a test see [docs/reference.md](docs/reference.md); for the
+> contributor guide see [AGENTS.md](AGENTS.md); for why bbq is shaped this way see
+> [DECISIONS.md](DECISIONS.md). The backlog is tracked outside this repo.
 
 ## What bbq is
 

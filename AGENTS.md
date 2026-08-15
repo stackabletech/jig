@@ -2,9 +2,13 @@
 
 ## Where things are written down
 
+- **`docs/reference.md`** — the language: every config key, step type, directive, template variable
+  and CLI flag, written for someone writing a test. **A user-visible feature is not finished until
+  it is in there.** This file is the contributor half and does not repeat it.
 - **`DECISIONS.md`** — why bbq is shaped the way it is: the greenfield rule, what replaced kuttl
   and beku, the poll-until-deadline and teardown designs, defaults, viewer direction. Read this
-  before changing anything structural.
+  before changing anything structural. The reference says what a feature does; this says why it is
+  that and not the obvious alternative.
 - **This repo has no task list.** Open work, findings and new decisions are tracked outside it, as
   cross-session state rather than a team artefact — so anything a teammate needs belongs in this
   repo instead. Completed work is not kept there either; `git log` is the changelog and the commit
@@ -54,6 +58,8 @@ bbq/
 │       ├── bbq.yaml            # config, where test-definition.yaml sits upstream
 │       └── zk-smoke/           # ZooKeeper smoke test
 ├── examples/demo/              # Self-contained demo (no CRDs needed)
+├── examples/failing/           # Cases that fail on purpose, for reading the failure UX
+├── docs/reference.md           # The language reference
 ├── docs/plans/                 # Design docs and implementation plans
 └── dump/                       # Reference materials (gitignored)
 ```
@@ -66,314 +72,22 @@ cargo test                      # run all unit tests (no cluster needed)
 cargo run -- render --case zk-smoke --test-directory tests/zookeeper   # dry-run render + validate
 cargo run -- run --case zk-smoke --test-directory tests/zookeeper      # run against cluster
 cargo run -- list cases --test-directory tests/zookeeper               # list test cases
-
-# See the failure UX at any time. All deliberately fail, in 15-30s, and need a cluster but no CRDs.
-# Only stuck-pod pulls an image, and it attempts a pull it cannot satisfy, which is its point — so it
-# works on a cluster with no registry access at all. They live outside tests/ so `bbq run` never
-# picks them up.
-cargo run -- run --case broken --test-directory examples/failing/tests       # report, skips, output
-cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact, 2 failures
-cargo run -- run --case regex-drift --test-directory examples/failing/tests  # $bbq/regex diff
-cargo run -- run --case stuck-pod --test-directory examples/failing/tests    # cluster diagnostics
-cargo run -- run --case wont-hold --test-directory examples/failing/tests    # a `remains:` window
-
-# The matrix half of the failure UX: --all gives one failing and one passing combination, so the
-# report has to say which one it belongs to. Add --parallel 2 to watch both rows at once.
-cargo run -- run --case some-fail --test-directory examples/failing/tests --all --parallel 2
 ```
 
-Run these after touching anything that renders output. The failure report accumulated four separate
+**Run the deliberately-failing examples after touching anything that renders output.** The commands
+are in [the reference](docs/reference.md#seeing-the-failure-output-without-breaking-something); each
+fails in 15-30s and needs a cluster but no CRDs. The failure report accumulated four separate
 defects — a path split on `.`, whole files dumped instead of diffed, repeated parent keys, missing
-colour — and every one was found by running a deliberately broken test and reading the result. None
-were visible from the code.
+colour — and every one was found by running a broken test and reading the result. None were visible
+from the code.
 
-`--config` defaults to `<test-directory>/bbq.yaml`, so it rarely needs to be passed. In an operator
-repo — where the cases sit in `tests/` and there is only one operator — `bbq run --all` needs no
-flags at all.
+## The language
 
-**`render` parses what it renders**, so it is the cluster-free check on a case: templating, then
-every manifest through the same parser `run` uses, which catches a malformed assertion label, an
-absent assertion declaring fields, and an unknown or broken `$bbq/` directive. It stops at the first
-bad file rather than collecting every error, because that matches how a template error already
-behaves and each rerun is instant. What it still cannot tell you is whether the fields you declared
-match a live object — that needs a cluster.
+It is in **[docs/reference.md](docs/reference.md)** — `bbq.yaml`, the scenario file, steps,
+assertions, `$bbq/` directives, templating, cluster facts and every CLI flag. Not repeated here: two
+copies of a language reference is how one of them starts lying.
 
-## Key Concepts
-
-### Test Case Structure
-
-A test case is a directory under the test directory containing `<dirname>.yaml` (the scenario file):
-
-```
-tests/zookeeper/zk-smoke/
-├── zk-smoke.yaml           # scenario DAG definition
-├── setup/
-│   └── limit-range.yaml    # manifests referenced by steps
-├── zookeeper.yaml           # manifests + co-located assertions
-└── test_zookeeper.py        # scripts used by run: steps
-```
-
-### Scenario YAML
-
-```yaml
-tasks:
-  - id: setup
-    steps:
-      - manifests: setup/limit-range.yaml
-
-  - id: deploy
-    needs: [setup]
-    timeout: 10m
-    steps:
-      - manifests: app.yaml        # apply resources + poll assertions
-
-  - id: verify
-    needs: [deploy]
-    steps:
-      - run: kubectl exec ...      # shell command, exit 0 = pass
-      - manifests: paused.yaml     # apply + poll, then keep checking for 30s
-        remains: 30s
-```
-
-### A failing file reports every mistake, not the first
-
-Assertions in one `manifests:` file are all evaluated, even after one has failed. Stopping at the
-first meant a wrong field cost one cluster round-trip *per mistake* — three typos, three runs, and
-on a product that takes 30s to install that is the dominant cost of writing a test.
-
-The first failure has normally spent the step's deadline by the time it gives up, so the ones after
-it get a single attempt rather than a wait. That is the right trade: anything the cluster already
-satisfies matches on that attempt, and anything that does not is a mistake you wanted to hear about.
-`exact-drift` is the two-mistake demo, and it still finishes in 15s.
-
-The task error names them all; the report replays each diff. The cluster diagnostics are attached to
-the *first* failure only — they describe the namespace, not an assertion.
-
-### What a failure says about the cluster
-
-A failed assertion appends two things, and only when there is something to say:
-
-- **`pods that are not ready`** — current state, read off each pod's `containerStatuses`. Cannot go
-  stale, which matters because the kubelet backs an image pull off to five minutes and a pod stuck
-  for ten has no recent events at all.
-- **`what the cluster reported`** — Warning events from the last 60 seconds, for anything the pod
-  list does not already cover. An operator refusing to reconcile creates no pod, so its complaint
-  has nothing else to point at.
-
-Events older than that are dropped, and so are events about a pod already listed above. An
-assertion only ever fails at its *deadline*, so by then a namespace that came up normally is
-carrying minutes-old scheduling and readiness warnings from its own startup — those were being
-printed as the cause of a field mismatch on a perfectly healthy object. A converged namespace with
-a wrong value in it now adds nothing to the failure, which is correct: the diff is the whole story.
-
-### `vars:` — read a value out of the live cluster
-
-A task declares what it needs to read; its steps get it as `{{ vars.<name> }}`.
-
-```yaml
-- id: check-znode-behaviour
-  vars:
-    server:   {apiVersion: v1, kind: ConfigMap, name: test-znode, field: data.ZOOKEEPER_HOSTS}
-    chroot_a: {apiVersion: v1, kind: ConfigMap, name: test-znode, field: data.ZOOKEEPER_CHROOT}
-  steps:
-    - run:
-        program: test_znode.sh
-        pod: test-zk-server-default-0
-        container: zookeeper
-        args: ["{{ vars.server }}", "{{ vars.chroot_a }}"]
-```
-
-**The field path is the one bbq's diffs print** — dotted, a quoted segment when it contains a dot,
-`[n]` for an array index: `data."zoo.cfg"`, `status.ingressAddresses[0].address`. So a path copied
-out of a failure can be pasted into a binding. The quoting is not decoration: Kubernetes keys
-contain dots, which is why paths are a `Vec<String>` and not a joined string everywhere in
-`assertion.rs`.
-
-Per *task*, not per scenario, because re-reading is usually correct — `cluster-operation` reads the
-same discovery address before and after a restart, and the pod in between was destroyed and
-recreated. A binding polls until the field is readable, bounded by the task deadline; a missing
-field names the keys that *are* there. Every bound value is printed, for the same reason cluster
-facts are: a run that behaves differently for a value it never mentioned is a bad debugging story.
-
-### `program:` — run a program inside a pod
-
-`run:` and `assert:` take either a shell command (a string, as always) or a mapping, which is a
-program bbq copies into a pod and runs there. The run-once versus retry-until distinction stays
-exactly where it was.
-
-```yaml
-- assert:
-    program: test_zookeeper.py     # relative to the case directory, like manifests:
-    pod: zk-test-helper-0
-    container: zookeeper           # only when the pod has more than one
-    args: ["-n", "{{ namespace }}"]
-```
-
-`program`, not `script`: it is as likely to be a compiled binary as a shell script. bbq marks the
-file executable and runs it, so the kernel picks between a shebang and an ELF header — **nothing
-reads the file's contents.** The only check is that it exists, which `bbq render` also makes, since
-a typo'd filename is exactly the mistake render exists to catch before a cluster round-trip.
-
-bbq owns the path inside the pod, so no test invents a `/tmp` convention. `args` is a list, so
-nothing has to think about shell quoting. The copy happens on every run — `cluster-operation`
-invokes the same program either side of a restart, and the pod in between is a different pod. A
-failed copy and a failed program report differently, and the output names the program rather than
-the `kubectl exec` that carried it.
-
-Not part of it, deliberately: shipping extra data files alongside the program. Trino's `tls` copies
-a certificate its program opens at a hardcoded path, and one case is not enough to design for.
-
-### `remains:` — the claim has to keep being true
-
-Every other assertion polls until it matches and then passes, which can only ever prove a state was
-*reached*. It cannot express "the operator did not act", and that is a claim two of our cases make.
-
-The instance that forced it: `cluster-operation` pauses reconciliation while setting
-`stopped: false`, so the CR says run and only the pause keeps the cluster down. The assertion is
-`replicas: 0` — already true from the stop in the previous step. It matched on the first poll, so an
-operator that ignored `reconciliationPaused` entirely passed. Upstream Trino and ZooKeeper both
-still have that hole. **The tell is an assertion whose expected value is unchanged from the previous
-step's.**
-
-`remains: 30s` on a `manifests:` step holds *every* assertion in the file at once — "for the next 30
-seconds all of this stays true" — rather than each in turn, which would take three times as long
-for three documents and never overlap their windows. On an `assert:` step the command has to keep
-exiting 0. It is rejected on a `run:` step, which executes once, since a `remains:` that quietly did
-nothing is the vacuous assertion this exists to remove.
-
-Two things it deliberately does:
-
-- **Running out of the task deadline mid-window is a failure**, not a pass. Asking for thirty
-  seconds of evidence and accepting ten is how an assertion goes quiet. No second timeout is
-  introduced — `remains:` is a duration inside the task's existing deadline.
-- **The failure says which happened**: `held for 10.0s of 20.0s, then stopped matching` with the
-  diff from the moment it broke, or a message naming the task deadline.
-
-**It samples, it does not observe.** Checks run at `--poll-interval`, so a regression that persists
-is caught and one shorter than the interval is caught only by luck. Catching a blip — a
-`readyReplicas` that dips and recovers — needs a watch instead of a poll; the syntax would not
-change, only the fidelity.
-
-### Co-located Assertions
-
-In a manifest file, a YAML document labelled `bbq.stackable.tech/assertion` is an assertion rather than something to apply. Two modes:
-
-- `exists` — poll until the declared fields match, or the deadline passes.
-- `absent` — poll until the named resource is gone (kuttl's `*-errors.yaml`). Matches on name only; declaring fields is an error, since silently ignoring them would be a false pass.
-
-Anything else under the `bbq.stackable.tech/` prefix is rejected: a near-miss label would otherwise be server-side applied against live resources.
-
-Matching is a **subset** match by default, so undeclared fields in the live resource are ignored.
-`$bbq/exact: true` inside a mapping makes that mapping exact: keys the resource carries but the
-assertion does not declare become mismatches. It is written in the document rather than in a label
-because it is a per-subtree rule, not a fact about the document — that also means no path syntax to
-invent. It is **not inherited**, so `metadata` stays subset (it carries a uid and resourceVersion
-nobody wants to declare) and a nested map opts in with its own sentinel.
-
-`$bbq/regex: '<pattern>'`, as a value's only key, asserts the *shape* of a value that is only
-knowable at run time — `ZOOKEEPER_CHROOT: {$bbq/regex: '^/znode-[0-9a-f-]+$'}`, where the uid is not
-the interesting part. Needed because `$bbq/exact` turns "omit the key" into a mismatch. The pattern
-must match the value **whole**: it is compiled as `^(?:<pattern>)$`, so a pattern cannot
-under-constrain by matching a substring. Patterns are compiled when the file is parsed, so a broken
-one fails at load rather than polling to the task deadline first.
-
-Two things about writing one. **Single-quote the pattern**: `'3\.9\.[0-9]+'` is fine, and the
-double-quoted `"3\.9\.[0-9]+"` is a YAML parse error, because `\.` is not a valid escape in a
-double-quoted scalar. And the braces are plain YAML flow style, not bbq syntax — a matcher is a
-one-key mapping standing in for the value, so
-`ZOOKEEPER_CHROOT:` with an indented `$bbq/regex:` beneath it is the same document. Note the
-asymmetry with `$bbq/exact`, which is a *sibling* key flagging the mapping it sits in, where
-`$bbq/regex` *is* the value. That is why a matcher may not have sibling keys: it would have nothing
-to mean, so it is rejected at parse time.
-
-`$bbq/lines: [...]`, also a value's only key, asserts that each entry appears as a **complete line**
-of the value. For a generated config file where a handful of lines are the claim and the rest moves
-with the product — Trino's `jvm.config` heap settings, its internal-TLS keystore paths.
-Order-independent, and the lines need not be adjacent: neither is part of the claim, and the regex
-spelling of this accidentally required both. Trailing whitespace in the file is ignored, leading
-whitespace is not (indentation is part of a line in YAML or XML).
-
-It exists because the regex version kept going wrong. `(?s).*\n-Xms3276m\n(.*\n)?-Xmx3276m\n.*`
-is what "these two lines are in this file" used to look like, and a first attempt at it cost a
-five-minute cluster round-trip by demanding a newline between two adjacent lines. A failure now
-names the declared line and the nearest line the file actually has, which is almost always the same
-key with a different value.
-
-Not a substitute for `$bbq/regex`: a claim about the *shape* of a value — a uid, or "present and
-non-empty" — is still a pattern.
-
-`$bbq/` is a reserved prefix with the same guard as the label: an unknown directive is an error, and
-a directive in a document *not* labelled as an assertion is an error too, since it would otherwise
-be applied to the cluster.
-
-```yaml
-# Applied to cluster
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: my-config
-  namespace: "{{ namespace }}"
-data:
-  key: value
----
-# Polled as assertion (label is stripped before matching)
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: my-config
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-data:
-  key: value
-```
-
-### Templating
-
-Tera templates with context variables:
-- `{{ namespace }}` — auto-generated test namespace
-- `{{ consts.key }}` — from `bbq.yaml` consts
-- `{{ env.VAR }}` — environment variables (empty string if missing, falsy in conditionals)
-- `{{ dimensions.key }}` — current dimension values (once dimensions are implemented)
-- `{{ facts.cluster.key }}` — properties of the cluster under test, detected at startup
-
-### Cluster facts
-
-A dimension is something a run *varies*; a fact is something the run *finds*. `openshift` is the
-second: a run cannot choose to be on OpenShift, so declaring it as a dimension made every case
-expand over a value half of which could never be true. It is detected from the API group list
-(`*.openshift.io`) and read as `{{ facts.cluster.openshift }}`, most often in a task's `if:`.
-
-Detected values are printed in the startup block (see below) and `--fact openshift=true` overrides
-one, which is how the OpenShift path gets exercised without an OpenShift cluster. The line says
-which of the two happened. An unknown name is an error rather than a silently inert flag, so
-`--fact openshfit=true` reports `unknown fact 'openshfit' — bbq knows: openshift`.
-
-Adding a fact means `KNOWN_FACTS` and a detector in `facts.rs`, plus a test in
-`crates/bbq-core/tests/facts_tests.rs`. Detection takes the API group list rather than a live
-client, so it stays a pure function.
-
-Because a skipped task is now the normal way an OpenShift-only step behaves everywhere, `if:` says
-why it decided either way: `Skipped: condition '...' is false`, and `running: condition '...' is
-true` when it fires. The live view carries the same reason on the skipped row, since with the block
-up nothing else prints it and a passing run leaves no failure report to carry it instead.
-
-### The startup block
-
-Everything the run decided before it started, in one block with a blank line under it:
-
-```
-cluster        k3d-bbq (https://0.0.0.0:37967/)
-cluster facts  openshift=false (detected)
-```
-
-`preset`, `assertions` and `cleanup` lines appear only when they are not the default, since those
-three change what a green run means. Cluster identity is unconditional and first: it is the one that
-makes a run destructive in the wrong place.
-
-### Naming Convention
-
-All const keys and dimension names use **snake_case** (`zookeeper_version`, `use_server_tls`). This allows dot notation in Tera templates (`consts.zookeeper_version`) instead of bracket notation (`consts['zookeeper-version']`).
+The rest of this file is what you need to *change* bbq.
 
 ## Code Values
 
@@ -441,6 +155,7 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 4. Call it from `execute_task`
 5. Add relevant events to `events.rs` if needed
 6. Update `EventFormatter` in `output.rs`
+7. Document it in `docs/reference.md` under Steps
 
 ### Adding a New Assertion Feature
 
@@ -453,6 +168,14 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 4. Update `render_diff` if the diff output needs changes, add a case to
    `crates/bbq-core/tests/diff_tests.rs`, and add a deliberately-failing example under
    `examples/failing/tests/` so the failure UX can be read without a cluster round-trip
+5. Document it in `docs/reference.md` under Assertions or Matchers and directives
+
+### Adding a New Cluster Fact
+
+1. Add the name to `KNOWN_FACTS` and a detector in `facts.rs`. Detection takes the API group list
+   rather than a live client, so it stays a pure function
+2. Add a test in `crates/bbq-core/tests/facts_tests.rs`
+3. Add a row to the fact table in `docs/reference.md`
 
 ### Adding a New Event
 

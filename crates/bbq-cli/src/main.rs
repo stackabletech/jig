@@ -53,7 +53,7 @@ enum Commands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Default assertion timeout (e.g. 5m, 30s)
+        /// Default task deadline, for tasks that declare no `timeout:` (e.g. 5m, 30s)
         #[arg(long, default_value = "5m")]
         timeout: String,
 
