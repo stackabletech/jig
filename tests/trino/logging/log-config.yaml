@@ -1,0 +1,21 @@
+# The log configuration the `custom-log-config` rolegroups point at, instead of letting the
+# operator generate one from the CR.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-log-config
+  namespace: "{{ namespace }}"
+data:
+  log.properties: |
+    io.trino=info
+    io.trino.server=debug
+---
+# The operator reads the aggregator address from here, named by
+# `clusterConfig.vectorAggregatorConfigMapName`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-vector-aggregator-discovery
+  namespace: "{{ namespace }}"
+data:
+  ADDRESS: trino-vector-aggregator:6123

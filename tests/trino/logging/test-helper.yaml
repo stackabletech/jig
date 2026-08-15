@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino-test-helper
+  namespace: "{{ namespace }}"
+  labels:
+    app: trino-test-helper
+spec:
+  clusterIP: None
+  selector:
+    app: trino-test-helper
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: trino-test-helper
+  namespace: "{{ namespace }}"
+  labels:
+    app: trino-test-helper
+spec:
+  replicas: 1
+  serviceName: trino-test-helper
+  selector:
+    matchLabels:
+      app: trino-test-helper
+  template:
+    metadata:
+      labels:
+        app: trino-test-helper
+    spec:
+      serviceAccount: integration-tests-sa
+      containers:
+        - name: trino-test-helper
+          # The Trino flavour of testing-tools, which is what upstream uses here. The check only
+          # needs grpcurl and python, so the plain image would do — kept aligned with upstream
+          # rather than diverging for no gain.
+          image: oci.stackable.tech/sdp/testing-tools/trino:0.3.0-stackable0.0.0-dev
+          stdin: true
+          tty: true
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: trino-test-helper
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1

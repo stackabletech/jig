@@ -84,6 +84,13 @@ Porting faithfully preserves gaps, and the gaps do not announce themselves. Ask:
   *value* from outside the run is fine, its *presence* used as a hidden switch is not. Then decide
   where the feature belongs — usually one case that always has it on, rather than a branch in six
   files that is invisible either way.
+- **The test declares two variants. Does anything tell them apart?** A case that sets up rolegroup
+  A one way and rolegroup B another, then asserts only what the two have in common, has paid for
+  both and tested one. Trino's `logging` does this: one rolegroup configures logging through the CR
+  and the other points at a custom ConfigMap, both produce log output, and the aggregator counters
+  are satisfied either way — so an operator that ignored `custom.configMap` entirely passes. The
+  distinguishing fact was one volume reference, visible in `kubectl get sts -o json` in ten seconds.
+  Look for the field that is *different* between the variants, not the outcome they share.
 - **Does "ready" mean "working" for this product?** `readyReplicas` is a probe passing, not a
   cluster that formed. A Trino worker registers with its coordinator around twelve seconds after its
   pod goes ready; ZooKeeper servers can each come up standalone without finding a quorum. If a step

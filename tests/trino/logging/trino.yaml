@@ -1,0 +1,350 @@
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Suffixed: AuthenticationClass is cluster-scoped, so a fixed name is shared between combinations
+  # running concurrently. Upstream uses `password`, which is fine for kuttl running one at a time.
+  name: trino-logging-auth-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: test-users
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: test-users
+  namespace: "{{ namespace }}"
+stringData:
+  admin: admin
+---
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  name: test-trino
+  namespace: "{{ namespace }}"
+spec:
+  image:
+{%- if dimensions.trino_version.custom_image %}
+    custom: "{{ dimensions.trino_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.trino_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    catalogLabelSelector: {}
+    vectorAggregatorConfigMapName: trino-vector-aggregator-discovery
+    # Not here to test authentication. It adds the password-file-updater container to the
+    # coordinator, which is a fourth container whose logging config the operator has to wire up.
+    authentication:
+      - authenticationClass: trino-logging-auth-{{ namespace }}
+  coordinators:
+    roleGroups:
+      # Logging configured through the CR.
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              trino:
+                loggers:
+                  io.trino:
+                    level: INFO
+              password-file-updater:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              vector:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              prepare:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+        podOverrides:
+          spec:
+            containers:
+              - name: vector
+                volumeMounts:
+                  - name: prepared-logs
+                    mountPath: /stackable/log/prepared-logs
+            volumes:
+              - name: prepared-logs
+                configMap:
+                  name: prepared-logs
+      # Logging configured by a ConfigMap the test supplies.
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              trino:
+                custom:
+                  configMap: trino-log-config
+  workers:
+    config:
+      gracefulShutdownTimeout: 5s # Let the test run faster
+    roleGroups:
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              trino:
+                loggers:
+                  io.trino:
+                    level: INFO
+                  ROOT:
+                    level: ERROR
+              vector:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              prepare:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              trino:
+                custom:
+                  configMap: trino-log-config
+---
+#
+# Four StatefulSets, and on each one the Vector sidecar's environment.
+#
+# ZooKeeper's `logging` owns these assertions for that operator, on the grounds that it is the only
+# case with an aggregator to ship to. This is the same claim one dimension wider: attribution has to
+# distinguish four pods across two roles, not two pods in one role. The aggregator's own Vector
+# config filters on pod and container, so a rolegroup mislabelled here fails three tasks later as a
+# counter that did not move, with nothing pointing at the cause.
+#
+# The six env vars are the ones that can be *silently* wrong. A bad VECTOR_CONFIG_YAML or a bad
+# config mount crashes vector, so `readyReplicas` already covers those. What is left are the six
+# that leave a healthy, ready container shipping nothing, or shipping unattributable logs.
+#
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-trino-coordinator-automatic-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      containers:
+        - name: vector
+          env:
+            # The whole reason the sidecar exists: it finds the aggregator through the discovery
+            # ConfigMap named in `vectorAggregatorConfigMapName`. Point this at the wrong ConfigMap
+            # or the wrong key and vector starts, stays ready, and ships to nowhere.
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: trino-vector-aggregator-discovery
+                  key: ADDRESS
+            - name: ROLE_NAME
+              value: coordinator
+            - name: ROLE_GROUP_NAME
+              value: automatic-log-config
+            - name: CLUSTER_NAME
+              value: test-trino
+            # Downward API rather than a literal, so a rename cannot desync it. Worth asserting
+            # because `metadata.name` is an equally valid-looking fieldPath and would be wrong.
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # The directory vector tails. Wrong, and it tails an empty one forever.
+            - name: LOG_DIR
+              value: /stackable/log
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-trino-coordinator-custom-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      # What makes this rolegroup *custom*. Nothing upstream distinguishes the two log-config paths:
+      # both produce logs, so both satisfy the aggregator counters, and an operator that ignored
+      # `custom.configMap` entirely and generated a config anyway would pass the whole test.
+      #
+      # `volumes` is a list-map keyed on `name` in the Kubernetes schema, so declaring the one
+      # volume that matters matches it wherever it sits in the list.
+      volumes:
+        - name: log-config
+          configMap:
+            name: trino-log-config
+      containers:
+        - name: vector
+          env:
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: trino-vector-aggregator-discovery
+                  key: ADDRESS
+            - name: ROLE_NAME
+              value: coordinator
+            - name: ROLE_GROUP_NAME
+              value: custom-log-config
+            - name: CLUSTER_NAME
+              value: test-trino
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: LOG_DIR
+              value: /stackable/log
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-trino-worker-automatic-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      containers:
+        - name: vector
+          env:
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: trino-vector-aggregator-discovery
+                  key: ADDRESS
+            # The half ZooKeeper's version cannot check: two roles, and the pair has to differ in
+            # ROLE_NAME as well as ROLE_GROUP_NAME.
+            - name: ROLE_NAME
+              value: worker
+            - name: ROLE_GROUP_NAME
+              value: automatic-log-config
+            - name: CLUSTER_NAME
+              value: test-trino
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: LOG_DIR
+              value: /stackable/log
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-trino-worker-custom-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      volumes:
+        - name: log-config
+          configMap:
+            name: trino-log-config
+      containers:
+        - name: vector
+          env:
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: trino-vector-aggregator-discovery
+                  key: ADDRESS
+            - name: ROLE_NAME
+              value: worker
+            - name: ROLE_GROUP_NAME
+              value: custom-log-config
+            - name: CLUSTER_NAME
+              value: test-trino
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: LOG_DIR
+              value: /stackable/log
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+# The other half of the automatic-versus-custom claim, and the one that says the CR was *obeyed*
+# rather than merely accepted. `logging.containers.trino.loggers` in the CR has to arrive as Trino's
+# own `log.properties`, where the ROOT logger is spelled as an empty key.
+#
+# The two rolegroups below differ in exactly one line, and that difference is the test: the
+# coordinator declares no ROOT level and gets the default, the worker declares `ROOT: ERROR`. An
+# operator that generated one config and used it for both roles passes every other assertion here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-trino-coordinator-automatic-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  log.properties:
+    $bbq/lines:
+      - "=info"
+      - "io.trino=info"
+  # The config the sidecar actually reads. Asserted as present-and-not-empty rather than byte-exact:
+  # it is generated vector config that changes with every vector and operator release, so declaring
+  # it exactly buys a test that breaks on upgrades without catching a bug. This should read
+  # `$bbq/notEmpty: true`; the regex is how today's matchers spell it, `(?s)` so `.` spans newlines.
+  vector.yaml: {$bbq/regex: '(?s).+'}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-trino-worker-automatic-log-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  log.properties:
+    $bbq/lines:
+      # `ROOT: ERROR` in the CR, and the only line that differs from the coordinator's.
+      - "=error"
+      - "io.trino=info"
