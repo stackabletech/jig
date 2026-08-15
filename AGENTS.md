@@ -72,7 +72,7 @@ cargo run -- list cases --test-directory tests/zookeeper               # list te
 # works on a cluster with no registry access at all. They live outside tests/ so `bbq run` never
 # picks them up.
 cargo run -- run --case broken --test-directory examples/failing/tests       # report, skips, output
-cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact diff
+cargo run -- run --case exact-drift --test-directory examples/failing/tests  # $bbq/exact, 2 failures
 cargo run -- run --case regex-drift --test-directory examples/failing/tests  # $bbq/regex diff
 cargo run -- run --case stuck-pod --test-directory examples/failing/tests    # cluster diagnostics
 cargo run -- run --case wont-hold --test-directory examples/failing/tests    # a `remains:` window
