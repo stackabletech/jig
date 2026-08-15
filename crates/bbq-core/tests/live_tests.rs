@@ -370,14 +370,14 @@ fn a_helm_install_reports_when_it_finishes() {
     use bbq_core::events::Event;
     use bbq_core::live::pane_line;
 
-    // Nothing while it runs: the row header carries that, same as an assertion.
+    // A step announces itself: this one runs for twenty seconds and the pane is otherwise empty.
     assert_eq!(
         pane_line(&Event::HelmInstalling {
             task_id: "install-minio".to_string(),
             release: "minio".to_string(),
             chart: "minio".to_string(),
         }),
-        None
+        Some("helm install minio (minio)".to_string())
     );
 
     assert_eq!(

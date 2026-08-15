@@ -298,14 +298,16 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
         // silence reads as a hang.
         Event::Holding { what, window, .. } => Some(format!("holding {what} for {window:.0?}")),
         Event::Held { what, window, .. } => Some(format!("held {what} for {window:.0?}")),
-        // Deliberately no line for an assertion *starting*. The pane is a handful of rows, and a
-        // start line costs one of them to say what the completion line below says with an outcome
-        // attached — while the row header is already showing whichever assertion is in flight. Four
-        // rows of pane were spending two on one assertion and a third duplicating the header.
+        // The one thing with no start line, because it is not a step: a `manifests:` step polls
+        // many assertions, so start-and-completion pairs would double the busiest part of the pane
+        // to say what the completion line says with an outcome attached. The row header shows
+        // whichever is in flight. Everything *step*-level above announces itself when it starts —
+        // a step that runs for twenty seconds and prints nothing until it finishes is the bug this
+        // distinction exists to avoid.
         Event::AssertionPolling { .. } => None,
-        // Same rule as an assertion: the header says what is installing, the pane records that it
-        // did and how long it took.
-        Event::HelmInstalling { .. } => None,
+        Event::HelmInstalling { release, chart, .. } => {
+            Some(format!("helm install {release} ({chart})"))
+        }
         Event::HelmInstalled { release, elapsed, .. } => Some(format!(
             "helm {release} ok ({})",
             format_duration(*elapsed)
@@ -318,8 +320,10 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
             "$ {}",
             command.lines().next().unwrap_or(command)
         )),
-        // No start line: the row header already carries the command. Same rule as an assertion.
-        Event::AssertStarted { .. } => None,
+        Event::AssertStarted { command, .. } => Some(format!(
+            "assert $ {}",
+            command.lines().next().unwrap_or(command)
+        )),
         Event::AssertPassed { command, elapsed, .. } => Some(format!(
             "assert $ {} ok ({})",
             command.lines().next().unwrap_or(command),
