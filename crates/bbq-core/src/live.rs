@@ -136,7 +136,12 @@ impl UnitState {
 /// pretending to be information.
 pub fn format_duration(d: Duration) -> String {
     let secs = d.as_secs();
-    if secs < 60 {
+    if secs == 0 {
+        // A step that took 0.6s rendered as `0s`, which reads as unmeasured rather than fast — and
+        // steps are where sub-second durations actually happen: applying a file, installing a chart
+        // whose release already exists.
+        format!("{:.1}s", d.as_secs_f64())
+    } else if secs < 60 {
         format!("{secs}s")
     } else {
         format!("{}m {:02}s", secs / 60, secs % 60)
@@ -453,6 +458,9 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
         // every task restarts its step numbering at zero — without this, task two's first step
         // would overwrite task one's, and the subtree would be a mix of both.
         Event::TaskStarted { .. } => unit.steps.clear(),
+        // A combination row stays Running through teardown, so without this it keeps showing the
+        // last task's steps under a row that says "cleaning up".
+        Event::CleanupStarted => unit.steps.clear(),
         Event::StepStarted { index, label, .. } => {
             // The list grows as steps start rather than being declared up front: the executor knows
             // the steps, the display does not, and threading the scenario in here to list them

@@ -454,3 +454,30 @@ fn a_new_task_replaces_the_step_list() {
     assert_eq!(u.steps.len(), 1, "the previous task's steps are gone, not merged");
     assert_eq!(u.steps[0].label, "manifests hive.yaml");
 }
+
+/// A step that took 0.6s used to render as `0s`, which reads as unmeasured rather than fast.
+/// Sub-second is where step durations actually live: applying a file, a chart already installed.
+#[test]
+fn a_sub_second_duration_keeps_a_decimal() {
+    use std::time::Duration;
+    assert_eq!(format_duration(Duration::from_millis(600)), "0.6s");
+    assert_eq!(format_duration(Duration::from_millis(40)), "0.0s");
+    // Whole seconds stay whole: a 17-second install does not need a decimal.
+    assert_eq!(format_duration(Duration::from_millis(17_200)), "17s");
+    assert_eq!(format_duration(Duration::from_secs(61)), "1m 01s");
+}
+
+/// A combination row stays Running through teardown, so its subtree would otherwise keep showing
+/// the last task's steps under a row that says "cleaning up".
+#[test]
+fn cleanup_clears_the_step_list() {
+    let mut u = unit("a", UnitStatus::Running, "trino_version=481");
+    apply_step_event(&mut u, &Event::TaskStarted { task_id: "check".to_string() });
+    apply_step_event(&mut u, &Event::StepStarted {
+        task_id: "check".to_string(), index: 0, label: "assert check.py".to_string(),
+    });
+    assert_eq!(u.steps.len(), 1);
+
+    apply_step_event(&mut u, &Event::CleanupStarted);
+    assert!(u.steps.is_empty(), "teardown is not the last task's steps");
+}
