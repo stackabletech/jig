@@ -703,10 +703,6 @@ async fn main() -> anyhow::Result<()> {
                                         u.progress = position.map(|p| (p + 1, total));
                                     });
                                 }
-                                if let (true, Some(line)) =
-                                    (live.is_enabled(), bbq_core::live::pane_line(inner))
-                                {
-                                }
                             };
 
                             let worth_printing = !live.is_enabled()
@@ -841,7 +837,6 @@ async fn main() -> anyhow::Result<()> {
                         // rather than in the DAG.
                         live.set_phase(bbq_core::live::Phase::SettingUp);
                         let mut task_started = std::time::Instant::now();
-                        let mut current_task: Option<usize> = None;
 
                         let mut ticker =
                             tokio::time::interval(std::time::Duration::from_millis(120));
@@ -884,7 +879,6 @@ async fn main() -> anyhow::Result<()> {
                                     task_started = std::time::Instant::now();
                                     live.set_phase(bbq_core::live::Phase::Running);
                                     if let Some(i) = index_of(task_id) {
-                                        current_task = Some(i);
                                         live.update(i, |u| {
                                             u.status = UnitStatus::Running;
                                             u.started = Some(std::time::Instant::now());
@@ -936,12 +930,6 @@ async fn main() -> anyhow::Result<()> {
                                 _ => {}
                             }
 
-                            if let (true, Some(i), Some(line)) = (
-                                live.is_enabled(),
-                                current_task,
-                                bbq_core::live::pane_line(&event),
-                            ) {
-                            }
 
                             if !live.is_enabled() || bbq_core::live::is_notable(&event) {
                                 live.log(&formatter.format(&event));
