@@ -651,20 +651,11 @@ async fn main() -> anyhow::Result<()> {
                                     report.observe(*index, event);
                                     // Show what it is doing, and for an assertion what it is
                                     // waiting for - which is the most useful thing on screen.
+                                    // Just the task. A combination row is the only place the
+                                    // task level appears at all — it has no row of its own — and
+                                    // anything finer than that is what the step rows below say.
                                     let detail = match event {
                                         Event::TaskStarted { task_id } => Some(task_id.clone()),
-                                        Event::AssertionPolling { task_id, kind, name } => {
-                                            Some(format!("{task_id}: waiting for {kind}/{name}"))
-                                        }
-                                        Event::AssertStarted { task_id, .. } => {
-                                            Some(format!("{task_id}: assert"))
-                                        }
-                                        Event::HelmInstalling { task_id, release, chart } => {
-                                            Some(format!("{task_id}: helm install {release} ({chart})"))
-                                        }
-                                        Event::Holding { task_id, window, .. } => {
-                                            Some(format!("{task_id}: holding for {window:.0?}"))
-                                        }
                                         Event::CleanupStarted => Some("cleaning up".to_string()),
                                         _ => None,
                                     };
@@ -873,7 +864,9 @@ async fn main() -> anyhow::Result<()> {
                             // that used to be written twice and drift.
                             if let Some(task_id) = event.task_id() {
                                 if let Some(i) = index_of(task_id) {
+                                    let elapsed = task_started.elapsed();
                                     live.update(i, |u| {
+                                        u.elapsed = elapsed;
                                         bbq_core::live::apply_step_event(u, &event)
                                     });
                                 }
@@ -925,69 +918,17 @@ async fn main() -> anyhow::Result<()> {
                                         });
                                     }
                                 }
-                                Event::Holding { task_id, what, window } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let detail = format!("holding {what} for {window:.0?}");
-                                        live.update(i, |u| u.detail = detail);
-                                    }
-                                }
-                                Event::AssertionPolling { task_id, kind, name } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let detail = format!("waiting for {kind}/{name}");
-                                        let elapsed = task_started.elapsed();
-                                        live.update(i, |u| {
-                                            u.detail = detail;
-                                            u.elapsed = elapsed;
-                                        });
-                                    }
-                                }
                                 // A chart install is the longest single thing a fixture-heavy case
                                 // does, and it emits nothing until it finishes.
-                                Event::HelmInstalling { task_id, release, chart } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let detail = format!("helm install {release} ({chart})");
-                                        live.update(i, |u| u.detail = detail);
-                                    }
-                                }
                                 // Every step sets the row, including the quick ones. Not for their
                                 // own sake: the row is never *cleared*, so a step that set nothing
                                 // left the previous step's text in place — a task running a shell
                                 // command while its row still claimed to be waiting for a
                                 // StatefulSet. Absent is confusing; stale is a lie.
-                                Event::ManifestApplying { task_id, path } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let detail = format!("apply {path}");
-                                        live.update(i, |u| u.detail = detail);
-                                    }
-                                }
-                                Event::RunStarted { task_id, command } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let detail = format!(
-                                            "run {}",
-                                            command.lines().next().unwrap_or(command)
-                                        );
-                                        live.update(i, |u| u.detail = detail);
-                                    }
-                                }
                                 // An `assert:` retries until its deadline, so it is the other long
                                 // silence. The matrix path has always set this; without it here,
                                 // dropping the pane's start line left `assert:` showing nothing.
-                                Event::AssertStarted { task_id, command } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let detail = format!(
-                                            "assert {}",
-                                            command.lines().next().unwrap_or(command)
-                                        );
-                                        live.update(i, |u| u.detail = detail);
-                                    }
-                                }
                                 // Resolving a binding polls the cluster, so this is the same shape.
-                                Event::VarBound { task_id, name, .. } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let detail = format!("read {name}");
-                                        live.update(i, |u| u.detail = detail);
-                                    }
-                                }
                                 Event::RunCompleted { task_id, stdout, stderr, .. }
                                 | Event::RunFailed { task_id, stdout, stderr, .. } => {
                                     if let Some(i) = index_of(task_id) {
