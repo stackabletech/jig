@@ -195,10 +195,22 @@ pub fn pane_rows(units: &[UnitState], height: usize, reserved: usize) -> usize {
         return 0;
     }
 
-    let available = height
-        .saturating_sub(reserved)
-        .saturating_sub(units.len());
-    (available / running).min(UnitState::MAX_PANE_ROWS)
+    // Detail is allocated *before* the rows, not out of what they leave behind.
+    //
+    // Subtracting `units.len()` first meant every pending unit reserved a full line of intent while
+    // the one thing actually happening got whatever was left — which on a ten-task case in a short
+    // terminal was nothing at all. A pending row says a task exists; the running unit's steps say
+    // what the run is doing. Backwards.
+    //
+    // A third of the block, split between whatever is running, capped so one long task cannot take
+    // the screen. The rows window into the rest and admit what they cut.
+    let available = height.saturating_sub(reserved);
+    let per_unit = (available / 3 / running).min(UnitState::MAX_PANE_ROWS);
+    if per_unit == 0 && available >= 4 {
+        1
+    } else {
+        per_unit
+    }
 }
 
 /// Render the block. Pure, so the layout rules can be tested without a terminal.
@@ -226,7 +238,15 @@ pub fn compose_block(
         .iter()
         .position(|unit| unit.status == UnitStatus::Running)
         .unwrap_or(0);
-    let (shown, cut_above, cut_below) = window(units.len(), height.saturating_sub(reserved), focus);
+    // What the panes did not take. Computed against every running unit rather than the ones that
+    // survive the window, so the estimate can only be generous — it never overruns the erase.
+    let claimed = pane
+        * units
+            .iter()
+            .filter(|u| u.status == UnitStatus::Running && !u.steps.is_empty())
+            .count();
+    let rows_for_units = height.saturating_sub(reserved).saturating_sub(claimed);
+    let (shown, cut_above, cut_below) = window(units.len(), rows_for_units, focus);
     if cut_above {
         lines.push(style.dim(&format!("  … {} more above", shown.start)));
     }

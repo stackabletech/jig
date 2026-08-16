@@ -337,20 +337,37 @@ fn durations_are_whole_seconds() {
 }
 
 #[test]
-fn panes_share_the_height_and_finished_units_give_theirs_back() {
+fn detail_gets_a_share_of_the_block_before_the_rows_do() {
     let mut units = vec![
         unit("a", UnitStatus::Running, "t"),
         unit("b", UnitStatus::Running, "t"),
         unit("c", UnitStatus::Running, "t"),
         unit("d", UnitStatus::Running, "t"),
     ];
-    // 20 rows, 1 for the summary, 4 status lines -> 15 left over 4 running units.
-    assert_eq!(pane_rows(&units, 20, 1), 3);
+    // 19 usable rows, a third for detail, split four ways.
+    assert_eq!(pane_rows(&units, 20, 1), 1);
 
     units[0].status = UnitStatus::Passed;
     units[1].status = UnitStatus::Passed;
-    // The same rows now go to the two still running.
-    assert_eq!(pane_rows(&units, 20, 1), 7);
+    // Two still running, so they get more each — but the *total* given to detail is unchanged, so
+    // the block does not reflow every time a unit finishes.
+    assert_eq!(pane_rows(&units, 20, 1), 3);
+}
+
+/// The bug this replaced: detail used to be whatever the rows left over, so ten pending tasks each
+/// reserved a line of intent and the one thing actually happening got nothing.
+#[test]
+fn a_long_task_list_does_not_starve_the_running_task() {
+    let mut units: Vec<UnitState> = (0..10)
+        .map(|i| unit(&format!("[{i}]"), UnitStatus::Pending, &format!("task-{i}")))
+        .collect();
+    units[3].status = UnitStatus::Running;
+
+    // Ten tasks in a twelve-row terminal: under the old rule this was zero.
+    assert!(
+        pane_rows(&units, 12, 1) >= 1,
+        "the running task must keep room to say what it is doing"
+    );
 }
 
 #[test]
