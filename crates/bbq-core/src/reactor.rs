@@ -117,6 +117,9 @@ pub enum DeleteGrace {
 #[async_trait]
 pub trait Reactor: Send + Sync {
     async fn apply(&self, namespace: &str, resource: &Value) -> Result<()>;
+    /// Send `resource` as a JSON merge patch to the object it names. Fails if that object does not
+    /// exist — a patch changes something, and creating it instead would hide a typo in the name.
+    async fn patch(&self, namespace: &str, resource: &Value) -> Result<()>;
     async fn get(
         &self,
         namespace: &str,
@@ -212,6 +215,7 @@ pub trait Reactor: Send + Sync {
 
 pub struct MockReactor {
     applied: Arc<Mutex<Vec<Value>>>,
+    patched: Arc<Mutex<Vec<Value>>>,
     resources: Arc<Mutex<HashMap<String, Value>>>,
     command_results: Arc<Mutex<HashMap<String, CommandOutput>>>,
     namespaces_created: Arc<Mutex<Vec<String>>>,
@@ -258,6 +262,7 @@ impl MockReactor {
     pub fn new() -> Self {
         Self {
             applied: Arc::new(Mutex::new(Vec::new())),
+            patched: Arc::new(Mutex::new(Vec::new())),
             resources: Arc::new(Mutex::new(HashMap::new())),
             command_results: Arc::new(Mutex::new(HashMap::new())),
             namespaces_created: Arc::new(Mutex::new(Vec::new())),
@@ -493,6 +498,12 @@ impl MockReactor {
         self.applied.lock().expect("lock poisoned").clone()
     }
 
+    /// Kept apart from `applied_resources`: a patch is a partial object and asserting it landed in
+    /// the same list as a whole one would not distinguish "patched the cluster" from "replaced it".
+    pub fn patched_resources(&self) -> Vec<Value> {
+        self.patched.lock().expect("lock poisoned").clone()
+    }
+
     pub fn created_namespaces(&self) -> Vec<String> {
         self.namespaces_created
             .lock()
@@ -556,6 +567,14 @@ fn mock_selector_matches(selector: Option<&str>, labels: &HashMap<String, String
 impl Reactor for MockReactor {
     async fn apply(&self, _namespace: &str, resource: &Value) -> Result<()> {
         self.applied
+            .lock()
+            .expect("lock poisoned")
+            .push(resource.clone());
+        Ok(())
+    }
+
+    async fn patch(&self, _namespace: &str, resource: &Value) -> Result<()> {
+        self.patched
             .lock()
             .expect("lock poisoned")
             .push(resource.clone());

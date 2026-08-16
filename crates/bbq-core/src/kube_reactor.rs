@@ -87,6 +87,47 @@ impl Reactor for KubeReactor {
         Ok(())
     }
 
+    async fn patch(&self, namespace: &str, resource: &Value) -> Result<()> {
+        let json_value: serde_json::Value =
+            serde_yaml::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
+
+        let api_version = resource
+            .get("apiVersion")
+            .and_then(|v| v.as_str())
+            .context("patch missing apiVersion")?;
+        let kind = resource
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .context("patch missing kind")?;
+        let name = resource
+            .get("metadata")
+            .and_then(|m| m.get("name"))
+            .and_then(|n| n.as_str())
+            .context("patch missing metadata.name")?;
+
+        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let api = api_for(&self.client, &ar, &caps, namespace);
+
+        // `Patch::Merge`, not the `Patch::Apply` that `apply` uses. Server-side apply owns every
+        // field it sends and removes the ones it stops sending, so patching `stopped: true` under
+        // bbq's field manager would claim the object and strip the spec the manifest step put
+        // there.
+        let patched: Result<DynamicObject, _> = api
+            .patch(name, &PatchParams::default(), &Patch::Merge(&json_value))
+            .await;
+
+        match patched {
+            Ok(_) => Ok(()),
+            // A patch changes something. Naming an object that is not there is a typo in the test,
+            // and the short message says that without the Debug of ErrorResponse the raw kube error
+            // carries — see `get`, which has the same problem for the same reason.
+            Err(kube::Error::Api(e)) if e.code == 404 => {
+                anyhow::bail!("{kind}/{name} not found, so there is nothing to patch")
+            }
+            Err(e) => Err(e).with_context(|| format!("failed to patch {kind}/{name}")),
+        }
+    }
+
     async fn get(
         &self,
         namespace: &str,

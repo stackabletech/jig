@@ -1838,3 +1838,69 @@ fn helm_values_are_passed_on_stdin() {
     let command = bbq_core::executor::helm_command(&step, "ns", &renderer).unwrap();
     assert!(command.ends_with("--values -"), "{command}");
 }
+
+/// A patch reaches the cluster templated, and as a patch rather than an apply.
+///
+/// The body is round-tripped through YAML to render it — the scenario file was parsed before
+/// anything was templated, so `{{ namespace }}` is still a literal when the step is built. That
+/// round trip is the part that can silently stop working.
+#[tokio::test]
+async fn a_patch_step_renders_its_body_and_patches() {
+    let reactor = Arc::new(MockReactor::new());
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let body: serde_yaml::Value = serde_yaml::from_str(
+        r#"
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  name: trino
+spec:
+  clusterOperation:
+    stopped: true
+  namespaceItLandedIn: "{{ namespace }}"
+"#,
+    )
+    .unwrap();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "stop".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![Step::Patch(bbq_core::config::PatchStep {
+                body,
+                timeout: None,
+            })],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+    assert!(result.passed);
+
+    let patched = reactor.patched_resources();
+    assert_eq!(patched.len(), 1, "one patch, sent once");
+    assert!(
+        reactor.applied_resources().is_empty(),
+        "a patch is not an apply: server-side apply would claim the object and strip the rest of \
+         its spec"
+    );
+
+    let landed = patched[0]
+        .get("spec")
+        .and_then(|spec| spec.get("namespaceItLandedIn"))
+        .and_then(|value| value.as_str())
+        .expect("the rendered body should still have the field");
+    assert!(
+        landed.starts_with("bbq-test-"),
+        "the body should be templated, got {landed}"
+    );
+}

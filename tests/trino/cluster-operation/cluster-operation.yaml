@@ -4,8 +4,8 @@
 # conditions and what actually happened to the StatefulSets — and, unlike upstream, whether Trino
 # still works at the end.
 #
-# kuttl re-declared the whole TrinoCluster for each transition. Here the transitions are patches, so
-# the cluster is declared once. A native `patch:` step would make these declarative again — see TODO.
+# kuttl re-declared the whole TrinoCluster for each transition. Here the cluster is declared once and
+# each transition is a `patch:` step, so what changes between states is the only thing written down.
 dimensions:
   # Newest only, as upstream's `trino-latest` does for this case: it tests operator behaviour, which
   # does not vary by Trino version.
@@ -38,9 +38,15 @@ tasks:
     needs: [install-trino]
     timeout: 10m
     steps:
-      - run: >
-          kubectl -n {{ namespace }} patch trinocluster/trino --type=merge
-          -p '{"spec":{"clusterOperation":{"stopped":true,"reconciliationPaused":false}}}'
+      - patch:
+          apiVersion: trino.stackable.tech/v1alpha1
+          kind: TrinoCluster
+          metadata:
+            name: trino
+          spec:
+            clusterOperation:
+              stopped: true
+              reconciliationPaused: false
       - manifests: stopped-assert.yaml
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=stopped
@@ -52,9 +58,15 @@ tasks:
     steps:
       # Note `stopped: false` alongside the pause. That is the actual experiment: the CR now says
       # "run", and the only reason the cluster must stay down is that reconciliation is paused.
-      - run: >
-          kubectl -n {{ namespace }} patch trinocluster/trino --type=merge
-          -p '{"spec":{"clusterOperation":{"stopped":false,"reconciliationPaused":true}}}'
+      - patch:
+          apiVersion: trino.stackable.tech/v1alpha1
+          kind: TrinoCluster
+          metadata:
+            name: trino
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: true
       # `remains:` is the whole reason this task is a test. Zero replicas is *already* true when the
       # assertion is made — the stop before it saw to that — so an ordinary assertion matches on the
       # first poll and passes before the operator could have reacted to `stopped: false` at all. An
@@ -73,9 +85,15 @@ tasks:
     needs: [pause-trino]
     timeout: 20m
     steps:
-      - run: >
-          kubectl -n {{ namespace }} patch trinocluster/trino --type=merge
-          -p '{"spec":{"clusterOperation":{"stopped":false,"reconciliationPaused":false}}}'
+      - patch:
+          apiVersion: trino.stackable.tech/v1alpha1
+          kind: TrinoCluster
+          metadata:
+            name: trino
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: false
       - manifests: running-assert.yaml
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=available

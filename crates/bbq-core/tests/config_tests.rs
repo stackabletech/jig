@@ -366,3 +366,83 @@ fn a_step_label_is_short_enough_to_be_a_row() {
     assert_eq!(labels[1], "manifests quiet.yaml");
     assert_eq!(labels[2], "helm minio");
 }
+
+/// The patch body is held unrendered, so what comes back out is what went in.
+#[test]
+fn a_patch_step_keeps_its_body_verbatim() {
+    let yaml = r#"
+tasks:
+  - id: stop
+    steps:
+      - patch:
+          apiVersion: trino.stackable.tech/v1alpha1
+          kind: TrinoCluster
+          metadata:
+            name: "{{ namespace }}-trino"
+          spec:
+            clusterOperation:
+              stopped: true
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let Step::Patch(step) = &scenario.tasks[0].steps[0] else {
+        panic!("expected a patch step");
+    };
+
+    assert_eq!(step.target(), "TrinoCluster/{{ namespace }}-trino");
+    assert_eq!(
+        step.body
+            .get("spec")
+            .and_then(|spec| spec.get("clusterOperation"))
+            .and_then(|op| op.get("stopped"))
+            .and_then(|stopped| stopped.as_bool()),
+        Some(true)
+    );
+}
+
+/// Identity is checked at parse time. A patch missing its `kind` would otherwise fail mid-run,
+/// after every fixture it depends on has been stood up.
+#[test]
+fn a_patch_without_identity_is_a_parse_error() {
+    let cases = [
+        ("kind", "apiVersion: v1\n          metadata:\n            name: x"),
+        ("apiVersion", "kind: ConfigMap\n          metadata:\n            name: x"),
+        ("metadata.name", "apiVersion: v1\n          kind: ConfigMap"),
+    ];
+
+    for (missing, body) in cases {
+        let yaml = format!(
+            "tasks:\n  - id: t\n    steps:\n      - patch:\n          {body}\n          data:\n            a: b\n"
+        );
+        let err = serde_yaml::from_str::<Scenario>(&yaml)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(missing),
+            "error for a patch missing {missing} should say so: {err}"
+        );
+    }
+}
+
+/// `remains:` describes something that has to keep being true. A patch applies once, so a
+/// `remains:` on it would silently do nothing — the vacuous assertion the whole feature exists
+/// to remove.
+#[test]
+fn remains_on_a_patch_is_an_error() {
+    let yaml = r#"
+tasks:
+  - id: t
+    steps:
+      - patch:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: x
+          data:
+            a: b
+        remains: 10s
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("remains"), "error should name remains: {err}");
+}

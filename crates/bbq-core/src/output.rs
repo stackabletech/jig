@@ -354,6 +354,9 @@ impl EventFormatter {
             Event::ManifestApplied { task_id, path } => {
                 format!("{ts} [{task_id}] {} {path} done", s.cyan("apply "))
             }
+            Event::Patched { task_id, target } => {
+                format!("{ts} [{task_id}] {} {target}", s.cyan("patch "))
+            }
             Event::AssertionPolling {
                 task_id,
                 kind,

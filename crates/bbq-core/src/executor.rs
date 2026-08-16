@@ -477,6 +477,9 @@ impl Runner {
                 Step::Helm(step) => {
                     self.execute_helm_step(task_id, step, ctx).await?;
                 }
+                Step::Patch(step) => {
+                    self.execute_patch_step(task_id, step, ctx).await?;
+                }
             }
         }
         Ok(())
@@ -842,6 +845,39 @@ impl Runner {
     ///
     /// No deadline is enforced here beyond the task's own: helm blocks until it has applied the
     /// chart, and the readiness of what it applied is an assertion's job in a later step.
+    /// Send a partial object to the cluster as a merge patch.
+    ///
+    /// Nothing goes into `AppliedLog`: a patch creates no object, and the thing it changed is
+    /// either bbq's to delete already or was never bbq's to begin with.
+    async fn execute_patch_step(
+        &self,
+        task_id: &str,
+        step: &crate::config::PatchStep,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        // Round-tripped through YAML to template it. The scenario file was parsed before anything
+        // was rendered, so the body still holds `{{ namespace }}` as a literal — the same order a
+        // manifest goes through, in the same direction.
+        let raw = serde_yaml::to_string(&step.body).context("failed to serialise patch body")?;
+        let rendered = ctx
+            .renderer
+            .render_string(&raw)
+            .with_context(|| format!("failed to render patch for {}", step.target()))?;
+        let body: serde_yaml::Value = serde_yaml::from_str(&rendered)
+            .with_context(|| format!("failed to parse rendered patch for {}", step.target()))?;
+
+        // No `.context` here: the reactor's error already names the target, and adding a second
+        // "failed to patch X" printed it twice.
+        self.reactor.patch(ctx.namespace, &body).await?;
+
+        let _ = ctx.event_tx.send(Event::Patched {
+            task_id: task_id.to_string(),
+            target: step.target(),
+        });
+
+        Ok(())
+    }
+
     async fn execute_helm_step(
         &self,
         task_id: &str,

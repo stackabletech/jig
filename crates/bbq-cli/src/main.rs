@@ -1196,6 +1196,11 @@ async fn main() -> anyhow::Result<()> {
                                 }
                             }
                         }
+                        bbq_core::config::Step::Patch(step) => {
+                            println!("# patch: {}", step.target());
+                            let raw = serde_yaml::to_string(&step.body)?;
+                            println!("{}", renderer.render_string(&raw)?);
+                        }
                     }
                 }
                 println!();

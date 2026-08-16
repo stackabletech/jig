@@ -54,6 +54,11 @@ pub enum Event {
         task_id: String,
         path: String,
     },
+    Patched {
+        task_id: String,
+        /// `Kind/name`, as the step labelled it.
+        target: String,
+    },
     AssertionPolling {
         task_id: String,
         kind: String,
@@ -174,6 +179,7 @@ impl Event {
             | Event::StepFinished { task_id, .. }
             | Event::ManifestApplying { task_id, .. }
             | Event::ManifestApplied { task_id, .. }
+            | Event::Patched { task_id, .. }
             | Event::AssertionPolling { task_id, .. }
             | Event::AssertionMatched { task_id, .. }
             | Event::AssertionFailed { task_id, .. }

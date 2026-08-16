@@ -614,6 +614,47 @@ pub enum Step {
     Assert(AssertStep),
     /// Install a helm chart into the test namespace.
     Helm(HelmStep),
+    /// Change fields on an object that already exists.
+    Patch(PatchStep),
+}
+
+/// A partial object, sent as a JSON merge patch (RFC 7386).
+///
+/// The document is both the target and the change: `apiVersion`, `kind` and `metadata.name` say
+/// what to patch, everything else is what to set. That is the same shape as a manifest and as an
+/// assertion, so a reader who can read one can read this. The alternative — a kubectl-style
+/// `resource: trinocluster/trino` beside a separate patch body — is shorter to type and a third
+/// way of naming an object.
+///
+/// Merge-patch semantics, which are worth knowing before writing one: a `null` deletes the field,
+/// and an array is replaced whole rather than merged. Strategic merge patch is not an option for
+/// custom resources — it needs `patchStrategy` metadata that CRDs do not carry.
+#[derive(Debug, Clone)]
+pub struct PatchStep {
+    /// Held unrendered. Scenario files are parsed as YAML before anything templates them, so
+    /// `{{ namespace }}` in here is still a literal at this point.
+    pub body: serde_yaml::Value,
+    pub timeout: Option<Duration>,
+}
+
+impl PatchStep {
+    /// `Kind/name` for output, best-effort: the body is unrendered and unvalidated here, and a
+    /// label is not the place to discover that.
+    pub fn target(&self) -> String {
+        let field = |key: &str| {
+            self.body
+                .get(key)
+                .and_then(|value| value.as_str())
+                .unwrap_or("?")
+        };
+        let name = self
+            .body
+            .get("metadata")
+            .and_then(|metadata| metadata.get("name"))
+            .and_then(|name| name.as_str())
+            .unwrap_or("?");
+        format!("{}/{}", field("kind"), name)
+    }
 }
 
 /// A helm chart the test needs standing up before the thing under test.
@@ -734,6 +775,7 @@ impl Step {
             Step::Run(step) => format!("run {}", short_command(&step.command.describe())),
             Step::Assert(step) => format!("assert {}", short_command(&step.command.describe())),
             Step::Helm(step) => format!("helm {}", step.release),
+            Step::Patch(step) => format!("patch {}", step.target()),
         }
     }
 
@@ -744,6 +786,7 @@ impl Step {
             Step::Run(step) => step.timeout,
             Step::Assert(step) => step.timeout,
             Step::Helm(step) => step.timeout,
+            Step::Patch(step) => step.timeout,
         }
     }
 }
@@ -760,6 +803,7 @@ impl<'de> Deserialize<'de> for Step {
             run: Option<serde_yaml::Value>,
             assert: Option<serde_yaml::Value>,
             helm: Option<serde_yaml::Value>,
+            patch: Option<serde_yaml::Value>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             timeout: Option<Duration>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
@@ -770,17 +814,18 @@ impl<'de> Deserialize<'de> for Step {
         let timeout = raw.timeout;
         let remains = raw.remains;
 
-        // Counted rather than matched as a tuple: with four kinds the tuple arms outnumber the
+        // Counted rather than matched as a tuple: with five kinds the tuple arms outnumber the
         // cases they describe, and the "exactly one" rule is the thing worth stating.
         let kinds = [
             raw.manifests.is_some(),
             raw.run.is_some(),
             raw.assert.is_some(),
             raw.helm.is_some(),
+            raw.patch.is_some(),
         ];
         if kinds.iter().filter(|present| **present).count() != 1 {
             return Err(serde::de::Error::custom(
-                "a step must have exactly one of 'manifests', 'run', 'assert' or 'helm'",
+                "a step must have exactly one of 'manifests', 'run', 'assert', 'helm' or 'patch'",
             ));
         }
 
@@ -814,6 +859,41 @@ impl<'de> Deserialize<'de> for Step {
                 command: parse_command(value)?,
                 timeout,
             }));
+        }
+
+        if let Some(body) = raw.patch {
+            if remains.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'remains' is not valid on a 'patch' step, which applies once — assert what \
+                     the patch produced instead",
+                ));
+            }
+            if !body.is_mapping() {
+                return Err(serde::de::Error::custom(
+                    "'patch' must be an object: the document is both the target and the change",
+                ));
+            }
+            // Identity is checked here rather than at execution: a patch missing its `kind` would
+            // otherwise reach the cluster mid-run, after the fixtures it depends on have been
+            // stood up.
+            for key in ["apiVersion", "kind"] {
+                if body.get(key).and_then(|value| value.as_str()).is_none() {
+                    return Err(serde::de::Error::custom(format!(
+                        "'patch' needs a '{key}' to say what it is patching"
+                    )));
+                }
+            }
+            if body
+                .get("metadata")
+                .and_then(|metadata| metadata.get("name"))
+                .and_then(|name| name.as_str())
+                .is_none()
+            {
+                return Err(serde::de::Error::custom(
+                    "'patch' needs a 'metadata.name' to say what it is patching",
+                ));
+            }
+            return Ok(Step::Patch(PatchStep { body, timeout }));
         }
 
         let value = raw.helm.expect("exactly one kind, checked above");

@@ -349,8 +349,8 @@ what you want anyway, since the pod in between may have been recreated.
 
 ## Steps
 
-A step has exactly one of `manifests:`, `run:`, `assert:` or `helm:`, plus optional `timeout:`
-and `remains:`. Steps run in order.
+A step has exactly one of `manifests:`, `run:`, `assert:`, `helm:` or `patch:`, plus optional
+`timeout:` and `remains:`. Steps run in order.
 
 ```yaml
 steps:
@@ -442,6 +442,34 @@ error message are the same ones every other readiness claim uses.
 
 At teardown the release is uninstalled at its reverse position among everything else the run
 created, so a chart standing up a dependency is removed after whatever depended on it.
+
+### `patch:`
+
+Change fields on an object that already exists. The document is both the target and the change:
+`apiVersion`, `kind` and `metadata.name` say what to patch, everything else is what to set.
+
+```yaml
+steps:
+  - patch:
+      apiVersion: trino.stackable.tech/v1alpha1
+      kind: TrinoCluster
+      metadata:
+        name: trino
+      spec:
+        clusterOperation:
+          stopped: true
+          reconciliationPaused: false
+```
+
+It is sent as a JSON merge patch, so a `null` deletes a field and an array is replaced whole rather
+than merged. Nothing else in the object is touched, which is the difference from `manifests:` —
+that applies a whole object and owns every field it sends.
+
+The object has to exist. A patch that names something absent fails rather than creating it, so a
+typo in the name is a failure and not a second object.
+
+Missing `apiVersion`, `kind` or `metadata.name` is a parse error, caught before the run starts
+rather than after its fixtures are up.
 
 ### `timeout:`
 
