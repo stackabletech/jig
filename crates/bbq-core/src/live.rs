@@ -735,6 +735,14 @@ impl LiveDisplay {
             self.stand_down();
             return;
         }
+
+        // An event the plain formatter renders as nothing is not a blank line. Step boundaries are
+        // live-view state and say nothing a plain run has not already printed, so they render
+        // empty; printing that put two blank lines after every task start.
+        if line.is_empty() {
+            self.refresh();
+            return;
+        }
         if !self.enabled {
             println!("{line}");
             return;

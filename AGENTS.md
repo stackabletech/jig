@@ -186,11 +186,12 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 
 1. Add variant to `Event` enum in `events.rs`
 2. Add formatting in `EventFormatter::format` in `output.rs` — this is the `--progress plain` view
-3. **Add it to the live view too, which is a separate path.** `live.rs`'s `pane_line` for the
-   unit's scrolling history, and the `detail` match in `main.rs` for the row header that says what
-   a unit is doing *right now*. `pane_line` has no catch-all arm on purpose, so this one will not
-   compile until you decide — `helm:` shipped invisible because it used to have one. The `detail`
-   match in `main.rs` still does, so that half is on you
+   and the whole of what a non-TTY run, meaning CI, gets. An event that has nothing to say there
+   returns `String::new()`; `LiveDisplay::log` swallows an empty line rather than printing it
+3. **Add it to the live view too, which is a separate path.** `live.rs`'s `apply_step_event` and
+   `apply_task_event` build the unit's step/task subtree, and the `detail` match in `main.rs` sets
+   the row header that says what a unit is doing *right now*. Both of those matches have a
+   catch-all, so nothing will fail to compile — `helm:` shipped invisible this way
 4. Emit it from `executor.rs` at the right point
 5. Update `output_tests.rs` and `live_tests.rs`
 
