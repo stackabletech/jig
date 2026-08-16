@@ -249,28 +249,39 @@ const MAX_DIFF_LINES: usize = 20;
 /// repeated the heading of the diff directly beneath it and said nothing the diff did not.
 pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
     match diff.mismatches.as_slice() {
-        // The common case, and worth spelling out in full: one field, what it should be, what it
-        // is.
-        [only] => format!(
-            "{kind}/{name}: {} is {}, expected {}",
-            only.path(),
-            short_value(&only.actual),
-            short_value(&only.expected)
-        ),
-        // Past one, the fields are the useful part — every value is in the diff directly below.
+        [only] => format!("{kind}/{name}: {}", describe(only)),
+        // Every mismatch says what it is, rather than the fields being named and the claims left
+        // to the diff. bbq knows more than "these did not match": a matcher carries its claim, so
+        // `is <empty>, expected not empty` is available and is the whole point of reading this.
+        // Indented under the heading, the same shape a file with several failed assertions uses.
         many => {
             let listed = MAX_LISTED.min(many.len());
-            let mut paths: Vec<String> = many[..listed].iter().map(|m| m.path()).collect();
+            let mut lines: Vec<String> = many[..listed].iter().map(describe).collect();
             if many.len() > listed {
-                paths.push(format!("and {} more", many.len() - listed));
+                lines.push(format!("and {} more", many.len() - listed));
             }
             format!(
-                "{kind}/{name}: {} fields do not match: {}",
+                "{kind}/{name}: {} fields do not match:\n    {}",
                 many.len(),
-                paths.join(", ")
+                lines.join("\n    ")
             )
         }
     }
+}
+
+/// One mismatch as a sentence: what the field is, and what it was declared to be.
+fn describe(mismatch: &Mismatch) -> String {
+    let actual = short_value(&mismatch.actual);
+    let expected = short_value(&mismatch.expected);
+
+    // Two long values differing past the fortieth character clip to the same text, and a summary
+    // reading `is listen.port=8080…, expected listen.port=8080…` claims a difference while showing
+    // none. The diff below is where that difference is legible; say so rather than quoting.
+    if actual == expected {
+        return format!("{} differs further in than this line shows", mismatch.path());
+    }
+
+    format!("{} is {actual}, expected {expected}", mismatch.path())
 }
 
 /// How many field names a summary lists before it starts counting instead.

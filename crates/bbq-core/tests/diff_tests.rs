@@ -177,7 +177,9 @@ fn several_mismatches_are_summarised_by_field() {
 
     assert_eq!(
         summarise_diff("ConfigMap", "config", &diff),
-        "ConfigMap/config: 2 fields do not match: data.a, data.b"
+        "ConfigMap/config: 2 fields do not match:\n    \
+         data.a is 9, expected 1\n    \
+         data.b is 9, expected 2"
     );
 }
 
@@ -209,8 +211,13 @@ fn a_long_value_does_not_take_over_the_summary() {
     let diff = match_fields(&expected, &actual).unwrap_err();
     let summary = summarise_diff("ConfigMap", "trino", &diff);
 
-    assert!(!summary.contains('\n'), "must stay one line:\n{summary}");
-    assert!(summary.len() < 200, "{} chars: {summary}", summary.len());
+    for line in summary.lines() {
+        assert!(line.len() < 200, "{} chars: {line}", line.len());
+    }
+    assert!(
+        !summary.contains("line 30"),
+        "the value must not be pasted in whole:\n{summary}"
+    );
 }
 
 /// Enough mismatches and the list itself becomes the wall of text it was meant to avoid.
@@ -231,7 +238,9 @@ fn a_long_list_of_fields_starts_counting() {
 
     assert!(summary.starts_with("ConfigMap/big: 12 fields do not match:"), "{summary}");
     assert!(summary.contains("and 6 more"), "{summary}");
-    assert!(summary.len() < 200, "{} chars: {summary}", summary.len());
+    for line in summary.lines() {
+        assert!(line.len() < 200, "{} chars: {line}", line.len());
+    }
 }
 
 /// An empty value renders as something, rather than as a gap in the sentence.
@@ -245,4 +254,23 @@ fn an_empty_value_is_named_in_the_summary() {
         summarise_diff("ConfigMap", "generated", &diff),
         "ConfigMap/generated: data.\"vector.yaml\" is <empty>, expected not empty"
     );
+}
+
+/// Two long values differing past the clip point must not be quoted as if they were the same.
+#[test]
+fn values_that_clip_identically_say_so_instead_of_quoting() {
+    let shared = "listen.port=8080\nlisten.host=0.0.0.0\nlog.level=";
+    let expected = yaml(&format!("data:\n  app.properties: |\n    {}", 
+        format!("{shared}DEBUG").replace('\n', "\n    ")));
+    let actual = yaml(&format!("data:\n  app.properties: |\n    {}",
+        format!("{shared}INFO").replace('\n', "\n    ")));
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let summary = summarise_diff("ConfigMap", "config", &diff);
+
+    assert!(
+        summary.contains("differs further in"),
+        "should not quote two clips that are the same: {summary}"
+    );
+    assert!(!summary.contains("is listen.port=8080…, expected listen.port=8080…"));
 }

@@ -794,10 +794,23 @@ impl Runner {
             if failures.len() == 1 {
                 anyhow::bail!("{}", failures[0]);
             }
+            // Each failure may itself be several lines, so every line is indented rather than
+            // only the first — otherwise a nested field list sits at the same level as the
+            // assertion it belongs to.
+            let indented: Vec<String> = failures
+                .iter()
+                .map(|failure| {
+                    failure
+                        .lines()
+                        .map(|line| format!("    {line}"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .collect();
             anyhow::bail!(
-                "{} assertions in {path} never matched:\n    {}",
+                "{} assertions in {path} never matched:\n{}",
                 failures.len(),
-                failures.join("\n    ")
+                indented.join("\n")
             );
         }
 
