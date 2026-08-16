@@ -249,21 +249,56 @@ const MAX_DIFF_LINES: usize = 20;
 /// repeated the heading of the diff directly beneath it and said nothing the diff did not.
 pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
     match diff.mismatches.as_slice() {
-        // The overwhelmingly common case, and the one worth spelling out in full: one field, what
-        // it should be, what it is.
+        // The common case, and worth spelling out in full: one field, what it should be, what it
+        // is.
         [only] => format!(
             "{kind}/{name}: {} is {}, expected {}",
             only.path(),
-            only.actual,
-            only.expected
+            short_value(&only.actual),
+            short_value(&only.expected)
         ),
-        // Past one, the fields are the useful part — the values are directly below.
-        many => format!(
-            "{kind}/{name}: {} fields never matched ({})",
-            many.len(),
-            many.iter().map(|m| m.path()).collect::<Vec<_>>().join(", ")
-        ),
+        // Past one, the fields are the useful part — every value is in the diff directly below.
+        many => {
+            let listed = MAX_LISTED.min(many.len());
+            let mut paths: Vec<String> = many[..listed].iter().map(|m| m.path()).collect();
+            if many.len() > listed {
+                paths.push(format!("and {} more", many.len() - listed));
+            }
+            format!(
+                "{kind}/{name}: {} fields do not match: {}",
+                many.len(),
+                paths.join(", ")
+            )
+        }
     }
+}
+
+/// How many field names a summary lists before it starts counting instead.
+const MAX_LISTED: usize = 6;
+
+/// One bounded line, for a summary. The whole value is in the diff directly below.
+///
+/// Without this a mismatch on a generated config put the entire file on the line that is supposed
+/// to be its one-line summary — `jvm.config` and `vector.yaml` are the values most likely to
+/// mismatch and the least suitable for quoting.
+fn short_value(value: &str) -> String {
+    const MAX: usize = 40;
+
+    if value.is_empty() {
+        return "<empty>".to_string();
+    }
+
+    let first = value.lines().next().unwrap_or("");
+    let clipped = first.chars().count() > MAX || value.lines().count() > 1;
+    let mut out: String = first.chars().take(MAX).collect();
+    if out.trim().is_empty() {
+        // A leading blank line, so the first line says nothing about why this mismatched.
+        return format!("<{} blank lines>", value.lines().count());
+    }
+    if clipped {
+        out.push('…');
+    }
+    out
 }
 
 pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {

@@ -177,7 +177,7 @@ fn several_mismatches_are_summarised_by_field() {
 
     assert_eq!(
         summarise_diff("ConfigMap", "config", &diff),
-        "ConfigMap/config: 2 fields never matched (data.a, data.b)"
+        "ConfigMap/config: 2 fields do not match: data.a, data.b"
     );
 }
 
@@ -194,4 +194,55 @@ fn a_matcher_summarises_as_its_claim() {
         "should state the claim: {summary}"
     );
     assert!(!summary.contains("Mapping {"), "{summary}");
+}
+
+/// A summary line is one line. A mismatch on a generated config file must not paste the file into
+/// it.
+#[test]
+fn a_long_value_does_not_take_over_the_summary() {
+    let big: String = (0..60).map(|n| format!("line {n}\n")).collect();
+    let expected = yaml("data:\n  jvm.config: wanted");
+    let actual: Value =
+        serde_yaml::from_str(&format!("data:\n  jvm.config: |\n{}", 
+            big.lines().map(|l| format!("    {l}\n")).collect::<String>())).unwrap();
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let summary = summarise_diff("ConfigMap", "trino", &diff);
+
+    assert!(!summary.contains('\n'), "must stay one line:\n{summary}");
+    assert!(summary.len() < 200, "{} chars: {summary}", summary.len());
+}
+
+/// Enough mismatches and the list itself becomes the wall of text it was meant to avoid.
+#[test]
+fn a_long_list_of_fields_starts_counting() {
+    let keys: Vec<String> = (0..12).map(|n| format!("  k{n}: want{n}")).collect();
+    let expected = yaml(&format!("data:\n{}", keys.join("\n")));
+    let actual = yaml(&format!(
+        "data:\n{}",
+        (0..12)
+            .map(|n| format!("  k{n}: other"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    ));
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let summary = summarise_diff("ConfigMap", "big", &diff);
+
+    assert!(summary.starts_with("ConfigMap/big: 12 fields do not match:"), "{summary}");
+    assert!(summary.contains("and 6 more"), "{summary}");
+    assert!(summary.len() < 200, "{} chars: {summary}", summary.len());
+}
+
+/// An empty value renders as something, rather than as a gap in the sentence.
+#[test]
+fn an_empty_value_is_named_in_the_summary() {
+    let expected = yaml("data:\n  vector.yaml: {$bbq/notEmpty: true}");
+    let actual = yaml("data:\n  vector.yaml: \"\"");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    assert_eq!(
+        summarise_diff("ConfigMap", "generated", &diff),
+        "ConfigMap/generated: data.\"vector.yaml\" is <empty>, expected not empty"
+    );
 }
