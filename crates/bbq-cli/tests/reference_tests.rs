@@ -23,7 +23,7 @@ fn reference() -> String {
 #[test]
 fn every_directive_is_documented() {
     let reference = reference();
-    for directive in bbq_core::assertion::KNOWN_DIRECTIVES {
+    for (directive, _) in bbq_core::assertion::KNOWN_DIRECTIVES {
         assert!(
             reference.contains(directive),
             "`{directive}` is not in docs/reference.md — add it under Matchers and directives"

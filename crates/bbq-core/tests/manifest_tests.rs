@@ -455,3 +455,129 @@ data:
     let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
     assert!(err.contains("only key"), "{err}");
 }
+
+/// The contents become the value, whatever they contain.
+///
+/// Resolution happens after parsing precisely so a fixture full of quotes, braces, tabs and
+/// newlines cannot change the document's shape — `awkward-fixture.txt` is what would break a
+/// templating approach, including a `{{ ... }}` that must survive as literal text.
+#[test]
+fn from_file_takes_the_value_from_disk() {
+    let fixtures = std::path::Path::new("tests/fixtures");
+    let expected = std::fs::read_to_string(fixtures.join("awkward-fixture.txt")).unwrap();
+
+    let mut docs = parse_manifest_documents(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fixture
+data:
+  awkward.txt:
+    $bbq/fromFile: awkward-fixture.txt
+"#,
+    )
+    .unwrap();
+
+    let ManifestDocument::Apply(value) = &mut docs[0] else {
+        panic!("expected a document to apply");
+    };
+    bbq_core::manifest::resolve_from_file(value, fixtures).unwrap();
+
+    assert_eq!(
+        value
+            .get("data")
+            .and_then(|d| d.get("awkward.txt"))
+            .and_then(|v| v.as_str()),
+        Some(expected.as_str()),
+        "the file's bytes, unaltered"
+    );
+}
+
+/// A missing file names the path and says where paths are resolved from, because getting that
+/// wrong is the mistake this directive exists to remove.
+#[test]
+fn from_file_reports_a_missing_file() {
+    let mut docs = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k:\n    $bbq/fromFile: nope.txt\n",
+    )
+    .unwrap();
+
+    let ManifestDocument::Apply(value) = &mut docs[0] else {
+        panic!("expected a document to apply");
+    };
+    let err = format!(
+        "{:#}",
+        bbq_core::manifest::resolve_from_file(value, std::path::Path::new("tests/fixtures"))
+            .unwrap_err()
+    );
+    assert!(err.contains("nope.txt"), "should name the path: {err}");
+    assert!(
+        err.contains("case directory"),
+        "should say what the path is relative to: {err}"
+    );
+}
+
+/// Each directive belongs in one kind of document, and the wrong one is a parse error rather than
+/// something discovered against a live cluster.
+#[test]
+fn a_directive_in_the_wrong_kind_of_document_is_rejected() {
+    // `$bbq/fromFile` builds a value to apply, so it means nothing in an assertion.
+    let err = parse_manifest_documents(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: x
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  k:
+    $bbq/fromFile: some.txt
+"#,
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("$bbq/fromFile") && msg.contains("assertion"),
+        "should say it does not belong in an assertion: {msg}"
+    );
+
+    // And the reverse, which is the destructive direction: this would reach the API server.
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k:\n    $bbq/regex: '.*'\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("$bbq/regex") && msg.contains("applied to the cluster"),
+        "should say it would be applied: {msg}"
+    );
+}
+
+/// A path that escapes the case directory is rejected at parse time.
+#[test]
+fn from_file_rejects_paths_outside_the_case() {
+    for path in ["/etc/passwd", "../../secrets.txt"] {
+        let err = parse_manifest_documents(&format!(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k:\n    $bbq/fromFile: {path}\n"
+        ))
+        .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("relative to the case directory"),
+            "{path} should be rejected: {msg}"
+        );
+    }
+}
+
+/// `$bbq/fromFile` replaces the value, so a sibling key has nothing to mean.
+#[test]
+fn from_file_rejects_sibling_keys() {
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k:\n    $bbq/fromFile: a.txt\n    other: 1\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("only key"), "should say so: {msg}");
+}

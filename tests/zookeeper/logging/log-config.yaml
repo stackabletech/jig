@@ -32,3 +32,17 @@ metadata:
   namespace: "{{ namespace }}"
 data:
   ADDRESS: zookeeper-vector-aggregator:6123
+---
+# Deliberately malformed events, mounted into one pod's vector container so the agent tails
+# them, which is what makes the invalid-event counter a claim rather than a reading.
+#
+# `$bbq/fromFile` keeps the file lintable as the thing it is: hand-escaping 1-2KB of malformed
+# events into `data:` would lose that, and is why this used to be a `kubectl create configmap`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+  namespace: "{{ namespace }}"
+data:
+  prepared-logs.log4j.xml:
+    $bbq/fromFile: prepared-logs.log4j.xml

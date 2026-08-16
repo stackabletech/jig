@@ -685,7 +685,15 @@ impl Runner {
             .with_context(|| format!("failed to read manifest file: {}", file_path.display()))?;
 
         let rendered = ctx.renderer.render_string(&raw_content)?;
-        let docs = parse_manifest_documents(&rendered)?;
+        let mut docs = parse_manifest_documents(&rendered)?;
+
+        // After parsing, so a fixture's quoting and indentation cannot change the document's shape.
+        for doc in &mut docs {
+            if let ManifestDocument::Apply(value) = doc {
+                crate::manifest::resolve_from_file(value, ctx.case_dir)
+                    .with_context(|| format!("in {}", file_path.display()))?;
+            }
+        }
         // Known only now, which is why it is a second event: the step row says `3/17` instead of
         // reading "running" for however long seventeen assertions take.
         let assertions = docs

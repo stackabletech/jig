@@ -36,12 +36,45 @@ pub const REGEX_KEY: &str = "$bbq/regex";
 /// the claim, and a matcher that quietly required it is the trap the regex version fell into.
 pub const LINES_KEY: &str = "$bbq/lines";
 
-/// Every `$bbq/` directive there is.
+/// `$bbq/fromFile: <path>`, written as a mapping's only key, stands in for the value: the contents
+/// of that file, relative to the case directory.
+///
+/// For a fixture too big or too awkward to inline — a ConfigMap of deliberately-malformed log
+/// events, say, which wants to stay lintable as the thing it is. The alternative was
+/// `kubectl create configmap --from-file`, which put a shell line in an otherwise declarative file
+/// and resolved its path against bbq's working directory rather than the case's.
+///
+/// Resolved *after* the document is parsed, so the contents become a string node. Splicing the
+/// file into the YAML source instead would have to get block-scalar indentation right for
+/// multi-line XML and quoting right for JSON, and getting either wrong yields a value that is
+/// subtly not the fixture.
+pub const FROM_FILE_KEY: &str = "$bbq/fromFile";
+
+/// Which kind of document a directive belongs in.
+///
+/// An assertion directive in a document that will be applied is the destructive case — it reaches
+/// the API server — and one in the wrong direction polls to the deadline before reporting a key no
+/// live resource has. Neither is a failure anyone can read backwards to a typo, so the parser
+/// rejects both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectiveScope {
+    /// Only in a document labelled as an assertion.
+    Assertion,
+    /// Only in a document that will be applied to the cluster.
+    Applied,
+}
+
+/// Every `$bbq/` directive there is, and where it belongs.
 ///
 /// One list, so the parser's "unknown directive" message and the check that each one is documented
 /// cannot disagree with each other or with reality. Adding a directive without adding it here makes
 /// the parser reject it, so this cannot be forgotten the way a doc section can.
-pub const KNOWN_DIRECTIVES: &[&str] = &[EXACT_KEY, REGEX_KEY, LINES_KEY];
+pub const KNOWN_DIRECTIVES: &[(&str, DirectiveScope)] = &[
+    (EXACT_KEY, DirectiveScope::Assertion),
+    (REGEX_KEY, DirectiveScope::Assertion),
+    (LINES_KEY, DirectiveScope::Assertion),
+    (FROM_FILE_KEY, DirectiveScope::Applied),
+];
 
 /// Compile an assertion pattern. Anchored on both ends, so the pattern has to describe the entire
 /// value rather than appear somewhere inside it.

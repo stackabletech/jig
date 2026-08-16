@@ -57,13 +57,6 @@ tasks:
   - id: prepared-logs
     needs: [patch-namespace]
     steps:
-      # Deliberately malformed events, mounted into one pod's vector container so the agent tails
-      # them. They are what makes the `filteredInvalidEvents` counter a claim: the check asserts it
-      # stayed at zero, which is only meaningful because invalid events were fed in.
-      - run: >
-          kubectl create configmap prepared-logs
-          --from-file=prepared-logs.airlift.json
-          --namespace={{ namespace }}
       - manifests: log-config.yaml
 
   - id: install-trino

@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_yaml::Value;
 
-use crate::assertion::{compile_pattern, EXACT_KEY, LINES_KEY, REGEX_KEY};
+use crate::assertion::{compile_pattern, EXACT_KEY, FROM_FILE_KEY, LINES_KEY, REGEX_KEY};
 
 pub const ASSERTION_LABEL_KEY: &str = "bbq.stackable.tech/assertion";
 
@@ -119,13 +119,34 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
             for (key, val) in map {
                 if let Some(name) = key.as_str().and_then(|k| k.strip_prefix(BBQ_DIRECTIVE_PREFIX))
                 {
-                    if !is_assertion {
-                        bail!(
-                            "'{BBQ_DIRECTIVE_PREFIX}{name}' is an assertion directive, but this \
-                             document is not labelled as an assertion and would be applied to the \
-                             cluster. Add '{ASSERTION_LABEL_KEY}: exists' or remove the directive"
-                        );
+                    let full = format!("{BBQ_DIRECTIVE_PREFIX}{name}");
+                    let scope = crate::assertion::KNOWN_DIRECTIVES
+                        .iter()
+                        .find(|(directive, _)| *directive == full)
+                        .map(|(_, scope)| *scope);
+
+                    match scope {
+                        None => bail!(
+                            "unknown directive '{full}' — known directives are {}",
+                            crate::assertion::KNOWN_DIRECTIVES
+                                .iter()
+                                .map(|(d, _)| format!("'{d}'"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        Some(crate::assertion::DirectiveScope::Assertion) if !is_assertion => bail!(
+                            "'{full}' is an assertion directive, but this document is not \
+                             labelled as an assertion and would be applied to the cluster. Add \
+                             '{ASSERTION_LABEL_KEY}: exists' or remove the directive"
+                        ),
+                        Some(crate::assertion::DirectiveScope::Applied) if is_assertion => bail!(
+                            "'{full}' builds a value to apply, so it has no meaning in an \
+                             assertion — an assertion says what a field must be, and reading it \
+                             from a file would be asserting the file against itself"
+                        ),
+                        Some(_) => {}
                     }
+
                     match name {
                         "exact" => {
                             if val.as_bool().is_none() {
@@ -137,15 +158,8 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         }
                         "regex" => validate_regex(map, val)?,
                         "lines" => validate_lines(map, val)?,
-                        _ => bail!(
-                            "unknown directive '{BBQ_DIRECTIVE_PREFIX}{name}' — known directives \
-                             are {}",
-                            crate::assertion::KNOWN_DIRECTIVES
-                                .iter()
-                                .map(|d| format!("'{d}'"))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
+                        "fromFile" => validate_from_file(map, val)?,
+                        _ => unreachable!("scope lookup above rejects anything not in the list"),
                     }
                 }
                 validate_directives(val, is_assertion)?;
@@ -197,6 +211,46 @@ fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
 /// Checked here rather than at match time for the same reason as the regex: every one of these
 /// mistakes would otherwise be a mismatch rediscovered on every poll, so the assertion runs to the
 /// task deadline and then reports something far from the typo.
+/// A `$bbq/fromFile` stands in for one value, so it is the whole mapping or it is a mistake.
+///
+/// The file is not read here: the case directory is not known at parse time. `bbq render` resolves
+/// the directive, so a path that does not exist is still caught without a cluster.
+fn validate_from_file(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
+    let Some(path) = val.as_str() else {
+        bail!("'{FROM_FILE_KEY}' must be a path, got {val:?}");
+    };
+
+    if path.trim().is_empty() {
+        bail!("'{FROM_FILE_KEY}' has no path");
+    }
+
+    // An absolute path makes the case unrunnable on anyone else's machine, and `..` walks out of
+    // the directory the test is allowed to know about.
+    if path.starts_with('/') || path.split('/').any(|part| part == "..") {
+        bail!(
+            "'{FROM_FILE_KEY}' path {path:?} must be relative to the case directory and stay \
+             inside it"
+        );
+    }
+
+    let siblings: Vec<String> = map
+        .keys()
+        .filter_map(|k| k.as_str())
+        .filter(|k| *k != FROM_FILE_KEY)
+        .map(|k| format!("'{k}'"))
+        .collect();
+
+    if !siblings.is_empty() {
+        bail!(
+            "'{FROM_FILE_KEY}' replaces the value it stands in for, so it must be the only key, \
+             but this mapping also declares {}",
+            siblings.join(", ")
+        );
+    }
+
+    Ok(())
+}
+
 fn validate_lines(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
     let Some(lines) = val.as_sequence() else {
         bail!("'{LINES_KEY}' must be a list of lines, got {val:?}");
@@ -289,4 +343,45 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
         expected_fields: value.clone(),
         mode,
     })
+}
+
+/// Replace every `$bbq/fromFile` mapping with the contents of the file it names.
+///
+/// Runs on the parsed document, so the contents land as a string node and no amount of quoting,
+/// indentation or YAML metacharacters in the file can change the document's shape.
+///
+/// `case_dir` is the base for every path, matching `manifests:` and a helm values file. The old
+/// `kubectl create configmap --from-file` resolved against bbq's working directory instead, so a
+/// task read `tests/trino/logging/prepared-logs.airlift.json` on the line above one that read
+/// `log-config.yaml`.
+pub fn resolve_from_file(value: &mut Value, case_dir: &std::path::Path) -> Result<()> {
+    if let Value::Mapping(map) = value {
+        // Validation has already established that a `$bbq/fromFile` is a string and the mapping's
+        // only key, so finding it here means the whole mapping is replaced.
+        if let Some(path) = map
+            .get(Value::String(FROM_FILE_KEY.to_string()))
+            .and_then(|v| v.as_str())
+        {
+            let file = case_dir.join(path);
+            let contents = std::fs::read_to_string(&file).with_context(|| {
+                format!(
+                    "failed to read {} for '{FROM_FILE_KEY}' — the path is relative to the case \
+                     directory",
+                    file.display()
+                )
+            })?;
+            *value = Value::String(contents);
+            return Ok(());
+        }
+
+        for (_, val) in map.iter_mut() {
+            resolve_from_file(val, case_dir)?;
+        }
+    } else if let Value::Sequence(seq) = value {
+        for item in seq {
+            resolve_from_file(item, case_dir)?;
+        }
+    }
+
+    Ok(())
 }

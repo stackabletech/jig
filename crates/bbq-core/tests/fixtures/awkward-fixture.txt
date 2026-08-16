@@ -1,0 +1,4 @@
+{"a": "b\nc", "quote": "\"", "brace": "{{ not tera }}"}
+- not a list item
+	tabbed
+   trailing spaces   

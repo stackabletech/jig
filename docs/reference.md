@@ -553,8 +553,12 @@ three. The first failure normally spends the deadline, so the ones after it get 
 
 ## Matchers and directives
 
-`$bbq/` is a reserved prefix. An unknown directive is an error, and so is a directive in a document
-not labelled as an assertion, which would otherwise be applied to the cluster.
+`$bbq/` is a reserved prefix, and an unknown directive is an error.
+
+Each one belongs in one kind of document. `$bbq/exact`, `$bbq/regex` and `$bbq/lines` say what a
+value must be, so they belong in an assertion; in a document that would be applied they are an
+error, because they would otherwise be sent to the API server. `$bbq/fromFile` builds a value, so
+it is the other way round.
 
 ### `$bbq/exact` — make a mapping exact
 
@@ -622,6 +626,37 @@ Note the asymmetry with `$bbq/exact`, which is a sibling key flagging the mappin
 
 Both are validated when the file is parsed, so a broken pattern or an empty line list fails at load
 rather than polling to the task deadline first. `bbq render` catches them without a cluster.
+
+## `$bbq/fromFile` — take the value from a file
+
+In a document that will be applied, `$bbq/fromFile` stands in for a value, as the mapping's only
+key. The path is relative to the case directory, like `manifests:` and a helm values file:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+  namespace: "{{ namespace }}"
+data:
+  prepared-logs.airlift.json:
+    $bbq/fromFile: prepared-logs.airlift.json
+```
+
+For a fixture too big or too awkward to inline, which is the case that keeps coming up: a file of
+deliberately-malformed log events wants to stay lintable as the thing it is, and hand-escaping it
+into `data:` loses that.
+
+Resolved after the document is parsed, so the contents become the value whatever they contain.
+Quotes, backslashes, tabs and lines starting with `-` need no escaping, and indentation is not a
+question that arises.
+
+The file is read at run time, so `bbq render` reports a missing one without needing a cluster. It
+does not print the contents — they are on disk already, and a two-kilobyte fixture inlined into a
+preview buries the document it belongs to.
+
+Absolute paths and `..` are rejected: the first makes the case unrunnable on anyone else's machine,
+the second walks out of the directory the test is allowed to know about.
 
 ## Templating
 

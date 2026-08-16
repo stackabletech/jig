@@ -1149,8 +1149,21 @@ async fn main() -> anyhow::Result<()> {
                                     // purpose — the rendered document is what you need to see to
                                     // understand the error, and it goes to stdout while the error
                                     // goes to stderr.
-                                    parse_manifest_documents(&rendered)
+                                    let mut docs = parse_manifest_documents(&rendered)
                                         .with_context(|| format!("in {}", step.path))?;
+
+                                    // Resolved here too, so a `$bbq/fromFile` naming a file that
+                                    // is not there fails without a cluster. The contents are not
+                                    // printed: they are on disk already, and a 2KB fixture inlined
+                                    // into the preview buries the document it belongs to.
+                                    for doc in &mut docs {
+                                        if let bbq_core::manifest::ManifestDocument::Apply(value) =
+                                            doc
+                                        {
+                                            bbq_core::manifest::resolve_from_file(value, &tc.dir)
+                                                .with_context(|| format!("in {}", step.path))?;
+                                        }
+                                    }
                                 }
                                 Err(e) => {
                                     eprintln!(

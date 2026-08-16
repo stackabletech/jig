@@ -34,10 +34,6 @@ tasks:
   - id: prepared-logs
     needs: [patch-namespace]
     steps:
-      - run: >
-          kubectl create configmap prepared-logs
-          --from-file=prepared-logs.log4j.xml
-          --namespace={{ namespace }}
       - manifests: log-config.yaml
 
   - id: install-zookeeper

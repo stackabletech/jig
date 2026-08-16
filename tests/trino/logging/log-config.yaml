@@ -19,3 +19,18 @@ metadata:
   namespace: "{{ namespace }}"
 data:
   ADDRESS: trino-vector-aggregator:6123
+---
+# Deliberately malformed events, mounted into one pod's vector container so the agent tails
+# them. They are what makes the `filteredInvalidEvents` counter a claim: the check asserts it
+# stayed at zero, which is only meaningful because invalid events were fed in.
+#
+# `$bbq/fromFile` keeps the file lintable as the thing it is: hand-escaping 1-2KB of malformed
+# events into `data:` would lose that, and is why this used to be a `kubectl create configmap`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+  namespace: "{{ namespace }}"
+data:
+  prepared-logs.airlift.json:
+    $bbq/fromFile: prepared-logs.airlift.json
