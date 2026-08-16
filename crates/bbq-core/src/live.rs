@@ -801,18 +801,24 @@ impl LiveDisplay {
         }
         let mut stdout = std::io::stdout();
 
-        // Up one row per drawn line, clearing each — but never past the top of the viewport.
+        // Back to the top of the block, then clear everything from there down.
         //
-        // Shrinking the terminal pushes the top of the last frame into scrollback before we are
-        // asked to erase it, and `\x1b[1A` at row 1 does nothing, so those rows stay there as a
-        // stale fragment. That is unrecoverable: nothing pulls scrollback back into the viewport.
-        // Clamping does not save them, it just stops us emitting a few hundred no-op escapes.
+        // Clearing line by line on the way up would only blank each row's *content*: the rows
+        // themselves stay, so whatever prints next lands at the top and leaves the rest as a run of
+        // empty lines. `\x1b[0J` removes them. Safe because the block is always the last thing on
+        // the screen.
+        //
+        // Never walk past the top of the viewport. Shrinking the terminal pushes the top of the
+        // last frame into scrollback before we are asked to erase it, and `\x1b[1A` at row 1 does
+        // nothing, so those rows stay there as a stale fragment. That is unrecoverable — nothing
+        // pulls scrollback back into the viewport — and clamping only stops us emitting the
+        // remainder as no-ops.
         let (_, height) = self.size();
         let reachable = self.drawn_rows.min(height.saturating_sub(1));
-        for _ in 0..reachable {
-            let _ = write!(stdout, "\x1b[1A\x1b[2K");
+        if reachable > 0 {
+            let _ = write!(stdout, "\x1b[{reachable}A");
         }
-        let _ = write!(stdout, "\r");
+        let _ = write!(stdout, "\r\x1b[0J");
         let _ = stdout.flush();
         self.drawn_rows = 0;
     }
