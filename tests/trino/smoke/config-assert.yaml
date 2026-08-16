@@ -1,0 +1,236 @@
+# Migrated from trino-operator tests/templates/kuttl/smoke/14-assert.yaml.j2, 640 lines of shell
+# that snapshotted every ConfigMap's `.data` into heredocs and diffed them as canonical JSON.
+#
+# Upstream's own comment states the intent: "any code change that alters rendered config values will
+# fail these diffs." That is a review gate rather than a correctness check — it goes red on every
+# *intended* change too, and gets re-blessed by pasting the new version in, which is a habit that
+# eventually blesses a real bug.
+#
+# The port splits by file: byte-exact where a file is deterministic, selective where it is not, and
+# every selective one says why. `$bbq/exact: true` on each `data` mapping keeps the other half of
+# the gate — a config file the operator starts emitting is a mismatch rather than a silent addition.
+#
+# Only `jvm.config` ends up selective, so this is closer to upstream's gate than the split suggests.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-coordinator-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: true
+
+  access-control.properties: |
+    access-control.name=opa
+    opa.allow-permission-management-operations=true
+    opa.policy.batch-column-masking-uri=http\://opa-server.{{ namespace }}.svc.cluster.local\:8081/v1/data/trino/batchColumnMasks
+    opa.policy.batched-uri=http\://opa-server.{{ namespace }}.svc.cluster.local\:8081/v1/data/trino/batch
+    opa.policy.row-filters-uri=http\://opa-server.{{ namespace }}.svc.cluster.local\:8081/v1/data/trino/rowFilters
+    opa.policy.uri=http\://opa-server.{{ namespace }}.svc.cluster.local\:8081/v1/data/trino/allow
+
+  # `query.max-execution-time=5s` is the interesting line: it is not declared anywhere, it is derived
+  # from the *worker's* `gracefulShutdownTimeout: 5s`, taken as the minimum across worker rolegroups.
+  # A query outliving a worker's shutdown window is one the cluster cannot finish, so the coordinator
+  # is told not to accept them. Nothing else in the suite exercises that coupling.
+  config.properties: |
+    coordinator=true
+    discovery.uri=https\://trino-coordinator-default-0.trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local\:8443
+    http-server.authentication.type=PASSWORD
+    http-server.https.enabled=true
+    http-server.https.keystore.key=changeit
+    http-server.https.keystore.path=/stackable/server_tls/keystore.p12
+    http-server.https.port=8443
+    http-server.https.truststore.key=changeit
+    http-server.https.truststore.path=/stackable/server_tls/truststore.p12
+    http-server.log.enabled=false
+    internal-communication.https.keystore.key=changeit
+    internal-communication.https.keystore.path=/stackable/internal_tls/keystore.p12
+    internal-communication.https.truststore.key=changeit
+    internal-communication.https.truststore.path=/stackable/internal_tls/truststore.p12
+    internal-communication.shared-secret=${ENV\:INTERNAL_SECRET}
+    log.compression=none
+    log.format=json
+    log.max-size=5MB
+    log.max-total-size=10MB
+    log.path=/stackable/log/trino/server.airlift.json
+    node-scheduler.include-coordinator=false
+    node.internal-address-source=FQDN
+    password-authenticator.config-files=/stackable/rwconfig/trino-smoke-auth-{{ namespace }}-password-file-auth.properties
+    query.max-execution-time=5s
+    query.max-memory=50GB
+
+  # **Selective, and the only file that is.** Upstream branches this three ways on the Trino version,
+  # so byte-exact would mean carrying the version matrix in the assertion — and most of what varies
+  # is Trino's own recommended `-XX:` tuning, which moves with the product and is not this operator's
+  # claim to make.
+  #
+  # What is asserted is what the operator decided: the heap it computed, and three paths that have to
+  # agree with mounts declared elsewhere in the same StatefulSet. `--add-modules` is version-dependent
+  # behaviour rather than churn, so it is asserted per version rather than dropped.
+  jvm.config:
+    $bbq/lines:
+      - "-Xms3276m"
+      - "-Xmx3276m"
+      - "-Djava.security.properties=/stackable/rwconfig/security.properties"
+      - "-javaagent:/stackable/jmx/jmx_prometheus_javaagent.jar=8081:/stackable/jmx/config.yaml"
+      - "-Djavax.net.ssl.trustStore=/stackable/client_tls/truststore.p12"
+      - "-Djavax.net.ssl.trustStorePassword=changeit"
+{%- if dimensions.trino_version.version != "477" %}
+      - "--add-modules=jdk.incubator.vector"
+{%- endif %}
+
+  log.properties: |
+    =info
+
+  node.properties: |
+    node.environment=trino
+
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
+
+  # Named after the AuthenticationClass, which this case suffixes with the namespace because an
+  # AuthenticationClass is cluster-scoped and two combinations running at once would otherwise
+  # collide on one object. Upstream uses a fixed name and cannot run its matrix in parallel.
+  trino-smoke-auth-{{ namespace }}-password-file-auth.properties: |
+    file.password-file=/stackable/users/trino-smoke-auth-{{ namespace }}.db
+    password-authenticator.name=file
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-worker-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: true
+
+  access-control.properties: |
+    access-control.name=opa
+    opa.allow-permission-management-operations=true
+    opa.policy.batch-column-masking-uri=http\://opa-server.{{ namespace }}.svc.cluster.local\:8081/v1/data/trino/batchColumnMasks
+    opa.policy.batched-uri=http\://opa-server.{{ namespace }}.svc.cluster.local\:8081/v1/data/trino/batch
+    opa.policy.row-filters-uri=http\://opa-server.{{ namespace }}.svc.cluster.local\:8081/v1/data/trino/rowFilters
+    opa.policy.uri=http\://opa-server.{{ namespace }}.svc.cluster.local\:8081/v1/data/trino/allow
+
+  # Declared in full rather than as a diff against the coordinator's, because the differences are the
+  # point and a reader should not have to reconstruct them: `coordinator=false`, no authentication
+  # (workers never serve clients), no `node-scheduler` or `password-authenticator` line, and
+  # `shutdown.grace-period=30s`.
+  #
+  # That 30s is a hardcoded operator constant, deliberately unrelated to `gracefulShutdownTimeout: 5s`
+  # on the CR — the CR's value feeds the coordinator's `query.max-execution-time` instead. Asserting
+  # it here is what would catch someone "fixing" the apparent inconsistency.
+  config.properties: |
+    coordinator=false
+    discovery.uri=https\://trino-coordinator-default-0.trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local\:8443
+    http-server.https.enabled=true
+    http-server.https.keystore.key=changeit
+    http-server.https.keystore.path=/stackable/server_tls/keystore.p12
+    http-server.https.port=8443
+    http-server.https.truststore.key=changeit
+    http-server.https.truststore.path=/stackable/server_tls/truststore.p12
+    http-server.log.enabled=false
+    internal-communication.https.keystore.key=changeit
+    internal-communication.https.keystore.path=/stackable/internal_tls/keystore.p12
+    internal-communication.https.truststore.key=changeit
+    internal-communication.https.truststore.path=/stackable/internal_tls/truststore.p12
+    internal-communication.shared-secret=${ENV\:INTERNAL_SECRET}
+    log.compression=none
+    log.format=json
+    log.max-size=5MB
+    log.max-total-size=10MB
+    log.path=/stackable/log/trino/server.airlift.json
+    node.internal-address-source=FQDN
+    query.max-memory=50GB
+    shutdown.grace-period=30s
+
+  # Selective for the same reason as the coordinator's, above.
+  jvm.config:
+    $bbq/lines:
+      - "-Xms3276m"
+      - "-Xmx3276m"
+      - "-Djava.security.properties=/stackable/rwconfig/security.properties"
+      - "-javaagent:/stackable/jmx/jmx_prometheus_javaagent.jar=8081:/stackable/jmx/config.yaml"
+      - "-Djavax.net.ssl.trustStore=/stackable/client_tls/truststore.p12"
+      - "-Djavax.net.ssl.trustStorePassword=changeit"
+{%- if dimensions.trino_version.version != "477" %}
+      - "--add-modules=jdk.incubator.vector"
+{%- endif %}
+
+  log.properties: |
+    =info
+
+  node.properties: |
+    node.environment=trino
+
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
+{% for role in ["coordinator", "worker"] %}
+---
+# The catalog ConfigMaps are byte-identical between the two roles, so they are asserted from one
+# declaration rather than the two 45-line copies upstream carries. Every value here is the wiring
+# this case exists to prove: the metastore Trino talks to, the S3 endpoint behind the hive and
+# iceberg catalogs, and the JDBC URL behind both postgresql catalogs.
+#
+# Byte-exact throughout. `${ENV\:...}` is literal placeholder text the operator writes, not a
+# generated value — the credentials themselves live in env vars and never reach this file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-{{ role }}-default-catalog
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: true
+
+  hive.properties: |
+    connector.name=hive
+    fs.hadoop.enabled=true
+    fs.native-s3.enabled=true
+    hive.config.resources=/stackable/config/catalog/hive/hdfs-config/core-site.xml,/stackable/config/catalog/hive/hdfs-config/hdfs-site.xml
+    hive.metastore.uri=thrift\://hive-metastore.{{ namespace }}.svc.cluster.local\:9083
+    hive.security=allow-all
+    s3.aws-access-key=${ENV\:CATALOG_HIVE_S3_AWS_ACCESS_KEY}
+    s3.aws-secret-key=${ENV\:CATALOG_HIVE_S3_AWS_SECRET_KEY}
+    s3.endpoint=https\://minio\:9000/
+    s3.path-style-access=true
+    s3.region=us-east-1
+
+  iceberg.properties: |
+    connector.name=iceberg
+    fs.hadoop.enabled=true
+    fs.native-s3.enabled=true
+    hive.config.resources=/stackable/config/catalog/iceberg/hdfs-config/core-site.xml,/stackable/config/catalog/iceberg/hdfs-config/hdfs-site.xml
+    hive.metastore.uri=thrift\://hive-metastore.{{ namespace }}.svc.cluster.local\:9083
+    iceberg.security=allow-all
+    s3.aws-access-key=${ENV\:CATALOG_ICEBERG_S3_AWS_ACCESS_KEY}
+    s3.aws-secret-key=${ENV\:CATALOG_ICEBERG_S3_AWS_SECRET_KEY}
+    s3.endpoint=https\://minio\:9000/
+    s3.path-style-access=true
+    s3.region=us-east-1
+
+  # The pair that makes the generic connector a test rather than a restatement: `postgresql` goes
+  # through the dedicated connector and `postgresqlgeneric` through `generic`, and both have to
+  # produce the same four properties from different CR shapes. Only the env var names differ, which
+  # is exactly the difference that should exist.
+  postgresql.properties: |
+    connection-password=${ENV\:POSTGRESQL_POSTGRESQL_DATABASE_PASSWORD}
+    connection-url=jdbc\:postgresql\://postgresql\:5432/hive
+    connection-user=${ENV\:POSTGRESQL_POSTGRESQL_DATABASE_USERNAME}
+    connector.name=postgresql
+
+  postgresqlgeneric.properties: |
+    connection-password=${ENV\:CATALOG_POSTGRESQLGENERIC_CONNECTION_PASSWORD}
+    connection-url=jdbc\:postgresql\://postgresql\:5432/hive
+    connection-user=${ENV\:CATALOG_POSTGRESQLGENERIC_CONNECTION_USER}
+    connector.name=postgresql
+
+  tpch.properties: |
+    connector.name=tpch
+{% endfor %}

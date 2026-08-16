@@ -90,6 +90,10 @@ tasks:
       # Seventeen documents in one file rather than seventeen steps, so a mistake in one does not
       # hide the other sixteen: bbq evaluates them all and names every failure.
       - manifests: trino-assert.yaml
+      # The generated config, asserted separately from the object shapes above because it answers a
+      # different question: those say the objects exist and are wired up, this says what the
+      # operator decided to put in them.
+      - manifests: config-assert.yaml
 
   - id: check-containerdebug
     needs: [install-trino]
