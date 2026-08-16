@@ -516,3 +516,61 @@ fn a_combination_lists_its_tasks_and_they_stay_put() {
     // The one that has not run yet is present rather than appearing later.
     assert!(lines[3].contains("· install-hive"), "{}", lines[3]);
 }
+
+/// A window that hides things silently is worse than a short list: you cannot tell a five-task case
+/// from the first five tasks of a twelve-task one. Elided items are counted and admitted.
+#[test]
+fn windowing_says_how_much_it_cut() {
+    use bbq_core::live::window;
+
+    // Everything fits: no markers, no cuts.
+    assert_eq!(window(3, 10, 0), (0..3, false, false));
+
+    // Focus at the top: nothing above, so no row is wasted on a marker there.
+    let (range, above, below) = window(12, 5, 0);
+    assert_eq!(range.start, 0);
+    assert!(!above);
+    assert!(below, "eight are hidden below and it has to say so");
+
+    // Focus in the middle: cut on both sides, and the focused row is still visible.
+    let (range, above, below) = window(12, 5, 6);
+    assert!(above && below);
+    assert!(range.contains(&6), "the running item must survive: {range:?}");
+
+    // Focus at the end: nothing below.
+    let (range, above, below) = window(12, 5, 11);
+    assert!(above);
+    assert!(!below);
+    assert!(range.contains(&11));
+
+    // The window plus its markers never exceeds the budget, which is what protects the erase.
+    for focus in 0..12 {
+        let (range, above, below) = window(12, 5, focus);
+        assert!(
+            range.len() + usize::from(above) + usize::from(below) <= 5,
+            "focus {focus} overran: {range:?} {above} {below}"
+        );
+    }
+}
+
+/// The unit rows are windowed too. They used to be emitted in full and the overrun trimmed at the
+/// end, so a matrix taller than the terminal silently lost its last combinations.
+#[test]
+fn too_many_units_for_the_terminal_are_windowed_not_dropped() {
+    let mut units: Vec<_> = (0..12)
+        .map(|i| unit(&format!("[{i}]"), UnitStatus::Pending, &format!("combo-{i}")))
+        .collect();
+    units[9].status = UnitStatus::Running;
+
+    let lines = compose_block(&units, Some("run  1/12 done"), 200, 8, &Style::plain());
+
+    assert!(lines.len() <= 8, "must fit the budget: {} lines", lines.len());
+    assert!(
+        lines.iter().any(|l| l.contains("combo-9")),
+        "the running combination must be visible: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("more above")),
+        "and it must admit what it cut: {lines:?}"
+    );
+}

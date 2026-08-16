@@ -148,6 +148,39 @@ pub fn format_duration(d: Duration) -> String {
     }
 }
 
+/// Which slice of `len` items to show in `budget` rows, keeping `focus` visible.
+///
+/// Returns the range plus whether anything was cut above or below, because a window that hides
+/// things silently is worse than a short list: the reader cannot tell a five-task case from the
+/// first five tasks of a twelve-task one. The caller spends a row on `…` for each side it cuts,
+/// which is why they are counted in the budget rather than added to it.
+pub fn window(len: usize, budget: usize, focus: usize) -> (std::ops::Range<usize>, bool, bool) {
+    if budget == 0 {
+        return (0..0, len > 0, false);
+    }
+    if len <= budget {
+        return (0..len, false, false);
+    }
+
+    // Reserve a row for each marker we are about to need. Which markers those are depends on where
+    // the window lands, and where it lands depends on how many rows are left — so assume both, then
+    // give the row back if the window turns out to sit at an edge.
+    let mut start = focus.saturating_sub(budget / 2);
+    let mut rows = budget.saturating_sub(usize::from(start > 0));
+    if start + rows < len {
+        rows = rows.saturating_sub(1);
+    }
+    rows = rows.max(1);
+    start = start.min(len - rows);
+    // Sitting at the top after clamping means no marker above, so the row is free.
+    if start == 0 && rows < budget.saturating_sub(1) {
+        rows = (rows + 1).min(len);
+    }
+
+    let end = (start + rows).min(len);
+    (start..end, start > 0, end < len)
+}
+
 /// How many rows each running unit gets for its log pane.
 ///
 /// The whole block must fit the terminal: if it does not, the cursor-up erase walks off the top
@@ -186,7 +219,19 @@ pub fn compose_block(
         lines.push(style.bold(&truncate(summary, width)));
     }
 
-    for unit in units {
+    // The rows themselves are windowed, not just the subtrees. Every unit used to be emitted
+    // regardless of height and the overrun trimmed at the end, so a matrix taller than the terminal
+    // silently lost its last combinations — including, on a long run, the one you were watching.
+    let focus = units
+        .iter()
+        .position(|unit| unit.status == UnitStatus::Running)
+        .unwrap_or(0);
+    let (shown, cut_above, cut_below) = window(units.len(), height.saturating_sub(reserved), focus);
+    if cut_above {
+        lines.push(style.dim(&format!("  … {} more above", shown.start)));
+    }
+
+    for unit in &units[shown.clone()] {
         // A skipped unit never ran, so its 0s is not a measurement — and it would sit where the
         // reader is looking for the reason.
         let timing = if matches!(unit.status, UnitStatus::Pending | UnitStatus::Skipped) {
@@ -246,10 +291,11 @@ pub fn compose_block(
                 .iter()
                 .position(|step| step.status == UnitStatus::Running)
                 .unwrap_or(0);
-            let start = (running + 1).saturating_sub(pane).min(
-                unit.steps.len().saturating_sub(pane),
-            );
-            for step in unit.steps.iter().skip(start).take(pane) {
+            let (visible, above, below) = window(unit.steps.len(), pane, running);
+            if above {
+                lines.push(style.dim(&format!("    … {} more", visible.start)));
+            }
+            for step in &unit.steps[visible.clone()] {
                 let indented = format!(
                     "    {} {}",
                     step.status.glyph(),
@@ -262,12 +308,23 @@ pub fn compose_block(
                     UnitStatus::Pending | UnitStatus::Skipped => style.dim(&indented),
                 });
             }
+            if below {
+                lines.push(style.dim(&format!(
+                    "    … {} more",
+                    unit.steps.len() - visible.end
+                )));
+            }
         }
+    }
+
+    if cut_below {
+        lines.push(style.dim(&format!("  … {} more below", units.len() - shown.end)));
     }
 
     // Never exceed the budget, whatever the arithmetic above did. Overrunning is what breaks the
     // cursor-up erase and leaves debris on screen.
     lines.truncate(height);
+
     lines
 }
 
