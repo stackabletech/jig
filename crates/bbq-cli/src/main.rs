@@ -568,7 +568,13 @@ async fn main() -> anyhow::Result<()> {
                         &pins,
                     )?;
 
-                    println!("=== {} ===", tc.name);
+                    // Only when there is no live block. The summary line names the case, live and
+                    // in the record it leaves behind, so with the block up this printed the name
+                    // twice — and a single-case run never printed it at all, which is the kind of
+                    // difference between the two modes that makes them read as different tools.
+                    if progress == ProgressArg::Plain {
+                        println!("=== {} ===", tc.name);
+                    }
 
                     // Print matrix events as they arrive; combinations interleave, each line
                     // carries its [i/n].
