@@ -721,8 +721,13 @@ async fn main() -> anyhow::Result<()> {
                                     _ => false,
                                 };
 
+                            // Formatted unconditionally, then printed or not. The formatter learns
+                            // the combination count from `Planned`, which is never notable — so
+                            // routing only notable events through it left the total at zero and
+                            // every failure line prefixed `[1/0]`.
+                            let line = formatter.format(&event);
                             if worth_printing {
-                                live.log(&formatter.format(&event));
+                                live.log(&line);
                             } else {
                                 live.refresh();
                             }
