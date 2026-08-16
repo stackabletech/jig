@@ -432,3 +432,25 @@ fn a_helm_install_reports_when_it_finishes() {
         Some("helm minio ok (6s)".to_string())
     );
 }
+
+/// In a matrix run the unit is a *combination*, so every task inside it restarts step numbering at
+/// zero. The list belongs to whichever task is running now, or the second task's first step would
+/// land on top of the first task's and the subtree would show a mix of both.
+#[test]
+fn a_new_task_replaces_the_step_list() {
+    let mut u = unit("a", UnitStatus::Running, "trino_version=481");
+
+    apply_step_event(&mut u, &Event::TaskStarted { task_id: "install-minio".to_string() });
+    apply_step_event(&mut u, &Event::StepStarted {
+        task_id: "install-minio".to_string(), index: 0, label: "helm minio".to_string(),
+    });
+    assert_eq!(u.steps.len(), 1);
+
+    apply_step_event(&mut u, &Event::TaskStarted { task_id: "install-hive".to_string() });
+    apply_step_event(&mut u, &Event::StepStarted {
+        task_id: "install-hive".to_string(), index: 0, label: "manifests hive.yaml".to_string(),
+    });
+
+    assert_eq!(u.steps.len(), 1, "the previous task's steps are gone, not merged");
+    assert_eq!(u.steps[0].label, "manifests hive.yaml");
+}

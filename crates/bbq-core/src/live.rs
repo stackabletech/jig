@@ -448,6 +448,11 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
 pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
     use crate::events::Event;
     match event {
+        // The step list belongs to whichever task is running *now*. In a single-case run the unit
+        // is the task, so this clears an empty list. In a matrix run the unit is a combination and
+        // every task restarts its step numbering at zero — without this, task two's first step
+        // would overwrite task one's, and the subtree would be a mix of both.
+        Event::TaskStarted { .. } => unit.steps.clear(),
         Event::StepStarted { index, label, .. } => {
             // The list grows as steps start rather than being declared up front: the executor knows
             // the steps, the display does not, and threading the scenario in here to list them
