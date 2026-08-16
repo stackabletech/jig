@@ -38,6 +38,19 @@ tasks:
           version: "12.6.4"
           values: minio-values.yaml
       - manifests: minio-assert.yaml
+      # Legitimately imperative: a 451KB CSV has to reach a bucket, and neither half of that is a
+      # Kubernetes object. Upstream prefixes this with `sleep 5`; the readiness assertion above
+      # already says what that sleep was guessing at.
+      #
+      # `check-s3.py` later builds a Hive table over `s3a://trino/taxi-data/` and asserts it reads
+      # 5000 rows, so this fixture is what makes the storage half of the case a test rather than a
+      # readiness check.
+      - run: >
+          POD=$(kubectl -n {{ namespace }} get pod -l app.kubernetes.io/instance=minio
+          -o name | head -n 1 | sed -e 's#pod/##') &&
+          kubectl cp -n {{ namespace }} yellow_tripdata_2021-07.csv $POD:/tmp &&
+          kubectl -n {{ namespace }} exec $POD --
+          mc cp /tmp/yellow_tripdata_2021-07.csv local/trino/taxi-data/
 
   - id: install-postgres
     needs: [setup]
@@ -94,6 +107,65 @@ tasks:
       # different question: those say the objects exist and are wired up, this says what the
       # operator decided to put in them.
       - manifests: config-assert.yaml
+
+  - id: test-helper
+    needs: [install-trino]
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  # The four checks upstream copies into the pod with `kubectl cp` and then runs with
+  # `kubectl exec`, two steps and eight shell lines. `program:` is both halves.
+  #
+  # One task rather than four, because they share a deadline and a pod and the interesting failure
+  # is "which of these four broke", which the step lines already say.
+  - id: check-trino
+    needs: [test-helper]
+    timeout: 15m
+    steps:
+      # Two workers are asserted after the scale below; here the cluster still has one.
+      - run:
+          program: check-active-workers.py
+          pod: trino-test-helper-0
+          args: ["-u", "admin", "-p", "admin", "-c", "trino-coordinator", "-w", "1"]
+      - run:
+          program: check-opa.py
+          pod: trino-test-helper-0
+          args: ["-c", "trino-coordinator"]
+      # The end-to-end one: builds a Hive table over the taxi data in MinIO, asserts 5000 rows, then
+      # copies it to S3, HDFS and Iceberg. Every fixture in this case exists for this step.
+      - run:
+          program: check-s3.py
+          pod: trino-test-helper-0
+          args: ["-c", "trino-coordinator", "-b", "trino"]
+      - run:
+          program: check-metrics.py
+          pod: trino-test-helper-0
+          args: ["-c", "trino-coordinator-default-metrics", "-w", "trino-worker-default-metrics"]
+
+  # Upstream's 30-scale-trino, which was `kubectl patch` in an otherwise declarative file.
+  - id: scale-workers
+    needs: [check-trino]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: trino.stackable.tech/v1alpha1
+          kind: TrinoCluster
+          metadata:
+            name: trino
+          spec:
+            workers:
+              roleGroups:
+                default:
+                  replicas: 2
+      - manifests: scaled-assert.yaml
+      # The claim the StatefulSet assertion cannot make: a second worker pod being ready is not the
+      # same as Trino having registered it. Measured at a twelve-second gap on ZooKeeper — see the
+      # work list — so this is the assertion that would catch a regression in that window.
+      - assert:
+          program: check-active-workers.py
+          pod: trino-test-helper-0
+          args: ["-u", "admin", "-p", "admin", "-c", "trino-coordinator", "-w", "2"]
 
   - id: check-containerdebug
     needs: [install-trino]
