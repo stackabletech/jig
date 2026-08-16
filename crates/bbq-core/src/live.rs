@@ -55,9 +55,6 @@ pub struct UnitState {
     pub status: UnitStatus,
     /// What it is doing right now. Ignored once finished.
     pub detail: String,
-    /// The last few lines this unit produced, shown only while it runs. Kept tiny on purpose:
-    /// the block has to stay a predictable height.
-    pub tail: Vec<String>,
     /// This unit's steps, in declaration order, shown while it runs.
     ///
     /// The same shape as the unit rows one level down, and for the same reason: a step is known
@@ -118,18 +115,9 @@ impl StepState {
 }
 
 impl UnitState {
-    /// Kept in memory; how many are actually shown depends on the height budget.
-    pub const TAIL_LINES: usize = 12;
     /// Ceiling per unit, so one running unit cannot claim a whole tall terminal.
     pub const MAX_PANE_ROWS: usize = 8;
 
-    pub fn push_tail(&mut self, line: &str) {
-        for line in line.lines().filter(|l| !l.trim().is_empty()) {
-            self.tail.push(line.to_string());
-        }
-        let excess = self.tail.len().saturating_sub(Self::TAIL_LINES);
-        self.tail.drain(..excess);
-    }
 }
 
 /// Whole seconds, and minutes once it gets long. Sub-second precision ticking at 8Hz is motion
@@ -156,29 +144,35 @@ pub fn format_duration(d: Duration) -> String {
 /// which is why they are counted in the budget rather than added to it.
 pub fn window(len: usize, budget: usize, focus: usize) -> (std::ops::Range<usize>, bool, bool) {
     if budget == 0 {
-        return (0..0, len > 0, false);
+        // No room for anything, markers included. Claiming an elision would spend a row admitting
+        // it, which is the row we do not have.
+        return (0..0, false, false);
     }
     if len <= budget {
         return (0..len, false, false);
     }
 
-    // Reserve a row for each marker we are about to need. Which markers those are depends on where
-    // the window lands, and where it lands depends on how many rows are left — so assume both, then
-    // give the row back if the window turns out to sit at an edge.
-    let mut start = focus.saturating_sub(budget / 2);
-    let mut rows = budget.saturating_sub(usize::from(start > 0));
-    if start + rows < len {
-        rows = rows.saturating_sub(1);
-    }
-    rows = rows.max(1);
-    start = start.min(len - rows);
-    // Sitting at the top after clamping means no marker above, so the row is free.
-    if start == 0 && rows < budget.saturating_sub(1) {
-        rows = (rows + 1).min(len);
+    // How many markers are needed depends on where the window lands, and where it lands depends on
+    // how many rows the markers leave. Rather than solve that, try the widest window first and step
+    // down until one fits with the markers it turns out to need.
+    //
+    // The window is always placed around `focus`, and placing it first is the point: an earlier
+    // version subtracted marker rows *after* choosing the position, which slid the window off the
+    // running step. It then showed two finished steps and hid the one thing happening.
+    for items in (1..=budget.min(len)).rev() {
+        let begin = focus.saturating_sub(items / 2).min(len - items);
+        let finish = begin + items;
+        let markers = usize::from(begin > 0) + usize::from(finish < len);
+        if items + markers <= budget {
+            return (begin..finish, begin > 0, finish < len);
+        }
     }
 
-    let end = (start + rows).min(len);
-    (start..end, start > 0, end < len)
+    // Nothing fits alongside its markers — one or two rows. The items win: a marker that displaces
+    // the thing it is describing is worse than no marker, and the row count is still honest.
+    let items = budget.min(len);
+    let begin = focus.saturating_sub(items / 2).min(len - items);
+    (begin..begin + items, false, false)
 }
 
 /// How many rows each running unit gets for its log pane.

@@ -8,7 +8,7 @@ use bbq_core::{
     live::{short_label, varying_dimensions, LiveDisplay, UnitState, UnitStatus},
     manifest::parse_manifest_documents,
     matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
-    output::{sanitize, EventFormatter, MatrixFormatter},
+    output::{EventFormatter, MatrixFormatter},
     eventlog::EventLog,
     report::{RunReport, RunSummary},
     style::{ColorChoice, Style},
@@ -638,7 +638,6 @@ async fn main() -> anyhow::Result<()> {
                                                 label: short_label(dims, &varying),
                                                 status: UnitStatus::Pending,
                                                 detail: String::new(),
-                                                tail: Vec::new(),
                                                 steps: bbq_core::live::task_rows(&task_ids),
                                                 elapsed: std::time::Duration::ZERO,
                                                 started: None,
@@ -701,14 +700,12 @@ async fn main() -> anyhow::Result<()> {
                                     let position = task_ids.iter().position(|t| t == task_id);
                                     let total = task_ids.len();
                                     live.update(*index, |u| {
-                                        u.tail.clear();
                                         u.progress = position.map(|p| (p + 1, total));
                                     });
                                 }
                                 if let (true, Some(line)) =
                                     (live.is_enabled(), bbq_core::live::pane_line(inner))
                                 {
-                                    live.update(*index, |u| u.push_tail(&line));
                                 }
                             };
 
@@ -829,7 +826,6 @@ async fn main() -> anyhow::Result<()> {
                                     label: String::new(),
                                     status: UnitStatus::Pending,
                                     detail: String::new(),
-                                    tail: Vec::new(),
                                     steps: Vec::new(),
                                     elapsed: std::time::Duration::ZERO,
                                     started: None,
@@ -892,7 +888,6 @@ async fn main() -> anyhow::Result<()> {
                                         live.update(i, |u| {
                                             u.status = UnitStatus::Running;
                                             u.started = Some(std::time::Instant::now());
-                                            u.tail.clear();
                                         });
                                     }
                                 }
@@ -938,18 +933,6 @@ async fn main() -> anyhow::Result<()> {
                                 // StatefulSet. Absent is confusing; stale is a lie.
                                 // An `assert:` retries until its deadline, so it is the other long
                                 // silence. The matrix path has always set this; without it here,
-                                // dropping the pane's start line left `assert:` showing nothing.
-                                // Resolving a binding polls the cluster, so this is the same shape.
-                                Event::RunCompleted { task_id, stdout, stderr, .. }
-                                | Event::RunFailed { task_id, stdout, stderr, .. } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let (stdout, stderr) = (stdout.clone(), stderr.clone());
-                                        live.update(i, |u| {
-                                            u.push_tail(&sanitize(&stdout));
-                                            u.push_tail(&sanitize(&stderr));
-                                        });
-                                    }
-                                }
                                 _ => {}
                             }
 
@@ -958,7 +941,6 @@ async fn main() -> anyhow::Result<()> {
                                 current_task,
                                 bbq_core::live::pane_line(&event),
                             ) {
-                                live.update(i, |u| u.push_tail(&line));
                             }
 
                             if !live.is_enabled() || bbq_core::live::is_notable(&event) {

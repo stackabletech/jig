@@ -424,7 +424,12 @@ impl Runner {
             let _ = ctx.event_tx.send(Event::StepStarted {
                 task_id: task_id.to_string(),
                 index,
-                label: step.label(),
+                // Rendered, or the label shows `{{ namespace }}` to the one person who already
+                // knows what it says and none of the information they wanted.
+                label: ctx
+                    .renderer
+                    .render_string(&step.label())
+                    .unwrap_or_else(|_| step.label()),
             });
             let outcome = self.execute_step(task_id, step, index, deadline, ctx).await;
             let _ = ctx.event_tx.send(Event::StepFinished {

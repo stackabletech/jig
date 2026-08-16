@@ -348,3 +348,21 @@ fn a_case_const_may_not_shadow_a_dimension() {
     let err = bbq_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions).unwrap_err();
     assert!(format!("{err}").contains("every combination would be"), "{err}");
 }
+
+/// A step label is one row of a subtree, not the command. `wont-hold`'s `run:` is a 120-character
+/// `setsid bash -c '…'`; printed whole it buried the three steps around it.
+#[test]
+fn a_step_label_is_short_enough_to_be_a_row() {
+    let scenario: Scenario = serde_yaml::from_str(
+        "tasks:\n  - id: t\n    steps:\n      - run: setsid bash -c 'sleep 5; kubectl patch cm drifting -n {{ namespace }} --type=merge -p \"x\"' > /dev/null 2>&1 &\n      - manifests: quiet.yaml\n      - helm: {release: minio, chart: minio}\n",
+    )
+    .unwrap();
+    let labels: Vec<String> = scenario.tasks[0].steps.iter().map(|s| s.label()).collect();
+
+    assert!(labels[0].len() <= 52, "too long to be a row: {:?}", labels[0]);
+    assert!(labels[0].ends_with('…'), "and it should say it was cut: {:?}", labels[0]);
+    assert!(labels[0].starts_with("run setsid bash"), "{:?}", labels[0]);
+    // Short ones are left alone.
+    assert_eq!(labels[1], "manifests quiet.yaml");
+    assert_eq!(labels[2], "helm minio");
+}

@@ -731,8 +731,8 @@ impl Step {
     pub fn label(&self) -> String {
         match self {
             Step::Manifests(step) => format!("manifests {}", step.path),
-            Step::Run(step) => format!("run {}", first_line(&step.command.describe())),
-            Step::Assert(step) => format!("assert {}", first_line(&step.command.describe())),
+            Step::Run(step) => format!("run {}", short_command(&step.command.describe())),
+            Step::Assert(step) => format!("assert {}", short_command(&step.command.describe())),
             Step::Helm(step) => format!("helm {}", step.release),
         }
     }
@@ -862,9 +862,18 @@ fn parse_command<E: serde::de::Error>(value: serde_yaml::Value) -> std::result::
     }
 }
 
-/// A step label is one row; a shell command with a heredoc in it is not.
-fn first_line(text: &str) -> String {
-    text.lines().next().unwrap_or(text).to_string()
+/// A step label is one row of a subtree, not the command.
+///
+/// `wont-hold` has a `run:` whose command is a 120-character `setsid bash -c '…'`; printed whole it
+/// buries the three steps around it. The first line, cut short — enough to tell which step this is,
+/// which is all a label owes anyone. The failure report still prints the command in full.
+fn short_command(text: &str) -> String {
+    const MAX: usize = 44;
+    let line = text.lines().next().unwrap_or(text).trim();
+    match line.char_indices().nth(MAX) {
+        Some((cut, _)) => format!("{}…", &line[..cut].trim_end()),
+        None => line.to_string(),
+    }
 }
 
 fn deserialize_optional_duration<'de, D>(deserializer: D) -> Result<Option<Duration>, D::Error>

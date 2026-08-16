@@ -11,7 +11,6 @@ fn unit(label: &str, status: UnitStatus, detail: &str) -> UnitState {
         label: label.to_string(),
         status,
         detail: detail.to_string(),
-        tail: Vec::new(),
         steps: Vec::new(),
         elapsed: Duration::from_secs_f64(12.3),
         progress: None,
@@ -107,14 +106,6 @@ fn a_manifests_step_counts_its_assertions() {
     assert!(lines[1].contains("1/17"), "{}", lines[1]);
 }
 
-#[test]
-fn a_finished_unit_shows_no_tail() {
-    let mut u = unit("a", UnitStatus::Passed, "task");
-    u.push_tail("noise");
-    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
-
-    assert_eq!(lines.len(), 1, "finished units collapse to one row");
-}
 
 #[test]
 fn a_task_row_without_a_tag_has_no_double_space() {
@@ -375,10 +366,12 @@ fn the_block_never_exceeds_its_height_budget() {
     let mut units: Vec<UnitState> = (0..6)
         .map(|_| unit("combination", UnitStatus::Running, "task"))
         .collect();
+    // Twenty steps each, six units running: far more than any terminal, which is the point.
     for u in &mut units {
-        for i in 0..20 {
-            u.push_tail(&format!("line {i}"));
-        }
+        u.steps = (0..20)
+            .map(|i| bbq_core::live::StepState::new(format!("step {i}")))
+            .collect();
+        u.steps[7].status = UnitStatus::Running;
     }
 
     for height in [3usize, 8, 12, 40] {
@@ -590,4 +583,30 @@ fn too_many_units_for_the_terminal_are_windowed_not_dropped() {
         lines.iter().any(|l| l.contains("more above")),
         "and it must admit what it cut: {lines:?}"
     );
+}
+
+/// The focused item is always inside the window, at every budget and every position.
+///
+/// Found by Lars resizing mid-run: a seven-task combination in a small terminal showed two finished
+/// tasks and hid the running one under `… 3 more`. The window was positioned first and then had
+/// marker rows subtracted from it, which slid it off the thing it existed to keep visible.
+#[test]
+fn the_focused_item_is_never_windowed_out() {
+    use bbq_core::live::window;
+
+    for len in 1..14usize {
+        for budget in 1..14usize {
+            for focus in 0..len {
+                let (range, above, below) = window(len, budget, focus);
+                assert!(
+                    range.contains(&focus),
+                    "len {len} budget {budget} focus {focus} lost it: {range:?}"
+                );
+                assert!(
+                    range.len() + usize::from(above) + usize::from(below) <= budget.max(1),
+                    "len {len} budget {budget} focus {focus} overran: {range:?}"
+                );
+            }
+        }
+    }
 }
