@@ -1,4 +1,4 @@
-use bbq_core::assertion::{match_fields, render_diff};
+use bbq_core::assertion::{match_fields, render_diff, summarise_diff};
 use rstest::rstest;
 use serde_yaml::Value;
 
@@ -152,4 +152,46 @@ fn a_matcher_on_a_missing_key_reads_as_its_claim(
         !rendered.contains("Mapping {"),
         "should not print the internal representation:\n{rendered}"
     );
+}
+
+/// One mismatch gets the whole diagnosis, because that is the common case and the summary line is
+/// often all anyone reads.
+#[test]
+fn a_single_mismatch_is_summarised_in_full() {
+    let expected = yaml("status:\n  readyReplicas: 2");
+    let actual = yaml("status:\n  readyReplicas: 1");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    assert_eq!(
+        summarise_diff("StatefulSet", "zk-server", &diff),
+        "StatefulSet/zk-server: status.readyReplicas is 1, expected 2"
+    );
+}
+
+/// Past one, the field names are the useful part — every value is directly below in the diff.
+#[test]
+fn several_mismatches_are_summarised_by_field() {
+    let expected = yaml("data:\n  a: 1\n  b: 2");
+    let actual = yaml("data:\n  a: 9\n  b: 9");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    assert_eq!(
+        summarise_diff("ConfigMap", "config", &diff),
+        "ConfigMap/config: 2 fields never matched (data.a, data.b)"
+    );
+}
+
+/// A matcher summarises as its claim rather than its internal mapping, in the summary line too.
+#[test]
+fn a_matcher_summarises_as_its_claim() {
+    let expected = yaml("data:\n  vector.yaml: {$bbq/notEmpty: true}");
+    let actual = yaml("data:\n  vector.yaml: \"  \"");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let summary = summarise_diff("ConfigMap", "generated", &diff);
+    assert!(
+        summary.contains("expected not empty"),
+        "should state the claim: {summary}"
+    );
+    assert!(!summary.contains("Mapping {"), "{summary}");
 }

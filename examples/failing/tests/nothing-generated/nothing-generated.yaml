@@ -6,10 +6,11 @@
 # file is what a generator produces when it runs and does nothing, and it is indistinguishable
 # from a real one by presence alone.
 #
-# Deliberately fails immediately. Needs a cluster but pulls no images and needs no CRDs.
+# Deliberately fails in ~20s: nothing will ever change a static ConfigMap, so the assertion simply
+# polls out its task deadline. That deadline is the only reason it takes any time at all. Needs a cluster but pulls no images and needs no CRDs.
 tasks:
   - id: nothing-generated
-    timeout: 1m
+    timeout: 20s
     steps:
       - manifests: generated.yaml
       - manifests: generated-assert.yaml

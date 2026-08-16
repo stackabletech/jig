@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-use crate::assertion::{match_fields_with_keys, render_diff};
+use crate::assertion::{match_fields_with_keys, render_diff, summarise_diff};
 use crate::config::{Config, Scenario, Step};
 use crate::dag::TaskDag;
 use crate::events::Event;
@@ -644,11 +644,13 @@ impl Runner {
                     .unwrap_or_default();
                 match match_fields_with_keys(&spec.expected_fields, &actual, &keys) {
                     Ok(()) => Ok(()),
-                    Err(field_diff) => Err(anyhow::anyhow!(render_diff(
-                        &spec.kind,
-                        &spec.name,
-                        &field_diff
-                    ))),
+                    // Typed rather than a formatted string, because the caller needs the two
+                    // registers separately: the diff goes under the failure, the summary goes in
+                    // the one-line-per-task list above it.
+                    Err(field_diff) => Err(anyhow::Error::new(AssertionFailure {
+                        summary: summarise_diff(&spec.kind, &spec.name, &field_diff),
+                        diff: render_diff(&spec.kind, &spec.name, &field_diff),
+                    })),
                 }
             }
             // Deletion is not instant, so this polls like any other assertion.
@@ -752,13 +754,26 @@ impl Runner {
                             } else {
                                 String::new()
                             };
+                            // An `Absent` assertion and a failure reaching the cluster produce
+                            // ordinary errors, which have nothing structured to summarise — their
+                            // message is already the whole story.
+                            let failure = e.downcast_ref::<AssertionFailure>();
+                            let diff = match failure {
+                                Some(failure) => failure.diff.clone(),
+                                None => format!("{e:#}"),
+                            };
+                            let summary = match failure {
+                                Some(failure) => failure.summary.clone(),
+                                None => format!("{e:#}"),
+                            };
+
                             let _ = ctx.event_tx.send(Event::AssertionFailed {
                                 task_id: task_id.to_string(),
                                 kind: spec.kind.clone(),
                                 name: spec.name.clone(),
-                                diff: format!("{e:#}{complaints}"),
+                                diff: format!("{diff}{complaints}"),
                             });
-                            failures.push(format!("{}/{}", spec.kind, spec.name));
+                            failures.push(summary);
                             // Deliberately no bail. Stopping here is what made a wrong assertion
                             // cost one cluster round-trip *per mistake*: the rest of the file was
                             // never evaluated, so three typos took three runs to find. The deadline
@@ -777,12 +792,12 @@ impl Runner {
             // Named rather than counted: the report replays each diff above this line, and the
             // names are what tie this summary to them.
             if failures.len() == 1 {
-                anyhow::bail!("{} never matched", failures[0]);
+                anyhow::bail!("{}", failures[0]);
             }
             anyhow::bail!(
-                "{} assertions in {path} never matched: {}",
+                "{} assertions in {path} never matched:\n    {}",
                 failures.len(),
-                failures.join(", ")
+                failures.join("\n    ")
             );
         }
 
@@ -1287,3 +1302,23 @@ mod tests {
         );
     }
 }
+
+/// An assertion that did not match, carrying both registers the report needs.
+///
+/// The full diff belongs under the failure; the one-line summary belongs in the list of tasks above
+/// it. Rendering only the diff and deriving the summary from `Kind/name` made every entry in that
+/// list read `<Kind>/<name> never matched`, which repeated the diff's own heading and said nothing
+/// about what was wrong.
+#[derive(Debug)]
+pub struct AssertionFailure {
+    pub summary: String,
+    pub diff: String,
+}
+
+impl std::fmt::Display for AssertionFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.diff)
+    }
+}
+
+impl std::error::Error for AssertionFailure {}

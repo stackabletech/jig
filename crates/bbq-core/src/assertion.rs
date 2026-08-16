@@ -241,6 +241,31 @@ fn strip_assertion_labels(value: &Value) -> Value {
 /// How many differing lines to show per side before eliding, when a value is a whole file.
 const MAX_DIFF_LINES: usize = 20;
 
+/// One line naming what did not match, for the summary above the diff.
+///
+/// The summary and the diff answer different questions. The diff shows every field; this says why
+/// the task failed, and it is the line that reaches the one-per-task list in the failure report and
+/// the `FAILED:` line in a plain run. Both used to read `<Kind>/<name> never matched`, which
+/// repeated the heading of the diff directly beneath it and said nothing the diff did not.
+pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
+    match diff.mismatches.as_slice() {
+        // The overwhelmingly common case, and the one worth spelling out in full: one field, what
+        // it should be, what it is.
+        [only] => format!(
+            "{kind}/{name}: {} is {}, expected {}",
+            only.path(),
+            only.actual,
+            only.expected
+        ),
+        // Past one, the fields are the useful part — the values are directly below.
+        many => format!(
+            "{kind}/{name}: {} fields never matched ({})",
+            many.len(),
+            many.iter().map(|m| m.path()).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
 pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
     let mut output = format!("Assertion failed: {kind}/{name}\n\n");
     let mut previous: &[String] = &[];
