@@ -26,6 +26,26 @@ pub enum Event {
         task_id: String,
         reason: String,
     },
+    /// A step began. Carries its position so the live view can mark the right row rather than
+    /// inferring which step an event belongs to.
+    StepStarted {
+        task_id: String,
+        index: usize,
+        label: String,
+    },
+    /// How many assertions a `manifests:` step turned out to hold. Separate from `StepStarted`
+    /// because it is only known after the file is parsed, and a step row that says `12/17` is the
+    /// difference between progress and a row that reads "running" for three minutes.
+    StepItems {
+        task_id: String,
+        index: usize,
+        total: usize,
+    },
+    StepFinished {
+        task_id: String,
+        index: usize,
+        failed: bool,
+    },
     ManifestApplying {
         task_id: String,
         path: String,
@@ -135,6 +155,46 @@ pub enum Event {
     CleanupFailed {
         error: String,
     },
+}
+
+impl Event {
+    /// Which task this event belongs to, where that is meaningful.
+    ///
+    /// Exists so a caller can route an event to the right unit without matching every variant a
+    /// second time. Scenario- and cleanup-level events belong to no task and return `None`.
+    pub fn task_id(&self) -> Option<&str> {
+        match self {
+            Event::TaskStarted { task_id }
+            | Event::TaskCompleted { task_id }
+            | Event::TaskFailed { task_id, .. }
+            | Event::TaskConditionMet { task_id, .. }
+            | Event::TaskSkipped { task_id, .. }
+            | Event::StepStarted { task_id, .. }
+            | Event::StepItems { task_id, .. }
+            | Event::StepFinished { task_id, .. }
+            | Event::ManifestApplying { task_id, .. }
+            | Event::ManifestApplied { task_id, .. }
+            | Event::AssertionPolling { task_id, .. }
+            | Event::AssertionMatched { task_id, .. }
+            | Event::AssertionFailed { task_id, .. }
+            | Event::VarBound { task_id, .. }
+            | Event::Holding { task_id, .. }
+            | Event::Held { task_id, .. }
+            | Event::HelmInstalling { task_id, .. }
+            | Event::HelmInstalled { task_id, .. }
+            | Event::RunStarted { task_id, .. }
+            | Event::RunCompleted { task_id, .. }
+            | Event::RunFailed { task_id, .. }
+            | Event::AssertStarted { task_id, .. }
+            | Event::AssertPassed { task_id, .. }
+            | Event::AssertFailed { task_id, .. } => Some(task_id),
+            Event::ScenarioStarted { .. }
+            | Event::ScenarioCompleted { .. }
+            | Event::CleanupStarted
+            | Event::CleanupCompleted { .. }
+            | Event::CleanupFailed { .. } => None,
+        }
+    }
 }
 
 /// What a matrix run reports. Combinations run concurrently, so every event carries the index of

@@ -388,6 +388,11 @@ impl EventFormatter {
                     render_detail(diff, s)
                 )
             }
+            // The plain formatter already prints each step's own events; a step boundary adds
+            // nothing there and would double every line.
+            Event::StepStarted { .. } | Event::StepItems { .. } | Event::StepFinished { .. } => {
+                String::new()
+            }
             Event::HelmInstalling {
                 task_id,
                 release,

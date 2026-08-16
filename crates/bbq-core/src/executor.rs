@@ -419,12 +419,37 @@ impl Runner {
         // clock, so a task with N documents could legally run for timeout × N.
         let task_deadline = Instant::now() + timeout;
 
-        for step in steps {
+        for (index, step) in steps.iter().enumerate() {
             let deadline = step_deadline(task_deadline, step.timeout());
+            let _ = ctx.event_tx.send(Event::StepStarted {
+                task_id: task_id.to_string(),
+                index,
+                label: step.label(),
+            });
+            let outcome = self.execute_step(task_id, step, index, deadline, ctx).await;
+            let _ = ctx.event_tx.send(Event::StepFinished {
+                task_id: task_id.to_string(),
+                index,
+                failed: outcome.is_err(),
+            });
+            outcome?;
+        }
+        Ok(())
+    }
+
+    async fn execute_step(
+        &self,
+        task_id: &str,
+        step: &Step,
+        index: usize,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        {
             match step {
                 Step::Manifests(step) => {
                     self.execute_manifests_step(
-                        task_id, &step.path, deadline, step.remains, ctx,
+                        task_id, &step.path, index, deadline, step.remains, ctx,
                     )
                     .await?;
                 }
@@ -629,6 +654,7 @@ impl Runner {
         &self,
         task_id: &str,
         path: &str,
+        step_index: usize,
         deadline: Instant,
         remains: Option<Duration>,
         ctx: &RunContext<'_>,
@@ -644,6 +670,19 @@ impl Runner {
 
         let rendered = ctx.renderer.render_string(&raw_content)?;
         let docs = parse_manifest_documents(&rendered)?;
+        // Known only now, which is why it is a second event: the step row says `3/17` instead of
+        // reading "running" for however long seventeen assertions take.
+        let assertions = docs
+            .iter()
+            .filter(|doc| matches!(doc, ManifestDocument::Assert(_)))
+            .count();
+        if assertions > 0 {
+            let _ = ctx.event_tx.send(Event::StepItems {
+                task_id: task_id.to_string(),
+                index: step_index,
+                total: assertions,
+            });
+        }
 
         let _ = ctx.event_tx.send(Event::ManifestApplying {
             task_id: task_id.to_string(),

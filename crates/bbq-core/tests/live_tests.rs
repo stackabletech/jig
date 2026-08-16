@@ -1,5 +1,6 @@
+use bbq_core::events::Event;
 use bbq_core::live::{
-    compose_block, compose_record, format_duration, pane_rows, UnitState, UnitStatus,
+    apply_step_event, compose_block, compose_record, format_duration, pane_rows, UnitState, UnitStatus,
 };
 use bbq_core::style::Style;
 use std::time::Duration;
@@ -11,6 +12,7 @@ fn unit(label: &str, status: UnitStatus, detail: &str) -> UnitState {
         status,
         detail: detail.to_string(),
         tail: Vec::new(),
+        steps: Vec::new(),
         elapsed: Duration::from_secs_f64(12.3),
         progress: None,
         started: None,
@@ -50,18 +52,59 @@ fn a_truncated_line_is_marked_so_it_does_not_read_as_complete() {
     assert!(lines[0].contains('…'), "expected an ellipsis: {:?}", lines[0]);
 }
 
+/// A running unit shows its steps, with the same glyphs as the rows above.
+///
+/// This replaces a test that pinned the old behaviour, a tail of the last few log lines. The point
+/// of the change: a log can only show what already happened, so a task running a twenty-second
+/// chart install sat under an empty pane.
 #[test]
-fn a_running_unit_shows_a_short_output_tail() {
-    let mut u = unit("a", UnitStatus::Running, "task");
-    for i in 0..10 {
-        u.push_tail(&format!("line {i}"));
+fn a_running_unit_shows_its_steps() {
+    let mut u = unit("a", UnitStatus::Running, "install-minio");
+    for (index, label) in ["helm minio", "manifests minio-assert.yaml"].iter().enumerate() {
+        apply_step_event(
+            &mut u,
+            &Event::StepStarted {
+                task_id: "install-minio".to_string(),
+                index,
+                label: label.to_string(),
+            },
+        );
     }
+    apply_step_event(
+        &mut u,
+        &Event::StepFinished { task_id: "install-minio".to_string(), index: 0, failed: false },
+    );
+
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
 
-    // How many are shown comes from the height budget, capped per unit; the newest survive.
-    assert_eq!(lines.len(), 1 + UnitState::MAX_PANE_ROWS.min(10));
-    assert!(lines.last().unwrap().contains("line 9"));
-    assert!(!lines.iter().any(|l| l.contains("line 0")));
+    assert_eq!(lines.len(), 3, "the task and both of its steps: {lines:?}");
+    assert!(lines[1].contains("✔ helm minio"), "{}", lines[1]);
+    assert!(lines[2].contains("▶ manifests minio-assert.yaml"), "{}", lines[2]);
+}
+
+/// The counter is what stops a step holding seventeen assertions reading "running" for minutes.
+#[test]
+fn a_manifests_step_counts_its_assertions() {
+    let mut u = unit("a", UnitStatus::Running, "install-trino");
+    let task = "install-trino".to_string();
+    apply_step_event(&mut u, &Event::StepStarted {
+        task_id: task.clone(), index: 0, label: "manifests trino-assert.yaml".to_string(),
+    });
+    apply_step_event(&mut u, &Event::StepItems { task_id: task.clone(), index: 0, total: 17 });
+    apply_step_event(&mut u, &Event::AssertionPolling {
+        task_id: task.clone(), kind: "Service".to_string(), name: "trino-coordinator".to_string(),
+    });
+
+    let lines = compose_block(&[u.clone()], None, 200, 100, &Style::plain());
+    assert!(lines[1].contains("0/17"), "{}", lines[1]);
+    assert!(lines[1].contains("waiting for Service/trino-coordinator"), "{}", lines[1]);
+
+    apply_step_event(&mut u, &Event::AssertionMatched {
+        task_id: task, kind: "Service".to_string(), name: "trino-coordinator".to_string(),
+        elapsed: std::time::Duration::from_secs(1),
+    });
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(lines[1].contains("1/17"), "{}", lines[1]);
 }
 
 #[test]

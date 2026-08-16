@@ -633,6 +633,7 @@ async fn main() -> anyhow::Result<()> {
                                                 status: UnitStatus::Pending,
                                                 detail: String::new(),
                                                 tail: Vec::new(),
+                                                steps: Vec::new(),
                                                 elapsed: std::time::Duration::ZERO,
                                                 started: None,
                                                 progress: None,
@@ -670,6 +671,9 @@ async fn main() -> anyhow::Result<()> {
                                     if let Some(detail) = detail {
                                         live.update(*index, |u| u.detail = detail);
                                     }
+                                    live.update(*index, |u| {
+                                        bbq_core::live::apply_step_event(u, event)
+                                    });
                                     live.update(*index, |u| u.elapsed = started.elapsed());
                                 }
                                 MatrixEvent::CombinationFinished { index, passed, elapsed } => {
@@ -824,6 +828,7 @@ async fn main() -> anyhow::Result<()> {
                                     status: UnitStatus::Pending,
                                     detail: String::new(),
                                     tail: Vec::new(),
+                                    steps: Vec::new(),
                                     elapsed: std::time::Duration::ZERO,
                                     started: None,
                                     progress: None,
@@ -862,6 +867,16 @@ async fn main() -> anyhow::Result<()> {
                             report.observe(0, &event);
                             if let Some(log) = &event_log {
                                 let _ = log.write(None, &event);
+                            }
+
+                            // The step list, in the one place both loops share. This is the half
+                            // that used to be written twice and drift.
+                            if let Some(task_id) = event.task_id() {
+                                if let Some(i) = index_of(task_id) {
+                                    live.update(i, |u| {
+                                        bbq_core::live::apply_step_event(u, &event)
+                                    });
+                                }
                             }
 
                             match &event {

@@ -58,6 +58,13 @@ pub struct UnitState {
     /// The last few lines this unit produced, shown only while it runs. Kept tiny on purpose:
     /// the block has to stay a predictable height.
     pub tail: Vec<String>,
+    /// This unit's steps, in declaration order, shown while it runs.
+    ///
+    /// The same shape as the unit rows one level down, and for the same reason: a step is known
+    /// before it runs, so it can be *listed* rather than waiting for an event to announce it. The
+    /// log tail it replaces could only ever show what had already happened, which left a task
+    /// running a twenty-second chart install under an empty pane.
+    pub steps: Vec<StepState>,
     pub elapsed: Duration,
     /// Set when the unit starts running. The display ticks off this, so elapsed advances while
     /// a unit sits waiting for a resource and no events arrive.
@@ -65,6 +72,49 @@ pub struct UnitState {
     /// Position in the run, e.g. task 3 of 5. Answers "how far along is this", which elapsed
     /// time alone does not.
     pub progress: Option<(usize, usize)>,
+}
+
+/// One step of a running unit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StepState {
+    pub label: String,
+    pub status: UnitStatus,
+    /// What the step is doing right now — the assertion it is polling, say.
+    pub detail: String,
+    /// Assertions matched so far, and how many there are. Only a `manifests:` step has these.
+    pub done: usize,
+    pub total: Option<usize>,
+    pub elapsed: Duration,
+    pub started: Option<std::time::Instant>,
+}
+
+impl StepState {
+    pub fn new(label: String) -> Self {
+        Self {
+            label,
+            status: UnitStatus::Pending,
+            detail: String::new(),
+            done: 0,
+            total: None,
+            elapsed: Duration::ZERO,
+            started: None,
+        }
+    }
+
+    /// `manifests trino-assert.yaml  3/17  waiting for Service/trino-coordinator`
+    pub fn render(&self) -> String {
+        let mut parts = vec![self.label.clone()];
+        if let Some(total) = self.total {
+            parts.push(format!("{}/{total}", self.done));
+        }
+        if self.status == UnitStatus::Running && !self.detail.is_empty() {
+            parts.push(self.detail.clone());
+        }
+        if self.status.is_finished() && self.elapsed > Duration::ZERO {
+            parts.push(format_duration(self.elapsed));
+        }
+        parts.join("  ")
+    }
 }
 
 impl UnitState {
@@ -179,13 +229,33 @@ pub fn compose_block(
             UnitStatus::Running => truncated,
         });
 
-        // Only a running unit gets a pane: a finished one is just an outcome, and its rows are
-        // more use to whatever is still going.
-        if unit.status == UnitStatus::Running && pane > 0 {
-            let shown = unit.tail.len().min(pane);
-            for line in &unit.tail[unit.tail.len() - shown..] {
-                let indented = format!("    │ {line}");
-                lines.push(style.dim(&truncate(&indented, width)));
+        // Only a running unit expands: a finished one is just an outcome, and its rows are more
+        // use to whatever is still going.
+        //
+        // The steps are shown in declaration order with the same glyphs as the rows above, so the
+        // vocabulary is learned once. When there are more steps than rows the window slides to keep
+        // the running one visible — a task with twelve steps still shows the one you are waiting on.
+        if unit.status == UnitStatus::Running && pane > 0 && !unit.steps.is_empty() {
+            let running = unit
+                .steps
+                .iter()
+                .position(|step| step.status == UnitStatus::Running)
+                .unwrap_or(0);
+            let start = (running + 1).saturating_sub(pane).min(
+                unit.steps.len().saturating_sub(pane),
+            );
+            for step in unit.steps.iter().skip(start).take(pane) {
+                let indented = format!(
+                    "    {} {}",
+                    step.status.glyph(),
+                    truncate(&step.render(), width.saturating_sub(6))
+                );
+                lines.push(match step.status {
+                    UnitStatus::Passed => style.green(&indented),
+                    UnitStatus::Failed => style.red(&indented),
+                    UnitStatus::Running => indented,
+                    UnitStatus::Pending | UnitStatus::Skipped => style.dim(&indented),
+                });
             }
         }
     }
@@ -352,7 +422,11 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
         // These say nothing about *activity* within a unit: they are the unit's own lifecycle,
         // which the row already shows, or they belong to the failure report rather than a
         // four-line pane.
-        Event::ScenarioStarted { .. }
+        // The step list is where these land; see `apply_step_event`.
+        Event::StepStarted { .. }
+        | Event::StepItems { .. }
+        | Event::StepFinished { .. }
+        | Event::ScenarioStarted { .. }
         | Event::ScenarioCompleted { .. }
         | Event::TaskStarted { .. }
         | Event::TaskCompleted { .. }
@@ -364,6 +438,77 @@ pub fn pane_line(event: &crate::events::Event) -> Option<String> {
         | Event::AssertFailed { .. }
         | Event::CleanupCompleted { .. }
         | Event::CleanupFailed { .. } => None,
+    }
+}
+
+/// Apply an event to a unit's step list. The whole of the second level, in one place.
+///
+/// A function rather than an arm in each of the CLI's two event loops, which is how `helm:` shipped
+/// visible in matrix runs and invisible in single-case ones.
+pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
+    use crate::events::Event;
+    match event {
+        Event::StepStarted { index, label, .. } => {
+            // The list grows as steps start rather than being declared up front: the executor knows
+            // the steps, the display does not, and threading the scenario in here to list them
+            // before they run would couple the two for one row of lookahead.
+            while unit.steps.len() <= *index {
+                unit.steps.push(StepState::new(String::new()));
+            }
+            let step = &mut unit.steps[*index];
+            step.label = label.clone();
+            step.status = UnitStatus::Running;
+            step.started = Some(std::time::Instant::now());
+        }
+        Event::StepItems { index, total, .. } => {
+            if let Some(step) = unit.steps.get_mut(*index) {
+                step.total = Some(*total);
+            }
+        }
+        Event::StepFinished { index, failed, .. } => {
+            if let Some(step) = unit.steps.get_mut(*index) {
+                step.status = if *failed {
+                    UnitStatus::Failed
+                } else {
+                    UnitStatus::Passed
+                };
+                step.detail.clear();
+                if let Some(started) = step.started {
+                    step.elapsed = started.elapsed();
+                }
+            }
+        }
+        // Everything below describes what the *running* step is doing, so it lands on whichever
+        // step is running rather than needing an index of its own.
+        Event::AssertionPolling { kind, name, .. } => {
+            running_step(unit, |step| step.detail = format!("waiting for {kind}/{name}"));
+        }
+        Event::AssertionMatched { .. } => {
+            running_step(unit, |step| {
+                step.done += 1;
+                step.detail.clear();
+            });
+        }
+        Event::HelmInstalling { release, .. } => {
+            running_step(unit, |step| step.detail = format!("installing {release}"));
+        }
+        Event::VarBound { name, .. } => {
+            running_step(unit, |step| step.detail = format!("read {name}"));
+        }
+        Event::Holding { window, .. } => {
+            running_step(unit, |step| step.detail = format!("holding for {window:.0?}"));
+        }
+        _ => {}
+    }
+}
+
+fn running_step(unit: &mut UnitState, f: impl FnOnce(&mut StepState)) {
+    if let Some(step) = unit
+        .steps
+        .iter_mut()
+        .find(|step| step.status == UnitStatus::Running)
+    {
+        f(step);
     }
 }
 

@@ -726,6 +726,17 @@ pub struct AssertStep {
 }
 
 impl Step {
+    /// What the live view calls this step. Derived from the config rather than from an event, so a
+    /// step can be listed before it runs — which is the point of listing them at all.
+    pub fn label(&self) -> String {
+        match self {
+            Step::Manifests(step) => format!("manifests {}", step.path),
+            Step::Run(step) => format!("run {}", first_line(&step.command.describe())),
+            Step::Assert(step) => format!("assert {}", first_line(&step.command.describe())),
+            Step::Helm(step) => format!("helm {}", step.release),
+        }
+    }
+
     /// Per-step timeout override. The task deadline still applies: a step never outlives its task.
     pub fn timeout(&self) -> Option<Duration> {
         match self {
@@ -849,6 +860,11 @@ fn parse_command<E: serde::de::Error>(value: serde_yaml::Value) -> std::result::
              pod, got {other:?}"
         ))),
     }
+}
+
+/// A step label is one row; a shell command with a heredoc in it is not.
+fn first_line(text: &str) -> String {
+    text.lines().next().unwrap_or(text).to_string()
 }
 
 fn deserialize_optional_duration<'de, D>(deserializer: D) -> Result<Option<Duration>, D::Error>
