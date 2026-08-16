@@ -156,6 +156,16 @@ impl Reactor for KubeReactor {
         builder
             .args(["-euo", "pipefail", "-c", command])
             .current_dir(cwd)
+            // Its own process group, so Ctrl+C reaches bbq and not the child.
+            //
+            // Sharing bbq's group meant the terminal's SIGINT hit `helm` first: it died of its own
+            // accord, the step saw a non-zero exit, and a cancellation was reported as a failed
+            // test with skipped dependents and a `reproduce` line that would not reproduce it.
+            // Teardown never ran, because the run had already "finished".
+            //
+            // bbq now decides what dies and when. A child still running when the interrupt handler
+            // calls `exit` goes with the process.
+            .process_group(0)
             .stdin(if stdin.is_some() {
                 Stdio::piped()
             } else {

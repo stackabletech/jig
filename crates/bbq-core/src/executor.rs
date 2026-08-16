@@ -877,6 +877,12 @@ impl Runner {
             .run_command(&command, ctx.case_dir, values.as_deref())
             .await?;
         if output.exit_code != 0 {
+            // The child has its own process group, so a signal it did not ask for is unusual — but
+            // if one lands mid-install, saying "cancelled" beats a failure report for a test that
+            // was never given the chance to fail.
+            if crate::interrupt::is_interrupted() {
+                anyhow::bail!("cancelled while installing helm release '{release}'");
+            }
             anyhow::bail!(
                 "helm release '{release}' failed: {}",
                 output.stderr.trim()
