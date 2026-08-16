@@ -481,3 +481,38 @@ fn cleanup_clears_the_step_list() {
     apply_step_event(&mut u, &Event::CleanupStarted);
     assert!(u.steps.is_empty(), "teardown is not the last task's steps");
 }
+
+/// A combination's children are its *tasks*, listed from the start and staying put.
+///
+/// The row was previously a shape-shifting summary of a level with no rows: its label and its whole
+/// subtree were replaced every time the task changed, so you read a sliding window instead of a
+/// list. These are the same rows a plain run shows at the top level, one level in.
+#[test]
+fn a_combination_lists_its_tasks_and_they_stay_put() {
+    use bbq_core::live::{apply_task_event, task_rows};
+
+    let tasks: Vec<String> = ["setup", "install-minio", "install-hive"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let mut u = unit("[1/3]", UnitStatus::Running, "trino_version=481");
+    u.steps = task_rows(&tasks);
+
+    apply_task_event(&mut u, &Event::TaskStarted { task_id: "setup".to_string() });
+    apply_task_event(&mut u, &Event::TaskCompleted { task_id: "setup".to_string() });
+    apply_task_event(&mut u, &Event::TaskStarted { task_id: "install-minio".to_string() });
+    apply_task_event(&mut u, &Event::HelmInstalling {
+        task_id: "install-minio".to_string(),
+        release: "minio".to_string(),
+        chart: "minio".to_string(),
+    });
+
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+
+    assert_eq!(lines.len(), 4, "the combination and all three tasks: {lines:?}");
+    assert!(lines[1].contains("✔ setup"), "{}", lines[1]);
+    assert!(lines[2].contains("▶ install-minio"), "{}", lines[2]);
+    assert!(lines[2].contains("installing minio"), "{}", lines[2]);
+    // The one that has not run yet is present rather than appearing later.
+    assert!(lines[3].contains("· install-hive"), "{}", lines[3]);
+}

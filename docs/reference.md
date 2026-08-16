@@ -6,6 +6,7 @@ Why bbq is shaped this way: [DECISIONS.md](../DECISIONS.md). Converting a kuttl+
 [migrating-an-operator.md](migrating-an-operator.md). Working on bbq itself:
 [AGENTS.md](../AGENTS.md).
 
+- [How a run is put together](#how-a-run-is-put-together)
 - [Layout](#layout)
 - [`bbq.yaml`](#bbqyaml)
 - [The scenario file](#the-scenario-file)
@@ -16,6 +17,39 @@ Why bbq is shaped this way: [DECISIONS.md](../DECISIONS.md). Converting a kuttl+
 - [Cluster facts](#cluster-facts)
 - [Command line](#command-line)
 - [Reading the output](#reading-the-output)
+
+## How a run is put together
+
+Five words, nested. Everything else in this reference is about one of them.
+
+```
+test directory          tests/trino/            one operator's tests
+└── case                smoke                   a directory with a scenario file; what you run
+    └── combination     trino_version=481       one set of dimension values, one namespace
+        └── task        install-minio           a node in the case's DAG, with needs: and a timeout
+            └── step    helm minio              one action: apply, run, assert, install a chart
+                └── assertion  ConfigMap/x      one labelled document inside a manifests: step
+```
+
+- A **case** is a directory containing `<dirname>.yaml`. `bbq run --case smoke` runs one.
+- A **dimension** is something the run varies — a product version, a bool. A case declares which
+  ones it uses.
+- A **combination** is one set of dimension values. A case using a 3-value and a 2-value dimension
+  has six, each in its own namespace, each passing or failing on its own. A case with no dimensions
+  has exactly one.
+- A **task** is a node in the case's DAG. It has `needs:`, a timeout, an optional `if:`, and steps.
+  Tasks are what `bbq run` reports as passed, failed or skipped.
+- A **step** is one action inside a task, and runs in order with its siblings.
+- An **assertion** is a labelled document inside a `manifests:` step. One step commonly holds many.
+
+Two of these collapse in the common case, which is why they are easy to confuse. A case with no
+dimensions, or a plain `bbq run` without `--all`, has a single combination — so "the case ran" and
+"the combination ran" are the same sentence. They come apart under `--all`.
+
+The live view shows two of the five at a time. In a plain run the rows are **tasks** and a running
+task expands into its **steps**. Under `--all` the rows are **combinations** and a running one
+expands into its **tasks** — the same list you would see at the top level of a plain run, one level
+in.
 
 ## Layout
 

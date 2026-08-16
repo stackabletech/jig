@@ -515,6 +515,63 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
     }
 }
 
+/// Apply an event to a *combination's* child rows, which are its tasks.
+///
+/// The matrix counterpart to `apply_step_event`. A combination row is otherwise a shape-shifting
+/// summary of a level with no rows — the label and the whole subtree were replaced every time the
+/// task changed, so you were reading a sliding window rather than a list. Its tasks are the same
+/// list a plain run shows at the top level, one level in, and they stay put.
+pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
+    use crate::events::Event;
+    let Some(task_id) = event.task_id() else {
+        if matches!(event, Event::CleanupStarted) {
+            unit.steps.clear();
+        }
+        return;
+    };
+    let Some(row) = unit.steps.iter_mut().find(|row| row.label == task_id) else {
+        return;
+    };
+    match event {
+        Event::TaskStarted { .. } => {
+            row.status = UnitStatus::Running;
+            row.started = Some(std::time::Instant::now());
+        }
+        Event::TaskCompleted { .. } | Event::TaskFailed { .. } | Event::TaskSkipped { .. } => {
+            row.status = match event {
+                Event::TaskCompleted { .. } => UnitStatus::Passed,
+                Event::TaskFailed { .. } => UnitStatus::Failed,
+                _ => UnitStatus::Skipped,
+            };
+            if let Event::TaskSkipped { reason, .. } = event {
+                row.detail = reason.clone();
+            } else {
+                row.detail.clear();
+            }
+            if let Some(started) = row.started {
+                row.elapsed = started.elapsed();
+            }
+        }
+        // What the task is doing, on the task's own row — the same information a plain run puts on
+        // a step row, at the finest level this view has.
+        Event::AssertionPolling { kind, name, .. } => {
+            row.detail = format!("waiting for {kind}/{name}");
+        }
+        Event::HelmInstalling { release, .. } => row.detail = format!("installing {release}"),
+        Event::VarBound { name, .. } => row.detail = format!("read {name}"),
+        Event::Holding { window, .. } => row.detail = format!("holding for {window:.0?}"),
+        _ => {}
+    }
+}
+
+/// Every task of a case, pending, so a combination's subtree is a stable list from the start.
+pub fn task_rows(task_ids: &[String]) -> Vec<StepState> {
+    task_ids
+        .iter()
+        .map(|id| StepState::new(id.clone()))
+        .collect()
+}
+
 fn running_step(unit: &mut UnitState, f: impl FnOnce(&mut StepState)) {
     if let Some(step) = unit
         .steps

@@ -639,7 +639,7 @@ async fn main() -> anyhow::Result<()> {
                                                 status: UnitStatus::Pending,
                                                 detail: String::new(),
                                                 tail: Vec::new(),
-                                                steps: Vec::new(),
+                                                steps: bbq_core::live::task_rows(&task_ids),
                                                 elapsed: std::time::Duration::ZERO,
                                                 started: None,
                                                 progress: None,
@@ -669,7 +669,7 @@ async fn main() -> anyhow::Result<()> {
                                         live.update(*index, |u| u.detail = detail);
                                     }
                                     live.update(*index, |u| {
-                                        bbq_core::live::apply_step_event(u, event)
+                                        bbq_core::live::apply_task_event(u, event)
                                     });
                                     live.update(*index, |u| u.elapsed = started.elapsed());
                                 }
