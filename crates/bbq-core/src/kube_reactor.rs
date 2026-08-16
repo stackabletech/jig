@@ -139,11 +139,15 @@ impl Reactor for KubeReactor {
 
     async fn delete_namespace(&self, name: &str) -> Result<()> {
         let ns_api: Api<Namespace> = Api::all(self.client.clone());
-        ns_api
-            .delete(name, &Default::default())
-            .await
-            .with_context(|| format!("failed to delete namespace: {name}"))?;
-        Ok(())
+
+        // Already gone is success. The interrupt handler tears down every namespace the run
+        // created, including ones whose combination finished and cleaned up after itself, so on
+        // Ctrl+C the 404 is the normal case rather than the exception.
+        match ns_api.delete(name, &Default::default()).await {
+            Ok(_) => Ok(()),
+            Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
+            Err(e) => Err(e).with_context(|| format!("failed to delete namespace: {name}")),
+        }
     }
 
     async fn run_command(
