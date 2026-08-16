@@ -73,6 +73,16 @@ impl MatrixRunner {
             let handle = tokio::spawn(async move {
                 let _permit = permit;
 
+                // A combination that has not started when the signal arrives never starts. Starting
+                // one creates a namespace for a scenario that will abandon its first task.
+                if crate::interrupt::is_interrupted() {
+                    let _ = event_tx.send(MatrixEvent::CombinationSkipped {
+                        index,
+                        reason: "interrupted".to_string(),
+                    });
+                    return Outcome::Skipped;
+                }
+
                 if cancel.load(Ordering::Relaxed) {
                     let _ = event_tx.send(MatrixEvent::CombinationSkipped {
                         index,
@@ -101,6 +111,7 @@ impl MatrixRunner {
                 let _ = forwarder.await;
 
                 match result {
+                    Ok(result) if result.cancelled => Outcome::Skipped,
                     Ok(result) => {
                         if !result.passed && fail_fast {
                             cancel.store(true, Ordering::Relaxed);

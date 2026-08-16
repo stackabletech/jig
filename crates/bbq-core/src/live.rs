@@ -728,6 +728,13 @@ impl LiveDisplay {
 
     /// Print a log line above the block: erase, write, redraw.
     pub fn log(&mut self, line: &str) {
+        // Once interrupted the terminal belongs to the interrupt handler, so routine events are
+        // dropped rather than printed: they describe work that is being abandoned, and they would
+        // interleave with the handler's teardown progress. Same reason `refresh` stands down.
+        if crate::interrupt::is_interrupted() {
+            self.stand_down();
+            return;
+        }
         if !self.enabled {
             println!("{line}");
             return;

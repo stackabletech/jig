@@ -62,6 +62,12 @@ pub enum CleanupMode {
 #[derive(Debug)]
 pub struct RunResult {
     pub passed: bool,
+    /// Ctrl+C arrived while this scenario was mid-DAG, so it stopped early.
+    ///
+    /// Separate from `passed`, which stays false. An abandoned run did not pass and did not fail:
+    /// interrupting stops tasks from running rather than making them fail, so `!any_failed` alone
+    /// would call it a success.
+    pub cancelled: bool,
     pub tasks_passed: usize,
     pub tasks_failed: usize,
     pub tasks_skipped: usize,
@@ -313,8 +319,10 @@ impl Runner {
             cleanup_elapsed = Some(cleanup_started.elapsed());
         }
 
+        let cancelled = crate::interrupt::is_interrupted();
         let result = RunResult {
-            passed: !any_failed,
+            passed: !any_failed && !cancelled,
+            cancelled,
             tasks_passed: passed,
             tasks_failed: failed,
             tasks_skipped: skipped,
