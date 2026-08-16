@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: generated
+  namespace: "{{ namespace }}"
+data:
+  # What a generator writes when it runs and produces nothing.
+  empty.yaml: ""
+  # And the case a plain "is it present" check cannot tell from real content.
+  blank.yaml: "\n\n"
+  real.yaml: "sinks:\n  out:\n    type: console\n"

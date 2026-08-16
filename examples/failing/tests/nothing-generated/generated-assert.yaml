@@ -1,0 +1,13 @@
+# Three claims, two of which fail, so one run shows both empty shapes rather than stopping at the
+# first. `real.yaml` is here to prove the matcher passes on content and is not simply always red.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: generated
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  empty.yaml: {$bbq/notEmpty: true}
+  blank.yaml: {$bbq/notEmpty: true}
+  real.yaml: {$bbq/notEmpty: true}

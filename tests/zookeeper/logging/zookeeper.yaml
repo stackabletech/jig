@@ -166,9 +166,9 @@ status:
 ---
 # The config the sidecar actually reads. Asserted as present-and-not-empty rather than byte-exact:
 # it is ~174 lines of generated vector config that changes with every vector and operator release,
-# so declaring it exactly buys a test that breaks on upgrades without catching a bug. This should
-# read `$bbq/notEmpty: true`; the regex is how today's matchers spell it, `(?s)` so `.` spans
-# newlines. See the work list.
+# so declaring it exactly buys a test that breaks on upgrades without catching a bug. Omitting the
+# key is not the alternative — the mapping is under `$bbq/exact`, which makes an undeclared key a
+# mismatch.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -177,4 +177,4 @@ metadata:
   labels:
     bbq.stackable.tech/assertion: exists
 data:
-  vector.yaml: {$bbq/regex: '(?s).+'}
+  vector.yaml: {$bbq/notEmpty: true}

@@ -2,7 +2,9 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_yaml::Value;
 
-use crate::assertion::{compile_pattern, EXACT_KEY, FROM_FILE_KEY, LINES_KEY, REGEX_KEY};
+use crate::assertion::{
+    compile_pattern, EXACT_KEY, FROM_FILE_KEY, LINES_KEY, NOT_EMPTY_KEY, REGEX_KEY,
+};
 
 pub const ASSERTION_LABEL_KEY: &str = "bbq.stackable.tech/assertion";
 
@@ -159,6 +161,7 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         "regex" => validate_regex(map, val)?,
                         "lines" => validate_lines(map, val)?,
                         "fromFile" => validate_from_file(map, val)?,
+                        "notEmpty" => validate_not_empty(map, val)?,
                         _ => unreachable!("scope lookup above rejects anything not in the list"),
                     }
                 }
@@ -211,6 +214,42 @@ fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
 /// Checked here rather than at match time for the same reason as the regex: every one of these
 /// mistakes would otherwise be a mismatch rediscovered on every poll, so the assertion runs to the
 /// task deadline and then reports something far from the typo.
+/// A `$bbq/notEmpty` stands in for one value, so it is the whole mapping or it is a mistake.
+///
+/// `false` is rejected rather than meaning "assert this is empty". That claim is already spelled
+/// exactly, as `key: ""`, and a matcher whose payload flips its meaning reads as a typo either way
+/// round.
+fn validate_not_empty(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
+    match val.as_bool() {
+        Some(true) => {}
+        Some(false) => bail!(
+            "'{NOT_EMPTY_KEY}: false' asserts nothing — to require an empty value, declare it \
+             directly as \"\""
+        ),
+        None => bail!(
+            "'{NOT_EMPTY_KEY}' must be true, got {val:?} \
+             (note a quoted \"true\" is a YAML string, not a bool)"
+        ),
+    }
+
+    let siblings: Vec<String> = map
+        .keys()
+        .filter_map(|k| k.as_str())
+        .filter(|k| *k != NOT_EMPTY_KEY)
+        .map(|k| format!("'{k}'"))
+        .collect();
+
+    if !siblings.is_empty() {
+        bail!(
+            "'{NOT_EMPTY_KEY}' replaces the value it stands in for, so it must be the only key, \
+             but this mapping also declares {}",
+            siblings.join(", ")
+        );
+    }
+
+    Ok(())
+}
+
 /// A `$bbq/fromFile` stands in for one value, so it is the whole mapping or it is a mistake.
 ///
 /// The file is not read here: the case directory is not known at parse time. `bbq render` resolves

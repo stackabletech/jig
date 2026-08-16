@@ -36,6 +36,18 @@ pub const REGEX_KEY: &str = "$bbq/regex";
 /// the claim, and a matcher that quietly required it is the trap the regex version fell into.
 pub const LINES_KEY: &str = "$bbq/lines";
 
+/// `$bbq/notEmpty: true`, written as a mapping's only key, asserts the field is there and has
+/// something in it, without saying what.
+///
+/// For a value the product generates and changes every release, where the claim is that it was
+/// generated at all: a 174-line `vector.yaml` is not worth asserting line by line, and omitting the
+/// key is not available under `$bbq/exact`, which makes an undeclared key a mismatch.
+///
+/// A string counts as empty when it is whitespace, not only when it is `""` — a config file of
+/// three newlines is not content. That is deliberately stricter than the `{$bbq/regex: '(?s).+'}`
+/// this replaces, which passes on a single newline.
+pub const NOT_EMPTY_KEY: &str = "$bbq/notEmpty";
+
 /// `$bbq/fromFile: <path>`, written as a mapping's only key, stands in for the value: the contents
 /// of that file, relative to the case directory.
 ///
@@ -73,6 +85,7 @@ pub const KNOWN_DIRECTIVES: &[(&str, DirectiveScope)] = &[
     (EXACT_KEY, DirectiveScope::Assertion),
     (REGEX_KEY, DirectiveScope::Assertion),
     (LINES_KEY, DirectiveScope::Assertion),
+    (NOT_EMPTY_KEY, DirectiveScope::Assertion),
     (FROM_FILE_KEY, DirectiveScope::Applied),
 ];
 
@@ -318,6 +331,10 @@ fn compare_values(
         match_lines(&wanted, actual, path, mismatches);
         return;
     }
+    if is_not_empty_matcher(expected) {
+        match_not_empty(actual, path, mismatches);
+        return;
+    }
 
     match (expected, actual) {
         (Value::Mapping(exp_map), Value::Mapping(act_map)) => {
@@ -559,8 +576,33 @@ fn format_value(v: &Value) -> String {
         Value::Number(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
         Value::Null => "<null>".to_string(),
-        other => format!("{other:?}"),
+        // A matcher reaches here when the key it stands for is *missing*, so the value is never
+        // matched and the mapping is reported whole. Worded the way the matcher words its own
+        // mismatch, so the two failures read alike; the Debug spelling of the mapping —
+        // `Mapping {"$bbq/notEmpty": Bool(true)}` — is the internal representation, not the claim.
+        other => match matcher_summary(other) {
+            Some(summary) => summary,
+            None => format!("{other:?}"),
+        },
     }
+}
+
+/// How a matcher mapping describes itself, if that is what this value is.
+fn matcher_summary(value: &Value) -> Option<String> {
+    let map = value.as_mapping().filter(|map| map.len() == 1)?;
+
+    if let Some(pattern) = map.get(REGEX_KEY).and_then(|v| v.as_str()) {
+        return Some(format!("=~ {pattern}"));
+    }
+    if let Some(lines) = map.get(LINES_KEY).and_then(|v| v.as_sequence()) {
+        let wanted: Vec<&str> = lines.iter().filter_map(|l| l.as_str()).collect();
+        return Some(format!("lines: {}", wanted.join(", ")));
+    }
+    if map.contains_key(NOT_EMPTY_KEY) {
+        return Some("not empty".to_string());
+    }
+
+    None
 }
 
 /// Read one field out of a resource, addressed the way bbq's diffs print a path.
@@ -667,4 +709,44 @@ fn parse_path(path: &str) -> Result<Vec<PathStep>, String> {
         return Err(format!("path {path:?} is empty"));
     }
     Ok(steps)
+}
+
+/// Whether this expected value is a `$bbq/notEmpty` matcher.
+///
+/// The payload is required to be `true` at parse time, so its value is not consulted here.
+fn is_not_empty_matcher(expected: &Value) -> bool {
+    expected
+        .as_mapping()
+        .filter(|map| map.len() == 1)
+        .is_some_and(|map| map.contains_key(NOT_EMPTY_KEY))
+}
+
+/// Present, and with something in it.
+///
+/// What "empty" means per kind, and why each is not just an omission:
+///
+/// - a string of only whitespace, so a generated config of three newlines fails rather than passing
+///   the way `{$bbq/regex: '(?s).+'}` did
+/// - an empty list or mapping, where the claim is that the product populated it
+/// - `null`, which is a key present with nothing behind it
+///
+/// A number or a bool is never empty. `0` and `false` are values, and a matcher that called them
+/// empty would be a threshold wearing the wrong name — see the task for why that is deliberately
+/// a different matcher.
+fn match_not_empty(actual: &Value, path: &[String], mismatches: &mut Vec<Mismatch>) {
+    let empty = match actual {
+        Value::Null => true,
+        Value::String(text) => text.trim().is_empty(),
+        Value::Sequence(seq) => seq.is_empty(),
+        Value::Mapping(map) => map.is_empty(),
+        _ => false,
+    };
+
+    if empty {
+        mismatches.push(Mismatch {
+            segments: path.to_vec(),
+            expected: "not empty".to_string(),
+            actual: format_value(actual),
+        });
+    }
 }

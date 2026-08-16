@@ -1,4 +1,5 @@
 use bbq_core::assertion::{match_fields, render_diff};
+use rstest::rstest;
 use serde_yaml::Value;
 
 fn yaml(s: &str) -> Value {
@@ -120,5 +121,35 @@ fn shared_path_prefixes_are_not_repeated() {
         output.matches("  data:\n").count(),
         1,
         "the shared parent should appear once: {output}"
+    );
+}
+
+/// A matcher standing in for a key the live object does not have.
+///
+/// The key is missing, so the value is never matched and the whole matcher mapping is reported —
+/// which rendered as `Mapping {"$bbq/notEmpty": Bool(true)}`, the internal representation rather
+/// than the claim. All three matchers went through the same path.
+#[rstest]
+#[case::not_empty("{$bbq/notEmpty: true}", "not empty")]
+#[case::regex("{$bbq/regex: 'v[0-9]+'}", "=~ v[0-9]+")]
+#[case::lines("{$bbq/lines: ['a', 'b']}", "lines: a, b")]
+fn a_matcher_on_a_missing_key_reads_as_its_claim(
+    #[case] matcher: &str,
+    #[case] wanted: &str,
+) {
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str(&format!("data:\n  wanted.yaml: {matcher}")).unwrap();
+    let actual: serde_yaml::Value = serde_yaml::from_str("data:\n  other.yaml: x").unwrap();
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let rendered = render_diff("ConfigMap", "generated", &diff);
+
+    assert!(
+        rendered.contains(wanted),
+        "should say {wanted:?}, got:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("Mapping {"),
+        "should not print the internal representation:\n{rendered}"
     );
 }

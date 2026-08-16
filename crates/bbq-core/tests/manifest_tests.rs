@@ -581,3 +581,26 @@ fn from_file_rejects_sibling_keys() {
     let msg = format!("{err:#}");
     assert!(msg.contains("only key"), "should say so: {msg}");
 }
+
+/// `$bbq/notEmpty: false` would be a matcher whose payload flips its meaning, and "must be empty"
+/// is already spelled exactly as `key: ""`.
+#[test]
+fn not_empty_false_is_rejected() {
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    bbq.stackable.tech/assertion: exists\ndata:\n  k: {$bbq/notEmpty: false}\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("asserts nothing"), "{msg}");
+}
+
+/// The quoted-string trap `$bbq/exact` already guards against.
+#[test]
+fn not_empty_must_be_a_bool() {
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    bbq.stackable.tech/assertion: exists\ndata:\n  k: {$bbq/notEmpty: \"true\"}\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("must be true"), "{msg}");
+}

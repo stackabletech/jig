@@ -1,4 +1,5 @@
 use bbq_core::assertion::match_fields;
+use rstest::rstest;
 use serde_yaml::Value;
 
 fn yaml(s: &str) -> Value {
@@ -496,4 +497,60 @@ fn walking_off_the_end_of_a_list_says_how_long_it_is() {
     use bbq_core::assertion::read_field;
     let err = read_field(&resource(), "status.ingressAddresses[3].address").unwrap_err();
     assert!(err.contains("1 element"), "{err}");
+}
+
+/// What `$bbq/notEmpty` accepts and what it rejects.
+///
+/// The whitespace case is the deliberate difference from the `{$bbq/regex: '(?s).+'}` it replaces,
+/// which passes on a lone newline. A generated config of three newlines is not content.
+#[rstest]
+#[case::text("hello", true)]
+#[case::multiline_config("\"a: 1\\nb: 2\\n\"", true)]
+#[case::zero_is_a_value("0", true)]
+#[case::empty_string("\"\"", false)]
+#[case::only_a_newline("\"\\n\"", false)]
+#[case::only_spaces("\"   \"", false)]
+#[case::null("null", false)]
+#[case::empty_list("[]", false)]
+#[case::empty_mapping("{}", false)]
+#[case::populated_list("[1]", true)]
+fn not_empty_matches_content_and_rejects_the_absence_of_it(
+    #[case] actual_yaml: &str,
+    #[case] should_match: bool,
+) {
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("field: {$bbq/notEmpty: true}").unwrap();
+    let actual: serde_yaml::Value =
+        serde_yaml::from_str(&format!("field: {actual_yaml}")).unwrap();
+
+    let result = match_fields(&expected, &actual);
+    assert_eq!(
+        result.is_ok(),
+        should_match,
+        "{actual_yaml} should {} match, got {result:?}",
+        if should_match { "" } else { "not" }
+    );
+}
+
+/// A number is never empty, so this matcher cannot be pressed into service as a threshold.
+#[test]
+fn not_empty_says_nothing_about_a_number_being_zero() {
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("port: {$bbq/notEmpty: true}").unwrap();
+    let actual: serde_yaml::Value = serde_yaml::from_str("port: 0").unwrap();
+
+    assert!(
+        match_fields(&expected, &actual).is_ok(),
+        "0 is a value; wanting a non-zero port is a different matcher"
+    );
+}
+
+/// A missing key is still a missing key — the matcher asserts content, not optionality.
+#[test]
+fn not_empty_fails_when_the_field_is_absent() {
+    let expected: serde_yaml::Value =
+        serde_yaml::from_str("data:\n  vector.yaml: {$bbq/notEmpty: true}").unwrap();
+    let actual: serde_yaml::Value = serde_yaml::from_str("data:\n  other.yaml: x").unwrap();
+
+    assert!(match_fields(&expected, &actual).is_err());
 }

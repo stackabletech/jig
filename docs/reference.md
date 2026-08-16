@@ -618,14 +618,37 @@ same key with a different value.
 
 Not a substitute for `$bbq/regex`. A claim about the shape of a value is still a pattern.
 
+### `$bbq/notEmpty` — the value is present and has content
+
+For a value the product generates and changes every release, where the claim is that it was
+generated at all:
+
+```yaml
+data:
+  vector.yaml: {$bbq/notEmpty: true}
+```
+
+Written in the position the value would occupy, as the mapping's only key.
+
+Asserting the content would be wrong — 174 lines of generated config that move with the product —
+and simply omitting the key is not available under `$bbq/exact`, which makes an undeclared key a
+mismatch. That combination is why this exists.
+
+Empty means: an empty or whitespace-only string, an empty list, an empty mapping, or `null`. A
+number or a bool is never empty, so `0` and `false` pass — wanting a non-zero port is a different
+claim and wants a different matcher.
+
+`true` is the only accepted payload. `$bbq/notEmpty: false` is rejected rather than meaning "assert
+this is empty", since that claim is already spelled exactly as `key: ""`.
+
 ### Where a matcher goes
 
-`$bbq/regex` and `$bbq/lines` are written in the position the value would occupy, as the mapping's
-only key. Sibling keys are rejected at parse time, since there would be nothing for them to mean.
+`$bbq/regex`, `$bbq/lines` and `$bbq/notEmpty` are written in the position the value would occupy,
+as the mapping's only key. Sibling keys are rejected at parse time, since there would be nothing for them to mean.
 Note the asymmetry with `$bbq/exact`, which is a sibling key flagging the mapping around it.
 
-Both are validated when the file is parsed, so a broken pattern or an empty line list fails at load
-rather than polling to the task deadline first. `bbq render` catches them without a cluster.
+All three are validated when the file is parsed, so a broken pattern or an empty line list fails at
+load rather than polling to the task deadline first. `bbq render` catches them without a cluster.
 
 ## `$bbq/fromFile` — take the value from a file
 
@@ -839,5 +862,6 @@ bbq run --case exact-drift --test-directory examples/failing/tests   # $bbq/exac
 bbq run --case regex-drift --test-directory examples/failing/tests   # $bbq/regex diff
 bbq run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
 bbq run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
+bbq run --case nothing-generated --test-directory examples/failing/tests  # $bbq/notEmpty
 bbq run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 ```

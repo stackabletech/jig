@@ -228,9 +228,8 @@ data:
       - "io.trino=info"
   # The config the sidecar actually reads. Asserted as present-and-not-empty rather than byte-exact:
   # it is generated vector config that changes with every vector and operator release, so declaring
-  # it exactly buys a test that breaks on upgrades without catching a bug. This should read
-  # `$bbq/notEmpty: true`; the regex is how today's matchers spell it, `(?s)` so `.` spans newlines.
-  vector.yaml: {$bbq/regex: '(?s).+'}
+  # it exactly buys a test that breaks on upgrades without catching a bug.
+  vector.yaml: {$bbq/notEmpty: true}
 ---
 apiVersion: v1
 kind: ConfigMap
