@@ -100,8 +100,16 @@ tasks:
           program: test_metastore.py
           pod: test-metastore-0
           args: ["-d", "test_metastore", "-m", "hive-metastore-default-headless.{{ namespace }}.svc.cluster.local"]
-      # The authorization check: `db_not_allowed` is denied by the rego policy, which only permits
-      # `test_metastore`.
+
+  # Its own task, not a third step above, because a failing step aborts its task and the two claims
+  # are independent: whether the metastore serves schemas and whether OPA denies an unpermitted
+  # database have no bearing on each other. As one task, a connectivity failure would hide the
+  # authorization result entirely — which is exactly what happened on the first run here.
+  - id: check-authorization
+    needs: [test-metastore]
+    timeout: 10m
+    steps:
+      # `db_not_allowed` is denied by the rego policy, which permits only `test_metastore`.
       - run:
           program: test_metastore_opa.py
           pod: test-metastore-0
