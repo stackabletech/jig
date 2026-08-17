@@ -26,6 +26,34 @@ diff -rq ~/dev/stackable/bbq/dump/<operator>-tests/ tests/   # expect noise; rea
 
 `dump/` stays useful as reference material for design questions. It is not a migration source.
 
+## Rule 1b: the checkout's tests can be ahead of the operator you are running
+
+Rule 1 says migrate from the checkout. The checkout is `main`, and the cluster is running a
+*release* — so a test can be correct, ported correctly, and still fail because it tests behaviour
+the deployed operator does not have yet.
+
+Hive `smoke` 2026-08-17: `test_metastore.py` creates a table at an `s3://` location and the port
+failed with
+
+    MetaException: Got exception: org.apache.hadoop.fs.UnsupportedFileSystemException
+    No FileSystem for scheme "s3"
+
+which reads like a broken port. It is not. `fix: Register the s3:// scheme when an S3 connection is
+configured (#736)` landed 2026-08-07, after 26.7.0, and 26.7.0 is what the cluster runs.
+
+Before blaming the port:
+
+```bash
+cd ~/dev/stackable/<operator>-operator
+kubectl get deploy -A -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.template.spec.containers[0].image}{"\n"}{end}' | grep <operator>
+git log --oneline -S "<the thing that is missing>" -- rust/
+git merge-base --is-ancestor <commit> <release-tag> && echo "in the release" || echo "after it"
+```
+
+Keep the test. A port that drops an assertion to go green against an older operator is a port that
+silently tests less than upstream does, and nothing later will say so. Record which operator version
+the case needs instead.
+
 ## Rule 2: a migration is not a transcription
 
 A 1:1 port is the *floor*, not the goal. Two things are expected as output of every migration

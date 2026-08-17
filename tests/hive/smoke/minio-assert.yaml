@@ -1,0 +1,11 @@
+# What upstream leaves implicit. The provisioning job is the part that matters: it creates the
+# `hive` bucket and the `hive` MinIO user, and the metastore authenticates as that user.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1

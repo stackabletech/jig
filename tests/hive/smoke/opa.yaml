@@ -1,0 +1,110 @@
+# Migrated from 50-install-opa.yaml.j2, which was a `kubectl apply -f - <<EOF` heredoc inside a
+# script. The only reason for the shell was interpolating $NAMESPACE into a cluster-scoped
+# SecretClass name; bbq templates manifests, so the shell disappears and this is a manifest again.
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: opa
+  namespace: "{{ namespace }}"
+spec:
+  image:
+    productVersion: "{{ consts.opa_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+{%- if dimensions.opa_use_tls %}
+    tls:
+      serverSecretClass: opa-tls-{{ namespace }}
+{%- endif %}
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          opa:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              decision:
+                level: INFO
+    roleGroups:
+      default: {}
+{%- if dimensions.opa_use_tls %}
+---
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: opa-tls-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        autoGenerate: true
+        secret:
+          name: opa-tls-ca-{{ namespace }}
+          namespace: "{{ namespace }}"
+{%- endif %}
+---
+# The policy the metastore is judged against. `database_allow` is the one that matters: only
+# `test_metastore` is permitted, which is what makes `test_metastore_opa.py`'s attempt on
+# `db_not_allowed` a test rather than a restatement.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hive-opa-bundle
+  namespace: "{{ namespace }}"
+  labels:
+    opa.stackable.tech/bundle: "hms"
+data:
+  hive.rego: |
+    package hms
+
+    default database_allow = false
+    default table_allow = false
+    default column_allow = false
+    default partition_allow = false
+    default user_allow = false
+
+    stackable_user := "stackable"
+    db_name := "test_metastore"
+
+    database_allow if {
+      input.identity.username == stackable_user
+      input.resources.database.name == db_name
+    }
+
+    table_allow if {
+      input.identity.username == stackable_user
+      input.resources.table.dbName == db_name
+      input.privileges.writeRequiredPriv[0].priv == "CREATE"
+      input.resources.table.tableName in ["s3_one_column_table", "one_column_table", "s3_scheme_one_column_table"]
+    }
+
+    table_allow if {
+      input.identity.username == stackable_user
+      input.resources.table.dbName == db_name
+      input.privileges.readRequiredPriv[0].priv == "SELECT"
+      input.resources.table.tableName in ["s3_one_column_table", "one_column_table", "s3_scheme_one_column_table"]
+    }
+
+    column_allow if {
+      input.identity.username == stackable_user
+    }
+
+    partition_allow if {
+      input.identity.username == stackable_user
+    }
+
+    user_allow if {
+      input.identity.username == stackable_user
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hive-opa-bundle
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists

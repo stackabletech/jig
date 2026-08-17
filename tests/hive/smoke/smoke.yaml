@@ -1,0 +1,108 @@
+# Migrated from hive-operator tests/templates/kuttl/smoke.
+#
+# **Needs a hive-operator newer than 26.7.0.** `test_metastore.py` creates a table at an `s3://`
+# location, and the scheme is only registered from `fix: Register the s3:// scheme when an S3
+# connection is configured` (#736, 2026-08-07), which landed after that release. Against 26.7.0 the
+# case fails with `UnsupportedFileSystemException No FileSystem for scheme "s3"` — a true statement
+# about the operator, not a broken port.
+#
+# The metastore is the thing under test; MinIO, PostgreSQL and OPA are fixtures. Nothing reads or
+# writes S3 data here — MinIO exists because HMS validates that a table's bucket exists before it
+# will create the table, which is what makes the s3a:// and s3:// tables in `test_metastore.py` a
+# test of that path rather than of local storage.
+dimensions:
+  - hive_version
+  - s3_use_tls
+  - opa_use_tls
+
+tasks:
+  - id: patch-namespace
+    if: facts.cluster.openshift
+    steps:
+      - run: >
+          kubectl patch namespace {{ namespace }}
+          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
+
+  - id: setup
+    needs: [patch-namespace]
+    steps:
+      - manifests: setup.yaml
+
+  - id: install-minio
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "12.6.4"
+          values: minio-values.yaml
+      - manifests: minio-assert.yaml
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: postgres-values.yaml
+      - manifests: postgres-assert.yaml
+
+  - id: install-opa
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+      # OPA is a DaemonSet, so "ready" means numberReady == desiredNumberScheduled — a comparison
+      # between two fields bbq cannot express. Hardcoding `numberReady: 1` would pass here and be
+      # wrong on any multi-node cluster. Same shell, same reason, as Trino's smoke. See the work list.
+      - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
+
+  - id: install-hive
+    needs: [install-minio, install-postgres, install-opa]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+      - manifests: hive-assert.yaml
+
+  - id: check-containerdebug
+    needs: [install-hive]
+    timeout: 5m
+    steps:
+      # Legitimately imperative: reads a file out of a running container and asks whether it parses.
+      - run: >
+          kubectl exec -n {{ namespace }} --container hive hive-metastore-default-0
+          -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  - id: test-metastore
+    needs: [install-hive]
+    timeout: 5m
+    steps:
+      - manifests: test-metastore.yaml
+
+  # Upstream copies both scripts in with `kubectl cp` as their own step, then execs them from an
+  # assert. `program:` is both halves.
+  - id: check-metastore
+    needs: [test-metastore]
+    timeout: 10m
+    steps:
+      # Once through the cluster Service and once through the headless one, because clients use
+      # both and a listener that published only one would still satisfy every object assertion.
+      - run:
+          program: test_metastore.py
+          pod: test-metastore-0
+          args: ["-d", "test_metastore", "-m", "hive-metastore.{{ namespace }}.svc.cluster.local"]
+      - run:
+          program: test_metastore.py
+          pod: test-metastore-0
+          args: ["-d", "test_metastore", "-m", "hive-metastore-default-headless.{{ namespace }}.svc.cluster.local"]
+      # The authorization check: `db_not_allowed` is denied by the rego policy, which only permits
+      # `test_metastore`.
+      - run:
+          program: test_metastore_opa.py
+          pod: test-metastore-0
+          args: ["-d", "db_not_allowed", "-m", "hive-metastore.{{ namespace }}.svc.cluster.local"]

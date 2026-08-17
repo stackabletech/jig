@@ -1,0 +1,149 @@
+# Migrated from 60-assert.yaml.j2 (576 lines), 61-assert.yaml (six yq one-liners) and 62-assert.yaml.
+#
+# Upstream's version is a near-complete StatefulSet spec — 340 lines of it — pasted from a live
+# cluster. Same characterisation-test problem as Trino's 14-assert, and the same answer: assert the
+# claims, not the shape. What is here is what the operator *decided*, and every line distinguishes
+# a value from a value it could have had.
+---
+# Two Services, and both matter: the metastore is reached through the cluster Service *and* the
+# headless one, and `test_metastore.py` connects over each in turn. A listener that published only
+# one would leave half the clients broken and every object-shape assertion still green.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-metastore
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+spec:
+  ports:
+    - name: hive
+      port: 9083
+      protocol: TCP
+      targetPort: 9083
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-metastore-default-headless
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-metastore-default-metrics
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+spec:
+  replicas: 1
+  serviceName: hive-metastore-default-headless
+  template:
+    spec:
+      containers:
+        # `envOverrides`, which upstream checks with three `kubectl get sts | yq -e` one-liners.
+        # Declared here instead, on the object whose shape it is. The claim is three-part and the
+        # third is the one the greps never made: the role value is *not* what arrives when a
+        # rolegroup overrides it.
+        - name: hive
+          env:
+            - name: COMMON_VAR
+              value: group-value
+            - name: GROUP_VAR
+              value: group-value
+            - name: ROLE_VAR
+              value: role-value
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hive-serviceaccount
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hive-metastore
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+---
+# `configOverrides`, upstream's four `yq -p=xml | grep -qx` pipelines. The generated hive-site.xml is
+# a large XML document that moves with the product, so the claim is the four properties rather than
+# the file: `$bbq/lines` says what must appear without pinning what must not change around it.
+#
+# `hive.metastore.warehouse.dir` is the interesting one — the operator sets it too, so this proves a
+# user override beats the operator's own value rather than merely arriving.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  # Four regexes where upstream has four `yq -p=xml | select(.name == X) | .value | grep -qx`
+  # pipelines, and `$bbq/lines` — the matcher built for exactly this file — cannot do it.
+  #
+  # The claim is a *pairing*: the property named `common-var` has the value `group-value`. In the
+  # generated XML the name and value sit on adjacent lines, and `<value>group-value</value>` occurs
+  # twice, under `common-var` and under `group-var`. So asserting the lines appear proves both
+  # strings are present somewhere and says nothing about which belongs to which — it would pass with
+  # the two values swapped, which is the exact mistake this test exists to catch.
+  #
+  # Regex spans the pair and is correct. It is also the puzzle `$bbq/lines` was introduced to remove:
+  # `(?s)` so `.` crosses newlines, `.*` on both ends because a matcher is whole-value anchored.
+  # The real answer is to parse the embedded document rather than pattern-match its text — see the
+  # work list.
+  hive-site.xml:
+    $bbq/regex: '(?s).*<name>hive\.metastore\.warehouse\.dir</name>\s+<value>/stackable/warehouse/override</value>.*'
+---
+# One property per document, because a matcher replaces the whole value and four claims about one
+# file cannot share it. Upstream has the same four checks as four shell lines; this is the shape
+# bbq forces until the embedded document can be parsed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  hive-site.xml:
+    $bbq/regex: '(?s).*<name>role-var</name>\s+<value>role-value</value>.*'
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  hive-site.xml:
+    $bbq/regex: '(?s).*<name>group-var</name>\s+<value>group-value</value>.*'
+---
+# The one that would pass under a lines matcher with the values swapped: `common-var` must be
+# `group-value` (the rolegroup winning over the role), not `role-value`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  hive-site.xml:
+    $bbq/regex: '(?s).*<name>common-var</name>\s+<value>group-value</value>.*'

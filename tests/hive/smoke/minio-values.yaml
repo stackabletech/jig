@@ -1,0 +1,52 @@
+# Rendered by bbq and piped to helm on stdin, so the TLS branch reads as YAML rather than as
+# `--set` flags spliced into a shell continuation.
+global:
+  security:
+    allowInsecureImages: true # needed from chart 14.9.0 when overriding images
+image:
+  repository: bitnamilegacy/minio
+clientImage:
+  repository: bitnamilegacy/minio-client
+defaultInitContainers:
+  volumePermissions:
+    enabled: false
+    image:
+      repository: bitnamilegacy/os-shell
+console:
+  image:
+    repository: bitnamilegacy/minio-object-browser
+mode: standalone
+disableWebUI: false
+extraEnvVars:
+  - name: MINIO_LOG_LEVEL
+    value: DEBUG
+provisioning:
+  enabled: true
+  buckets:
+    - name: hive
+  usersExistingSecrets:
+    - centralized-minio-users
+  resources:
+    requests: {memory: 1Gi, cpu: "512m"}
+    limits: {memory: "1Gi", cpu: "1"}
+  podSecurityContext: {enabled: false}
+  containerSecurityContext: {enabled: false}
+volumePermissions:
+  enabled: false
+  image:
+    repository: bitnamilegacy/os-shell
+podSecurityContext: {enabled: false}
+containerSecurityContext: {enabled: false}
+persistence: {enabled: false}
+resources:
+  requests: {memory: 1Gi, cpu: "512m"}
+  limits: {memory: "1Gi", cpu: "1"}
+auth:
+  existingSecret: minio-credentials
+service:
+  type: NodePort
+{%- if dimensions.s3_use_tls %}
+tls:
+  enabled: true
+  existingSecret: minio-tls-certificates
+{%- endif %}
