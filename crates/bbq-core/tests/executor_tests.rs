@@ -1904,3 +1904,71 @@ spec:
         "the body should be templated, got {landed}"
     );
 }
+
+/// A slow assertion says what is currently wrong, while it is still waiting.
+///
+/// The whole point of T17's cheap half: the diff is computed on every attempt anyway, and a
+/// ten-minute wait that reports at second five is the difference between watching and guessing.
+#[tokio::test]
+async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
+    let reactor = MockReactor::new();
+    // Present from the start but not yet ready, so the assertion polls against a real object and
+    // the mismatch is a field rather than an absence — which is the case worth reporting.
+    reactor.set_resource(
+        "apps/v1",
+        "StatefulSet",
+        "slow",
+        serde_yaml::from_str(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: slow\nstatus:\n  readyReplicas: 0",
+        )
+        .unwrap(),
+    );
+    reactor.change_resource_after(
+        "apps/v1",
+        "StatefulSet",
+        "slow",
+        Duration::from_millis(250),
+        serde_yaml::from_str(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: slow\nstatus:\n  readyReplicas: 1",
+        )
+        .unwrap(),
+    );
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "wait".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("slow-assert.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let _ = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/slow"), &default_opts(), &HashMap::new(), &bbq_core::facts::ClusterFacts::detect(&[]), tx)
+        .await;
+
+    let events = collect_events(rx);
+    let reported: Vec<&String> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::AssertionRetrying { detail, .. } => Some(detail),
+            _ => None,
+        })
+        .collect();
+
+    assert!(
+        !reported.is_empty(),
+        "a retried assertion should say why, not wait silently: {events:#?}"
+    );
+    assert!(
+        reported[0].contains("readyReplicas"),
+        "should name the field that does not match, got {:?}",
+        reported[0]
+    );
+}

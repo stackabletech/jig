@@ -354,6 +354,11 @@ impl EventFormatter {
             Event::ManifestApplied { task_id, path } => {
                 format!("{ts} [{task_id}] {} {path} done", s.cyan("apply "))
             }
+            // Indented under the `assert` line it belongs to, and deliberately not styled as a
+            // failure: nothing has failed yet, this is what is currently untrue.
+            Event::AssertionRetrying { task_id, detail } => {
+                format!("{ts} [{task_id}]   {} {detail}", s.dim("not yet:"))
+            }
             Event::Patched { task_id, target } => {
                 format!("{ts} [{task_id}] {} {target}", s.cyan("patch "))
             }

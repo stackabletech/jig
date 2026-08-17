@@ -832,6 +832,27 @@ question it answers is whether your narrowing did what you meant.
 three change what a green run means. Cluster identity is unconditional and first, being the one that
 makes a run destructive in the wrong place.
 
+### While an assertion is still waiting
+
+An assertion polls until it matches or its task deadline passes. While it waits, bbq prints what is
+currently wrong rather than only what it is waiting for:
+
+```
+[   0.0s] [never-ready] assert StatefulSet/doomed
+[   0.0s] [never-ready]   not yet: StatefulSet/doomed: status.readyReplicas is <missing>, expected 1
+```
+
+Nothing has failed at that point — the assertion may still come true. The line is repeated only
+when the reason *changes*, so a value converging shows as progress (`<missing>`, then
+`1, expected 2`) and a stuck one says itself once.
+
+In the live view the same text replaces `waiting for StatefulSet/…` on the step, since the resource
+being waited on is already the step's label.
+
+This does not shorten the wait. An assertion that can never pass still runs to its task deadline —
+bbq cannot know a mismatch is final, because an object often sits unchanged for minutes while
+something converges behind it, a pod pulling an image being the common case.
+
 ### What a failure says about the cluster
 
 A failed assertion appends two things, and only when there is something to say:

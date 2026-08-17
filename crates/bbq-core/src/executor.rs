@@ -11,7 +11,7 @@ use crate::config::{Config, Scenario, Step};
 use crate::dag::TaskDag;
 use crate::events::Event;
 use crate::manifest::{parse_manifest_documents, AssertionMode, ManifestDocument};
-use crate::poll::{hold_for, poll_until, with_deadline};
+use crate::poll::{hold_for, poll_until, poll_until_reporting, with_deadline};
 use crate::reactor::{CommandOutput, KindRef, Reactor, ResourceRef};
 use crate::teardown::{Applied, ordered_teardown};
 use crate::template::TemplateRenderer;
@@ -730,9 +730,28 @@ impl Runner {
 
                     let start = Instant::now();
 
-                    let outcome = poll_until(deadline, ctx.opts.poll_interval, || {
-                        self.check_assertion(spec, ctx)
-                    })
+                    // Reported while polling rather than only at the end. The diff is computed on
+                    // every attempt anyway, and a ten-minute wait that says what is wrong at second
+                    // five is the difference between watching and guessing.
+                    let mut last_reported: Option<String> = None;
+                    let outcome = poll_until_reporting(
+                        deadline,
+                        ctx.opts.poll_interval,
+                        || self.check_assertion(spec, ctx),
+                        |error| {
+                            let Some(failure) = error.downcast_ref::<AssertionFailure>() else {
+                                return;
+                            };
+                            if last_reported.as_deref() == Some(failure.summary.as_str()) {
+                                return;
+                            }
+                            last_reported = Some(failure.summary.clone());
+                            let _ = ctx.event_tx.send(Event::AssertionRetrying {
+                                task_id: task_id.to_string(),
+                                detail: failure.summary.clone(),
+                            });
+                        },
+                    )
                     .await;
 
                     match outcome {
@@ -1068,7 +1087,11 @@ impl Runner {
         // not just that it kept exiting non-zero.
         let last_attempt: std::sync::Mutex<Option<CommandOutput>> = std::sync::Mutex::new(None);
 
-        let outcome = poll_until(deadline, interval, || async {
+        let mut last_reported: Option<String> = None;
+        let outcome = poll_until_reporting(
+            deadline,
+            interval,
+            || async {
             let output = with_deadline(
                 deadline,
                 &format!("assert command '{rendered_command}'"),
@@ -1083,7 +1106,35 @@ impl Runner {
             } else {
                 anyhow::bail!("exited with code {}", output.exit_code)
             }
-        })
+            },
+            |error| {
+                // The exit code alone repeats what the `assert` line already implies, so the last
+                // line of stderr comes with it — that is where a script says what went wrong.
+                let last_line = last_attempt
+                    .lock()
+                    .expect("lock poisoned")
+                    .as_ref()
+                    .and_then(|output| {
+                        crate::output::sanitize(&output.stderr)
+                            .lines()
+                            .rev()
+                            .find(|line| !line.trim().is_empty())
+                            .map(str::to_string)
+                    });
+                let detail = match last_line {
+                    Some(line) => format!("{error}: {line}"),
+                    None => error.to_string(),
+                };
+                if last_reported.as_deref() == Some(detail.as_str()) {
+                    return;
+                }
+                last_reported = Some(detail.clone());
+                let _ = ctx.event_tx.send(Event::AssertionRetrying {
+                    task_id: task_id.to_string(),
+                    detail,
+                });
+            },
+        )
         .await;
 
         let (stdout, stderr) = last_attempt

@@ -482,6 +482,12 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
         Event::AssertionPolling { kind, name, .. } => {
             running_step(unit, |step| step.detail = format!("waiting for {kind}/{name}"));
         }
+        // Replaces "waiting for X" with what is currently wrong with X. Strictly more useful: the
+        // resource being waited on is already on the step's label, and this is the only place a
+        // reader learns *why* it has not matched before the deadline expires.
+        Event::AssertionRetrying { detail, .. } => {
+            running_step(unit, |step| step.detail = detail.clone());
+        }
         Event::AssertionMatched { .. } => {
             running_step(unit, |step| {
                 step.done += 1;
@@ -543,6 +549,7 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
         Event::AssertionPolling { kind, name, .. } => {
             row.detail = format!("waiting for {kind}/{name}");
         }
+        Event::AssertionRetrying { detail, .. } => row.detail = detail.clone(),
         Event::HelmInstalling { release, .. } => row.detail = format!("installing {release}"),
         Event::VarBound { name, .. } => row.detail = format!("read {name}"),
         Event::Holding { window, .. } => row.detail = format!("holding for {window:.0?}"),

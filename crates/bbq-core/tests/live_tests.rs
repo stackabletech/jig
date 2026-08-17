@@ -560,3 +560,43 @@ fn the_focused_item_is_never_windowed_out() {
         }
     }
 }
+
+/// The live view's step detail is the only place a reader learns *why* a long assertion has not
+/// matched. `waiting for StatefulSet/x` restates the step label; the mismatch does not.
+#[test]
+fn a_retrying_assertion_replaces_the_waiting_text_with_the_reason() {
+    let mut u = unit("a", UnitStatus::Running, "install-trino");
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "install-trino".to_string(),
+            index: 0,
+            label: "manifests trino-assert.yaml".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::AssertionPolling {
+            task_id: "install-trino".to_string(),
+            kind: "StatefulSet".to_string(),
+            name: "trino-worker-default".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::AssertionRetrying {
+            task_id: "install-trino".to_string(),
+            detail: "StatefulSet/trino-worker-default: status.readyReplicas is 1, expected 2"
+                .to_string(),
+        },
+    );
+
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    let step = &lines[1];
+
+    assert!(step.contains("readyReplicas is 1, expected 2"), "{step}");
+    assert!(
+        !step.contains("waiting for"),
+        "the reason replaces the restatement rather than joining it: {step}"
+    );
+}

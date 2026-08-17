@@ -95,3 +95,17 @@ fn cleanup_reports_how_long_it_took() {
     let output = format_event(&event);
     assert!(output.contains("15.3s"), "{output}");
 }
+
+#[test]
+fn a_retrying_assertion_says_what_is_wrong_without_calling_it_a_failure() {
+    // Nothing has failed while this prints — the assertion may still come true. So it carries the
+    // diagnosis but not the vocabulary of a failure, and it indents under the `assert` line above.
+    let event = Event::AssertionRetrying {
+        task_id: "install-trino".to_string(),
+        detail: "StatefulSet/doomed: status.readyReplicas is <missing>, expected 1".to_string(),
+    };
+    let output = format_event(&event);
+    assert!(output.contains("not yet:"), "{output}");
+    assert!(output.contains("status.readyReplicas is <missing>"), "{output}");
+    assert!(!output.contains("FAILED"), "nothing has failed yet: {output}");
+}

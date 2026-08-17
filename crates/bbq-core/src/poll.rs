@@ -22,11 +22,31 @@ use std::time::{Duration, Instant};
 pub async fn poll_until<F, Fut, T>(
     deadline: Instant,
     interval: Duration,
-    mut attempt: F,
+    attempt: F,
 ) -> Result<T>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T>>,
+{
+    poll_until_reporting(deadline, interval, attempt, |_| {}).await
+}
+
+/// `poll_until`, plus a look at each failure that is about to be retried.
+///
+/// A ten-minute assertion otherwise says only what it is waiting *for*, never what is currently
+/// wrong with it, and throws away a perfectly good diff on every attempt. The callback runs after a
+/// failure and before the sleep — so only when there will be another try, never for the final
+/// error, which the caller already receives.
+pub async fn poll_until_reporting<F, Fut, T, R>(
+    deadline: Instant,
+    interval: Duration,
+    mut attempt: F,
+    mut on_retry: R,
+) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T>>,
+    R: FnMut(&anyhow::Error),
 {
     loop {
         match attempt().await {
@@ -35,6 +55,7 @@ where
                 if Instant::now() >= deadline {
                     return Err(error);
                 }
+                on_retry(&error);
                 tokio::time::sleep(interval).await;
                 // A ten-minute assertion should not keep a interrupted run alive. Teardown polls
                 // through here too, but only after the interrupt, so it is never cut short.

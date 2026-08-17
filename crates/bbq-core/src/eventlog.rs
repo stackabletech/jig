@@ -150,6 +150,10 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.message = Some(path.clone());
         }
+        Event::AssertionRetrying { task_id, detail } => {
+            record.task = Some(task_id.clone());
+            record.message = Some(detail.clone());
+        }
         Event::Patched { task_id, target } => {
             record.task = Some(task_id.clone());
             record.resource = Some(target.clone());
@@ -273,6 +277,7 @@ fn kind_of(event: &Event) -> &'static str {
         Event::HelmInstalled { .. } => "helm_installed",
         Event::ManifestApplying { .. } => "manifest_applying",
         Event::ManifestApplied { .. } => "manifest_applied",
+        Event::AssertionRetrying { .. } => "assertion_retrying",
         Event::Patched { .. } => "patched",
         Event::AssertionPolling { .. } => "assertion_polling",
         Event::AssertionMatched { .. } => "assertion_matched",
