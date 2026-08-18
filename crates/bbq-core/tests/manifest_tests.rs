@@ -604,3 +604,91 @@ fn not_empty_must_be_a_bool() {
     let msg = format!("{err:#}");
     assert!(msg.contains("must be true"), "{msg}");
 }
+
+/// Everything a parse directive can get wrong is caught at load time. A selector naming an element
+/// no document contains is indistinguishable from a real absence at match time, so it would poll to
+/// the task deadline before saying anything.
+fn assertion_with(data: &str) -> String {
+    format!(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    \
+         bbq.stackable.tech/assertion: exists\ndata:\n{data}"
+    )
+}
+
+#[test]
+fn a_selector_missing_its_bracket_is_rejected_at_parse_time() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $bbq/xml:\n      configuration:\n        property[name=a: v\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("closing ']'"), "{msg}");
+}
+
+#[test]
+fn a_selector_without_a_field_is_rejected() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $bbq/xml:\n      configuration:\n        property[name]: v\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("[field=value]"), "{msg}");
+}
+
+#[test]
+fn selectors_on_one_element_must_agree_on_the_field() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $bbq/xml:\n      c:\n        property[@name=a]: 1\n        property[@id=b]: 2\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("identified by one field"), "{msg}");
+}
+
+#[test]
+fn an_element_cannot_be_declared_both_plainly_and_with_a_selector() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $bbq/xml:\n      c:\n        property: x\n        property[@name=a]: 1\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("both plainly and with a selector"), "{msg}");
+}
+
+/// A YAML key may contain `[`, so bbq cannot tell a selector from a key spelled that way. Rejected
+/// rather than read as a key, which would wait out the deadline on a field that is not there.
+#[test]
+fn a_selector_in_a_yaml_document_is_rejected_with_the_reason() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.yaml:\n    $bbq/yaml:\n      sinks[name=out]: x\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("only available for XML"), "{msg}");
+}
+
+#[test]
+fn a_parse_directive_needs_a_structure_to_match() {
+    let err =
+        parse_manifest_documents(&assertion_with("  f.xml:\n    $bbq/xml: some text\n")).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("must be a mapping"), "{msg}");
+}
+
+#[test]
+fn a_parse_directive_replaces_the_value_so_it_takes_no_siblings() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $bbq/xml:\n      c: {}\n    other: 1\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("only key"), "{msg}");
+}
+
+#[test]
+fn a_well_formed_parse_directive_loads() {
+    parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $bbq/xml:\n      configuration:\n        property[name=a]:\n          value: v\n",
+    ))
+    .expect("this is the shape the ports use");
+}

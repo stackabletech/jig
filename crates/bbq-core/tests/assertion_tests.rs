@@ -554,3 +554,252 @@ fn not_empty_fails_when_the_field_is_absent() {
 
     assert!(match_fields(&expected, &actual).is_err());
 }
+
+// Asserting inside an embedded document. The pairing these prove is what no matcher over the text
+// can express: `$bbq/lines` and a regex both work on lines, and the claim spans two of them.
+
+/// Hive's generated `hive-site.xml`, cut to the three properties the port asserts.
+fn hive_site(common: &str, role: &str) -> Value {
+    Value::String(format!(
+        "<configuration>\n\
+         \x20 <property>\n    <name>common-var</name>\n    <value>{common}</value>\n  </property>\n\
+         \x20 <property>\n    <name>group-var</name>\n    <value>group-value</value>\n  </property>\n\
+         \x20 <property>\n    <name>role-var</name>\n    <value>{role}</value>\n  </property>\n\
+         </configuration>"
+    ))
+}
+
+fn hive_claim() -> Value {
+    yaml(
+        "$bbq/xml:\n  \
+         configuration:\n    \
+         property[name=common-var]:\n      value: group-value\n    \
+         property[name=role-var]:\n      value: role-value",
+    )
+}
+
+#[test]
+fn the_declared_pairings_match_the_generated_document() {
+    let actual = hive_site("group-value", "role-value");
+    assert!(match_fields(&hive_claim(), &actual).is_ok());
+}
+
+/// The regression that motivated all of this. Regressing the operator so the *role* override wins
+/// leaves every declared line present — `<value>group-value</value>` survives on `group-var` — so a
+/// line-based matcher passes. Selecting the property cannot.
+#[test]
+fn a_value_landing_on_the_wrong_property_is_caught() {
+    let regressed = hive_site("role-value", "role-value");
+    let diff = match_fields(&hive_claim(), &regressed).unwrap_err();
+    assert_eq!(diff.mismatches.len(), 1);
+    let mismatch = &diff.mismatches[0];
+    assert!(
+        mismatch.path().contains("common-var"),
+        "the path must name the property that is wrong: {}",
+        mismatch.path()
+    );
+    assert_eq!(mismatch.actual, "role-value");
+    assert_eq!(mismatch.expected, "group-value");
+}
+
+/// Under a swap the multiset of lines is identical, so no line-based matcher can ever see it.
+#[test]
+fn two_swapped_values_are_caught() {
+    let swapped = Value::String(
+        "<configuration>\
+           <property><name>a</name><value>2</value></property>\
+           <property><name>b</name><value>1</value></property>\
+         </configuration>"
+            .to_string(),
+    );
+    let expected = yaml(
+        "$bbq/xml:\n  configuration:\n    property[name=a]:\n      value: '1'\n    \
+         property[name=b]:\n      value: '2'",
+    );
+    let diff = match_fields(&expected, &swapped).unwrap_err();
+    assert_eq!(diff.mismatches.len(), 2, "both are wrong: {diff}");
+}
+
+/// nifi's shape: the key is an attribute and the value is the element's text.
+fn state_management() -> Value {
+    Value::String(
+        r#"<stateManagement>
+             <local-provider>
+               <id>local-provider</id>
+               <property name="Directory">/stackable/data/state</property>
+               <property name="Always Sync">false</property>
+               <property name="Partitions">16</property>
+             </local-provider>
+             <cluster-provider>
+               <id>kubernetes-provider</id>
+             </cluster-provider>
+           </stateManagement>"#
+            .to_string(),
+    )
+}
+
+#[test]
+fn an_attribute_keyed_element_is_selected_and_its_text_matched() {
+    let expected = yaml(
+        "$bbq/xml:\n  stateManagement:\n    local-provider:\n      \
+         id: local-provider\n      \
+         property[@name=Directory]: /stackable/data/state\n      \
+         property[@name=Partitions]: '16'",
+    );
+    assert!(match_fields(&expected, &state_management()).is_ok());
+}
+
+#[test]
+fn a_wrong_text_value_is_reported_against_the_selected_element() {
+    let expected = yaml(
+        "$bbq/xml:\n  stateManagement:\n    local-provider:\n      \
+         property[@name=Partitions]: '32'",
+    );
+    let diff = match_fields(&expected, &state_management()).unwrap_err();
+    assert_eq!(diff.mismatches[0].actual, "16");
+    assert!(
+        diff.mismatches[0].path().contains("@name=Partitions"),
+        "{}",
+        diff.mismatches[0].path()
+    );
+}
+
+/// The payoff of selecting rather than writing the sequence: `<cluster-provider>` occurs once and
+/// `<property>` four times, and the assertion reads the same either way.
+#[test]
+fn a_selector_reads_the_same_whether_the_element_repeats_or_not() {
+    let expected = yaml(
+        "$bbq/xml:\n  stateManagement:\n    \
+         cluster-provider:\n      id: kubernetes-provider\n    \
+         local-provider:\n      property[@name=Always Sync]: 'false'",
+    );
+    assert!(match_fields(&expected, &state_management()).is_ok());
+}
+
+#[test]
+fn undeclared_properties_are_ignored_inside_a_parsed_document() {
+    let expected =
+        yaml("$bbq/xml:\n  stateManagement:\n    local-provider:\n      id: local-provider");
+    assert!(match_fields(&expected, &state_management()).is_ok());
+}
+
+/// Structurally exact, which is the only honest way to say "these are all the properties" — the
+/// byte-exact version is hostage to indentation, and nifi's own files show why.
+#[test]
+fn exact_applies_inside_a_parsed_document() {
+    let expected = yaml(
+        "$bbq/xml:\n  stateManagement:\n    cluster-provider:\n      \
+         $bbq/exact: true\n      id: kubernetes-provider",
+    );
+    assert!(match_fields(&expected, &state_management()).is_ok());
+
+    let missing_one = yaml(
+        "$bbq/xml:\n  stateManagement:\n    local-provider:\n      \
+         $bbq/exact: true\n      id: local-provider",
+    );
+    let diff = match_fields(&missing_one, &state_management()).unwrap_err();
+    assert!(
+        diff.mismatches.iter().any(|m| m.path().contains("property")),
+        "exact must report the undeclared properties: {diff}"
+    );
+}
+
+#[test]
+fn a_matcher_still_works_on_a_selected_elements_text() {
+    let expected = yaml(
+        "$bbq/xml:\n  stateManagement:\n    local-provider:\n      \
+         property[@name=Directory]:\n        $bbq/regex: '/stackable/.*'",
+    );
+    assert!(match_fields(&expected, &state_management()).is_ok());
+}
+
+#[test]
+fn a_value_that_is_not_the_declared_format_says_so() {
+    let expected = yaml("$bbq/xml:\n  configuration: {}");
+    let diff = match_fields(&expected, &Value::String("not a document".into())).unwrap_err();
+    assert_eq!(diff.mismatches[0].expected, "an XML document");
+    assert!(
+        diff.mismatches[0].actual.contains("XML"),
+        "the parse error is the finding: {}",
+        diff.mismatches[0].actual
+    );
+}
+
+#[test]
+fn a_non_string_value_cannot_be_a_document() {
+    let expected = yaml("data:\n  file:\n    $bbq/json:\n      a: 1");
+    let actual = yaml("data:\n  file:\n    a: 1");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(diff.mismatches[0].expected, "a JSON document");
+}
+
+#[test]
+fn yaml_matches_a_list_by_position() {
+    let expected = yaml("$bbq/yaml:\n  sinks:\n    out:\n      inputs: [files]");
+    let actual = Value::String("sinks:\n  out:\n    type: file\n    inputs: [files]".into());
+    assert!(match_fields(&expected, &actual).is_ok());
+}
+
+#[test]
+fn json_keeps_scalar_types() {
+    let expected = yaml("$bbq/json:\n  port: 8443");
+    assert!(match_fields(&expected, &Value::String(r#"{"port": 8443}"#.into())).is_ok());
+}
+
+/// The other half of the regression, kept next to it: the same document, the same claim, and
+/// `$bbq/lines` passes. Both declared lines are still present — `<value>group-value</value>` moved to
+/// `group-var` — which is exactly the failure a line matcher cannot see.
+#[test]
+fn lines_pass_on_the_document_that_the_selector_catches() {
+    let regressed = hive_site("role-value", "role-value");
+    let as_lines = yaml(
+        "$bbq/lines:\n  - '    <name>common-var</name>'\n  - '    <value>group-value</value>'",
+    );
+    assert!(
+        match_fields(&as_lines, &regressed).is_ok(),
+        "if this ever fails, the selector is no longer the only thing that catches it"
+    );
+}
+
+/// The path reads the way the selector was written, so a failure can be pasted back into the
+/// assertion. Unpinned before selectors existed, and it rendered `property.[name=x]`.
+#[test]
+fn a_selected_elements_path_reads_as_it_was_written() {
+    let diff = match_fields(&hive_claim(), &hive_site("role-value", "role-value")).unwrap_err();
+    assert_eq!(
+        diff.mismatches[0].path(),
+        "configuration.property[name=common-var].value"
+    );
+}
+
+/// The whole point of selecting rather than writing the sequence. XML parses one `<property>` to a
+/// mapping and two to a sequence, so the same assertion has to match both — otherwise it works on
+/// nifi's four properties and breaks on a document that happens to have one.
+#[test]
+fn a_selector_matches_an_element_that_occurs_only_once() {
+    let one = Value::String(
+        "<configuration><property><name>a</name><value>1</value></property></configuration>".into(),
+    );
+    let two = Value::String(
+        "<configuration>\
+           <property><name>a</name><value>1</value></property>\
+           <property><name>b</name><value>2</value></property>\
+         </configuration>"
+            .into(),
+    );
+    let claim = yaml("$bbq/xml:\n  configuration:\n    property[name=a]:\n      value: '1'");
+
+    assert!(match_fields(&claim, &one).is_ok(), "one occurrence");
+    assert!(match_fields(&claim, &two).is_ok(), "two occurrences");
+}
+
+/// The coercion above must not hide a real absence: one element that is not the one selected.
+#[test]
+fn a_single_element_that_is_not_the_selected_one_still_fails() {
+    let wrong = Value::String(
+        "<configuration><property><name>b</name><value>2</value></property></configuration>".into(),
+    );
+    let claim = yaml("$bbq/xml:\n  configuration:\n    property[name=a]:\n      value: '1'");
+    let diff = match_fields(&claim, &wrong).unwrap_err();
+    assert_eq!(diff.mismatches[0].actual, "<missing>");
+}

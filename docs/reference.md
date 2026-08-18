@@ -641,14 +641,84 @@ claim and wants a different matcher.
 `true` is the only accepted payload. `$bbq/notEmpty: false` is rejected rather than meaning "assert
 this is empty", since that claim is already spelled exactly as `key: ""`.
 
+### `$bbq/xml`, `$bbq/yaml`, `$bbq/json` — assert inside an embedded document
+
+A ConfigMap value is often a whole document in another format. These parse it and match the declared
+structure against the result, so the assertion is written against the document rather than its text:
+
+```yaml
+data:
+  hive-site.xml:
+    $bbq/xml:
+      configuration:
+        property[name=hive.metastore.warehouse.dir]:
+          value: /stackable/warehouse/override
+```
+
+Subset matching, `$bbq/exact` and the other matchers all work inside the parsed document, and a
+failure is a normal field diff. A value that will not parse is reported as itself — that a generated
+`hive-site.xml` is not valid XML is a finding about the product, not a missing field.
+
+Reach for this when one claim spans more than one line. A properties file puts `connector.name=tpch`
+on one line, so `$bbq/lines` already proves the pairing and is the simpler thing to read. XML does
+not: the claim "the property named `common-var` has the value `group-value`" is about a *pairing*,
+and asserting the two lines exist passes when the values are swapped between properties, because
+both lines still occur. That is the mistake the assertion is there to catch.
+
+**XML** becomes mappings, sequences and strings:
+
+| In the document | In the assertion |
+| --- | --- |
+| `<id>local-provider</id>` | `id: local-provider` |
+| `<property name="Partitions">16</property>` | `@name` and `#text` keys |
+| `<layout class="XMLLayout" />` | `layout: {@class: XMLLayout}` |
+| the same element twice | a sequence |
+| comments, whitespace between elements | dropped |
+
+The root element is a key, so its name is asserted too. A namespace prefix stays part of the name:
+`<log4j:configuration>` is the key `log4j:configuration`, and `xmlns:log4j` is an ordinary
+`@xmlns:log4j` attribute. Text is the element's value when it has nothing else and `#text` when it
+also has attributes or children.
+
+**Selecting an element** — `property[@name=Partitions]` picks the `property` whose `@name` is
+`Partitions`:
+
+```yaml
+  state-management.xml:
+    $bbq/xml:
+      stateManagement:
+        local-provider:
+          id: local-provider
+          property[@name=Directory]: /stackable/data/state
+          property[@name=Partitions]: "16"
+```
+
+The field may be an attribute (`@name`) or a child element (`name`, as in the Hive example above). A
+scalar on the right is a claim about the element's own text; a mapping is a claim about its children
+and attributes. Write the selector rather than the sequence: XML cannot distinguish one element from
+a list of one, so an element occurring once parses to a mapping and twice to a sequence, and a
+selector reads the same either way. All selectors on the same element must use the same field.
+
+There is no positional selection. Every repeated element in every operator's config carries its own
+identity, and `property[2]` would be a claim about generated ordering.
+
+**YAML and JSON** parse straight to the same shape the matcher already walks, and need none of the
+above — no attributes, no text-versus-children, no one-or-many. JSON keeps scalar types, so a port
+is `8443` rather than `"8443"`. Selectors are **XML only**: `[` cannot appear in an XML element name,
+which is what makes `property[@name=x]` unambiguous, while a YAML or JSON key may contain it
+literally. Sequences there match by position, which is what a list of Vector inputs wants. A selector
+written in a `$bbq/yaml` or `$bbq/json` assertion is rejected at parse time rather than read as a key.
+
 ### Where a matcher goes
 
-`$bbq/regex`, `$bbq/lines` and `$bbq/notEmpty` are written in the position the value would occupy,
-as the mapping's only key. Sibling keys are rejected at parse time, since there would be nothing for them to mean.
+`$bbq/regex`, `$bbq/lines`, `$bbq/notEmpty`, `$bbq/xml`, `$bbq/yaml` and `$bbq/json` are written in
+the position the value would occupy, as the mapping's only key. Sibling keys are rejected at parse
+time, since there would be nothing for them to mean.
 Note the asymmetry with `$bbq/exact`, which is a sibling key flagging the mapping around it.
 
-All three are validated when the file is parsed, so a broken pattern or an empty line list fails at
-load rather than polling to the task deadline first. `bbq render` catches them without a cluster.
+All of them are validated when the file is parsed, so a broken pattern, an empty line list or a
+mistyped selector fails at load rather than polling to the task deadline first. `bbq render` catches
+them without a cluster.
 
 ## `$bbq/fromFile` — take the value from a file
 
@@ -884,5 +954,6 @@ bbq run --case regex-drift --test-directory examples/failing/tests   # $bbq/rege
 bbq run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
 bbq run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 bbq run --case nothing-generated --test-directory examples/failing/tests  # $bbq/notEmpty
+bbq run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 bbq run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 ```

@@ -17,6 +17,7 @@ http = "1"
 k8s-openapi = { version = "0.26", features = ["latest"] }
 kube = { version = "2", features = ["runtime", "client", "derive", "rustls-tls"] }
 petgraph = "0.7"
+quick-xml = "0.38"
 rand = "0.8"
 regex = "1"
 rstest = "0.26"

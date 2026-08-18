@@ -3,8 +3,10 @@ use serde::Deserialize;
 use serde_yaml::Value;
 
 use crate::assertion::{
-    compile_pattern, EXACT_KEY, FROM_FILE_KEY, LINES_KEY, NOT_EMPTY_KEY, REGEX_KEY,
+    compile_pattern, EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY, NOT_EMPTY_KEY, REGEX_KEY,
+    XML_KEY, YAML_KEY,
 };
+use crate::embedded::Format;
 
 pub const ASSERTION_LABEL_KEY: &str = "bbq.stackable.tech/assertion";
 
@@ -162,6 +164,9 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         "lines" => validate_lines(map, val)?,
                         "fromFile" => validate_from_file(map, val)?,
                         "notEmpty" => validate_not_empty(map, val)?,
+                        "xml" => validate_embedded(map, val, Format::Xml)?,
+                        "yaml" => validate_embedded(map, val, Format::Yaml)?,
+                        "json" => validate_embedded(map, val, Format::Json)?,
                         _ => unreachable!("scope lookup above rejects anything not in the list"),
                     }
                 }
@@ -219,6 +224,83 @@ fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
 /// `false` is rejected rather than meaning "assert this is empty". That claim is already spelled
 /// exactly, as `key: ""`, and a matcher whose payload flips its meaning reads as a typo either way
 /// round.
+/// Check a parse directive at load time.
+///
+/// Everything here would otherwise surface as a mismatch that polls to the task deadline first: a
+/// mistyped selector names an element no document contains, so the report reads as a missing field
+/// twenty minutes later rather than as the typo it is.
+fn validate_embedded(map: &serde_yaml::Mapping, val: &Value, format: Format) -> Result<()> {
+    let directive = match format {
+        Format::Xml => XML_KEY,
+        Format::Yaml => YAML_KEY,
+        Format::Json => JSON_KEY,
+    };
+
+    if val.as_mapping().is_none() {
+        bail!(
+            "'{directive}' takes the structure to match against the parsed document, so it must be \
+             a mapping, got {val:?}"
+        );
+    }
+
+    let siblings: Vec<String> = map
+        .keys()
+        .filter_map(|k| k.as_str())
+        .filter(|k| *k != directive)
+        .map(|k| format!("'{k}'"))
+        .collect();
+    if !siblings.is_empty() {
+        bail!(
+            "'{directive}' replaces the value it stands in for, so it must be the only key, but \
+             this mapping also declares {}",
+            siblings.join(", ")
+        );
+    }
+
+    if format.allows_selectors() {
+        // Desugaring is the same code the matcher runs, so a selector cannot validate here and mean
+        // something else at match time.
+        crate::embedded::desugar(val, "", &mut crate::assertion::ListKeys::new())
+            .with_context(|| format!("in '{directive}'"))?;
+    } else {
+        reject_selectors(val, directive, format)?;
+    }
+
+    Ok(())
+}
+
+/// A selector in a JSON or YAML document is rejected rather than read as a key.
+///
+/// `[` is legal in a JSON or YAML key, so bbq cannot tell `inputs[name=x]` meant as a selector from a
+/// key spelled that way. Silently treating it as a key is the trap: the assertion then waits out the
+/// deadline on a field the document does not have.
+fn reject_selectors(value: &Value, directive: &str, format: Format) -> Result<()> {
+    match value {
+        Value::Mapping(map) => {
+            for (key, val) in map {
+                if let Some(name) = key.as_str()
+                    && crate::embedded::parse_selector(name).is_ok_and(|s| s.is_some())
+                {
+                    bail!(
+                        "'{name}' looks like an element selector, but '{directive}' parses {} — \
+                         where a key may contain '[' — so selectors are only available for XML. \
+                         Sequences here match by position",
+                        format.as_str()
+                    );
+                }
+                reject_selectors(val, directive, format)?;
+            }
+        }
+        Value::Sequence(items) => {
+            for item in items {
+                reject_selectors(item, directive, format)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn validate_not_empty(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
     match val.as_bool() {
         Some(true) => {}

@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: generated
+  namespace: "{{ namespace }}"
+data:
+  # A regressed hive-site.xml: `common-var` has taken the role value instead of the rolegroup one.
+  # Every line the assertion could name is still present — `<value>group-value</value>` is right
+  # there on `group-var` — which is why a line- or text-based matcher passes this document.
+  hive-site.xml: |
+    <configuration>
+      <property>
+        <name>common-var</name>
+        <value>role-value</value>
+      </property>
+      <property>
+        <name>group-var</name>
+        <value>group-value</value>
+      </property>
+      <property>
+        <name>role-var</name>
+        <value>role-value</value>
+      </property>
+    </configuration>
+  # What a half-written template produces. The claim is about a document, and this is not one.
+  state-management.xml: |
+    <stateManagement>
+      <local-provider>
+        <id>local-provider
+    </stateManagement>
+  # Here to prove the matcher passes on a correct document and is not simply always red.
+  vector.yaml: |
+    sinks:
+      out:
+        type: console
+        inputs: [files]

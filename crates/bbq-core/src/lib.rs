@@ -2,6 +2,7 @@ pub mod assertion;
 pub mod matrix_runner;
 pub mod config;
 pub mod dag;
+pub mod embedded;
 pub mod events;
 pub mod facts;
 pub mod eventlog;

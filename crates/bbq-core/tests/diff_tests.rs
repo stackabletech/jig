@@ -274,3 +274,50 @@ fn values_that_clip_identically_say_so_instead_of_quoting() {
     );
     assert!(!summary.contains("is listen.port=8080…, expected listen.port=8080…"));
 }
+
+/// A selected element is one line of the tree, not two. On its own line the selector reads as a
+/// level of nesting the document does not have.
+#[test]
+fn a_selector_stays_on_the_line_of_the_element_it_selects() {
+    let expected = yaml(
+        "data:\n  hive-site.xml:\n    $bbq/xml:\n      configuration:\n        \
+         property[name=common-var]:\n          value: group-value",
+    );
+    let actual = yaml(
+        "data:\n  hive-site.xml: \"<configuration><property><name>common-var</name>\
+         <value>role-value</value></property></configuration>\"",
+    );
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let rendered = render_diff("ConfigMap", "generated", &diff);
+
+    assert!(
+        rendered.contains("property[name=common-var]:"),
+        "the element and its selector are one line: {rendered}"
+    );
+    assert!(
+        !rendered.contains("[name=common-var]:\n") || rendered.contains("property[name=common-var]:\n"),
+        "the selector must not start a line of its own: {rendered}"
+    );
+}
+
+/// A selector value with dots in it is not quoted: the brackets already delimit it, and
+/// `property."[name=a.b.c]"` reads as a key that does not exist.
+#[test]
+fn a_dotted_selector_value_is_not_quoted() {
+    let expected = yaml(
+        "data:\n  hive-site.xml:\n    $bbq/xml:\n      configuration:\n        \
+         property[name=hive.metastore.warehouse.dir]:\n          value: /wanted",
+    );
+    let actual = yaml(
+        "data:\n  hive-site.xml: \"<configuration><property>\
+         <name>hive.metastore.warehouse.dir</name><value>/other</value>\
+         </property></configuration>\"",
+    );
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        diff.mismatches[0].path(),
+        "data.\"hive-site.xml\".configuration.property[name=hive.metastore.warehouse.dir].value"
+    );
+}

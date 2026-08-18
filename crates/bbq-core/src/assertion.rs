@@ -62,6 +62,32 @@ pub const NOT_EMPTY_KEY: &str = "$bbq/notEmpty";
 /// subtly not the fixture.
 pub const FROM_FILE_KEY: &str = "$bbq/fromFile";
 
+/// `$bbq/xml: {...}`, written as a mapping's only key, parses the value as XML and matches the
+/// declared structure against the result.
+///
+/// A generated config file is text to Kubernetes and a document to the product reading it, and the
+/// difference is not cosmetic: the claim "the property named `common-var` has the value
+/// `group-value`" is about a *pairing*, which no matcher over the text can express. `$bbq/lines`
+/// passes on Hive's `hive-site.xml` with the two values swapped, because both lines still occur —
+/// under different properties. That is the mistake the assertion exists to catch.
+///
+/// Attributes are `@name` keys, an element's own text is the value or `#text`, and a repeated
+/// element is a sequence. Since a single occurrence is not a sequence and a repeated one is, an
+/// element is picked with a selector — `property[@name=Directory]` — rather than by writing the
+/// sequence out, which keeps the assertion the same whether the document has one or four.
+pub const XML_KEY: &str = "$bbq/xml";
+
+/// `$bbq/yaml: {...}`, as `$bbq/xml` but for a YAML value — `vector.yaml`, asserted as
+/// `$bbq/notEmpty` in both `logging` cases because there was nothing better to say.
+///
+/// Selectors are XML-only: `[` cannot appear in an XML element name, which is what makes
+/// `property[@name=x]` unambiguous, while a YAML key may contain it literally. Sequences here match
+/// by position, which is what a list of Vector inputs wants.
+pub const YAML_KEY: &str = "$bbq/yaml";
+
+/// `$bbq/json: {...}`, as `$bbq/yaml`. Scalars keep their type, so a port is `8443` and not `"8443"`.
+pub const JSON_KEY: &str = "$bbq/json";
+
 /// Which kind of document a directive belongs in.
 ///
 /// An assertion directive in a document that will be applied is the destructive case — it reaches
@@ -86,8 +112,43 @@ pub const KNOWN_DIRECTIVES: &[(&str, DirectiveScope)] = &[
     (REGEX_KEY, DirectiveScope::Assertion),
     (LINES_KEY, DirectiveScope::Assertion),
     (NOT_EMPTY_KEY, DirectiveScope::Assertion),
+    (XML_KEY, DirectiveScope::Assertion),
+    (YAML_KEY, DirectiveScope::Assertion),
+    (JSON_KEY, DirectiveScope::Assertion),
     (FROM_FILE_KEY, DirectiveScope::Applied),
 ];
+
+/// The format a parse directive names, if this expected value is one.
+///
+/// A matcher is a mapping whose only key is the directive, as with every other one.
+pub fn embedded_format(expected: &Value) -> Option<(crate::embedded::Format, &Value)> {
+    let map = expected.as_mapping().filter(|map| map.len() == 1)?;
+    for (key, format) in [
+        (XML_KEY, crate::embedded::Format::Xml),
+        (YAML_KEY, crate::embedded::Format::Yaml),
+        (JSON_KEY, crate::embedded::Format::Json),
+    ] {
+        if let Some(declared) = map.get(key) {
+            return Some((format, declared));
+        }
+    }
+    None
+}
+
+/// Whether this value is a matcher standing in for a scalar, rather than a mapping of fields.
+///
+/// Needed where a mapping on the right of a selector means "these child elements" but a matcher
+/// means "this element's text".
+pub fn is_matcher(value: &Value) -> bool {
+    let Some(map) = value.as_mapping() else {
+        return false;
+    };
+    map.len() == 1
+        && map
+            .keys()
+            .filter_map(|key| key.as_str())
+            .any(|key| key == REGEX_KEY || key == LINES_KEY || key == NOT_EMPTY_KEY)
+}
 
 /// Compile an assertion pattern. Anchored on both ends, so the pattern has to describe the entire
 /// value rather than appear somewhere inside it.
@@ -133,21 +194,42 @@ pub struct Mismatch {
 impl Mismatch {
     /// The path as one string, quoting any segment containing a dot so `data."zoo.cfg"` cannot be
     /// misread as two levels.
+    ///
+    /// A `[key=value]` segment joins without a separator, so the path reads `property[name=x]` —
+    /// which is both how an element selector is written in an assertion and how an index reads
+    /// everywhere else.
     pub fn path(&self) -> String {
-        self.segments
-            .iter()
-            .map(|s| quote_segment(s))
-            .collect::<Vec<_>>()
-            .join(".")
+        display_segments(&self.segments).join(".")
     }
 }
 
+/// Brackets already delimit, so a `[key=value]` segment is never quoted however many dots the value
+/// has — `property[name=hive.metastore.warehouse.dir]` cannot be misread.
 fn quote_segment(segment: &str) -> String {
-    if segment.contains('.') {
+    if segment.contains('.') && !segment.starts_with('[') {
         format!("\"{segment}\"")
     } else {
         segment.to_string()
     }
+}
+
+/// Path segments as they are shown, with each `[key=value]` folded into the element it selects.
+///
+/// The diff prints one segment per line, and a selector on a line of its own reads as a level of
+/// nesting that does not exist. Folded, the line says `property[name=common-var]` — the same text the
+/// assertion used to select it.
+/// Quoting happens per raw segment, before folding: the element name and the selector are judged
+/// separately, so a dotted value inside the brackets does not drag quotes around the whole thing.
+fn display_segments(segments: &[String]) -> Vec<String> {
+    let mut folded: Vec<String> = Vec::new();
+    for segment in segments {
+        let quoted = quote_segment(segment);
+        match folded.last_mut() {
+            Some(previous) if segment.starts_with('[') => previous.push_str(&quoted),
+            _ => folded.push(quoted),
+        }
+    }
+    folded
 }
 
 impl std::fmt::Display for FieldDiff {
@@ -314,23 +396,22 @@ fn short_value(value: &str) -> String {
 
 pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
     let mut output = format!("Assertion failed: {kind}/{name}\n\n");
-    let mut previous: &[String] = &[];
+    let mut previous: Vec<String> = Vec::new();
 
     for m in &diff.mismatches {
-        let last = m.segments.len().saturating_sub(1);
+        let segments = display_segments(&m.segments);
+        let last = segments.len().saturating_sub(1);
         // Parents already on screen from the previous mismatch are not repeated. Counted as a
         // common prefix rather than compared per level: once the paths diverge, every deeper level
         // has to be printed even if a name happens to coincide.
-        let shared = m
-            .segments
+        let shared = segments
             .iter()
-            .zip(previous)
+            .zip(&previous)
             .take_while(|(a, b)| a == b)
             .count();
 
-        for (i, segment) in m.segments.iter().enumerate() {
+        for (i, segment) in segments.iter().enumerate() {
             let indent = "  ".repeat(i + 1);
-            let segment = quote_segment(segment);
 
             if i < last {
                 if i >= shared {
@@ -349,7 +430,7 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
             }
         }
 
-        previous = &m.segments;
+        previous = segments;
     }
     output
 }
@@ -404,6 +485,22 @@ fn compare_values(
     }
     if is_not_empty_matcher(expected) {
         match_not_empty(actual, path, mismatches);
+        return;
+    }
+    if let Some((format, declared)) = embedded_format(expected) {
+        match_embedded(format, declared, actual, path, mismatches, keys);
+        return;
+    }
+
+    // An XML element occurring once parses to a mapping and twice to a sequence, so a selector —
+    // which desugars to a keyed sequence — has to match both. Gated on the path being a keyed list,
+    // which for a Kubernetes field is never a single mapping, so this only ever fires inside a parsed
+    // document. Without it a selector would work on `<property>` four times and fail on one.
+    if let (Value::Sequence(_), Value::Mapping(_)) = (expected, actual)
+        && keys.contains_key(&schema_path(path))
+    {
+        let single = Value::Sequence(vec![actual.clone()]);
+        compare_values(expected, &single, path, mismatches, keys);
         return;
     }
 
@@ -535,6 +632,60 @@ fn compare_values(
 /// Only scalars have text to match, so a mapping or sequence is a mismatch rather than a pass — as
 /// is a pattern that does not compile, which the parse-time guard normally catches first. Both err
 /// towards failing, since a false pass is the one outcome an assertion must never produce.
+/// Parse the live value as `format`, then match the declared structure against the result.
+///
+/// The comparison itself is the ordinary one: selectors are rewritten into the keyed sequences the
+/// matcher already walks, so subset matching, `$bbq/exact`, nested matchers and the diff labelling
+/// all work inside a parsed document without a second implementation.
+fn match_embedded(
+    format: crate::embedded::Format,
+    declared: &Value,
+    actual: &Value,
+    path: &mut Vec<String>,
+    mismatches: &mut Vec<Mismatch>,
+    keys: &ListKeys,
+) {
+    let Value::String(text) = actual else {
+        mismatches.push(Mismatch {
+            segments: path.clone(),
+            expected: format.describe().to_string(),
+            actual: format_value(actual),
+        });
+        return;
+    };
+
+    let parsed = match crate::embedded::parse(format, text) {
+        Ok(parsed) => parsed,
+        // A value that is not the document it claims to be is a finding about the product, so it is
+        // reported as itself rather than as every declared field being missing from a tree that was
+        // never built.
+        Err(error) => {
+            mismatches.push(Mismatch {
+                segments: path.clone(),
+                expected: format.describe().to_string(),
+                actual: format!("{error:#}"),
+            });
+            return;
+        }
+    };
+
+    let mut keys = keys.clone();
+    let declared = match crate::embedded::desugar(declared, &schema_path(path), &mut keys) {
+        Ok(declared) => declared,
+        // Guarded at parse time, so reaching this means the guard and the matcher disagree.
+        Err(error) => {
+            mismatches.push(Mismatch {
+                segments: path.clone(),
+                expected: format!("{error:#}"),
+                actual: format_value(actual),
+            });
+            return;
+        }
+    };
+
+    compare_values(&declared, &parsed, path, mismatches, &keys);
+}
+
 /// The wanted lines of a `$bbq/lines` matcher, if that is what this expected value is.
 fn expected_lines(expected: &Value) -> Option<Vec<String>> {
     expected

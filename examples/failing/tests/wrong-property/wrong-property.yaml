@@ -1,0 +1,16 @@
+# Shows what a failed claim *inside* an embedded document reads like.
+#
+# Two failures with different causes: a value that landed on the wrong property, and a value that is
+# not a document at all. The first is the case the feature exists for — a generated hive-site.xml
+# where a rolegroup override lost to a role override. Asserting the text passes it, because the
+# lines the claim names are all still in the file, just paired differently. So the interesting part
+# of the output is the path: it names the property, not a line number.
+#
+# Deliberately fails in ~20s: nothing will ever change a static ConfigMap, so the assertion polls out
+# its task deadline. Needs a cluster but pulls no images and needs no CRDs.
+tasks:
+  - id: wrong-property
+    timeout: 20s
+    steps:
+      - manifests: generated.yaml
+      - manifests: generated-assert.yaml

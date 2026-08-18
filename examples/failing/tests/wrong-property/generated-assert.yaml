@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: generated
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  # The pairing. Selecting the property means the claim is about *this* property's value, so the
+  # regression is caught rather than satisfied by the same line under a different name.
+  hive-site.xml:
+    $bbq/xml:
+      configuration:
+        property[name=common-var]:
+          value: group-value
+  # A value that is not the document it claims to be, reported as itself rather than as a field
+  # missing from a tree that was never built.
+  state-management.xml:
+    $bbq/xml:
+      stateManagement:
+        local-provider:
+          id: local-provider
+  vector.yaml:
+    $bbq/yaml:
+      sinks:
+        out:
+          type: console

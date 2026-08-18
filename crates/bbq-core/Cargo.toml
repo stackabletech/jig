@@ -10,6 +10,7 @@ http.workspace = true
 k8s-openapi.workspace = true
 kube.workspace = true
 petgraph.workspace = true
+quick-xml.workspace = true
 chrono.workspace = true
 rand.workspace = true
 regex.workspace = true
