@@ -80,39 +80,17 @@ metadata:
   labels:
     bbq.stackable.tech/assertion: exists
 ---
-# `configOverrides`, upstream's four `yq -p=xml | grep -qx` pipelines. The generated hive-site.xml is
-# a large XML document that moves with the product, so the claim is the four properties rather than
-# the file: `$bbq/lines` says what must appear without pinning what must not change around it.
+# `configOverrides`, upstream's four `yq -p=xml | select(.name == X) | .value | grep -qx` pipelines.
 #
-# `hive.metastore.warehouse.dir` is the interesting one — the operator sets it too, so this proves a
-# user override beats the operator's own value rather than merely arriving.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: hive-metastore-default
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-data:
-  # Four regexes where upstream has four `yq -p=xml | select(.name == X) | .value | grep -qx`
-  # pipelines, and `$bbq/lines` — the matcher built for exactly this file — cannot do it.
-  #
-  # The claim is a *pairing*: the property named `common-var` has the value `group-value`. In the
-  # generated XML the name and value sit on adjacent lines, and `<value>group-value</value>` occurs
-  # twice, under `common-var` and under `group-var`. So asserting the lines appear proves both
-  # strings are present somewhere and says nothing about which belongs to which — it would pass with
-  # the two values swapped, which is the exact mistake this test exists to catch.
-  #
-  # Regex spans the pair and is correct. It is also the puzzle `$bbq/lines` was introduced to remove:
-  # `(?s)` so `.` crosses newlines, `.*` on both ends because a matcher is whole-value anchored.
-  # The real answer is to parse the embedded document rather than pattern-match its text — see the
-  # work list.
-  hive-site.xml:
-    $bbq/regex: '(?s).*<name>hive\.metastore\.warehouse\.dir</name>\s+<value>/stackable/warehouse/override</value>.*'
----
-# One property per document, because a matcher replaces the whole value and four claims about one
-# file cannot share it. Upstream has the same four checks as four shell lines; this is the shape
-# bbq forces until the embedded document can be parsed.
+# The claim is a *pairing* — the property named `common-var` has the value `group-value` — so the
+# assertion selects each property and states its value. One document for all four, because they are
+# fields of one parsed tree rather than four whole-value matchers.
+#
+# `hive.metastore.warehouse.dir` is the interesting one: the operator sets it too, so this proves a
+# user override beats the operator's own value rather than merely arriving. `common-var` is the one
+# that distinguishes a rolegroup override winning from a role override winning, and the reason a
+# text-based matcher is not enough here — `<value>group-value</value>` also occurs under `group-var`,
+# so asserting the lines exist passes with the two values swapped.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -122,28 +100,13 @@ metadata:
     bbq.stackable.tech/assertion: exists
 data:
   hive-site.xml:
-    $bbq/regex: '(?s).*<name>role-var</name>\s+<value>role-value</value>.*'
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: hive-metastore-default
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-data:
-  hive-site.xml:
-    $bbq/regex: '(?s).*<name>group-var</name>\s+<value>group-value</value>.*'
----
-# The one that would pass under a lines matcher with the values swapped: `common-var` must be
-# `group-value` (the rolegroup winning over the role), not `role-value`.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: hive-metastore-default
-  namespace: "{{ namespace }}"
-  labels:
-    bbq.stackable.tech/assertion: exists
-data:
-  hive-site.xml:
-    $bbq/regex: '(?s).*<name>common-var</name>\s+<value>group-value</value>.*'
+    $bbq/xml:
+      configuration:
+        property[name=hive.metastore.warehouse.dir]:
+          value: /stackable/warehouse/override
+        property[name=role-var]:
+          value: role-value
+        property[name=group-var]:
+          value: group-value
+        property[name=common-var]:
+          value: group-value
