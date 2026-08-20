@@ -217,9 +217,8 @@ enum ListCommands {
 
 /// Show what a step will execute, and check what can be checked without a cluster.
 ///
-/// For a program that means its path: `render` exists so a typo does not cost a cluster round-trip,
-/// and a misspelled `program:` is that mistake. Nothing reads the file, and a compiled binary is as
-/// valid as a script, so existence is the whole check.
+/// A `program:` is checked for existence only: nothing reads the file, and a compiled binary is as
+/// valid as a script.
 fn render_command(
     command: &jig_core::config::Command,
     renderer: &TemplateRenderer,
@@ -260,9 +259,8 @@ fn render_command(
 
 /// Builds the span exporter, if this run was asked to export.
 ///
-/// `--otlp` with no value means "use OTEL_EXPORTER_OTLP_ENDPOINT". A build failure is fatal: a run
-/// told to export and silently not exporting is worth failing over. An unreachable collector is not
-/// detectable here and appears later, from the exporter thread.
+/// `--otlp` with no value means "use OTEL_EXPORTER_OTLP_ENDPOINT". A build failure is fatal. An
+/// unreachable collector is not detectable here and appears later, from the exporter thread.
 fn telemetry_for(otlp: Option<&String>, case: &str) -> anyhow::Result<Option<Arc<Telemetry>>> {
     let Some(endpoint) = otlp else {
         return Ok(None);
@@ -276,8 +274,7 @@ fn telemetry_for(otlp: Option<&String>, case: &str) -> anyhow::Result<Option<Arc
 
 /// The line that turns a listed combination into a command you can run.
 ///
-/// A real combination and not a template, so it can be pasted and edited. The *default*
-/// combination, not the first one, since that is what a plain `jig run` picks.
+/// A real combination and not a template, and the *default* one rather than the first.
 fn run_hint(plan: &jig_core::plan::Plan, test_directory: &std::path::Path) -> String {
     let Some(case) = plan.cases.first() else {
         return String::new();
@@ -301,8 +298,7 @@ fn run_hint(plan: &jig_core::plan::Plan, test_directory: &std::path::Path) -> St
 
 /// A dimension value as a line in a listing.
 ///
-/// An `image` dimension's value is a mapping, and the custom image is the part worth showing beside
-/// the version — it is the difference between "3.9.5" and "3.9.5 from a dev build".
+/// An `image` dimension's value is a mapping; its custom image is shown beside the version.
 fn describe_dimension_value(value: &serde_yaml::Value) -> String {
     match value {
         serde_yaml::Value::Mapping(map) => {
@@ -402,8 +398,7 @@ fn write_json_report(
 
 /// Ctrl+C or a SIGTERM, whichever arrives first.
 ///
-/// SIGTERM matters because CI kills a run rather than a human pressing anything — same leak, and
-/// on a shared CI cluster the namespaces outlive the job that made them.
+/// SIGTERM as well as SIGINT, because CI kills a run rather than a human pressing anything.
 async fn wait_for_stop_signal() {
     #[cfg(unix)]
     {
@@ -427,10 +422,7 @@ async fn wait_for_stop_signal() {
 
 /// Tear down whatever this run created, then exit.
 ///
-/// Without this, Ctrl+C kills the process outright and every namespace created so far is left
-/// behind. Worst of all in a matrix run, and at the moment you are most likely to press it, since
-/// something is hanging. A second Ctrl+C exits immediately, since teardown itself can
-/// hang on the very namespace you are trying to escape.
+/// A second Ctrl+C exits immediately, since teardown can hang on the namespace being escaped.
 async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: Style) {
     wait_for_stop_signal().await;
     jig_core::interrupt::mark_interrupted();
@@ -489,9 +481,7 @@ fn parse_key_value(s: &str) -> Result<(String, String), String> {
 
 /// Whether to expand the dimension matrix.
 ///
-/// `default_preset` is deliberately not consulted: it exists to pin dimensions for local runs, not
-/// to turn a plain `jig run` into N buffered combinations. Only `--all` or an explicit `--preset`
-/// asks for the matrix.
+/// `default_preset` is deliberately not consulted. Only `--all` or an explicit `--preset` expands.
 fn is_matrix_run(all: bool, explicit_preset: Option<&str>, _default_preset: Option<&str>) -> bool {
     all || explicit_preset.is_some()
 }
