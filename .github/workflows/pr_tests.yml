@@ -18,6 +18,13 @@ env:
   RUSTDOCFLAGS: "-D warnings"
   RUST_LOG: "info"
 
+# Each job grants `contents: read` because this repository is **private**: with the
+# workflow-level `permissions: {}` alone, `GITHUB_TOKEN` has no scopes and `actions/checkout`
+# fails with "Repository not found". operator-rs and stackablectl omit the grant and work,
+# because they are public and checkout falls back to cloning anonymously.
+#
+# **Revisit when jig goes public.** The grant stays correct either way, but it is a divergence
+# from the shared template, so a future sync will conflict on it.
 permissions: {}
 
 jobs:
