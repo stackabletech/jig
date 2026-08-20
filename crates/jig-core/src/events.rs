@@ -63,10 +63,8 @@ pub enum Event {
     },
     /// An assertion has not come true yet, with what is currently wrong.
     ///
-    /// Emitted while polling, not at the end — the point is to say at second five what the failure
-    /// report would say at minute twenty. Re-emitted only when the detail *changes*, so a value
-    /// converging (`<missing>` then `1, expected 2`) shows as progress while a stuck one says
-    /// itself once.
+    /// Emitted while polling, and re-emitted only when the detail changes, so a converging value
+    /// shows progress while a stuck one says itself once.
     AssertionRetrying {
         task_id: String,
         detail: String,
@@ -182,8 +180,7 @@ pub enum Event {
 impl Event {
     /// Which task this event belongs to, where that is meaningful.
     ///
-    /// Exists so a caller can route an event to the right unit without matching every variant a
-    /// second time. Scenario- and cleanup-level events belong to no task and return `None`.
+    /// Scenario- and cleanup-level events belong to no task and return `None`.
     pub fn task_id(&self) -> Option<&str> {
         match self {
             Self::TaskStarted { task_id }

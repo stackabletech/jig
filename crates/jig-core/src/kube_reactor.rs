@@ -1,8 +1,7 @@
 //! The [`crate::reactor::Reactor`] that talks to a real cluster.
 //!
-//! Dynamic throughout: a test asserts on kinds this crate has never heard of, so objects are
-//! `DynamicObject` and the kind is resolved against the cluster's own discovery rather than a
-//! compiled-in list.
+//! Dynamic throughout: objects are `DynamicObject` and every kind is resolved against the cluster's
+//! own discovery, since a test asserts on kinds this crate has never heard of.
 use std::process::Stdio;
 
 use anyhow::{Context, Result};
@@ -646,9 +645,8 @@ async fn resolve_api_resource(
 
 /// Every keyed list under `kind`, as document paths with array indices removed.
 ///
-/// Kubernetes wraps object properties as `{"description": ..., "allOf": [{"$ref": ...}]}` rather
-/// than a bare `$ref`, so a resolver that only follows `$ref` silently finds nothing: the first
-/// version of this reported zero keyed lists under StatefulSet against a schema that has thirty.
+/// Kubernetes wraps object properties as `{"description": ..., "allOf": [{"$ref": ...}]}` and not a
+/// bare `$ref`, so a resolver following only `$ref` silently finds nothing.
 fn keys_for_kind(document: &serde_json::Value, api_version: &str, kind: &str) -> ListKeys {
     let Some(schemas) = document.get("components").and_then(|c| c.get("schemas")) else {
         return ListKeys::new();

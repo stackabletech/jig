@@ -1,8 +1,7 @@
 //! Terminal colour.
 //!
-//! Deliberately hand-rolled rather than pulling a crate: jig needs four colours and a dim, and
-//! the only real logic is "are we writing to a terminal". Every style is a no-op when disabled,
-//! so the same code path produces plain text for CI logs and files.
+//! Every style is a no-op when disabled, so one code path produces both coloured output and the
+//! plain text a CI log wants.
 
 use std::io::IsTerminal;
 

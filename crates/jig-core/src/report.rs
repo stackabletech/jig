@@ -245,8 +245,8 @@ impl RunReport {
 
     /// Records a combination that never reached a verdict.
     ///
-    /// Every exit path needs one of these: the entry planted by `plan` stays `Running` otherwise,
-    /// and a run that exits 1 must not leave a report that reads as a pass.
+    /// Every exit path needs one of these, or the entry planted by `plan` stays `Running` and a run
+    /// that exits 1 leaves a report reading as a pass.
     pub fn error(&mut self, index: usize, error: &str) {
         if let Some(entry) = self.combinations.get_mut(&index) {
             entry.outcome = CombinationOutcome::Errored(crate::output::sanitize(error));
@@ -428,9 +428,8 @@ impl RunReport {
 
 /// Machine-readable results.
 ///
-/// A retry harness has to recover the namespace, the failed test and the failing step to do anything
-/// useful, and against kuttl that meant regex over console prose. jig holds all three structurally,
-/// so it can say so, which is what makes the scraping unnecessary.
+/// Carries the namespace, the failed task and the failing step structurally, so a retry harness
+/// needs no regex over console prose.
 #[derive(Debug, Serialize)]
 pub struct RunSummary {
     /// Bumped on any incompatible change, so consumers can be strict about what they parse.
@@ -575,11 +574,11 @@ fn find_task<'a>(entry: &'a mut CombinationReport, task_id: &str) -> Option<&'a 
     entry.tasks.iter_mut().rev().find(|t| t.id == task_id)
 }
 
-/// The events worth keeping as failure context. Bookkeeping events are noise in a report.
-/// Everything retained here is replayed to the terminal at the end of the run, and all of it comes
-/// from outside jig — command output, values read off the cluster, a command line a template built.
-/// So every branch sanitizes: an escape sequence that survives to the report leaves the shell
-/// looking wiped once jig exits, which is what `output::sanitize` exists to prevent.
+/// The events worth keeping as failure context.
+///
+/// Everything retained here is replayed to the terminal after the run, and all of it comes from
+/// outside jig, so **every branch must sanitize**. An escape sequence surviving to the report leaves
+/// the shell wiped once jig exits.
 fn detail_line(event: &Event) -> Option<(Detail, String)> {
     match event {
         // The rendered diff already names the resource. It is plain text — the report colours it by

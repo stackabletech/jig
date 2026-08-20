@@ -1,7 +1,7 @@
 //! Running one case across every combination of its dimensions, several at a time.
 //!
-//! Each combination is an independent scenario in its own namespace, so they interleave freely; the
-//! events they emit carry their index and the caller decides how to present the mix.
+//! Each combination is an independent scenario in its own namespace and they interleave freely, so
+//! every event carries its index.
 use std::{
     collections::HashMap,
     path::Path,
@@ -38,10 +38,8 @@ pub struct MatrixRunner;
 impl MatrixRunner {
     /// Run every combination, emitting events as they happen.
     ///
-    /// Nothing is printed here and nothing is buffered: each combination forwards its scenario
-    /// events to `event_tx` while it runs, so a long combination reports progress instead of
-    /// going quiet until it finishes. Combinations interleave, which is why every event carries
-    /// its index.
+    /// Nothing is printed and nothing is buffered: each combination forwards its events to
+    /// `event_tx` as they happen, and every event carries its index.
     #[expect(
         clippy::too_many_arguments,
         reason = "the same argument as `run_scenario`: these arrive from different places"

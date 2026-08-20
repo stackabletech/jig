@@ -1,9 +1,8 @@
 //! A Kubernetes integration test runner: a DAG of tasks, assertions written beside the manifests
 //! they describe, and a dimension matrix expanded at run time.
 //!
-//! The split that matters is [`reactor::Reactor`]. Every Kubernetes call goes through it, so
-//! [`executor`], the part with the interesting logic, is testable against
-//! [`reactor::MockReactor`] without a cluster, which is why most of this crate's tests need none.
+//! Every Kubernetes call goes through [`reactor::Reactor`], so [`executor`] is testable against
+//! [`reactor::MockReactor`] without a cluster.
 pub mod assertion;
 pub mod config;
 pub mod dag;

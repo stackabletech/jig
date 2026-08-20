@@ -342,9 +342,8 @@ fn check_file_exists(
 
 /// Patterns that match any input, anywhere in an assertion's expected fields.
 ///
-/// The whole of what lint can say about whether an assertion is meaningful. `compile_pattern`
-/// anchors both ends, so a pattern of `.*` matches every possible value — the assertion is then only
-/// claiming the field exists, which `$jig/notEmpty` or declaring nothing says honestly.
+/// `compile_pattern` anchors both ends, so `.*` matches every possible value and the assertion
+/// claims only that the field exists.
 fn check_vacuous_patterns(at: &str, where_: &str, expected: &Value) -> Vec<Finding> {
     let mut findings = Vec::new();
     walk_patterns(expected, &mut |pattern| match classify_pattern(pattern) {
@@ -377,8 +376,7 @@ enum Vacuity {
 
 /// Deliberately a small literal set rather than an analysis.
 ///
-/// Deciding whether an arbitrary regex matches everything is a different problem and not worth
-/// solving; what this catches is ordinary laziness, which is what actually appears in a test.
+/// Deciding whether an arbitrary regex matches everything is a different problem, not solved here.
 fn classify_pattern(pattern: &str) -> Vacuity {
     let mut core = pattern;
     // The flags a value-matching pattern realistically carries.

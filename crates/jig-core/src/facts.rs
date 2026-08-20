@@ -42,8 +42,7 @@ pub const KNOWN_FACTS: &[&str] = &["openshift"];
 impl ClusterFacts {
     /// Derive facts from the cluster's API groups.
     ///
-    /// Pure on purpose: fetching the groups is the reactor's job, deciding what they mean is not,
-    /// and this way the interesting half is testable without a cluster.
+    /// Pure: fetching the groups is the reactor's job, so this stays testable without a cluster.
     pub fn detect(api_groups: &[String]) -> Self {
         let openshift = api_groups.iter().any(|group| is_openshift_group(group));
 
@@ -110,9 +109,8 @@ impl ClusterFacts {
 
     /// The `facts` template value: `facts.cluster.<name>`.
     ///
-    /// Nested under `cluster` so a later subject — facts about installed operators, about the host
-    /// jig runs on — does not need a new top-level name. That flat-to-nested migration is one both
-    /// Ansible and Puppet had to make after collisions, and it is cheaper to start nested.
+    /// Nested under `cluster` so facts about another subject can be added without a new top-level
+    /// name.
     pub fn to_template_value(&self) -> serde_yaml::Value {
         let mut cluster = serde_yaml::Mapping::new();
         cluster.insert("openshift".into(), self.openshift.into());
@@ -125,8 +123,7 @@ impl ClusterFacts {
 
 /// Whether an API group identifies OpenShift.
 ///
-/// Matched on the group's domain rather than a substring: `openshift.example.com` is somebody's CRD
-/// and `notopenshift.io` is not OpenShift either.
+/// Matched on the group's domain, not a substring: `openshift.example.com` is somebody's CRD.
 fn is_openshift_group(api_group: &str) -> bool {
     let group = api_group.split('/').next().unwrap_or_default();
     group == "openshift.io" || group.ends_with(".openshift.io")

@@ -124,8 +124,7 @@ fn render_detail(detail: &str, style: Style) -> String {
 
 /// Renders matrix events as they arrive.
 ///
-/// Combinations interleave, so every line is prefixed with `[i/n]`. That keeps the output usable
-/// when piped to a CI log, where a live-updating display would be noise.
+/// Combinations interleave, so every line is prefixed with `[i/n]`.
 pub struct MatrixFormatter {
     events: EventFormatter,
     style: Style,
@@ -160,8 +159,8 @@ impl MatrixFormatter {
 
     /// Which combinations failed, by dimension values.
     ///
-    /// Without this you have to scroll back through interleaved output to work out which of N
-    /// combinations went wrong — the single most annoying thing about reading a kuttl matrix run.
+    /// Printed at the end, so which of N combinations failed does not have to be reconstructed
+    /// from interleaved output.
     pub fn failure_summary(&self) -> String {
         if self.failures.is_empty() {
             return String::new();
@@ -271,9 +270,8 @@ impl MatrixFormatter {
 
     /// Tag *every* line, not only the first.
     ///
-    /// Command output and assertion diffs are multi-line. Tagging only the first line means the
-    /// continuation lines of one combination appear unattributed among another's, which is what made
-    /// a parallel kuttl run unreadable.
+    /// Command output and assertion diffs are multi-line, so tagging the first line alone leaves
+    /// the continuation lines unattributed among another combination's.
     fn tag_every_line(&self, index: usize, body: &str) -> String {
         let tag = self.tag(index);
         body.lines()
