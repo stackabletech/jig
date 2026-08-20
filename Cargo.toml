@@ -16,6 +16,14 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 http = "1"
 k8s-openapi = { version = "0.26", features = ["latest"] }
 kube = { version = "2", features = ["runtime", "client", "derive", "rustls-tls"] }
+opentelemetry = "0.32"
+opentelemetry_sdk = "0.32"
+# The default transport is OTLP over HTTP/protobuf with a blocking client, which suits a batch
+# processor on its own thread and keeps the exporter out of bbq's tokio runtime.
+opentelemetry-otlp = { version = "0.32", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client", "internal-logs"] }
+# `semconv_experimental` for the `test.*` attributes: a test runner's spans are exactly what those
+# describe, and they are constants rather than behaviour, so tracking the spec costs nothing.
+opentelemetry-semantic-conventions = { version = "0.32", features = ["semconv_experimental"] }
 petgraph = "0.7"
 quick-xml = "0.38"
 rand = "0.8"

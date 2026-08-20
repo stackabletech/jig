@@ -34,6 +34,10 @@ Event-driven with channels. Four main components:
 3. **Reactor** (`reactor.rs` trait, `kube_reactor.rs` impl) — abstracts Kubernetes API calls. `MockReactor` for tests.
 4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
 
+Four things consume the event stream and each is its own path: `output.rs` (plain), `live.rs` (the
+live view), `eventlog.rs` (`--log-json`) and `telemetry.rs` (`--otlp`). Only the last has an
+exhaustive match, so it is the only one a new event cannot silently bypass.
+
 ## Project Structure
 
 ```
@@ -192,8 +196,11 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
    `apply_task_event` build the unit's step/task subtree, and the `detail` match in `main.rs` sets
    the row header that says what a unit is doing *right now*. Both of those matches have a
    catch-all, so nothing will fail to compile — `helm:` shipped invisible this way
-4. Emit it from `executor.rs` at the right point
-5. Update `output_tests.rs` and `live_tests.rs`
+4. **Map it in `telemetry.rs`'s `observe`.** That match has no catch-all, so this one cannot be
+   forgotten — the crate will not compile until the event is handled. Decide whether it is a span
+   (it has a duration and a matching finish event) or a span event (it is an instant)
+5. Emit it from `executor.rs` at the right point
+6. Update `output_tests.rs`, `live_tests.rs` and `telemetry_tests.rs`
 
 A long-running step wants the header, not a pane line: the header answers "what is it doing", and a
 "started" line in the pane costs a row to say what the completion line says with an outcome attached.

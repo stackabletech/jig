@@ -825,6 +825,7 @@ repo with one operator, `bbq run --all` needs no flags.
 | `--verbose` | off | keep output from passing tasks in the failure report |
 | `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output |
 | `--log-json <path>` | | one JSON object per event (NDJSON), for `jq` and lnav |
+| `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
 | `--config <path>` | `<test-directory>/bbq.yaml` | |
 | `--test-directory <path>` | `tests` | |
@@ -941,6 +942,59 @@ converged namespace with a wrong value in it now adds nothing here: the diff is 
 
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
 assertion.
+
+### Traces
+
+`--otlp` exports the run as OpenTelemetry spans, so a failure can be read as a waterfall instead of
+scrollback. Nested the way the run is:
+
+```
+case some-fail                              15132ms
+└── combination variant=a                    15132ms   ERROR
+    └── task check                           15027ms   ERROR
+        └── step manifests config.yaml       15027ms   ERROR
+            └── assert ConfigMap/demo-config 15023ms   ERROR
+```
+
+That is the whole point in one picture: the passing combination's task took 39ms and the failing one
+took 15s, because it polled to its deadline. Failures set the span status to error and propagate
+outward, so filtering a trace for errors finds the assertion, its step, its task and its combination.
+
+**A failed assertion carries its own diff.** `bbq.diff` holds the rendered diff and
+`otel.status_description` says `assertion never matched`, so the trace answers "what was wrong"
+without going back to the terminal.
+
+| Span | When |
+| --- | --- |
+| `case <name>` | the run; the root |
+| `combination <dims>` | one set of dimension values |
+| `task <id>` | a DAG node |
+| `step <label>` | one action in a task |
+| `assert <Kind>/<name>` | one asserted object, for as long as it is polled |
+| `cleanup` | the ordered teardown, which is usually the surprise |
+
+Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`,
+`test.case.result.status`, `k8s.namespace.name`, `error.type` — and `bbq.*` for the rest:
+`bbq.dimension.<name>` per dimension, `bbq.task.id`, `bbq.step.index`, `bbq.step.items`,
+`bbq.resource.kind`/`bbq.resource.name`, `bbq.elapsed_ms`, `bbq.diff`.
+
+Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
+`manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
+`remains.held`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`,
+`task.skipped`, `task.condition_met`.
+
+To look at one:
+
+```bash
+docker run -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:latest
+bbq run --case some-fail --test-directory examples/failing/tests --all --otlp http://localhost:4318
+# then open http://localhost:16686 and pick the service "bbq"
+```
+
+`--otlp` with no value uses `OTEL_EXPORTER_OTLP_ENDPOINT`. A bare base URL gets `/v1/traces`
+appended; a URL with a path of its own is used as given. Spans left open by an interrupted run are
+closed on the way out, so Ctrl+C still produces a usable trace. Export problems are reported through
+`tracing`, so `RUST_LOG=warn` surfaces a collector that is not listening.
 
 ### Seeing the failure output without breaking something
 

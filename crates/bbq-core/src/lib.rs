@@ -18,5 +18,6 @@ pub mod style;
 pub mod reactor;
 pub mod report;
 pub mod teardown;
+pub mod telemetry;
 pub mod template;
 

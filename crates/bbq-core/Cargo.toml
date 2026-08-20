@@ -9,6 +9,10 @@ async-trait.workspace = true
 http.workspace = true
 k8s-openapi.workspace = true
 kube.workspace = true
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+opentelemetry-otlp.workspace = true
+opentelemetry-semantic-conventions.workspace = true
 petgraph.workspace = true
 quick-xml.workspace = true
 chrono.workspace = true
@@ -26,4 +30,6 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# `testing` brings the in-memory span exporter, so the span tree is asserted without a collector.
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 rstest.workspace = true

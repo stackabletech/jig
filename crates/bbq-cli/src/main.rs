@@ -10,6 +10,7 @@ use bbq_core::{
     matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
     output::{EventFormatter, MatrixFormatter},
     eventlog::EventLog,
+    telemetry::Telemetry,
     report::{RunReport, RunSummary},
     style::{ColorChoice, Style},
     template::TemplateRenderer,
@@ -92,6 +93,12 @@ enum Commands {
         /// unlike the in-memory failure report it keeps everything.
         #[arg(long, value_name = "PATH")]
         log_json: Option<PathBuf>,
+
+        /// Export OpenTelemetry spans for this run to an OTLP endpoint (e.g.
+        /// http://localhost:4318). Also enabled by OTEL_EXPORTER_OTLP_ENDPOINT, in which case pass
+        /// this with no value to use it.
+        #[arg(long, value_name = "URL", num_args = 0..=1, default_missing_value = "")]
+        otlp: Option<String>,
 
         /// Disable assertions (demo mode)
         #[arg(long)]
@@ -215,6 +222,23 @@ fn render_command(
 /// The config sits inside the test directory, mirroring where `test-definition.yaml` lives in an
 /// operator repo. Deriving the default from `--test-directory` is what lets an operator repo run
 /// `bbq run --all` with no flags at all.
+/// Build the span exporter, if this run was asked to export.
+///
+/// `--otlp` with no value means "use OTEL_EXPORTER_OTLP_ENDPOINT", which is the variable every other
+/// OpenTelemetry tool reads. A build failure is fatal rather than a warning: a run told to export and
+/// silently not exporting is the one outcome worth failing over, and an unreachable collector is not
+/// detectable here — that surfaces later, from the exporter thread.
+fn telemetry_for(otlp: &Option<String>, case: &str) -> anyhow::Result<Option<Arc<Telemetry>>> {
+    let Some(endpoint) = otlp else {
+        return Ok(None);
+    };
+    let endpoint = match endpoint.trim() {
+        "" => None,
+        url => Some(url),
+    };
+    Ok(Some(Arc::new(Telemetry::new(case, endpoint)?)))
+}
+
 fn config_path(config: Option<PathBuf>, test_directory: &Path) -> PathBuf {
     config.unwrap_or_else(|| test_directory.join("bbq.yaml"))
 }
@@ -415,6 +439,7 @@ async fn main() -> anyhow::Result<()> {
             progress,
             report_json,
             log_json,
+            otlp,
             no_assertions,
             sets,
             all,
@@ -594,6 +619,7 @@ async fn main() -> anyhow::Result<()> {
                         },
                         None => None,
                     };
+                    let telemetry = telemetry_for(&otlp, &tc.name)?;
                     let report_dir = test_directory.clone();
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
@@ -627,6 +653,9 @@ async fn main() -> anyhow::Result<()> {
                                 MatrixEvent::Planned { combinations, .. } => {
                                     for (index, dims) in combinations.iter().enumerate() {
                                         report.plan(index, dims.clone());
+                                        if let Some(telemetry) = &telemetry {
+                                            telemetry.plan(index, dims.clone());
+                                        }
                                     }
                                     let varying = varying_dimensions(combinations);
                                     live.set_units(
@@ -692,6 +721,12 @@ async fn main() -> anyhow::Result<()> {
                                 let _ = log.write(Some(*index), inner);
                             }
 
+                            if let (Some(telemetry), MatrixEvent::Scenario { index, event: inner }) =
+                                (&telemetry, &event)
+                            {
+                                telemetry.record(Some(*index), inner);
+                            }
+
                             if let MatrixEvent::Scenario { index, event: inner } = &event {
                                 // A new task starts with a clean pane: the previous task's lines
                                 // are history, and history is what made the pane useless while a
@@ -731,6 +766,9 @@ async fn main() -> anyhow::Result<()> {
                         }
                         if let Some(log) = &event_log {
                             log.flush();
+                        }
+                        if let Some(telemetry) = &telemetry {
+                            telemetry.shutdown();
                         }
                         (formatter, report)
                     });
@@ -809,6 +847,7 @@ async fn main() -> anyhow::Result<()> {
                         },
                         None => None,
                     };
+                    let telemetry = telemetry_for(&otlp, &tc.name)?;
                     let report_dir = test_directory.clone();
                     let printer = tokio::spawn(async move {
                         let mut report = RunReport::new(&case_name, &report_dir, verbose);
@@ -860,6 +899,9 @@ async fn main() -> anyhow::Result<()> {
                             report.observe(0, &event);
                             if let Some(log) = &event_log {
                                 let _ = log.write(None, &event);
+                            }
+                            if let Some(telemetry) = &telemetry {
+                                telemetry.record(None, &event);
                             }
 
                             // The step list, in the one place both loops share. This is the half
@@ -943,6 +985,9 @@ async fn main() -> anyhow::Result<()> {
                         }
                         if let Some(log) = &event_log {
                             log.flush();
+                        }
+                        if let Some(telemetry) = &telemetry {
+                            telemetry.shutdown();
                         }
                         report
                     });
