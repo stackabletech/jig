@@ -21,6 +21,8 @@ jobs:
   cargo-udeps:
     name: Run Cargo Udeps
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       RUSTC_BOOTSTRAP: 1
     steps:
@@ -43,6 +45,8 @@ jobs:
   cargo-deny:
     name: Run Cargo Deny
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       matrix:
         checks:

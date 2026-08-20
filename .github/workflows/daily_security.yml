@@ -11,6 +11,12 @@ permissions: {}
 jobs:
   audit:
     runs-on: ubuntu-latest
+    # rustsec/audit-check reports by creating a check run, and opens an issue on a scheduled
+    # run, so it needs more than `contents: read`.
+    permissions:
+      contents: read
+      checks: write
+      issues: write
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
