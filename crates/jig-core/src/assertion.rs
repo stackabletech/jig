@@ -1,8 +1,7 @@
 //! Matching a declared subset of an object against the live one, and rendering what differs.
 //!
-//! Subset by default, because `metadata` carries a uid and a resourceVersion nobody wants to
-//! declare. `$jig/exact` opts one mapping into "these are all the keys", and the matchers stand in
-//! for a value that is only knowable at run time.
+//! Subset by default: a declared key must match, an undeclared one is ignored. `$jig/exact` opts
+//! one mapping into "these are all the keys". A matcher stands in for a value.
 use std::fmt::Write;
 
 use serde_yaml::Value;
@@ -17,8 +16,7 @@ pub const EXACT_KEY: &str = "$jig/exact";
 
 /// `$jig/regex: '<pattern>'`, written as a mapping's only key, stands in for the value itself:
 /// `ZOOKEEPER_CHROOT: {$jig/regex: '^/znode-[0-9a-f-]+$'}`. It is for values only knowable at run
-/// time, which `$jig/exact` turns from "omit the key" into a problem — under exact matching an
-/// undeclared key is a mismatch.
+/// time.
 ///
 /// The pattern must match the value **whole** (see `compile_pattern`).
 pub const REGEX_KEY: &str = "$jig/regex";
@@ -51,12 +49,9 @@ pub const FROM_FILE_KEY: &str = "$jig/fromFile";
 /// matches whether the document holds one occurrence or many.
 pub const XML_KEY: &str = "$jig/xml";
 
-/// `$jig/yaml: {...}`, as `$jig/xml` but for a YAML value — `vector.yaml`, asserted as
-/// `$jig/notEmpty` in both `logging` cases because there was nothing better to say.
+/// `$jig/yaml: {...}`, as `$jig/xml` but for a YAML value.
 ///
-/// Selectors are XML-only. An XML element name cannot contain `[`, so `property[@name=x]` is
-/// unambiguous; a YAML key may contain it literally. Sequences here match by position, which
-/// suits a list of Vector inputs.
+/// Selectors are XML-only: a YAML key may contain `[` literally. Sequences match by position.
 pub const YAML_KEY: &str = "$jig/yaml";
 
 /// `$jig/json: {...}`, as `$jig/yaml`. Scalars keep their type, so a port is `8443` and not `"8443"`.
@@ -64,10 +59,7 @@ pub const JSON_KEY: &str = "$jig/json";
 
 /// Which kind of document a directive belongs in.
 ///
-/// An assertion directive in a document that will be applied is the destructive case — it reaches
-/// the API server — and one in the wrong direction polls to the deadline before reporting a key no
-/// live resource has. Neither is a failure anyone can read backwards to a typo, so the parser
-/// rejects both.
+/// The parser rejects a directive used in the wrong kind of document, in both directions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectiveScope {
     /// Only in a document labelled as an assertion.
@@ -78,9 +70,8 @@ pub enum DirectiveScope {
 
 /// Every `$jig/` directive there is, and where it belongs.
 ///
-/// One list, so the parser's "unknown directive" message and the check that each one is documented
-/// cannot disagree with each other or with reality. Adding a directive without adding it here makes
-/// the parser reject it, so this cannot be forgotten the way a doc section can.
+/// A directive not listed here is rejected by the parser, so adding one anywhere else has no
+/// effect.
 pub const KNOWN_DIRECTIVES: &[(&str, DirectiveScope)] = &[
     (EXACT_KEY, DirectiveScope::Assertion),
     (REGEX_KEY, DirectiveScope::Assertion),
@@ -168,9 +159,7 @@ impl Mismatch {
     /// The path as one string, quoting any segment containing a dot so `data."zoo.cfg"` cannot be
     /// misread as two levels.
     ///
-    /// A `[key=value]` segment joins without a separator, so the path reads `property[name=x]` —
-    /// which is both how an element selector is written in an assertion and how an index reads
-    /// everywhere else.
+    /// A `[key=value]` segment joins without a separator, so the path reads `property[name=x]`.
     pub fn path(&self) -> String {
         display_segments(&self.segments).join(".")
     }
@@ -227,10 +216,6 @@ pub fn match_fields(expected: &Value, actual: &Value) -> Result<(), FieldDiff> {
 }
 
 /// As `match_fields`, but lists named in `keys` are matched by those fields instead of by position.
-///
-/// The reason this exists: the operator emits `MYID_OFFSET` into the same env array a test wants to
-/// assert on, so the interesting element is never at a fixed index and a positional assertion breaks
-/// whenever the operator reorders.
 pub fn match_fields_with_keys(
     expected: &Value,
     actual: &Value,
@@ -339,10 +324,8 @@ const MAX_DIFF_LINES: usize = 20;
 
 /// One line naming what did not match, for the summary above the diff.
 ///
-/// The summary and the diff answer different questions. The diff shows every field; this says why
-/// the task failed, and it is the line that reaches the one-per-task list in the failure report and
-/// the `FAILED:` line in a plain run. So it must say something the diff does not: `<Kind>/<name>
-/// never matched` would only repeat the heading printed directly beneath it.
+/// Reaches the one-per-task list in the failure report and the `FAILED:` line in a plain run, so it
+/// must say something the diff beneath it does not.
 pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
     match diff.mismatches.as_slice() {
         [only] => format!("{kind}/{name}: {}", describe(only)),
@@ -387,10 +370,6 @@ fn describe(mismatch: &Mismatch) -> String {
 const MAX_LISTED: usize = 6;
 
 /// One bounded line, for a summary. The whole value is in the diff directly below.
-///
-/// Without this a mismatch on a generated config put the entire file on the line that is supposed
-/// to be its one-line summary — `jvm.config` and `vector.yaml` are the values most likely to
-/// mismatch and the least suitable for quoting.
 fn short_value(value: &str) -> String {
     const MAX: usize = 40;
 
@@ -412,10 +391,7 @@ fn short_value(value: &str) -> String {
 }
 
 /// `-` is what the cluster has and `+` is what the assertion declared, which is the opposite way
-/// round from `diff -u` and so gets said rather than assumed. A `$jig/regex` line makes it worse by
-/// putting a literal `+` inside the value (`+   version: =~ 3\.9\.[0-9]+`), and the legend travels
-/// with the diff because the diff is shown in two places — inline as it happens, and again in the
-/// failure report.
+/// round from `diff -u`. Travels with the diff, which is shown inline and again in the report.
 const DIFF_LEGEND: &str = "(- actual, + expected)";
 
 pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
@@ -480,10 +456,8 @@ fn write_lines(output: &mut String, indent: &str, marker: char, lines: &[&str]) 
 
 /// Lines occurring in `a` more often than in `b`, in their original order.
 ///
-/// A multiset difference rather than a positional one. These values are generated config files
-/// with stable ordering, where the realistic change is a line added, removed or edited — and a
-/// positional comparison would report every line after an insertion as changed. The TLS
-/// combinations of `zoo.cfg` insert lines exactly like that.
+/// A multiset difference, not a positional one: an inserted line must not report every line after
+/// it as changed.
 fn lines_only_in<'a>(a: &'a str, b: &str) -> Vec<&'a str> {
     let mut available: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for line in b.lines() {
@@ -763,9 +737,8 @@ fn match_lines(wanted: &[String], actual: &Value, path: &[String], mismatches: &
 
 /// The line in the file most like `wanted`, if any is like it at all.
 ///
-/// Measured as how much of the start and the end the two share. A prefix alone is not enough: it
-/// finds `key=wrong-value`, which is the common case, and misses `-Xms3276m` against `-Xmx3276m`,
-/// where the difference is one character in the middle and the reader needs to see it most.
+/// Measured as how much of the start *and* the end the two share, so `-Xms3276m` still matches
+/// `-Xmx3276m`. A shared prefix alone would miss it.
 fn nearest_line<'a>(wanted: &str, present: &[&'a str]) -> Option<&'a str> {
     present
         .iter()

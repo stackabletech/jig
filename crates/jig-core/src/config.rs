@@ -37,10 +37,8 @@ pub struct Config {
 
 /// What jig puts on the namespace it generates, beyond its own provenance labels.
 ///
-/// Only labels, because that is what the concrete need is: twelve cases across two operator repos
-/// each open with a `kubectl patch` adding `pod-security.kubernetes.io/enforce: privileged` on
-/// OpenShift. Declaring it here deletes all twelve without jig deciding anything — a case wanting
-/// `baseline` writes `baseline`.
+/// Labels only. jig applies what is declared and decides nothing, so a case wanting `baseline`
+/// writes `baseline`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamespaceConfig {
@@ -200,8 +198,7 @@ impl<'de> Deserialize<'de> for DimensionDef {
 /// Rejects a plain dimension value that YAML has already reshaped, or that belongs to an image
 /// dimension.
 ///
-/// `values: [3.9, 3.10]` unquoted are numbers, and YAML reads `3.10` as `3.1` — so the dimension
-/// silently tests a version that is not the one written down.
+/// `values: [3.9, 3.10]` unquoted are numbers, and YAML reads `3.10` as `3.1`.
 fn check_plain_value(value: &serde_yaml::Value) -> std::result::Result<(), String> {
     match value {
         serde_yaml::Value::String(_) | serde_yaml::Value::Bool(_) => Ok(()),
@@ -606,9 +603,7 @@ pub struct Scenario {
 
 /// The `consts` a case's templates see: `jig.yaml`'s, plus the case's own.
 ///
-/// A name in both is an error rather than one shadowing the other. A case quietly overriding a
-/// global would make a template's meaning depend on a file the reader is not looking at, which is
-/// the same failure the const/dimension collision check exists to prevent.
+/// A name declared in both is an error, not a shadow.
 pub fn merge_consts(
     config: &HashMap<String, serde_yaml::Value>,
     scenario: &HashMap<String, serde_yaml::Value>,
@@ -702,9 +697,7 @@ impl<'de> Deserialize<'de> for ScenarioDimension {
 
 /// The value a case-scoped selector narrows a dimension to.
 ///
-/// Unknown selectors are an error rather than a silent "take everything", for the same reason a
-/// near-miss `$jig/` directive is: a case would quietly test more than it says it does, and the run
-/// would look fine.
+/// An unknown selector is an error, not a silent "take everything".
 fn resolve_selector(name: &str, def: &DimensionDef, selector: &str) -> Result<serde_yaml::Value> {
     match selector {
         "last" => def
@@ -747,10 +740,8 @@ pub struct Task {
 
 /// One `vars:` entry: a field of one live resource.
 ///
-/// Declared per *task* rather than per scenario because re-reading is usually the correct thing.
-/// `cluster-operation` needs the same discovery address before and after a restart, and between
-/// those two points the pod was destroyed and recreated — a value cached from the first read would
-/// be a claim about a cluster that no longer exists.
+/// Read per task, not per scenario, and re-read each time: a value cached across a restart would
+/// describe a cluster that no longer exists.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VarBinding {
@@ -844,9 +835,7 @@ pub struct ManifestsStep {
     pub timeout: Option<Duration>,
     /// How long every assertion in this file must *keep* matching after it first does.
     ///
-    /// The whole file is held at once rather than each document in turn: "for the next 30 seconds
-    /// all of this stays true" is the claim, and holding three documents in sequence would both
-    /// take three times as long and never have their windows overlap.
+    /// The whole file is held at once, so the windows overlap and the claim covers all of it.
     pub remains: Option<Duration>,
 }
 
@@ -858,9 +847,8 @@ pub struct RunStep {
 
 /// What a `run:` or `assert:` step executes.
 ///
-/// A string is a shell command on jig's host, as it always was. A mapping is a program copied into
-/// a pod and run there — the same distinction `run:` and `assert:` already draw between running
-/// once and retrying is untouched, so this is not a third step type.
+/// A string is a shell command on jig's host. A mapping is a program copied into a pod and run
+/// there. Either way `run:` runs once and `assert:` retries.
 #[derive(Debug, Clone)]
 pub enum Command {
     Shell(String),
@@ -894,9 +882,8 @@ impl Command {
 
 /// A program jig copies into a pod and runs there.
 ///
-/// `program`, not `script`: it is as likely to be a compiled binary as a shell script, and jig does
-/// not care — it marks the file executable and runs it, so the kernel picks between a shebang and
-/// an ELF header. Nothing reads the file's contents.
+/// A compiled binary is as valid as a shell script: jig marks the file executable and runs it, and
+/// never reads its contents.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgramSpec {
@@ -1099,9 +1086,8 @@ fn parse_command<E: serde::de::Error>(value: serde_yaml::Value) -> std::result::
 
 /// A step label is one row of a subtree, not the command.
 ///
-/// `wont-hold` has a `run:` whose command is a 120-character `setsid bash -c '…'`; printed whole it
-/// buries the three steps around it. The first line, cut short — enough to tell which step this is,
-/// which is all a label owes anyone. The failure report still prints the command in full.
+/// The first line, cut short: enough to tell which step this is. The failure report prints the
+/// command in full.
 fn short_command(text: &str) -> String {
     const MAX: usize = 44;
     let line = text.lines().next().unwrap_or(text).trim();

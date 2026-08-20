@@ -60,10 +60,8 @@ pub struct RunOptions {
     pub timeout: Duration,
     /// A ceiling on every task deadline, including one a task declares for itself.
     ///
-    /// Distinct from `timeout`, which is only the *default* for tasks that declare none — a case
-    /// with `timeout: 20m` in the file rightly ignores that. This is for the other question, "does
-    /// this assertion fail at all", where the honest deadline makes checking a deliberate break
-    /// cost twenty minutes. Never right for a real run.
+    /// Distinct from `timeout`, which only supplies a default to tasks that declare none. Never
+    /// right for a real run: it is for checking that an assertion fails at all.
     pub max_timeout: Option<Duration>,
     pub poll_interval: Duration,
     /// Bounds the whole ordered teardown, including waiting for the namespace to actually go.
@@ -82,9 +80,8 @@ pub struct RunResult {
     pub passed: bool,
     /// Ctrl+C arrived while this scenario was mid-DAG, so it stopped early.
     ///
-    /// Separate from `passed`, which stays false. An abandoned run did not pass and did not fail:
-    /// interrupting stops tasks from running rather than making them fail, so `!any_failed` alone
-    /// would call it a success.
+    /// Separate from `passed`, which stays false: an abandoned run neither passed nor failed, so
+    /// `!any_failed` alone would call it a success.
     pub cancelled: bool,
     pub tasks_passed: usize,
     pub tasks_failed: usize,
@@ -101,11 +98,8 @@ impl Runner {
         Self { reactor }
     }
 
-    /// Deliberately separate arguments and not a params struct. They come from genuinely different
-    /// places: the config from a file, the dimensions from matrix expansion, the channel from the
-    /// caller. Bundling them would be an abstraction invented for the lint and not for a reader.
-    /// Contrast `RunContext`, which exists because those five really were one thing threaded
-    /// through every step function.
+    /// Separate arguments and not a params struct: they come from different places and do not
+    /// travel together. Contrast `RunContext`, whose fields do.
     #[expect(
         clippy::too_many_arguments,
         reason = "these come from genuinely different places and bundling them would be an abstraction \
@@ -518,10 +512,8 @@ impl Runner {
 
     /// Turn a step's command into the shell line that runs it, plus how to describe it.
     ///
-    /// A shell command is itself. A program is copied into its pod, marked executable, and the line
-    /// becomes a `kubectl exec`. The description is what the *test* said — `test_znode.sh a b c (in
-    /// pod)` — because moving the kubectl plumbing out of the scenario file and into the output
-    /// would not have moved it anywhere.
+    /// A shell command is itself. A program is copied into its pod, marked executable, and becomes
+    /// a `kubectl exec`. The description is what the test wrote, not the plumbing around it.
     async fn prepare_command(
         &self,
         command: &crate::config::Command,
@@ -618,9 +610,7 @@ impl Runner {
 
     /// Read a task's `vars:` out of the live cluster.
     ///
-    /// Polled rather than read once: `needs:` usually guarantees the resource exists by now, but
-    /// not always, and a race that fails intermittently is the worst kind to debug. The machinery
-    /// is the same one assertions use, so this costs nothing.
+    /// Polled, not read once: `needs:` does not always guarantee the resource exists yet.
     async fn resolve_vars(
         &self,
         task_id: &str,
@@ -1113,8 +1103,8 @@ impl Runner {
 
     /// Run a command until it exits 0 or the deadline passes.
     ///
-    /// This is the kuttl `TestAssert` + `commands:` equivalent: a check that is legitimately false
-    /// for the first few seconds after a deploy, so running it once is meaningless.
+    /// For a check that is legitimately false for the first seconds after a deploy, where running
+    /// it once would be meaningless.
     async fn execute_assert_step(
         &self,
         task_id: &str,
@@ -1407,10 +1397,9 @@ fn declared_namespace_labels(
 
 /// Suffix for the generated test namespace.
 ///
-/// Must be unique across concurrent runs: matrix combinations start simultaneously in-process, and
-/// several jig processes can share one cluster in CI. A collision means two runs adopt the same
-/// namespace and tear down each other's resources. The counter guarantees uniqueness within a
-/// process, the random half separates processes.
+/// Must be unique across concurrent runs, in-process and across processes sharing a cluster, or two
+/// runs adopt the same namespace and tear down each other's resources. The counter covers the
+/// first, the random half the second.
 fn random_suffix() -> String {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed) as u16;
@@ -1455,10 +1444,8 @@ mod tests {
 
 /// An assertion that did not match, carrying both registers the report needs.
 ///
-/// The full diff belongs under the failure; the one-line summary belongs in the list of tasks above
-/// it. Rendering only the diff and deriving the summary from `Kind/name` made every entry in that
-/// list read `<Kind>/<name> never matched`, which repeated the diff's own heading and said nothing
-/// about what was wrong.
+/// The full diff goes under the failure; the one-line summary goes in the task list above it. A
+/// summary derived from `Kind/name` alone would only repeat the diff's heading.
 #[derive(Debug)]
 pub struct AssertionFailure {
     pub summary: String,

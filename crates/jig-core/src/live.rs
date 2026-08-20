@@ -49,10 +49,7 @@ pub struct UnitState {
     pub detail: String,
     /// This unit's steps, in declaration order, shown while it runs.
     ///
-    /// The same shape as the unit rows one level down, and for the same reason: a step is known
-    /// before it runs, so it can be *listed* rather than waiting for an event to announce it. The
-    /// log tail it replaces could only ever show what had already happened, which left a task
-    /// running a twenty-second chart install under an empty pane.
+    /// Listed from the scenario rather than built from events, so a step appears before it runs.
     pub steps: Vec<StepState>,
     pub elapsed: Duration,
     /// Set when the unit starts running. The display ticks off this, so elapsed advances while
@@ -129,10 +126,8 @@ pub fn format_duration(d: Duration) -> String {
 
 /// Which slice of `len` items to show in `budget` rows, keeping `focus` visible.
 ///
-/// Returns the range plus whether anything was cut above or below, because a window that hides
-/// things silently is worse than a short list: the reader cannot tell a five-task case from the
-/// first five tasks of a twelve-task one. The caller spends a row on `…` for each side it cuts,
-/// which is why they are counted in the budget rather than added to it.
+/// Returns the range plus whether anything was cut above or below. The caller spends a row on `…`
+/// for each side it cuts, so those rows are counted inside `budget` and not added to it.
 pub fn window(len: usize, budget: usize, focus: usize) -> (std::ops::Range<usize>, bool, bool) {
     if budget == 0 {
         // No room for anything, markers included. Claiming an elision would spend a row admitting
@@ -168,9 +163,8 @@ pub fn window(len: usize, budget: usize, focus: usize) -> (std::ops::Range<usize
 
 /// How many rows each running unit gets for its log pane.
 ///
-/// The whole block must fit the terminal: if it does not, the cursor-up erase walks off the top
-/// and the redraw corrupts the screen. So the budget is divided rather than assumed — finished
-/// units keep only their status line and hand their rows back to whoever is still running.
+/// The whole block must fit the terminal, or the cursor-up erase walks off the top. Finished units
+/// keep only their status line and hand their rows back to whoever is still running.
 pub fn pane_rows(units: &[UnitState], height: usize, reserved: usize) -> usize {
     let running = units
         .iter()
@@ -333,8 +327,7 @@ pub fn compose_block(
 /// What the block leaves behind in scrollback once the run ends. Pure, for the same reason
 /// `compose_block` is: this is the only permanent record a *passing* run produces.
 ///
-/// Status lines only — the panes were live context, not a record. A skipped unit keeps its detail,
-/// because "why" is the whole content of that row and there is no failure report to carry it.
+/// Status lines only. A skipped unit keeps its detail, since no failure report will carry it.
 pub fn compose_record(
     units: &[UnitState],
     summary: Option<&str>,
@@ -405,9 +398,8 @@ fn truncate(line: &str, width: usize) -> String {
 
 /// Which dimensions actually differ between combinations.
 ///
-/// A dimension the run pinned takes the same value on every row, so repeating it in each row is
-/// noise that pushes the part you are comparing off the right-hand side. The
-/// legend at the top still lists everything.
+/// A pinned dimension is identical on every row, so it is dropped from the rows. The legend at the
+/// top still lists everything.
 pub fn varying_dimensions(combinations: &[Vec<(String, String)>]) -> Vec<String> {
     let Some(first) = combinations.first() else {
         return Vec::new();
@@ -437,8 +429,7 @@ pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
 
 /// Apply an event to a unit's step list. The whole of the second level, in one place.
 ///
-/// A function rather than an arm in each of the CLI's two event loops, which is how `helm:` shipped
-/// visible in matrix runs and invisible in single-case ones.
+/// One function, not an arm in each of the CLI's two event loops, so the two cannot diverge.
 pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
     use crate::events::Event;
     match event {
@@ -519,10 +510,8 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
 
 /// Apply an event to a *combination's* child rows, which are its tasks.
 ///
-/// The matrix counterpart to `apply_step_event`. A combination row is otherwise a shape-shifting
-/// summary of a level with no rows — the label and the whole subtree were replaced every time the
-/// task changed, so you were reading a sliding window rather than a list. Its tasks are the same
-/// list a plain run shows at the top level, one level in, and they stay put.
+/// The matrix counterpart to `apply_step_event`. A combination's tasks are the same list a plain
+/// run shows at the top level, and they stay put rather than being replaced as the task changes.
 pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
     use crate::events::Event;
     let Some(task_id) = event.task_id() else {
@@ -587,8 +576,8 @@ fn running_step(unit: &mut UnitState, f: impl FnOnce(&mut StepState)) {
 
 /// Whether an event is worth interrupting the live block for.
 ///
-/// With the block on screen, echoing every event duplicates what the block already shows and
-/// scrolls it away. Only things you would act on get printed; the rest is the block's job.
+/// With the block on screen, echoing every event scrolls the block away. Only what a reader would
+/// act on is printed.
 pub fn is_notable(event: &crate::events::Event) -> bool {
     use crate::events::Event;
     matches!(
@@ -627,8 +616,7 @@ impl Phase {
 
 /// The one-line summary above the unit rows.
 ///
-/// The phase sits left of the counts on purpose: the line is truncated to the terminal width from
-/// the right, and the phase is the part that answers "why is nothing moving".
+/// The phase sits left of the counts, because the line is truncated from the right.
 pub fn summary_line(
     label: &str,
     phase: Option<Phase>,
@@ -775,8 +763,7 @@ impl LiveDisplay {
 
     /// Give up the terminal without writing a record, for an interrupted run.
     ///
-    /// `finish` is the orderly version and leaves a summary behind; there is nothing to summarise
-    /// here, and the interrupt handler is about to say what it is doing instead.
+    /// `finish` is the orderly version and leaves a summary behind. This one leaves none.
     pub fn stand_down(&mut self) {
         if self.enabled {
             self.erase();
@@ -786,8 +773,8 @@ impl LiveDisplay {
 
     /// Erase the live area and leave a permanent record in its place.
     ///
-    /// Without this a passing run would leave nothing in scrollback: the live area is transient
-    /// and, while it is up, routine events are not printed.
+    /// The live area is transient and suppresses routine events, so without this a passing run
+    /// leaves nothing in scrollback.
     pub fn finish(&mut self) -> Vec<String> {
         if !self.enabled {
             return Vec::new();
