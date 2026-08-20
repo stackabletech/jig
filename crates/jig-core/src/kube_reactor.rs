@@ -212,15 +212,9 @@ impl Reactor for KubeReactor {
         builder
             .args(["-euo", "pipefail", "-c", command])
             .current_dir(cwd)
-            // Its own process group, so Ctrl+C reaches jig and not the child.
-            //
-            // Sharing jig's group meant the terminal's SIGINT hit `helm` first: it died of its own
-            // accord, the step saw a non-zero exit, and a cancellation was reported as a failed
-            // test with skipped dependents and a `reproduce` line that would not reproduce it.
-            // Teardown never ran, because the run had already "finished".
-            //
-            // jig now decides what dies and when. A child still running when the interrupt handler
-            // calls `exit` goes with the process.
+            // Its own process group, so Ctrl+C reaches jig and not the child. Sharing jig's group
+            // lets the terminal kill a `helm` first, which arrives as a step failure rather than a
+            // cancellation, and teardown never runs.
             .process_group(0)
             .stdin(if stdin.is_some() {
                 Stdio::piped()
@@ -416,9 +410,8 @@ impl Reactor for KubeReactor {
     /// identifies a list element is looked up instead of guessed. Cached per api_version, because the
     /// document is ~640KB for apps/v1 and every assertion on the same kind would otherwise refetch.
     ///
-    /// Never fails a run. A cluster that will not serve its schema, or a CRD that carries no markers
-    /// — Stackable's do not — yields an empty map, which means positional matching, which is what
-    /// jig did before this existed.
+    /// Never fails a run. A cluster that will not serve its schema, or a CRD carrying no markers as
+    /// Stackable's do not, yields an empty map and so positional matching.
     async fn list_keys(&self, api_version: &str, kind: &str) -> Result<ListKeys> {
         if let Some(cached) = self
             .schema_cache
