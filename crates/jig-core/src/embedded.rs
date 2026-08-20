@@ -376,8 +376,12 @@ fn frame_for(start: &quick_xml::events::BytesStart) -> Result<Frame> {
         let attribute = attribute.context("not valid XML: malformed attribute")?;
         let key = String::from_utf8(attribute.key.as_ref().to_vec())
             .context("not valid XML: attribute name is not UTF-8")?;
+        // `normalized_value` rather than the deprecated `unescape_value`: it applies XML
+        // attribute-value normalisation as well as resolving entities, so a tab or a newline inside
+        // an attribute becomes a space. That is what a conformant parser does, and it means an
+        // assertion sees the value the way the product's own XML reader does.
         let value = attribute
-            .unescape_value()
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .context("not valid XML: bad escape in an attribute")?;
         children.insert(
             Value::String(format!("{ATTRIBUTE_PREFIX}{key}")),

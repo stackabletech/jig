@@ -171,3 +171,26 @@ fn json_that_is_not_json_says_which_format_failed() {
     let error = parse(Format::Json, "{oops").unwrap_err();
     assert!(format!("{error:#}").contains("JSON"), "{error:#}");
 }
+
+/// An attribute value is normalised the way the XML specification says, so an assertion sees what
+/// the product's own XML reader sees rather than the raw bytes: entities resolve, and a tab or a
+/// line break inside the value becomes a single space.
+///
+/// A config file wraps a long attribute across lines often enough that this is the difference
+/// between an assertion matching and reporting a mismatch nobody can see.
+#[test]
+fn an_attribute_value_is_normalised_the_way_an_xml_reader_would() {
+    let tree = xml("<config><item note=\"first\tsecond\nthird\" name=\"a &amp; b\"/></config>");
+    let item = &tree["config"]["item"];
+
+    assert_eq!(
+        item["@note"],
+        Value::String("first second third".into()),
+        "a tab and a line break in an attribute are each one space"
+    );
+    assert_eq!(
+        item["@name"],
+        Value::String("a & b".into()),
+        "entities still resolve"
+    );
+}

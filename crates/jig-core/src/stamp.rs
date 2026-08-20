@@ -231,9 +231,5 @@ fn merge_into(object: &mut Value, field: &str, entries: Vec<(String, String)>) {
 /// Short because it has to fit a label beside everything else, and hex because a label value admits
 /// no punctuation beyond `-`, `_` and `.`.
 pub fn new_run_id() -> String {
-    use rand::Rng;
-    let mut rng = rand::thread_rng();
-    (0..8)
-        .map(|_| char::from_digit(rng.gen_range(0..16), 16).unwrap_or('0'))
-        .collect()
+    format!("{:08x}", rand::random::<u32>())
 }

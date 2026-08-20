@@ -477,11 +477,18 @@ impl Reactor for KubeReactor {
                     .last_timestamp
                     .or_else(|| event.event_time.map(|t| metav1::Time(t.0)))
                     .or_else(|| event.metadata.creation_timestamp.clone());
-                let age = when
-                    .as_ref()
-                    .and_then(|t| (chrono::Utc::now() - t.0).to_std().ok());
+                // k8s-openapi 0.28 moved `Time` from chrono to jiff, so the arithmetic uses its
+                // own re-exported jiff rather than a second copy of the crate. A negative age is
+                // an event stamped in the future, which `try_from` rejects and which should not
+                // count as recent.
+                let age = when.as_ref().and_then(|t| {
+                    std::time::Duration::try_from(
+                        k8s_openapi::jiff::Timestamp::now().duration_since(t.0),
+                    )
+                    .ok()
+                });
                 (
-                    when.map(|t| t.0.to_rfc3339()),
+                    when.map(|t| t.0.to_string()),
                     ClusterEvent {
                         event_type: event.type_.unwrap_or_default(),
                         reason: event.reason.unwrap_or_default(),
