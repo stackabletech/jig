@@ -2,7 +2,15 @@
 # ADAPTED, not verbatim. Derived from stackabletech/stackablectl's release_stackablectl.yml.
 # Changes: package/binary renamed to jig, the Go setup steps dropped, action SHAs aligned
 # with the newer ones operator-rs uses, and the SBOM path made to match a crates/ layout.
-# VERIFY the SBOM path against jig's actual workspace layout before enabling this.
+#
+# The SBOM path was a guess and is now verified: `cargo cyclonedx --all --spec-version 1.5
+# --describe binaries` against this workspace on 2026-08-20 emitted exactly one file,
+# `crates/jig-cli/jig_bin.cdx.xml` -- 264 components, hashes included. One, because
+# `--describe binaries` skips jig-core, which has no binary. Checked with 0.5.4 locally against the
+# 0.5.7 pinned below; `<binary>_bin.cdx.xml` is not naming a patch release would change, but that is
+# the one part not verified at the pinned version.
+#
+# cargo-cyclonedx 0.5.4 cannot parse a version-4 Cargo.lock and warns; the SBOM was complete anyway.
 name: Release
 
 on:

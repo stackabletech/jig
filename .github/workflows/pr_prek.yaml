@@ -1,4 +1,8 @@
 ---
+# Uses stackabletech/actions/run-prek, a SHA-pinned composite action in a separate repo. Checked
+# 2026-08-20: that repo is public and the pinned SHA resolves, so this needs no special access and
+# no fallback job. If it ever goes private, replace this with a job that installs prek and runs the
+# hooks directly -- .pre-commit-config.yaml is self-contained.
 name: prek
 
 on:
