@@ -35,11 +35,12 @@ pub struct Runner {
 
 /// Everything that is fixed for the duration of one scenario.
 ///
-/// These were threaded through  and every  individually, which is
-/// what pushed those signatures past any reasonable argument count. None of them vary once a run
-/// has started.
-/// Copy because every field is a shared reference: handing a task its own context is a pointer copy,
-/// not a clone of anything. `let task_ctx = ctx;` reads as the cheap thing it is.
+/// These were threaded through `execute_task` and every `execute_*_step` individually, which is what
+/// pushed those signatures past any reasonable argument count. None of them vary once a run has
+/// started.
+///
+/// `Copy` because every field is a shared reference: handing a task its own context is a pointer
+/// copy, not a clone of anything. `let task_ctx = ctx;` reads as the cheap thing it is.
 #[derive(Clone, Copy)]
 struct RunContext<'a> {
     case_dir: &'a Path,
@@ -379,13 +380,12 @@ impl Runner {
 
     /// What Kubernetes was complaining about in this namespace, ready to append to a failure.
     ///
-    /// An assertion that never came true says what did not match; it does not say why, and the why is
-    /// usually already sitting in the namespace's Warning events. Worth capturing rather than leaving
-    /// to `kubectl` because teardown is about to delete the namespace and take the evidence with it.
+    /// An assertion that never came true says what did not match; it does not say why, and the why
+    /// is usually already sitting in the namespace's events. Worth capturing rather than leaving to
+    /// `kubectl` because teardown is about to delete the namespace and take the evidence with it.
     ///
     /// Diagnostics must never mask the failure they are explaining, so a broken lookup here degrades
     /// to a note instead of an error, and the assertion failure is reported either way.
-    /// What the cluster has to say about a failure, if anything.
     ///
     /// Two sources, because neither is sufficient alone. **Unready pods are state** and cannot go
     /// stale: a pod wedged in ImagePullBackOff stops producing events once the kubelet's backoff
@@ -465,8 +465,8 @@ impl Runner {
         timeout: Duration,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
-        // Computed once for the whole task. Previously each assertion document restarted the
-        // clock, so a task with N documents could legally run for timeout × N.
+        // Computed once for the whole task, not per assertion document: a clock restarted per
+        // document would let a task with N documents legally run for timeout × N.
         let task_deadline = Instant::now() + timeout;
 
         for (index, step) in steps.iter().enumerate() {
@@ -567,7 +567,10 @@ impl Runner {
 
         let pod = ctx.renderer.render_string(&spec.pod)?;
         let container = match &spec.container {
-            Some(name) => format!(" --container={}", ctx.renderer.render_string(name)?),
+            Some(name) => format!(
+                " --container={}",
+                shell_quote(&ctx.renderer.render_string(name)?)
+            ),
             None => String::new(),
         };
         let mut args = Vec::new();
@@ -587,11 +590,17 @@ impl Runner {
         // path would be resolved against itself. Existence was just checked, so canonicalising
         // cannot fail for a reason the message above has not already covered.
         let host_path = host_path.canonicalize().unwrap_or(host_path);
+        // Every interpolation is quoted, not just the `args` a case supplies: the host path is
+        // wherever the repository happens to be checked out, and a directory with a space in it
+        // would otherwise split into two arguments and fail the copy for a reason naming neither.
         let copy = format!(
-            "kubectl cp -n {ns} {host} {pod}:{remote}{container} && \
+            "kubectl cp -n {ns} {host} {target}{container} && \
              kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
             ns = ctx.namespace,
-            host = host_path.display(),
+            host = shell_quote(&host_path.display().to_string()),
+            target = shell_quote(&format!("{pod}:{remote}")),
+            pod = shell_quote(&pod),
+            remote = shell_quote(&remote),
         );
         let output = self.reactor.run_command(&copy, ctx.case_dir, None).await?;
         if output.exit_code != 0 {
@@ -604,6 +613,8 @@ impl Runner {
         let invocation = format!(
             "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
             ns = ctx.namespace,
+            pod = shell_quote(&pod),
+            remote = shell_quote(&remote),
             args = if args.is_empty() {
                 String::new()
             } else {
@@ -949,10 +960,6 @@ impl Runner {
         Ok(())
     }
 
-    /// Install a chart, and record the release so teardown removes it at its reverse position.
-    ///
-    /// No deadline is enforced here beyond the task's own: helm blocks until it has applied the
-    /// chart, and the readiness of what it applied is an assertion's job in a later step.
     /// Send a partial object to the cluster as a merge patch.
     ///
     /// Nothing goes into `AppliedLog`: a patch creates no object, and the thing it changed is
@@ -986,6 +993,10 @@ impl Runner {
         Ok(())
     }
 
+    /// Install a chart, and record the release so teardown removes it at its reverse position.
+    ///
+    /// No deadline is enforced here beyond the task's own: helm blocks until it has applied the
+    /// chart, and the readiness of what it applied is an assertion's job in a later step.
     async fn execute_helm_step(
         &self,
         task_id: &str,
@@ -1062,7 +1073,8 @@ impl Runner {
             command: described.clone(),
         });
 
-        // A hung command used to hang jig forever: run: had no timeout at all.
+        // Bounded by the task deadline, which is the only thing standing between a command that
+        // never returns and a run that never ends.
         let output = match with_deadline(
             deadline,
             &format!("command '{rendered_command}'"),
@@ -1357,14 +1369,12 @@ pub fn helm_command(
     Ok(parts.join(" "))
 }
 
-/// A step never outlives its task: an explicit per-step timeout can only shorten the window.
-/// A bound value reaches a template as text, so a port number and a hostname read the same way.
-/// Wrap an argument so a space or a quote in a value cannot become shell syntax. Only reached for
-/// a program's `args`, which is the one place jig builds a shell line out of test-supplied values.
+/// Wraps an argument so a space or a quote in a value cannot become shell syntax.
 fn shell_quote(arg: &str) -> String {
     format!("'{}'", arg.replace('\'', r"'\''"))
 }
 
+/// A bound value reaches a template as text, so a port number and a hostname read the same way.
 fn format_scalar(value: &serde_yaml::Value) -> String {
     match value {
         serde_yaml::Value::String(s) => s.clone(),
@@ -1377,6 +1387,7 @@ fn format_scalar(value: &serde_yaml::Value) -> String {
     }
 }
 
+/// A step never outlives its task: an explicit per-step timeout can only shorten the window.
 fn step_deadline(task_deadline: Instant, step_timeout: Option<Duration>) -> Instant {
     match step_timeout {
         Some(timeout) => task_deadline.min(Instant::now() + timeout),
@@ -1384,12 +1395,6 @@ fn step_deadline(task_deadline: Instant, step_timeout: Option<Duration>) -> Inst
     }
 }
 
-/// Suffix for the generated test ctx.namespace.
-///
-/// Must be unique across concurrent runs: matrix combinations start simultaneously in-process, and
-/// several jig processes can share one cluster in CI. A collision means two runs adopt the same
-/// ctx.namespace and tear down each other's resources. The counter guarantees uniqueness within a
-/// process, the random half separates processes.
 /// The labels a `jig.yaml` declares for the generated namespace, with conditions evaluated.
 ///
 /// This exists so twelve cases across two operator repos can stop opening with a `kubectl patch`
@@ -1426,6 +1431,12 @@ fn declared_namespace_labels(
     Ok(out)
 }
 
+/// Suffix for the generated test namespace.
+///
+/// Must be unique across concurrent runs: matrix combinations start simultaneously in-process, and
+/// several jig processes can share one cluster in CI. A collision means two runs adopt the same
+/// namespace and tear down each other's resources. The counter guarantees uniqueness within a
+/// process, the random half separates processes.
 fn random_suffix() -> String {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed) as u16;

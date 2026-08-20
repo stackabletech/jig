@@ -252,8 +252,8 @@ impl RunReport {
 
     /// Records a combination that never reached a verdict.
     ///
-    /// Without this the entry planted by `plan` stays `Running` for the rest of the run, which is
-    /// how `--report-json` came to say `"passed": true` for a run that exited 1.
+    /// Every exit path needs one of these: the entry planted by `plan` stays `Running` otherwise,
+    /// and a run that exits 1 must not leave a report that reads as a pass.
     pub fn error(&mut self, index: usize, error: &str) {
         if let Some(entry) = self.combinations.get_mut(&index) {
             entry.outcome = CombinationOutcome::Errored(crate::output::sanitize(error));
@@ -334,8 +334,8 @@ impl RunReport {
                 if !task.log.is_empty() {
                     let _ = writeln!(out, "\n  {}", style.dim("output before failure:"));
                     for (kind, entry) in task.log.entries() {
-                        // Indent every line, not just the entry's first: a diff is one entry and
-                        // many lines, and only the first used to get the indent.
+                        // Indent every line, not just the entry's first: one entry is one event's
+                        // detail, and an assertion diff is many lines.
                         for line in entry.lines() {
                             let rendered = match (kind, line.trim_start().chars().next()) {
                                 (Detail::Diff, Some('-')) => style.red(line),

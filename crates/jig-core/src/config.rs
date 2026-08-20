@@ -847,8 +847,8 @@ impl PatchStep {
 /// No `wait:`. Assertions already wait, so the chart's readiness is stated where every other
 /// readiness claim is, and there is one deadline rather than two that can disagree.
 ///
-/// No `set:` either. The values file is rendered, so a conditional that used to be four `--set`
-/// flags threaded through a shell continuation is now a `{% if %}` in the values file.
+/// No `set:` either. The values file is rendered, so a conditional that would otherwise be four
+/// `--set` flags threaded through a shell continuation is a `{% if %}` in the values file.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HelmStep {

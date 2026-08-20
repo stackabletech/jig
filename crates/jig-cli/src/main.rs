@@ -402,11 +402,7 @@ fn write_json_report(
 ",
     )
     .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
-    println!(
-        "
-  results written to {}",
-        path.display()
-    );
+    println!("\n  results written to {}", path.display());
     Ok(())
 }
 
@@ -452,17 +448,12 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
 
     let namespaces = jig_core::interrupt::outstanding_namespaces();
     if namespaces.is_empty() {
-        println!(
-            "
-{}",
-            style.yellow("interrupted")
-        );
+        println!("\n{}", style.yellow("interrupted"));
         std::process::exit(130);
     }
 
     println!(
-        "
-{} tearing down {} namespace(s) — press Ctrl+C again to leave them",
+        "\n{} tearing down {} namespace(s) — press Ctrl+C again to leave them",
         style.yellow("interrupted,"),
         namespaces.len()
     );
@@ -1028,8 +1019,8 @@ async fn main() -> anyhow::Result<()> {
                                 telemetry.record(None, &event);
                             }
 
-                            // The step list, in the one place both loops share. This is the half
-                            // that used to be written twice and drift.
+                            // The step list, in the one place both loops share — so it cannot be
+                            // written twice and drift.
                             if let Some(task_id) = event.task_id()
                                 && let Some(i) = index_of(task_id)
                             {
@@ -1084,15 +1075,8 @@ async fn main() -> anyhow::Result<()> {
                                         });
                                     }
                                 }
-                                // A chart install is the longest single thing a fixture-heavy case
-                                // does, and it emits nothing until it finishes.
-                                // Every step sets the row, including the quick ones. Not for their
-                                // own sake: the row is never *cleared*, so a step that set nothing
-                                // left the previous step's text in place — a task running a shell
-                                // command while its row still claimed to be waiting for a
-                                // StatefulSet. Absent is confusing; stale is a lie.
-                                // An `assert:` retries until its deadline, so it is the other long
-                                // silence. The matrix path has always set this; without it here,
+                                // Only task-level status is set here. A step's own row and detail
+                                // come from `apply_step_event` above, which both loops share.
                                 _ => {}
                             }
 
@@ -1122,9 +1106,9 @@ async fn main() -> anyhow::Result<()> {
                         .await;
 
                     let mut report = printer.await?;
-                    // An error here used to unwind straight out of the subcommand, which is before
-                    // the JSON report is written — so the one run a retry harness most needs to
-                    // read about produced no file at all. Recorded as an outcome instead.
+                    // Recorded as an outcome rather than propagated: unwinding out of the
+                    // subcommand happens before the JSON report is written, which would leave the
+                    // one run a retry harness most needs to read about with no file at all.
                     let result = match outcome {
                         Ok(result) => {
                             report.finish(0, result.passed, result.elapsed);

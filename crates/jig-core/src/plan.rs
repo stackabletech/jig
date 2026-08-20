@@ -1,8 +1,8 @@
 //! What a run will actually do, worked out before it does any of it.
 //!
-//! Two callers want the same answer and used to compute it separately: `jig list cases --expanded`
-//! listed the combinations, and a run expanded them again on its way past. Nothing printed the
-//! *count*, so the only way to learn what a change cost in CI time was to spend it.
+//! Two callers want the same answer: `jig list cases --expanded` lists the combinations, and a run
+//! expands them on its way past. Computed in one place so they cannot disagree, and so the *count*
+//! is printable — without it, the only way to learn what a change costs in CI time is to spend it.
 //!
 //! Everything here is derived from `expand_matrix_with_pins`, which the run itself uses, so the
 //! plan cannot disagree with what happens next.

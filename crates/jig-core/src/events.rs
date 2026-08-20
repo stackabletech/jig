@@ -2,8 +2,9 @@
 //!
 //! Four things consume this stream and each is a separate path: [`crate::output`] for a plain run,
 //! [`crate::live`] for the live view, [`crate::eventlog`] for NDJSON and [`crate::telemetry`] for
-//! spans. Adding a variant means visiting all four — only the last will fail to compile if you
-//! forget.
+//! spans. Adding a variant means visiting all four, and three of them will fail to compile until
+//! you do — [`crate::live`] is the exception, because a row's subtree is built from the events it
+//! recognises and has to ignore the rest. That is the one to check by hand.
 use std::time::Duration;
 
 #[derive(Debug, Clone)]

@@ -249,6 +249,7 @@ pub struct MockReactor {
     command_successes: Arc<Mutex<HashMap<String, usize>>>,
     /// Command to the attempt number from which it stops returning.
     hanging_commands: Arc<Mutex<HashMap<String, usize>>>,
+    unknown_commands_pass: Arc<Mutex<bool>>,
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
     /// Stdin each command was given, in call order. A `helm:` step's rendered values arrive this
     /// way, so this is how a test reads them back.
@@ -297,6 +298,7 @@ impl MockReactor {
             command_failures: Arc::new(Mutex::new(HashMap::new())),
             command_successes: Arc::new(Mutex::new(HashMap::new())),
             hanging_commands: Arc::new(Mutex::new(HashMap::new())),
+            unknown_commands_pass: Arc::new(Mutex::new(false)),
             command_attempts: Arc::new(Mutex::new(HashMap::new())),
             command_dirs: Arc::new(Mutex::new(Vec::new())),
             command_stdins: Arc::new(Mutex::new(Vec::new())),
@@ -517,6 +519,32 @@ impl MockReactor {
             .lock()
             .expect("the lock must not be poisoned")
             .clone()
+    }
+
+    /// Let any command succeed, including one no test registered.
+    ///
+    /// The strict default — erroring on an unregistered command — is what catches a test asserting
+    /// on a command jig never ran. It cannot be used when the command jig *builds* contains the
+    /// generated namespace, since the test has no way to know it in advance.
+    pub fn pass_unknown_commands(&self) {
+        *self
+            .unknown_commands_pass
+            .lock()
+            .expect("the lock must not be poisoned") = true;
+    }
+
+    /// Every command the run tried, in no particular order.
+    ///
+    /// For asserting on a command jig *builds* rather than one a case wrote — where the point is
+    /// the exact string, and the test cannot know it in advance because it contains an absolute
+    /// path.
+    pub fn commands(&self) -> Vec<String> {
+        self.command_attempts
+            .lock()
+            .expect("the lock must not be poisoned")
+            .keys()
+            .cloned()
+            .collect()
     }
 
     pub fn command_attempts(&self, command: &str) -> usize {
@@ -983,11 +1011,28 @@ impl Reactor for MockReactor {
             });
         }
 
-        self.command_results
+        if let Some(result) = self
+            .command_results
             .lock()
             .expect("the lock must not be poisoned")
             .get(command)
             .cloned()
-            .ok_or_else(|| anyhow::anyhow!("no mock result for command: {command}"))
+        {
+            return Ok(result);
+        }
+
+        if *self
+            .unknown_commands_pass
+            .lock()
+            .expect("the lock must not be poisoned")
+        {
+            return Ok(CommandOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            });
+        }
+
+        anyhow::bail!("no mock result for command: {command}")
     }
 }

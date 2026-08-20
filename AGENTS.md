@@ -35,8 +35,9 @@ Event-driven with channels. Four main components:
 4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
 
 Four things consume the event stream and each is its own path: `output.rs` (plain), `live.rs` (the
-live view), `eventlog.rs` (`--log-json`) and `telemetry.rs` (`--otlp`). Only the last has an
-exhaustive match, so it is the only one a new event cannot silently bypass.
+live view), `eventlog.rs` (`--log-json`) and `telemetry.rs` (`--otlp`). Three match exhaustively, so
+a new event cannot silently bypass them. `live.rs` is the exception and the one to check by hand: it
+builds a row's subtree from the events it recognises, so it must tolerate the rest.
 
 ## Project Structure
 
@@ -47,19 +48,33 @@ jig/
 │   ├── jig-core/               # library crate — all logic
 │   │   ├── src/
 │   │   │   ├── lib.rs
-│   │   │   ├── config.rs       # Config + Scenario parsing, test case discovery
+│   │   │   ├── config.rs       # Config + Scenario parsing, dimension resolution, discovery
 │   │   │   ├── dag.rs          # DAG building with petgraph, cycle detection
+│   │   │   ├── plan.rs         # What a run will do: the startup block and the expanded listing
+│   │   │   ├── lint.rs         # Everything checkable without a cluster
 │   │   │   ├── executor.rs     # Task runner, assertion polling, run steps
+│   │   │   ├── matrix_runner.rs# One case across every combination, several at a time
+│   │   │   ├── poll.rs         # poll-until-deadline, and the `remains:` hold
 │   │   │   ├── reactor.rs      # Reactor trait + MockReactor
 │   │   │   ├── kube_reactor.rs # Real Kubernetes client (kube crate)
+│   │   │   ├── teardown.rs     # Ordered teardown of what a run applied
+│   │   │   ├── facts.rs        # Cluster facts, detected from the API group list
+│   │   │   ├── stamp.rs        # The labels and annotations jig puts on what it creates
+│   │   │   ├── interrupt.rs    # Ctrl+C, and the namespaces still outstanding
 │   │   │   ├── assertion.rs    # Field matching + diff rendering
-│   │   │   ├── template.rs     # Tera rendering (namespace, consts)
+│   │   │   ├── embedded.rs     # XML/YAML/JSON inside a string value
+│   │   │   ├── template.rs     # Tera rendering (namespace, consts, dimensions, facts)
 │   │   │   ├── manifest.rs     # Multi-doc YAML parsing, assertion label detection
-│   │   │   ├── events.rs       # Event enum
-│   │   │   └── output.rs       # EventFormatter with timestamps
-│   │   └── tests/              # Unit/integration tests
+│   │   │   ├── events.rs       # Event and MatrixEvent enums
+│   │   │   ├── output.rs       # Plain renderer, and `sanitize`
+│   │   │   ├── live.rs         # The live status block
+│   │   │   ├── eventlog.rs     # --log-json (NDJSON)
+│   │   │   ├── telemetry.rs    # --otlp spans
+│   │   │   ├── report.rs       # The failure report and --report-json
+│   │   │   └── style.rs        # Colour, and whether to use it
+│   │   └── tests/              # Every test is an integration test against the public API
 │   └── jig-cli/                # binary crate — CLI only
-│       └── src/main.rs         # clap CLI: run, list, render
+│       └── src/main.rs         # clap CLI: run, list, lint, render
 ├── tests/                      # Real test cases (run against cluster)
 │   └── zookeeper/              # one directory per operator, shaped like that operator's repo
 │       ├── jig.yaml            # config, where test-definition.yaml sits upstream
@@ -200,11 +215,15 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
    `apply_task_event` build the unit's step/task subtree, and the `detail` match in `main.rs` sets
    the row header that says what a unit is doing *right now*. Both of those matches have a
    catch-all, so nothing will fail to compile — `helm:` shipped invisible this way
-4. **Map it in `telemetry.rs`'s `observe`.** That match has no catch-all, so this one cannot be
-   forgotten — the crate will not compile until the event is handled. Decide whether it is a span
-   (it has a duration and a matching finish event) or a span event (it is an instant)
+4. **Map it in `telemetry.rs`'s `observe`.** Decide whether it is a span (it has a duration and a
+   matching finish event) or a span event (it is an instant). Along with `output.rs` and
+   `eventlog.rs` this match has no catch-all, so the crate will not compile until all three are
+   handled — step 3 is the only one you can forget
 5. Emit it from `executor.rs` at the right point
 6. Update `output_tests.rs`, `live_tests.rs` and `telemetry_tests.rs`
+
+A new `MatrixEvent` variant is different: `main.rs`'s printer loop matches those exhaustively, so
+the combination-level events cannot ship invisible the way `helm:` did.
 
 A long-running step wants the header, not a pane line: the header answers "what is it doing", and a
 "started" line in the pane costs a row to say what the completion line says with an outcome attached.

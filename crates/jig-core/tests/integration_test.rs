@@ -40,14 +40,9 @@ status:
     .unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", zk_sts);
 
-    // Set up command result for the "check" task's `kubectl get pods` command
-    // The command gets rendered with the namespace, so we need to match the rendered form
-    // We can't predict the exact namespace, so set a catch-all approach:
-    // Actually the mock requires exact match. Let's work around by just using a short timeout
-    // and accepting the check task will fail (it uses `run:` which will fail with no mock match).
-    // For the integration test, let's focus on the first 3 tasks succeeding.
-
-    // Better approach: create a simpler scenario for the integration test
+    // Manifests only, no `run:`. A command is rendered with the generated namespace and the mock
+    // matches commands exactly, so this test cannot register a result for one; what it is checking
+    // is that the DAG applies each task's manifests in dependency order.
     let simple_scenario: Scenario = serde_yaml::from_str(
         r"
 tasks:

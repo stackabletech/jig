@@ -366,9 +366,13 @@ paste in a CI job or a runbook fail loudly instead of quietly testing the wrong 
 
 A DAG. `needs:` decides what may run, and a task whose dependency failed is skipped.
 
-**Tasks do not run in parallel.** Everything unblocked runs in one pass, one after another, sorted
-by id. Two independent tasks are therefore ordered by their names. Don't rely on that: write the
-`needs:` if the order matters. `--parallel` is about dimension combinations, not tasks.
+**Tasks do not run in parallel.** One task runs at a time: whichever unblocked task comes first in
+the file, after which the unblocked set is worked out again — so a task that the one just finished
+unblocked takes its declared place immediately rather than waiting for a whole batch.
+
+Two independent tasks are therefore ordered as they are written, not by their names. Don't rely on
+that either: write the `needs:` if the order matters. `--parallel` is about dimension combinations,
+not tasks.
 
 | Key | | |
 | --- | --- | --- |

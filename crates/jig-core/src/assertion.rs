@@ -392,8 +392,8 @@ const MAX_DIFF_LINES: usize = 20;
 ///
 /// The summary and the diff answer different questions. The diff shows every field; this says why
 /// the task failed, and it is the line that reaches the one-per-task list in the failure report and
-/// the `FAILED:` line in a plain run. Both used to read `<Kind>/<name> never matched`, which
-/// repeated the heading of the diff directly beneath it and said nothing the diff did not.
+/// the `FAILED:` line in a plain run. So it must say something the diff does not: `<Kind>/<name>
+/// never matched` would only repeat the heading printed directly beneath it.
 pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
     match diff.mismatches.as_slice() {
         [only] => format!("{kind}/{name}: {}", describe(only)),

@@ -224,9 +224,9 @@ pub fn compose_block(
         lines.push(style.bold(&truncate(summary, width)));
     }
 
-    // The rows themselves are windowed, not just the subtrees. Every unit used to be emitted
-    // regardless of height and the overrun trimmed at the end, so a matrix taller than the terminal
-    // silently lost its last combinations — including, on a long run, the one you were watching.
+    // The rows themselves are windowed, not just the subtrees. Emitting every unit regardless of
+    // height and trimming the overrun at the end silently drops the last combinations of a matrix
+    // taller than the terminal — which, on a long run, is where the one you are watching sits.
     let focus = units
         .iter()
         .position(|unit| unit.status == UnitStatus::Running)
