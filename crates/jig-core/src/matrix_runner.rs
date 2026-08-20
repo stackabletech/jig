@@ -192,18 +192,13 @@ pub fn dimension_pairs(dims: &HashMap<String, serde_yaml::Value>) -> Vec<(String
     pairs.sort_by_key(|(k, _)| (*k).clone());
     pairs
         .iter()
-        .map(|(k, v)| {
-            let val = match v {
-                serde_yaml::Value::Bool(b) => b.to_string(),
-                serde_yaml::Value::String(s) => s.clone(),
-                mapping if mapping.is_mapping() => mapping
-                    .get("version")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("?")
-                    .to_string(),
-                other => format!("{other:?}"),
-            };
-            ((*k).clone(), val)
+        .map(|(name, value)| {
+            // These pairs become the combination label, which the reproduce command pastes back
+            // after `--set` — so a value that cannot be named there must not be rendered as if it
+            // could. The parser rejects every such value, leaving this unreachable in practice.
+            let pinned =
+                crate::config::pin_string(value).unwrap_or_else(|| "<unpinnable>".to_string());
+            ((*name).clone(), pinned)
         })
         .collect()
 }

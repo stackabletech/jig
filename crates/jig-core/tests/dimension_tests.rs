@@ -4,6 +4,7 @@ use jig_core::config::{
     Config, apply_preset_default, expand_matrix, expand_matrix_with_pins, resolve_dimensions,
     resolve_overrides,
 };
+use rstest::rstest;
 
 /// Mirrors the shape every operator repo's `test-definition.yaml` uses.
 fn parity_config() -> Config {
@@ -521,4 +522,135 @@ dimensions:
 
     let combos = expand_matrix_with_pins(&config.dimensions, &scenario_dims, &pins).unwrap();
     assert_eq!(combos.len(), 4); // 2 x 2
+}
+
+// ---------------------------------------------------------------------------
+// A run must do what was asked, or say it cannot. Each case below described a
+// green run that tested something other than what the flag or the config said.
+// ---------------------------------------------------------------------------
+
+/// `type: bool` is sugar for two values and a default, so a declared `default:` is the whole
+/// reason a suite writes "assume OpenShift unless told otherwise".
+#[rstest]
+#[case::declared_true("openshift:\n    type: bool\n    default: true", true)]
+#[case::declared_false("openshift:\n    type: bool\n    default: false", false)]
+#[case::undeclared("openshift:\n    type: bool", false)]
+fn a_bool_dimension_uses_its_declared_default(#[case] dimension: &str, #[case] expected: bool) {
+    let config: Config =
+        serde_yaml::from_str(&format!("consts: {{}}\ndimensions:\n  {dimension}\n"))
+            .expect("the fixture must be valid");
+
+    let resolved = resolve_dimensions(&config.dimensions, &["openshift".into()], &HashMap::new())
+        .expect("the fixture must resolve");
+
+    assert_eq!(
+        resolved.get("openshift"),
+        Some(&serde_yaml::Value::Bool(expected))
+    );
+}
+
+/// `values:` beside `type: bool` can only contradict it, and silently voiding one of the two is
+/// how a suite ends up running the branch it did not ask for.
+#[test]
+fn a_bool_dimension_rejects_declared_values() {
+    let error = serde_yaml::from_str::<Config>(
+        "consts: {}\ndimensions:\n  openshift:\n    type: bool\n    values: [\"yes\", \"no\"]\n",
+    )
+    .expect_err("values beside type: bool must be rejected");
+
+    assert!(
+        error.to_string().contains("cannot be set"),
+        "the error must say which key is refused: {error}"
+    );
+}
+
+/// A default outside `values:` is the one combination a plain run tests and `--all` never covers.
+#[rstest]
+#[case::plain("zk:\n    values: [\"3.9.4\"]\n    default: \"9.9.9\"")]
+#[case::image("zk:\n    type: image\n    values: [\"3.9.4\"]\n    default: \"9.9.9\"")]
+fn a_default_outside_the_declared_values_is_rejected(#[case] dimension: &str) {
+    let error =
+        serde_yaml::from_str::<Config>(&format!("consts: {{}}\ndimensions:\n  {dimension}\n"))
+            .expect_err("a default that is not a declared value must be rejected");
+
+    assert!(
+        error.to_string().contains("declared values"),
+        "the error must name the declared values: {error}"
+    );
+}
+
+/// A value YAML has already reshaped is not the value that was written down: `3.10` unquoted is
+/// the number 3.1, so the dimension tests a version nobody declared.
+#[rstest]
+#[case::number("values: [3.9, 3.10]\n    default: 3.9")]
+#[case::null("values: [\"a\", ~]\n    default: \"a\"")]
+#[case::nested_list("values: [[\"a\"]]\n    default: [\"a\"]")]
+fn a_dimension_value_yaml_would_reshape_is_rejected(#[case] body: &str) {
+    let error =
+        serde_yaml::from_str::<Config>(&format!("consts: {{}}\ndimensions:\n  zk:\n    {body}\n"))
+            .expect_err("a value that is not a string or a bool must be rejected");
+
+    assert!(
+        error.to_string().contains("must be strings or true/false"),
+        "the error must say what a value may be: {error}"
+    );
+}
+
+/// A mapping-valued dimension is an image dimension. Accepting it untyped meant `--set` matched it
+/// by `version` while the label renderer had no version to print.
+#[test]
+fn a_mapping_valued_dimension_is_directed_to_type_image() {
+    let error = serde_yaml::from_str::<Config>(
+        "consts: {}\ndimensions:\n  zk:\n    values:\n      - version: \"3.9.4\"\n    default:\n      version: \"3.9.4\"\n",
+    )
+    .expect_err("mapping values must be rejected without type: image");
+
+    assert!(
+        error.to_string().contains("type: image"),
+        "the error must point at the type that means this: {error}"
+    );
+}
+
+/// The failure this closes: `--set zookeper_version=3.9.3` against a suite declaring
+/// `zookeeper_version` selected nothing, ran the default, and exited 0. Every stale paste of a
+/// renamed dimension did the same.
+#[test]
+fn an_override_naming_no_dimension_is_rejected() {
+    let config = parity_config();
+    let mut overrides = HashMap::new();
+    overrides.insert("zookeper_version".to_string(), "3.9.5".to_string());
+
+    let error = resolve_overrides(&config.dimensions, &overrides)
+        .expect_err("an override naming no dimension must be rejected");
+
+    let message = error.to_string();
+    assert!(
+        message.contains("zookeper_version") && message.contains("zookeeper_version"),
+        "the error must show the typo beside the dimensions that exist: {message}"
+    );
+}
+
+/// The same rejection on both run paths. `--set x=9.9.9` was an error when the run expanded a
+/// matrix and accepted when it did not, so one flag meant two things.
+#[rstest]
+#[case::single_case(false)]
+#[case::matrix(true)]
+fn an_undeclared_value_is_rejected_on_both_run_paths(#[case] matrix: bool) {
+    let config = parity_config();
+    let mut overrides = HashMap::new();
+    overrides.insert("zookeeper_version".to_string(), "9.9.9".to_string());
+
+    let error = if matrix {
+        expand_matrix_with_pins(&config.dimensions, &scenario_dims(), &overrides)
+            .expect_err("an undeclared value must be rejected on the matrix path")
+    } else {
+        resolve_dimensions(&config.dimensions, &scenario_dims(), &overrides)
+            .expect_err("an undeclared value must be rejected on the single-case path")
+    };
+
+    let message = error.to_string();
+    assert!(
+        message.contains("9.9.9") && message.contains("zookeeper_version"),
+        "the error must name the value and its dimension: {message}"
+    );
 }

@@ -1370,7 +1370,11 @@ async fn main() -> anyhow::Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("test case '{case}' not found"))?;
 
             let scenario = Scenario::from_file(&tc.scenario_file)?;
-            let overrides: HashMap<String, String> = sets.into_iter().collect();
+            // The same resolution the run path uses, so `--set` means one thing across subcommands:
+            // `last` expands here too, and a key naming no dimension is an error rather than a
+            // preview of something else.
+            let raw_overrides: HashMap<String, String> = sets.into_iter().collect();
+            let overrides = resolve_overrides(&config.dimensions, &raw_overrides)?;
             let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
             // `render` never touches a cluster, so nothing can be detected: facts default to their
             // undetected values. A case whose `if:` reads a fact renders its false branch here.

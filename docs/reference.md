@@ -178,9 +178,17 @@ What the run varies.
 
 | Form | For | Values |
 | --- | --- | --- |
-| `type: bool` | a flag | `true`, `false`; default `false` |
+| `type: bool` | a flag | `true`, `false`; default `false`, or whatever `default:` declares |
 | `type: image` | a product version | from `values:`; `default:` required |
 | just `values:` | anything else | from `values:`; `default:` required |
+
+A value is a string or `true`/`false`. A number is refused, because YAML has already reshaped it
+by the time jig sees it — unquoted `3.10` is the number `3.1`, and the dimension would test a
+version nobody wrote. Quote it. Mapping values mean an image dimension, so they want `type: image`.
+
+`default:` must be one of `values:`. A default outside them is the one combination a plain run
+tests and `--all` never covers, which makes `jig run` and `jig run --all` disagree about what the
+suite is.
 
 An image dimension is read as two fields, not one string:
 
@@ -204,6 +212,10 @@ image:
 
 `custom_image` is always present and `null` when not declared, so a template can test it without a
 defined-check. kuttl's packed `"3.9.5,oci.stackable.tech/..."` string is rejected, not parsed.
+
+`default:` names a version and picks up whatever that entry declares, so a plain run and
+`--set zookeeper_version=3.9.5` are the same combination rather than two that differ by a null
+`custom_image`. Declare a custom image in `values:`, never on the `default:`.
 
 Keep `values:` in version order. The `last` selector is positional, not a semver comparison.
 
@@ -343,6 +355,12 @@ dimensions:
 
 `last` is the only selector. An unknown one is an error, not a silent "take everything". A `--set`
 on the command line beats a selector.
+
+A `--set` is checked against the config, on every subcommand that takes one. A key naming no
+declared dimension is an error, and so is a value the dimension does not declare — either would
+otherwise select nothing, run the default, and report a pass for a test of something else. That
+matters most for the paste-a-combination workflow below: renaming a dimension makes every stale
+paste in a CI job or a runbook fail loudly instead of quietly testing the wrong thing.
 
 ### `tasks:`
 

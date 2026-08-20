@@ -84,6 +84,9 @@ dimensions:
     );
 }
 
+/// A bare `default:` names a version and picks up whatever that entry declares, so the plain run
+/// and `--set zookeeper_version=3.9.4` are the same combination rather than two that differ by a
+/// null `custom_image`.
 #[test]
 fn image_dimension_renders_custom_image() {
     let dims = image_dimension(
@@ -92,10 +95,10 @@ consts: {}
 dimensions:
   zookeeper_version:
     type: image
-    values: ["3.9.4"]
-    default:
-      version: "3.9.4"
-      custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.4-stackable0.0.0-dev"
+    values:
+      - version: "3.9.4"
+        custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.4-stackable0.0.0-dev"
+    default: "3.9.4"
 "#,
     );
 

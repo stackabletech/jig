@@ -118,14 +118,31 @@ impl<'de> Deserialize<'de> for DimensionDef {
 
         let raw = Raw::deserialize(deserializer)?;
 
-        match raw.dim_type.as_deref() {
-            Some("bool") => Ok(Self {
-                values: vec![
-                    serde_yaml::Value::Bool(true),
-                    serde_yaml::Value::Bool(false),
-                ],
-                default: serde_yaml::Value::Bool(false),
-            }),
+        let def = match raw.dim_type.as_deref() {
+            Some("bool") => {
+                if raw.values.is_some() {
+                    return Err(serde::de::Error::custom(
+                        "a bool dimension's values are true and false, so 'values' cannot be set \
+                         — drop 'type: bool' and declare 'values' and 'default' explicitly",
+                    ));
+                }
+                let default = match raw.default {
+                    None => serde_yaml::Value::Bool(false),
+                    Some(serde_yaml::Value::Bool(declared)) => serde_yaml::Value::Bool(declared),
+                    Some(_) => {
+                        return Err(serde::de::Error::custom(
+                            "a bool dimension's 'default' must be true or false",
+                        ));
+                    }
+                };
+                Self {
+                    values: vec![
+                        serde_yaml::Value::Bool(true),
+                        serde_yaml::Value::Bool(false),
+                    ],
+                    default,
+                }
+            }
             Some("image") => {
                 let values = raw.values.ok_or_else(|| {
                     serde::de::Error::custom("image dimension must have 'values'")
@@ -133,18 +150,24 @@ impl<'de> Deserialize<'de> for DimensionDef {
                 let default = raw.default.ok_or_else(|| {
                     serde::de::Error::custom("image dimension must have a 'default'")
                 })?;
-                Ok(Self {
-                    values: values
-                        .iter()
-                        .map(parse_image_value)
-                        .collect::<std::result::Result<Vec<_>, _>>()
-                        .map_err(serde::de::Error::custom)?,
-                    default: parse_image_value(&default).map_err(serde::de::Error::custom)?,
-                })
+                let values = values
+                    .iter()
+                    .map(parse_image_value)
+                    .collect::<std::result::Result<Vec<_>, _>>()
+                    .map_err(serde::de::Error::custom)?;
+                let default = parse_image_value(&default).map_err(serde::de::Error::custom)?;
+                // An image default names a version; the declared entry supplies its custom image.
+                // Resolving it here is what makes `default: "3.9.5"` and `--set x=3.9.5` the same
+                // combination rather than two that differ by a null custom_image.
+                let default =
+                    resolve_image_default(&values, &default).map_err(serde::de::Error::custom)?;
+                Self { values, default }
             }
-            Some(other) => Err(serde::de::Error::custom(format!(
-                "unknown dimension type: {other}, expected 'bool' or 'image'"
-            ))),
+            Some(other) => {
+                return Err(serde::de::Error::custom(format!(
+                    "unknown dimension type: {other}, expected 'bool' or 'image'"
+                )));
+            }
             None => {
                 let values = raw.values.ok_or_else(|| {
                     serde::de::Error::custom("dimension must have either 'type' or 'values'")
@@ -154,9 +177,98 @@ impl<'de> Deserialize<'de> for DimensionDef {
                         "dimension must have a 'default' when using explicit values",
                     )
                 })?;
-                Ok(Self { values, default })
+                for value in values.iter().chain(std::iter::once(&default)) {
+                    check_plain_value(value).map_err(serde::de::Error::custom)?;
+                }
+                Self { values, default }
             }
+        };
+
+        // A default outside `values` is the one combination a plain run tests and the matrix never
+        // covers, so `jig run` and `jig run --all` disagree about what the suite is.
+        if !def.values.contains(&def.default) {
+            return Err(serde::de::Error::custom(format!(
+                "the default is not one of the declared values: {}",
+                declared_values(&def.values)
+            )));
         }
+
+        Ok(def)
+    }
+}
+
+/// Rejects a plain dimension value that YAML has already reshaped, or that belongs to an image
+/// dimension.
+///
+/// `values: [3.9, 3.10]` unquoted are numbers, and YAML reads `3.10` as `3.1` — so the dimension
+/// silently tests a version that is not the one written down.
+fn check_plain_value(value: &serde_yaml::Value) -> std::result::Result<(), String> {
+    match value {
+        serde_yaml::Value::String(_) | serde_yaml::Value::Bool(_) => Ok(()),
+        serde_yaml::Value::Number(number) => Err(format!(
+            "dimension values must be strings or true/false, and {number} is a number — quote it, \
+             or YAML reads a version like 3.10 as 3.1"
+        )),
+        serde_yaml::Value::Mapping(_) => Err(
+            "a dimension whose values are mappings is an image dimension — declare 'type: image'"
+                .to_string(),
+        ),
+        serde_yaml::Value::Null => {
+            Err("dimension values must be strings or true/false, and this one is null".to_string())
+        }
+        serde_yaml::Value::Sequence(_) => Err(
+            "dimension values must be strings or true/false, and this one is a list".to_string(),
+        ),
+        serde_yaml::Value::Tagged(tagged) => Err(format!(
+            "dimension values must be strings or true/false, and this one carries the tag {}",
+            tagged.tag
+        )),
+    }
+}
+
+/// Returns the declared image entry whose version the default names.
+fn resolve_image_default(
+    values: &[serde_yaml::Value],
+    default: &serde_yaml::Value,
+) -> std::result::Result<serde_yaml::Value, String> {
+    let wanted = default.get("version").and_then(|version| version.as_str());
+    let Some(wanted) = wanted else {
+        return Err("the default image value has no version".to_string());
+    };
+
+    let matching = values
+        .iter()
+        .find(|value| value.get("version").and_then(|v| v.as_str()) == Some(wanted));
+
+    match matching {
+        Some(declared) => Ok(declared.clone()),
+        None => Err(format!(
+            "the default names version '{wanted}', which is not one of the declared values: {}",
+            declared_values(values)
+        )),
+    }
+}
+
+/// Renders a dimension's declared values for an error message, in the form `--set` accepts them.
+fn declared_values(values: &[serde_yaml::Value]) -> String {
+    let rendered: Vec<String> = values.iter().filter_map(pin_string).collect();
+    rendered.join(", ")
+}
+
+/// Returns the string that pins this value with `--set`, or `None` for a value that cannot be
+/// named on the command line.
+///
+/// An image value is pinned by version alone, since there is no packed string form that carries
+/// its custom image.
+pub fn pin_string(value: &serde_yaml::Value) -> Option<String> {
+    match value {
+        serde_yaml::Value::Bool(pinned) => Some(pinned.to_string()),
+        serde_yaml::Value::String(pinned) => Some(pinned.clone()),
+        mapping if mapping.is_mapping() => mapping
+            .get("version")
+            .and_then(|version| version.as_str())
+            .map(ToString::to_string),
+        _ => None,
     }
 }
 
@@ -188,33 +300,37 @@ impl Config {
     }
 }
 
-/// Resolve "last" in override values to actual values from dimension definitions.
-/// Non-"last" values are passed through unchanged.
+/// Resolves every override against the declared dimensions, expanding `last` to the value it
+/// names and passing anything else through unchanged.
+///
+/// An override naming no declared dimension is an error rather than a no-op. A typo'd `--set` key
+/// would otherwise select nothing and still report a pass — and since `jig list cases --expanded`
+/// advertises its lines as paste-able after `--set`, a renamed dimension turns every stale paste
+/// in a CI job or a runbook into a run of something else.
 pub fn resolve_overrides(
     definitions: &HashMap<String, DimensionDef>,
     raw_overrides: &HashMap<String, String>,
 ) -> Result<HashMap<String, String>> {
     let mut resolved = HashMap::new();
     for (name, value) in raw_overrides {
+        let def = definitions.get(name).ok_or_else(|| {
+            let mut declared: Vec<&str> = definitions.keys().map(String::as_str).collect();
+            declared.sort_unstable();
+            anyhow::anyhow!(
+                "'{name}' is not a dimension declared in jig.yaml, so setting it would select \
+                 nothing. Declared dimensions: {}",
+                declared.join(", ")
+            )
+        })?;
+
         if value == "last" {
-            let def = definitions.get(name).ok_or_else(|| {
-                anyhow::anyhow!("override references dimension '{name}' which is not defined")
-            })?;
             let last = def
                 .values
                 .last()
                 .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has no values"))?;
-            let last_str = match last {
-                serde_yaml::Value::Bool(b) => b.to_string(),
-                serde_yaml::Value::String(s) => s.clone(),
-                // Image values are pinned by version; there is no packed string form.
-                mapping if mapping.is_mapping() => mapping
-                    .get("version")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has a malformed value"))?
-                    .to_string(),
-                other => format!("{other:?}"),
-            };
+            let last_str = pin_string(last).ok_or_else(|| {
+                anyhow::anyhow!("the last value of dimension '{name}' cannot be named with --set")
+            })?;
             resolved.insert(name.clone(), last_str);
         } else {
             resolved.insert(name.clone(), value.clone());
@@ -272,7 +388,7 @@ pub fn resolve_dimensions(
         // Explicit override, then the case's own selector, then the dimension's default. A case that
         // asked for "the newest" should get it on a plain run too, not the declared default.
         let value = match (overrides.get(name), dim.selector.as_deref()) {
-            (Some(override_str), _) => parse_dimension_value(def, override_str)?,
+            (Some(override_str), _) => parse_dimension_value(name, def, override_str)?,
             (None, Some(selector)) => resolve_selector(name, def, selector)?,
             (None, None) => def.default.clone(),
         };
@@ -349,6 +465,7 @@ fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
 }
 
 pub(crate) fn parse_dimension_value(
+    name: &str,
     def: &DimensionDef,
     value_str: &str,
 ) -> Result<serde_yaml::Value> {
@@ -373,10 +490,13 @@ pub(crate) fn parse_dimension_value(
                     .iter()
                     .filter_map(|v| v.get("version").and_then(|x| x.as_str()))
                     .collect();
-                anyhow::bail!("no value with version '{wanted}', declared: {declared:?}")
+                anyhow::bail!(
+                    "dimension '{name}' has no value with version '{wanted}', declared: {declared:?}"
+                )
             }
             _ => anyhow::bail!(
-                "version '{wanted}' is declared more than once, so pinning it is ambiguous"
+                "dimension '{name}' declares version '{wanted}' more than once, so pinning it is \
+                 ambiguous"
             ),
         };
     }
@@ -387,11 +507,21 @@ pub(crate) fn parse_dimension_value(
             "true" => Ok(serde_yaml::Value::Bool(true)),
             "false" => Ok(serde_yaml::Value::Bool(false)),
             other => anyhow::bail!(
-                "invalid value '{other}' for bool dimension, expected 'true' or 'false'"
+                "'{other}' is not a value for bool dimension '{name}', expected 'true' or 'false'"
             ),
         }
     } else {
-        Ok(serde_yaml::Value::String(value_str.to_string()))
+        // The image and bool branches above both select from `values`, so this is the only branch
+        // that can invent one. Checking here rather than in the callers is what keeps the matrix
+        // and single-case paths agreeing about which values exist.
+        let value = serde_yaml::Value::String(value_str.to_string());
+        if !def.values.contains(&value) {
+            anyhow::bail!(
+                "'{value_str}' is not one of the values declared for dimension '{name}': {}",
+                declared_values(&def.values)
+            );
+        }
+        Ok(value)
     }
 }
 
@@ -449,16 +579,9 @@ pub fn expand_matrix_with_pins(
         // A pin from the run wins over the case's selector: whoever is running is being more specific
         // than the case was, and a case asking for "one version" is still satisfied by an older one.
         let values = match (pins.get(name), dim.selector.as_deref()) {
-            (Some(pin_str), _) => {
-                let pinned = parse_dimension_value(def, pin_str)?;
-                if !def.values.contains(&pinned) {
-                    anyhow::bail!(
-                        "pinned value '{pin_str}' for dimension '{name}' is not in the allowed values: {:?}",
-                        def.values
-                    );
-                }
-                vec![pinned]
-            }
+            // `parse_dimension_value` rejects a value this dimension does not declare, on this
+            // path and the single-case one alike.
+            (Some(pin_str), _) => vec![parse_dimension_value(name, def, pin_str)?],
             (None, Some(selector)) => vec![resolve_selector(name, def, selector)?],
             (None, None) => def.values.clone(),
         };
