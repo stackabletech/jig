@@ -236,9 +236,9 @@ namespace:
 | `value:` | required; rendered like every other string in a config, so it can read a dimension |
 | `if:` | optional; the same expression as a task's `if:`. Absent means unconditional |
 
-This is what replaced a `patch-namespace` task at the top of every case, which is why it exists: the
-same `kubectl patch` appeared in thirteen cases across three operator repos. jig applies what is
-declared and decides nothing — a case needing `baseline` writes `baseline`.
+This replaced a `patch-namespace` task at the top of every case. The same `kubectl patch` appeared
+in thirteen cases across three operator repos. jig applies what is declared and decides nothing, so
+a case needing `baseline` writes `baseline`.
 
 A value that no label can hold is still a value jig applies; unlike its
 [own provenance labels](#what-jig-puts-on-the-objects-it-touches) these are the config's claim, so a
@@ -719,8 +719,8 @@ Empty means: an empty or whitespace-only string, an empty list, an empty mapping
 number or a bool is never empty, so `0` and `false` pass — wanting a non-zero port is a different
 claim and wants a different matcher.
 
-`true` is the only accepted payload. `$jig/notEmpty: false` is rejected rather than meaning "assert
-this is empty", since that claim is already spelled exactly as `key: ""`.
+`true` is the only accepted payload. `$jig/notEmpty: false` is rejected instead of being read as
+"assert this is empty", because that claim is already spelled `key: ""`.
 
 ### `$jig/xml`, `$jig/yaml`, `$jig/json` — assert inside an embedded document
 
@@ -783,12 +783,14 @@ selector reads the same either way. All selectors on the same element must use t
 There is no positional selection. Every repeated element in every operator's config carries its own
 identity, and `property[2]` would be a claim about generated ordering.
 
-**YAML and JSON** parse straight to the same shape the matcher already walks, and need none of the
-above — no attributes, no text-versus-children, no one-or-many. JSON keeps scalar types, so a port
-is `8443` rather than `"8443"`. Selectors are **XML only**: `[` cannot appear in an XML element name,
-which is what makes `property[@name=x]` unambiguous, while a YAML or JSON key may contain it
-literally. Sequences there match by position, which is what a list of Vector inputs wants. A selector
-written in a `$jig/yaml` or `$jig/json` assertion is rejected at parse time rather than read as a key.
+**YAML and JSON** parse straight to the same shape the matcher already walks, so none of the above
+applies. There are no attributes, no text-versus-children distinction and no one-or-many coercion.
+JSON keeps scalar types, so a port is `8443` and not `"8443"`.
+
+Selectors are **XML only**. An XML element name cannot contain `[`, so `property[@name=x]` is
+unambiguous; a YAML or JSON key can contain it literally. Sequences in those formats match by
+position, which suits a list of Vector inputs. A selector in a `$jig/yaml` or `$jig/json` assertion
+is rejected at parse time instead of being read as a key.
 
 ### Where a matcher goes
 

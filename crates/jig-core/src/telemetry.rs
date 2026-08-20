@@ -109,7 +109,7 @@ struct State {
 /// An endpoint passed programmatically is used *verbatim* by the exporter — only
 /// `OTEL_EXPORTER_OTLP_ENDPOINT` gets `/v1/traces` appended for you. So `--otlp http://host:4318`
 /// would POST to `/`, which a real collector 404s while a permissive test sink accepts, making the
-/// mistake invisible exactly where it matters. A path the caller wrote themselves is left alone.
+/// mistake invisible where it matters most. A path the caller wrote themselves is left alone.
 fn traces_url(endpoint: &str) -> String {
     let trimmed = endpoint.trim_end_matches('/');
     match endpoint.split_once("://") {

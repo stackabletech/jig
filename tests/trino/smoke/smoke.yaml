@@ -153,8 +153,8 @@ tasks:
                   replicas: 2
       - manifests: scaled-assert.yaml
       # The claim the StatefulSet assertion cannot make: a second worker pod being ready is not the
-      # same as Trino having registered it. Measured at a twelve-second gap on ZooKeeper — see the
-      # work list — so this is the assertion that would catch a regression in that window.
+      # same as Trino having registered it. The gap was measured at twelve seconds on ZooKeeper, so
+      # this is the assertion that would catch a regression inside that window.
       - assert:
           program: check-active-workers.py
           pod: trino-test-helper-0

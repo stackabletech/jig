@@ -56,7 +56,7 @@ tasks:
           trino-test-helper-0:/stackable/untrusted-cert.crt
       # `run:`, not `assert:`. install-trino already asserted readyReplicas and the helper is up, so
       # there is nothing left to converge on — a refused connection is the answer, not a not-yet.
-      # Upstream retries this to a 300s deadline, which is T17: a deterministic verdict retried.
+      # Upstream retries this to a 300s deadline, which retries a verdict that cannot change.
       - run:
           program: check_tls.py
           pod: trino-test-helper-0

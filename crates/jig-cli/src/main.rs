@@ -46,8 +46,8 @@ enum Commands {
         case: Option<String>,
 
         /// When to tear down the test namespace. Defaults to keeping failed namespaces, because
-        /// jig runs against throwaway clusters and a failure is exactly when you want to look
-        /// at the pods.
+        /// jig runs against throwaway clusters, and a failure is when you want to look at the
+        /// pods.
         #[arg(long, default_value = "on-success")]
         cleanup: CleanupArg,
 
@@ -218,8 +218,8 @@ enum ListCommands {
 /// Show what a step will execute, and check what can be checked without a cluster.
 ///
 /// For a program that means its path: `render` exists so a typo does not cost a cluster round-trip,
-/// and a misspelled `program:` is exactly that mistake. Nothing reads the file — a compiled binary
-/// is as valid as a script — so existence is the whole check.
+/// and a misspelled `program:` is that mistake. Nothing reads the file, and a compiled binary is as
+/// valid as a script, so existence is the whole check.
 fn render_command(
     command: &jig_core::config::Command,
     renderer: &TemplateRenderer,
@@ -280,8 +280,8 @@ fn telemetry_for(otlp: Option<&String>, case: &str) -> anyhow::Result<Option<Arc
 
 /// The line that turns a listed combination into a command you can run.
 ///
-/// Concrete rather than a template: a real combination, so it can be pasted and then edited, which
-/// is what anyone reading a list of thirty is about to do anyway.
+/// A real combination and not a template, so it can be pasted and then edited. That is what anyone
+/// reading a list of thirty is about to do anyway.
 ///
 /// The *default* combination, not the first one — it is the one a plain `jig run` picks, so it is the
 /// anchor a reader already has, and spelling it out is the only place the default values appear as
@@ -434,8 +434,8 @@ async fn wait_for_stop_signal() {
 /// Tear down whatever this run created, then exit.
 ///
 /// Without this, Ctrl+C kills the process outright and every namespace created so far is left
-/// behind — worst of all in a matrix run, and at exactly the moment you are most likely to press
-/// it, because something is hanging. A second Ctrl+C exits immediately, since teardown itself can
+/// behind. Worst of all in a matrix run, and at the moment you are most likely to press it, since
+/// something is hanging. A second Ctrl+C exits immediately, since teardown itself can
 /// hang on the very namespace you are trying to escape.
 async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: Style) {
     wait_for_stop_signal().await;
@@ -631,8 +631,8 @@ async fn main() -> anyhow::Result<()> {
             // green run means.
             // What is about to run, before it starts running. Unconditional, and printed even
             // when it is "1 case, 1 combination": the question it answers is whether `--set` or a
-            // preset narrowed things the way you meant, and that is exactly as worth answering
-            // when the answer is one.
+            // preset narrowed things the way you meant, which needs answering just as much when
+            // the answer is one.
             let planned = jig_core::plan::plan(
                 &config,
                 &filtered,
@@ -769,10 +769,10 @@ async fn main() -> anyhow::Result<()> {
                                 MatrixEvent::Scenario { index, event } => {
                                     report.observe(*index, event);
                                     // Show what it is doing, and for an assertion what it is
-                                    // waiting for - which is the most useful thing on screen.
-                                    // Just the task. A combination row is the only place the
-                                    // task level appears at all — it has no row of its own — and
-                                    // anything finer than that is what the step rows below say.
+                                    // waiting for, which is the most useful thing on screen.
+                                    // Just the task: a combination row is the only place the
+                                    // task level appears at all, since it has no row of its own.
+                                    // Anything finer belongs to the step rows below.
                                     let detail = match event {
                                         Event::TaskStarted { task_id } => Some(task_id.clone()),
                                         Event::CleanupStarted => Some("cleaning up".to_string()),
@@ -1217,8 +1217,8 @@ async fn main() -> anyhow::Result<()> {
                     )?;
 
                     // A listed combination is space-separated `name=value` pairs and `--set` takes
-                    // exactly that, so the transformation is mechanical — say it once, with a real
-                    // example rather than a placeholder nobody can paste.
+                    // exactly that, so the transformation is mechanical. Say it once, with a real
+                    // example instead of a placeholder nobody can paste.
                     print!("{}", run_hint(&plan, &test_directory));
 
                     for case in &plan.cases {

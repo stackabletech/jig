@@ -414,7 +414,7 @@ impl Reactor for KubeReactor {
     }
 
     /// Reads `x-kubernetes-list-map-keys` out of the API's own OpenAPI v3 schema, so which field
-    /// identifies a list element is looked up rather than guessed. Cached per api_version: the
+    /// identifies a list element is looked up instead of guessed. Cached per api_version, because the
     /// document is ~640KB for apps/v1 and every assertion on the same kind would otherwise refetch.
     ///
     /// Never fails a run. A cluster that will not serve its schema, or a CRD that carries no markers
@@ -613,8 +613,8 @@ impl Reactor for KubeReactor {
 /// already removed this". Three `AuthenticationClass`/`SecretClass` objects survived 21 hours and
 /// every run reported clean.
 ///
-/// Public so the scope decision can be tested without a cluster. Everything else in this file needs a
-/// real API server, which is exactly why the bug lived here and nowhere else.
+/// Public so the scope decision can be tested without a cluster. Everything else in this file needs
+/// a real API server, which is why the bug lived here and nowhere else.
 pub fn api_for(
     client: &Client,
     ar: &kube::api::ApiResource,

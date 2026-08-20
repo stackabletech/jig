@@ -2301,8 +2301,8 @@ spec:
 
 /// A slow assertion says what is currently wrong, while it is still waiting.
 ///
-/// The whole point of T17's cheap half: the diff is computed on every attempt anyway, and a
-/// ten-minute wait that reports at second five is the difference between watching and guessing.
+/// The diff is computed on every attempt anyway, so reporting it costs nothing. A ten-minute wait
+/// that says what is wrong at second five is the difference between watching and guessing.
 #[tokio::test]
 async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
     let reactor = MockReactor::new();

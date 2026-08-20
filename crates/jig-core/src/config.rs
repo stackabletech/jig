@@ -607,9 +607,9 @@ pub struct Scenario {
     pub dimensions: Vec<ScenarioDimension>,
     /// Data this case's templates read, in the same `consts.` namespace as `jig.yaml`'s.
     ///
-    /// Exists because several cases are built around a **table** — four rolegroups against the
-    /// resources the operator should compute for each, four pods against the log attribution each
-    /// should report — and that table had nowhere to live. Written out per document it appears
+    /// Exists because several cases are built around a **table** that had nowhere to live: four
+    /// rolegroups against the resources the operator should compute for each, or four pods against
+    /// the log attribution each should report. Written out per document it appears
     /// three or four times across manifests, assertions and a shell script, with nothing keeping
     /// the copies in step; a number changed in one of them is a test that passes while asserting
     /// something else.
@@ -804,12 +804,12 @@ pub enum Step {
 ///
 /// The document is both the target and the change: `apiVersion`, `kind` and `metadata.name` say
 /// what to patch, everything else is what to set. That is the same shape as a manifest and as an
-/// assertion, so a reader who can read one can read this. The alternative — a kubectl-style
-/// `resource: trinocluster/trino` beside a separate patch body — is shorter to type and a third
-/// way of naming an object.
+/// assertion, so a reader who can read one can read this. The alternative was a kubectl-style
+/// `resource: trinocluster/trino` beside a separate patch body: shorter to type, and a third way
+/// of naming an object.
 ///
-/// Merge-patch semantics, which are worth knowing before writing one: a `null` deletes the field,
-/// and an array is replaced whole rather than merged. Strategic merge patch is not an option for
+/// Merge-patch semantics, which surprise people: a `null` deletes the field, and an array is
+/// replaced whole instead of merged. Strategic merge patch is not an option for
 /// custom resources — it needs `patchStrategy` metadata that CRDs do not carry.
 #[derive(Debug, Clone)]
 pub struct PatchStep {
@@ -889,7 +889,7 @@ pub struct RunStep {
 ///
 /// A string is a shell command on jig's host, as it always was. A mapping is a program copied into
 /// a pod and run there — the same distinction `run:` and `assert:` already draw between running
-/// once and retrying stays exactly where it is, which is why this is not a third step type.
+/// once and retrying is untouched, so this is not a third step type.
 #[derive(Debug, Clone)]
 pub enum Command {
     Shell(String),
@@ -997,7 +997,7 @@ impl<'de> Deserialize<'de> for Step {
         let remains = raw.remains;
 
         // Counted rather than matched as a tuple: with five kinds the tuple arms outnumber the
-        // cases they describe, and the "exactly one" rule is the thing worth stating.
+        // cases they describe, and what the reader needs is the "exactly one" rule.
         let kinds = [
             raw.manifests.is_some(),
             raw.run.is_some(),

@@ -2,18 +2,18 @@
 
 ## Where things are written down
 
-- **`docs/reference.md`** — the language: every config key, step type, directive, template variable
-  and CLI flag, written for someone writing a test. **A user-visible feature is not finished until
-  it is in there.** This file is the contributor half and does not repeat it.
-  `crates/jig-cli/tests/reference_tests.rs` enforces it for directives, cluster facts, template
-  variables and CLI flags — each list is read from the code that defines it, so a new one fails the
-  build until it is documented. It checks presence, never correctness.
+- **`docs/reference.md`** is the language. It covers every config key, step type, directive,
+  template variable and CLI flag, written for someone writing a test. **A user-visible feature is
+  not finished until it is in there.** This file is the contributor half and does not repeat it.
+  `crates/jig-cli/tests/reference_tests.rs` enforces the documentation for directives, cluster
+  facts, template variables and CLI flags. It reads each list from the code that defines it, so a
+  new entry fails the build until it is documented. It checks presence, never correctness.
 - **`docs/migrating-an-operator.md`** — the repeatable kuttl+beku → jig procedure, and the mistakes
   already made once. Read before migrating any operator repo.
-- **`git log` is the design record.** The reference says what a feature does; a commit message says
-  why it is that and not the obvious alternative, which option it rejected, and which tests were
-  verified against a deliberate break. Read the history of a file before changing how it works —
-  the reasoning is rarely restated in the code.
+- **`git log` is the design record.** The reference says what a feature does. A commit message says
+  why it works that way and not the obvious alternative, which option it rejected, and which tests
+  were verified against a deliberate break. Read a file's history before changing how it works.
+  The reasoning behind a decision is seldom restated in the code.
 
 ## Project Overview
 
@@ -28,10 +28,10 @@ Event-driven with channels. Four main components:
 3. **Reactor** (`reactor.rs` trait, `kube_reactor.rs` impl) — abstracts Kubernetes API calls. `MockReactor` for tests.
 4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
 
-Four things consume the event stream and each is its own path: `output.rs` (plain), `live.rs` (the
-live view), `eventlog.rs` (`--log-json`) and `telemetry.rs` (`--otlp`). Three match exhaustively, so
-a new event cannot silently bypass them. `live.rs` is the exception and the one to check by hand: it
-builds a row's subtree from the events it recognises, so it must tolerate the rest.
+Four things consume the event stream, each on its own path: `output.rs` (plain), `live.rs` (the
+live view), `eventlog.rs` (`--log-json`) and `telemetry.rs` (`--otlp`). Three of them match
+exhaustively, so a new event cannot slip past unhandled. Check `live.rs` by hand. It builds a row's
+subtree from the events it recognises and has to tolerate the rest, so it will compile either way.
 
 ## Project Structure
 
@@ -90,43 +90,49 @@ cargo run -- list cases --test-directory tests/zookeeper               # list te
 ```
 
 **Run the deliberately-failing examples after touching anything that renders output.** The commands
-are in [the reference](docs/reference.md#seeing-the-failure-output-without-breaking-something); each
-fails in 15-30s and needs a cluster but no CRDs. The failure report accumulated four separate
-defects — a path split on `.`, whole files dumped instead of diffed, repeated parent keys, missing
-colour — and every one was found by running a broken test and reading the result. None were visible
-from the code.
+are in [the reference](docs/reference.md#seeing-the-failure-output-without-breaking-something). Each
+fails in 15-30s and needs a cluster but no CRDs.
+
+Four separate defects reached the failure report before anyone noticed: a path split on `.`, whole
+files dumped instead of diffed, repeated parent keys, and missing colour. Each was found by running
+a broken test and reading the result, and none of them were visible from the code.
 
 ## The language
 
-It is in **[docs/reference.md](docs/reference.md)** — `jig.yaml`, the scenario file, steps,
-assertions, `$jig/` directives, templating, cluster facts and every CLI flag. Not repeated here: two
-copies of a language reference is how one of them starts lying.
+See **[docs/reference.md](docs/reference.md)** for `jig.yaml`, the scenario file, steps,
+assertions, `$jig/` directives, templating, cluster facts and every CLI flag. None of it is repeated
+here, because the second copy of a reference is the one that starts lying.
 
-The rest of this file is what you need to *change* jig.
+The rest of this file is for *changing* jig.
 
 ## Code Values
 
-These values guide all code decisions, in priority order:
+In priority order, so you know which one yields when two of them conflict.
 
-1. **Readability** — Code is read far more than written. Prefer clear, obvious code over clever code. A human should understand what code does without needing to trace through abstractions. Three similar lines are better than a premature abstraction.
+1. **Readability.** Someone debugging a failed test run at 5pm has to follow this code without
+   tracing through abstractions. Three similar lines beat one clever generic.
 
-2. **Maintainability** — Keep coupling low and modules focused. Follow established patterns in the codebase. When adding new code, look at how similar things are already done and be consistent. Don't introduce new patterns without good reason.
+2. **Maintainability.** Look at how the nearest similar thing is already done and match it. A new
+   pattern needs a reason you can state.
 
-3. **Correctness** — Handle edge cases and errors explicitly. Use the type system to make invalid states unrepresentable. Prefer `anyhow::Result` with `.context()` over bare `.unwrap()`. Every `?` should add enough context for debugging.
+3. **Correctness.** Make invalid states unrepresentable in the type system where you can. Use
+   `anyhow::Result` with `.context()`, and put enough in each `?` to debug from the message alone.
 
-4. **Simplicity** — Do the simplest thing that works. Don't build for hypothetical futures (YAGNI). Don't add abstractions, configuration, or indirection until there's a concrete need. Don't add features, refactor code, or make "improvements" beyond what was asked.
+4. **Simplicity.** No abstraction, configuration or indirection without a caller that needs it
+   today. Nothing built for a hypothetical future.
 
-5. **Testability** — The architecture exists to make testing easy. The `Reactor` trait means the entire executor can be tested without a cluster. Keep pure functions pure. Keep side effects at the edges.
+5. **Testability.** The `Reactor` trait is why 47 executor tests run with no cluster. Keep pure
+   functions pure and side effects at the edges.
 
 ### What NOT to do
 
-- Don't write "smart" code that saves lines but costs readability
-- Don't add abstractions for single-use code
-- Don't add error handling for scenarios that can't happen
-- Don't add comments that restate what the code does — only explain *why*
-- Don't add type annotations, docstrings, or comments to code you didn't change
-- Don't refactor surrounding code when fixing a bug
-- Don't over-engineer: a `match` is fine, you don't need a visitor pattern
+- Don't write "smart" code that saves lines and costs clarity
+- Don't abstract something used once
+- Don't handle errors that cannot happen
+- Don't comment what the code says; comment why it says it
+- Don't add annotations, docs or comments to code you did not change
+- Don't refactor the surroundings while fixing a bug
+- Don't reach for a visitor pattern when a `match` will do
 
 ## Conventions
 
@@ -134,21 +140,19 @@ These values guide all code decisions, in priority order:
 
 Never write one blindly, and never port one 1:1. Two things are expected alongside the test itself:
 
-- **Which jig features this test wanted and did not have.** Judge it on how nice the test is to
-  *write* and, weighted higher, how nice it is to *read* — a test is read far more often than
-  written, usually by someone debugging a failure who did not write it. The reliable signal is
-  shell: every `run:` step is either legitimately imperative (exec into a pod, run a
-  product-specific script) or a missing feature. Record findings in the work list with the test that
-  motivated them; a feature request with a concrete test attached gets built, an abstract one does
-  not.
+- **Which jig features this test wanted and did not have.** Judge the test on how good it is to
+  *write*, and more heavily on how good it is to *read*. A test is read far more often than it is
+  written, usually by someone debugging a failure they did not write. Shell is the signal to watch:
+  every `run:` step is either genuinely imperative — exec into a pod, run a product-specific
+  script — or a feature jig is missing. Record what you find beside the test that motivated it. A
+  feature request with a concrete test attached gets built; an abstract one does not.
 
-  **Flag it, do not work around it, and do not talk yourself out of it.** The goal is the best
-  Kubernetes testing tool that exists, and there is no upstream to copy from: five years of doing
-  this at Stackable's scale means almost nobody else has hit these problems, so a gap found while
-  writing a test is a gap in the state of the art rather than a local inconvenience. "The shell here
-  is honest" and "one test wants it, so not yet" are the two ways this rule gets quietly broken —
-  both are judgements about *priority*, which is Lars's call, not reasons to leave the finding
-  unrecorded. Write down what the test wanted; let the ranking happen afterwards.
+  **Flag it, do not work around it, and do not talk yourself out of it.** There is no upstream to
+  copy from here. Five years of this at Stackable's scale means few people have hit these problems,
+  so a gap found while writing a test is usually a gap in the tooling everyone has, not a local
+  inconvenience. Two excuses break this rule quietly: "the shell here is honest", and "only one test
+  wants it, so not yet". Both are judgements about priority, and priority is Lars's call. Write down
+  what the test wanted and let the ranking happen afterwards.
 - **Whether the test is any good.** Does it check behaviour or only object shape? What would still
   pass if the product were badly broken? For each dimension, which assertion actually distinguishes
   its values? These findings usually belong upstream in the operator repo, not only here.
@@ -171,12 +175,11 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 5. Add relevant events to `events.rs` if needed
 6. Update `EventFormatter` in `output.rs`
 7. Document it in `docs/reference.md` under Steps
-8. If it creates something teardown has to remove, record it in `AppliedLog` — that log is walked in
-   reverse, which is how ordering between a fixture and what depends on it comes out right
+8. If it creates something teardown has to remove, record it in `AppliedLog`. That log is walked in
+   reverse, which puts a fixture and the thing depending on it in the right order
 9. **Say what `jig lint` can check about it, in `lint.rs`'s `check_step`.** That match is exhaustive
-   on purpose, so this cannot be skipped — the crate will not compile until the new variant is
-   handled. "Nothing is checkable" is a valid answer and wants the empty arm with a comment saying
-   why, the way `patch:` does
+   on purpose, so the crate will not compile until the new variant is handled. "Nothing is
+   checkable" is a valid answer; give it the empty arm and a comment saying why, as `patch:` does
 
 ### Adding a New Assertion Feature
 
@@ -206,17 +209,18 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
    returns `String::new()`; `LiveDisplay::log` swallows an empty line rather than printing it
 3. **Add it to the live view too, which is a separate path.** `live.rs`'s `apply_step_event` and
    `apply_task_event` build the unit's step/task subtree, and the `detail` match in `main.rs` sets
-   the row header that says what a unit is doing *right now*. Both of those matches have a
-   catch-all, so nothing will fail to compile — `helm:` shipped invisible this way
+   the row header saying what a unit is doing *right now*. Both matches have a catch-all, so nothing
+   will fail to compile. `helm:` shipped invisible this way
 4. **Map it in `telemetry.rs`'s `observe`.** Decide whether it is a span (it has a duration and a
-   matching finish event) or a span event (it is an instant). Along with `output.rs` and
-   `eventlog.rs` this match has no catch-all, so the crate will not compile until all three are
-   handled — step 3 is the only one you can forget
+   matching finish event) or a span event (it is an instant). This match has no catch-all, and
+   neither do `output.rs` and `eventlog.rs`, so the crate will not compile until all three are
+   handled. Step 3 is the only one you can forget
 5. Emit it from `executor.rs` at the right point
 6. Update `output_tests.rs`, `live_tests.rs` and `telemetry_tests.rs`
 
-A new `MatrixEvent` variant is different: `main.rs`'s printer loop matches those exhaustively, so
-the combination-level events cannot ship invisible the way `helm:` did.
+A new `MatrixEvent` variant is different. `main.rs`'s printer loop matches those exhaustively, so a
+combination-level event cannot ship invisible the way `helm:` did.
 
-A long-running step wants the header, not a pane line: the header answers "what is it doing", and a
-"started" line in the pane costs a row to say what the completion line says with an outcome attached.
+Give a long-running step the header, not a pane line. The header answers "what is it doing", while a
+"started" line in the pane spends a row saying what the completion line already says, with an
+outcome attached.

@@ -228,9 +228,9 @@ fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
 
 /// A `$jig/lines` matcher is a non-empty list of whole lines, and is the only key in its mapping.
 ///
-/// Checked here rather than at match time for the same reason as the regex: every one of these
-/// mistakes would otherwise be a mismatch rediscovered on every poll, so the assertion runs to the
-/// task deadline and then reports something far from the typo.
+/// Checked here and not at match time, for the same reason as the regex: every one of these
+/// mistakes would otherwise be a mismatch rediscovered on every poll, so the assertion runs to
+/// the task deadline and then reports something far from the typo.
 /// A `$jig/notEmpty` stands in for one value, so it is the whole mapping or it is a mistake.
 ///
 /// `false` is rejected rather than meaning "assert this is empty". That claim is already spelled

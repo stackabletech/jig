@@ -1,9 +1,9 @@
 //! Everything that can be checked about a suite without a cluster, reported all at once.
 //!
-//! `jig render` already parses and validates *one* case, and fails on the first problem — which is
-//! right for a command whose output you are about to read. A linter answers a different question:
-//! is this suite sound, all of it, before anyone spends a cluster run. So this walks every case and
-//! collects, rather than stopping.
+//! `jig render` already parses and validates *one* case and fails on the first problem, which suits
+//! a command whose output you are about to read. A linter answers a different question: is this
+//! suite sound, all of it, before anyone spends a cluster run. So this walks every case and
+//! collects instead of stopping.
 //!
 //! Deliberately structural. Whether an assertion is *meaningful* — whether it could ever fail — is a
 //! separate and much harder question, and the cases worth catching are not statically visible: a

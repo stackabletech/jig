@@ -35,8 +35,7 @@ pub const REGEX_KEY: &str = "$jig/regex";
 ///
 /// Every use of this before it existed was a regex — `(?s).*\n-Xmx3276m\n(.*\n)?-Xmx...` — and
 /// those went wrong twice on the first attempt, once at the cost of a five-minute cluster run,
-/// because the escaping and the newline handling are fiddly in exactly the way a list of strings is
-/// not. `$jig/exact` is not the alternative: `jvm.config` and `config.properties` carry a
+/// because the escaping and the newline handling are fiddly in a way a list of strings is not. `$jig/exact` is not the alternative: `jvm.config` and `config.properties` carry a
 /// generated shared secret and a dozen keys that change every release.
 ///
 /// Order-independent on purpose. The lines being adjacent, or in the order declared, is not part of
@@ -72,9 +71,9 @@ pub const FROM_FILE_KEY: &str = "$jig/fromFile";
 /// `$jig/xml: {...}`, written as a mapping's only key, parses the value as XML and matches the
 /// declared structure against the result.
 ///
-/// A generated config file is text to Kubernetes and a document to the product reading it, and the
-/// difference is not cosmetic: the claim "the property named `common-var` has the value
-/// `group-value`" is about a *pairing*, which no matcher over the text can express. `$jig/lines`
+/// A generated config file is text to Kubernetes and a document to the product reading it. That
+/// difference is not cosmetic. The claim "the property named `common-var` has the value
+/// `group-value`" is about a *pairing*, and no matcher over the text can express one. `$jig/lines`
 /// passes on Hive's `hive-site.xml` with the two values swapped, because both lines still occur —
 /// under different properties. That is the mistake the assertion exists to catch.
 ///
@@ -87,9 +86,9 @@ pub const XML_KEY: &str = "$jig/xml";
 /// `$jig/yaml: {...}`, as `$jig/xml` but for a YAML value — `vector.yaml`, asserted as
 /// `$jig/notEmpty` in both `logging` cases because there was nothing better to say.
 ///
-/// Selectors are XML-only: `[` cannot appear in an XML element name, which is what makes
-/// `property[@name=x]` unambiguous, while a YAML key may contain it literally. Sequences here match
-/// by position, which is what a list of Vector inputs wants.
+/// Selectors are XML-only. An XML element name cannot contain `[`, so `property[@name=x]` is
+/// unambiguous; a YAML key may contain it literally. Sequences here match by position, which
+/// suits a list of Vector inputs.
 pub const YAML_KEY: &str = "$jig/yaml";
 
 /// `$jig/json: {...}`, as `$jig/yaml`. Scalars keep their type, so a port is `8443` and not `"8443"`.
@@ -256,11 +255,11 @@ impl std::fmt::Display for FieldDiff {
     }
 }
 
-/// Which fields identify the elements of a list, keyed by document path with array indices removed —
-/// `spec.template.spec.containers.env` rather than `spec.template.spec.containers[0].env`.
+/// Which fields identify the elements of a list, keyed by document path with array indices removed,
+/// so `spec.template.spec.containers.env` and not `spec.template.spec.containers[0].env`.
 ///
-/// Read from the Kubernetes schema by the caller (`x-kubernetes-list-map-keys`) rather than guessed
-/// here, because guessing is wrong for half the lists that matter: `ports` is identified by
+/// The caller reads this from the Kubernetes schema (`x-kubernetes-list-map-keys`) instead of
+/// guessing here, because guessing is wrong for half the lists that matter: `ports` is identified by
 /// `containerPort` *and* `protocol` together, and `volumeMounts` by `mountPath`, not by the `name`
 /// they also carry. A list with no entry here keeps positional matching, which is both today's
 /// behaviour and the right one for lists the schema calls `atomic` — `command` and `args`, where
@@ -399,7 +398,7 @@ pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
         [only] => format!("{kind}/{name}: {}", describe(only)),
         // Every mismatch says what it is, rather than the fields being named and the claims left
         // to the diff. jig knows more than "these did not match": a matcher carries its claim, so
-        // `is <empty>, expected not empty` is available and is the whole point of reading this.
+        // `is <empty>, expected not empty` is available, and it is why anyone reads this line.
         // Indented under the heading, the same shape a file with several failed assertions uses.
         many => {
             let listed = MAX_LISTED.min(many.len());
@@ -494,7 +493,7 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
                 }
             } else if m.actual.contains('\n') || m.expected.contains('\n') {
                 // Whole-file values. Printing both in full buries the one changed line, which is
-                // exactly what exact matching exists to catch, so show only what differs.
+                // what exact matching exists to catch, so show only what differs.
                 let _ = writeln!(output, "{indent}{segment}:");
                 let inner = "  ".repeat(i + 2);
                 write_lines(

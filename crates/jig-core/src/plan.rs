@@ -69,7 +69,7 @@ impl Plan {
     /// `6 cases, 13 combinations`, singularised, for the startup block.
     ///
     /// Printed on every run rather than only large ones: the question it answers is "did my
-    /// `--set` narrow anything", and that is exactly as worth answering when the answer is one.
+    /// `--set` narrow anything", and that needs answering just as much when the answer is one.
     pub fn summary(&self) -> String {
         let cases = self.cases.len();
         let combinations = self.combination_count();

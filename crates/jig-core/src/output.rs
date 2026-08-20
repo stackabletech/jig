@@ -272,8 +272,8 @@ impl MatrixFormatter {
     /// Tag *every* line, not just the first.
     ///
     /// Command output and assertion diffs are multi-line. Tagging only the first line means the
-    /// continuation lines of one combination land unattributed among another's — which is exactly
-    /// what made a parallel kuttl run unreadable.
+    /// continuation lines of one combination land unattributed among another's, which is what made
+    /// a parallel kuttl run unreadable.
     fn tag_every_line(&self, index: usize, body: &str) -> String {
         let tag = self.tag(index);
         body.lines()

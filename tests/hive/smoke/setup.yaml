@@ -3,8 +3,8 @@
 # The MinIO TLS certificate is **byte-identical to tests/trino/smoke/setup.yaml** — same material,
 # valid to 2123, carried verbatim in two operator repos. The credentials around it differ
 # (hive/hivehive rather than trino/trinotrino), which is why this is a copy rather than a shared
-# file: the thing that repeats is a 4KB fixture, not the objects holding it. Recorded as evidence
-# for T56 in the work list.
+# file: what repeats is a 4KB fixture, not the objects holding it. Recorded as evidence for a
+# shared-fixture mechanism, which does not exist yet.
 #
 # Two deliberate differences from upstream, both because a SecretClass is cluster-scoped and two
 # combinations running at once would collide on one object. Upstream uses fixed names in every repo
@@ -33,7 +33,7 @@ stringData:
   # Read by the Bitnami chart to set up the tenant's root credentials, by name — `auth.existingSecret`.
   # Upstream also labels this secret for an `s3-credentials-class` SecretClass and declares that
   # class, and nothing in the case references either: the metastore authenticates as the `hive` user
-  # through `test-hive-s3-secret-class` instead. Both are dropped here. See the work list.
+  # through `test-hive-s3-secret-class` instead. Both are dropped here, and reported upstream.
   root-user: minioAccessKey
   root-password: minioSecretKey
 ---

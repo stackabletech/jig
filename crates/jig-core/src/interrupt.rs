@@ -2,8 +2,8 @@
 //!
 //! Without this, SIGINT kills the process outright: the namespaces created so far are left
 //! behind, and a matrix run leaks one per combination in flight. That is the worst possible time
-//! for it, because you interrupt a run precisely when something is hanging — which is exactly
-//! when a namespace is at risk of wedging.
+//! for it: you interrupt a run when something is hanging, which is also when a namespace is most
+//! at risk of wedging.
 //!
 //! A run registers each namespace as it creates one and deregisters it once teardown has
 //! finished, so the handler knows what is outstanding.

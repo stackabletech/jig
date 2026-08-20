@@ -72,12 +72,12 @@ where
 /// than after: an immediate re-check would only repeat what the caller just learned.
 ///
 /// Running out of `deadline` mid-window is a failure, not a pass. Asking for thirty seconds of
-/// evidence and accepting ten is how an assertion goes quietly vacuous, which is the whole thing
-/// this function exists to prevent.
+/// evidence and accepting ten is how an assertion goes quietly vacuous, which this function exists
+/// to prevent.
 ///
 /// **This samples; it does not observe.** A regression that persists is caught reliably, and one
-/// shorter than `interval` is caught only by luck. Catching a blip needs a watch rather than a
-/// poll — see the task list.
+/// shorter than `interval` is caught only by luck. Catching a blip would need a watch instead of a
+/// poll, which jig does not have.
 ///
 /// Each attempt is bounded by `deadline` in its own right. The deadline check below only runs
 /// between attempts, so an attempt that hangs — a `kubectl exec` into a wedged pod, say — would

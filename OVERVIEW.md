@@ -37,10 +37,10 @@ collected requests (`dump/reference/Testing Tool Improvement requests - Kuttl.md
   passing test. Namespaces aren't labelled, so you can't bulk-delete with `-l`.
 - **Silent false passes.** A test that matches *nothing* is reported as PASS.
 
-We evaluated [Chainsaw](https://kyverno.github.io/chainsaw/) (actively maintained, JMESPath
-queries, try/catch/finally) as an off-the-shelf alternative. jig instead builds the pieces we
-specifically want — readable output, a real matrix model, Kubernetes-aware behaviour, demo reuse,
-and a testable Rust codebase — rather than adopting a general tool and bending it.
+We evaluated [Chainsaw](https://kyverno.github.io/chainsaw/) as an off-the-shelf alternative: it is
+actively maintained and has JMESPath queries and try/catch/finally. We chose to build instead of
+adopting a general tool and bending it, because the pieces we want are specific ones: readable
+output, a real matrix model, Kubernetes-aware behaviour, demo reuse, and a testable Rust codebase.
 
 ## What jig does today
 

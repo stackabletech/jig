@@ -57,7 +57,7 @@ pub struct RunOptions {
     pub assertions_enabled: bool,
     /// Identifies one `jig run`, shared by every combination it starts, so
     /// `-l jig.stackable.tech/run=<id>` selects the whole invocation. Lives here rather than being
-    /// generated per scenario precisely because it has to be the same across combinations.
+    /// generated per scenario, because it has to be the same across combinations.
     pub run_id: String,
     pub cleanup: CleanupMode,
     pub fail_fast: bool,
@@ -105,11 +105,11 @@ impl Runner {
         Self { reactor }
     }
 
-    /// Deliberately kept as separate arguments rather than a params struct: these come from
-    /// genuinely different places — the config from a file, the dimensions from matrix expansion,
-    /// the channel from the caller — and bundling them would be an abstraction invented for the
-    /// lint rather than for a reader. Contrast `RunContext`, which exists because those five
-    /// really were one thing threaded through every step function.
+    /// Deliberately separate arguments and not a params struct. They come from genuinely different
+    /// places: the config from a file, the dimensions from matrix expansion, the channel from the
+    /// caller. Bundling them would be an abstraction invented for the lint and not for a reader.
+    /// Contrast `RunContext`, which exists because those five really were one thing threaded
+    /// through every step function.
     #[expect(
         clippy::too_many_arguments,
         reason = "these come from genuinely different places and bundling them would be an abstraction \
@@ -222,8 +222,8 @@ impl Runner {
 
                     // Say so when a condition *passes* too. A skip explains itself today; a task
                     // that ran because of an `if:` looks identical to one with no condition at all,
-                    // and with facts in play "why did this run here and not there" is exactly the
-                    // question being asked.
+                    // and with facts in play "why did this run here and not there" is the question
+                    // being asked.
                     let _ = event_tx.send(Event::TaskConditionMet {
                         task_id: task_id.clone(),
                         condition: condition.clone(),
@@ -354,8 +354,8 @@ impl Runner {
                     });
                 }
             }
-            // Recorded either way: a teardown that failed still consumed the wall clock, and that
-            // is exactly when you want to know how long it spent before giving up.
+            // Recorded either way: a teardown that failed still consumed the wall clock, and then
+            // you want to know how long it spent before giving up.
             cleanup_elapsed = Some(cleanup_started.elapsed());
         }
 
@@ -381,8 +381,8 @@ impl Runner {
     /// What Kubernetes was complaining about in this namespace, ready to append to a failure.
     ///
     /// An assertion that never came true says what did not match; it does not say why, and the why
-    /// is usually already sitting in the namespace's events. Worth capturing rather than leaving to
-    /// `kubectl` because teardown is about to delete the namespace and take the evidence with it.
+    /// is usually already sitting in the namespace's events. Captured here instead of left to
+    /// `kubectl`, because teardown is about to delete the namespace and take the evidence with it.
     ///
     /// Diagnostics must never mask the failure they are explaining, so a broken lookup here degrades
     /// to a note instead of an error, and the assertion failure is reported either way.
@@ -393,7 +393,7 @@ impl Runner {
     /// what has no pod to point at — an operator that refuses to reconcile creates nothing, so
     /// there is no unready pod, only its complaint.
     ///
-    /// Events are filtered by age, which is the whole point of this function's second version. An
+    /// Events are filtered by age, which is why this function has a second version. An
     /// assertion only ever fails at its deadline, so by then a namespace that converged normally
     /// has minutes-old scheduling and readiness-probe warnings from its own startup — and those
     /// were being reported as the cause of a field mismatch on a healthy object. Nine lines of

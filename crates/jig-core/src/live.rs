@@ -740,8 +740,8 @@ impl LiveDisplay {
         self.units = units;
     }
 
-    /// Advance the clock on running units. Without this the block freezes between events, which
-    /// is exactly when it matters: a task waiting on a StatefulSet emits nothing for 20 seconds.
+    /// Advance the clock on running units. Without this the block freezes between events, and a
+    /// task waiting on a StatefulSet emits nothing for 20 seconds.
     pub fn tick(&mut self) {
         for unit in &mut self.units {
             if let (UnitStatus::Running, Some(started)) = (unit.status, unit.started) {
