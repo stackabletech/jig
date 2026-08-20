@@ -3,7 +3,7 @@
 Written after ZooKeeper (5 cases, 2026-08-09). Trino, HDFS, Hive, Kafka, NiFi, Druid and Superset
 still to go, so the mistakes made once are written down here rather than rediscovered.
 
-Design rationale lives in [DECISIONS.md](../DECISIONS.md); this is the procedure.
+This is the procedure. The reasoning behind each rule is in the commit that introduced it.
 
 ## Rule 1: migrate from the operator checkout, never from `dump/`
 
@@ -212,7 +212,8 @@ manifest file.
 **`00-patch-ns.yaml.j2`** (the OpenShift privileged-namespace patch) becomes a task with
 `if: dimensions.openshift`.
 
-**`99-teardown.yaml`, if present, is not ported.** jig owns teardown; see DECISIONS.md.
+**`99-teardown.yaml`, if present, is not ported.** jig owns teardown: it removes what it applied,
+in reverse order, so a case that tears itself down is duplicating work jig has to do anyway.
 
 ## Gotchas found the hard way
 

@@ -8,18 +8,12 @@
   `crates/jig-cli/tests/reference_tests.rs` enforces it for directives, cluster facts, template
   variables and CLI flags — each list is read from the code that defines it, so a new one fails the
   build until it is documented. It checks presence, never correctness.
-- **`DECISIONS.md`** — why jig is shaped the way it is: the greenfield rule, what replaced kuttl
-  and beku, the poll-until-deadline and teardown designs, defaults, viewer direction. Read this
-  before changing anything structural. The reference says what a feature does; this says why it is
-  that and not the obvious alternative.
-- **This repo has no task list.** Open work, findings and new decisions are tracked outside it, as
-  cross-session state rather than a team artefact — so anything a teammate needs belongs in this
-  repo instead. Completed work is not kept there either; `git log` is the changelog and the commit
-  messages carry the why.
 - **`docs/migrating-an-operator.md`** — the repeatable kuttl+beku → jig procedure, and the mistakes
   already made once. Read before migrating any operator repo.
-- Commit messages carry the *why* of individual changes, including which tests were verified
-  against deliberate breaks.
+- **`git log` is the design record.** The reference says what a feature does; a commit message says
+  why it is that and not the obvious alternative, which option it rejected, and which tests were
+  verified against a deliberate break. Read the history of a file before changing how it works —
+  the reasoning is rarely restated in the code.
 
 ## Project Overview
 
@@ -82,7 +76,6 @@ jig/
 ├── examples/demo/              # Self-contained demo (no CRDs needed)
 ├── examples/failing/           # Cases that fail on purpose, for reading the failure UX
 ├── docs/reference.md           # The language reference
-├── docs/plans/                 # Design docs and implementation plans
 └── dump/                       # Reference materials (gitignored)
 ```
 

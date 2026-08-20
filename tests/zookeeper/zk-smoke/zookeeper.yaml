@@ -524,7 +524,7 @@ data:
 # and seds it into a heredoc. Asserting the *shape* is the better test: the uid is random per
 # install, and the only interesting claim is that the operator built the path out of it.
 #
-# `$jig/regex` matches the whole value, so these patterns need no anchors — see DECISIONS.md for why
+# `$jig/regex` matches the whole value, so these patterns need no anchors
 # that is deliberately not the usual regex convention.
 {% set znode_uid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" %}
 {% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}{% set client_port = 2282 %}{% else %}{% set client_port = 2181 %}{% endif %}

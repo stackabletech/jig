@@ -2,9 +2,8 @@
 
 Everything you can write in a jig test, and every flag you can pass.
 
-Why jig is shaped this way: [DECISIONS.md](../DECISIONS.md). Converting a kuttl+beku suite:
-[migrating-an-operator.md](migrating-an-operator.md). Working on jig itself:
-[AGENTS.md](../AGENTS.md).
+Converting a kuttl+beku suite: [migrating-an-operator.md](migrating-an-operator.md). Working on
+jig itself: [AGENTS.md](../AGENTS.md).
 
 - [How a run is put together](#how-a-run-is-put-together)
 - [Layout](#layout)

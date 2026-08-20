@@ -1,8 +1,8 @@
 # jig — What it is and why it exists
 
 > Internal overview. To write a test see [docs/reference.md](docs/reference.md); for the
-> contributor guide see [AGENTS.md](AGENTS.md); for why jig is shaped this way see
-> [DECISIONS.md](DECISIONS.md). The backlog is tracked outside this repo.
+> contributor guide see [AGENTS.md](AGENTS.md); for why jig is shaped this way, read the commit
+> that made it so.
 
 ## What jig is
 
