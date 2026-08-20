@@ -1,9 +1,13 @@
-use jig_core::events::Event;
-use jig_core::live::{
-    apply_step_event, compose_block, compose_record, format_duration, pane_rows, UnitState, UnitStatus,
-};
-use jig_core::style::Style;
 use std::time::Duration;
+
+use jig_core::{
+    events::Event,
+    live::{
+        UnitState, UnitStatus, apply_step_event, compose_block, compose_record, format_duration,
+        pane_rows,
+    },
+    style::Style,
+};
 
 fn unit(label: &str, status: UnitStatus, detail: &str) -> UnitState {
     UnitState {
@@ -48,7 +52,11 @@ fn a_truncated_line_is_marked_so_it_does_not_read_as_complete() {
     )];
 
     let lines = compose_block(&units, None, 40, 100, &Style::plain());
-    assert!(lines[0].contains('…'), "expected an ellipsis: {:?}", lines[0]);
+    assert!(
+        lines[0].contains('…'),
+        "expected an ellipsis: {:?}",
+        lines[0]
+    );
 }
 
 /// A running unit shows its steps, with the same glyphs as the rows above.
@@ -59,7 +67,10 @@ fn a_truncated_line_is_marked_so_it_does_not_read_as_complete() {
 #[test]
 fn a_running_unit_shows_its_steps() {
     let mut u = unit("a", UnitStatus::Running, "install-minio");
-    for (index, label) in ["helm minio", "manifests minio-assert.yaml"].iter().enumerate() {
+    for (index, label) in ["helm minio", "manifests minio-assert.yaml"]
+        .iter()
+        .enumerate()
+    {
         apply_step_event(
             &mut u,
             &Event::StepStarted {
@@ -71,14 +82,22 @@ fn a_running_unit_shows_its_steps() {
     }
     apply_step_event(
         &mut u,
-        &Event::StepFinished { task_id: "install-minio".to_string(), index: 0, failed: false },
+        &Event::StepFinished {
+            task_id: "install-minio".to_string(),
+            index: 0,
+            failed: false,
+        },
     );
 
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
 
     assert_eq!(lines.len(), 3, "the task and both of its steps: {lines:?}");
     assert!(lines[1].contains("✔ helm minio"), "{}", lines[1]);
-    assert!(lines[2].contains("▶ manifests minio-assert.yaml"), "{}", lines[2]);
+    assert!(
+        lines[2].contains("▶ manifests minio-assert.yaml"),
+        "{}",
+        lines[2]
+    );
 }
 
 /// The counter is what stops a step holding seventeen assertions reading "running" for minutes.
@@ -86,26 +105,51 @@ fn a_running_unit_shows_its_steps() {
 fn a_manifests_step_counts_its_assertions() {
     let mut u = unit("a", UnitStatus::Running, "install-trino");
     let task = "install-trino".to_string();
-    apply_step_event(&mut u, &Event::StepStarted {
-        task_id: task.clone(), index: 0, label: "manifests trino-assert.yaml".to_string(),
-    });
-    apply_step_event(&mut u, &Event::StepItems { task_id: task.clone(), index: 0, total: 17 });
-    apply_step_event(&mut u, &Event::AssertionPolling {
-        task_id: task.clone(), kind: "Service".to_string(), name: "trino-coordinator".to_string(),
-    });
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: task.clone(),
+            index: 0,
+            label: "manifests trino-assert.yaml".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::StepItems {
+            task_id: task.clone(),
+            index: 0,
+            total: 17,
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::AssertionPolling {
+            task_id: task.clone(),
+            kind: "Service".to_string(),
+            name: "trino-coordinator".to_string(),
+        },
+    );
 
     let lines = compose_block(&[u.clone()], None, 200, 100, &Style::plain());
     assert!(lines[1].contains("0/17"), "{}", lines[1]);
-    assert!(lines[1].contains("waiting for Service/trino-coordinator"), "{}", lines[1]);
+    assert!(
+        lines[1].contains("waiting for Service/trino-coordinator"),
+        "{}",
+        lines[1]
+    );
 
-    apply_step_event(&mut u, &Event::AssertionMatched {
-        task_id: task, kind: "Service".to_string(), name: "trino-coordinator".to_string(),
-        elapsed: std::time::Duration::from_secs(1),
-    });
+    apply_step_event(
+        &mut u,
+        &Event::AssertionMatched {
+            task_id: task,
+            kind: "Service".to_string(),
+            name: "trino-coordinator".to_string(),
+            elapsed: std::time::Duration::from_secs(1),
+        },
+    );
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
     assert!(lines[1].contains("1/17"), "{}", lines[1]);
 }
-
 
 #[test]
 fn a_task_row_without_a_tag_has_no_double_space() {
@@ -114,7 +158,11 @@ fn a_task_row_without_a_tag_has_no_double_space() {
     u.label = String::new();
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
 
-    assert!(!lines[0].contains("  "), "unexpected double space: {:?}", lines[0]);
+    assert!(
+        !lines[0].contains("  "),
+        "unexpected double space: {:?}",
+        lines[0]
+    );
 }
 
 #[test]
@@ -136,7 +184,11 @@ fn each_status_is_visually_distinct() {
     let mut unique = glyphs.clone();
     unique.sort_unstable();
     unique.dedup();
-    assert_eq!(unique.len(), glyphs.len(), "statuses share a glyph: {glyphs:?}");
+    assert_eq!(
+        unique.len(),
+        glyphs.len(),
+        "statuses share a glyph: {glyphs:?}"
+    );
 }
 
 #[test]
@@ -164,7 +216,11 @@ fn a_skipped_unit_keeps_the_reason_it_was_skipped() {
     )];
     let lines = compose_block(&units, None, 200, 100, &Style::plain());
 
-    assert!(lines[0].contains("facts.cluster.openshift"), "{:?}", lines[0]);
+    assert!(
+        lines[0].contains("facts.cluster.openshift"),
+        "{:?}",
+        lines[0]
+    );
     assert!(
         !lines[0].contains("12s"),
         "a skipped unit never ran, so its elapsed time is not a measurement: {:?}",
@@ -188,7 +244,11 @@ fn the_scrollback_record_keeps_the_reason_a_task_was_skipped() {
     let lines = compose_record(&units, None, 200, &Style::plain());
 
     assert!(!lines[0].contains("skipped"), "{:?}", lines[0]);
-    assert!(lines[1].contains("facts.cluster.openshift"), "{:?}", lines[1]);
+    assert!(
+        lines[1].contains("facts.cluster.openshift"),
+        "{:?}",
+        lines[1]
+    );
 }
 
 #[test]
@@ -201,7 +261,11 @@ fn a_running_unit_shows_what_it_is_waiting_for() {
     let lines = compose_block(&units, None, 200, 100, &Style::plain());
 
     assert!(lines[0].contains("install-zookeeper"), "{:?}", lines[0]);
-    assert!(lines[0].contains("12s"), "elapsed should tick: {:?}", lines[0]);
+    assert!(
+        lines[0].contains("12s"),
+        "elapsed should tick: {:?}",
+        lines[0]
+    );
 }
 
 #[test]
@@ -223,7 +287,10 @@ fn only_dimensions_that_differ_are_shown_per_row() {
 
     let varying = jig_core::live::varying_dimensions(&combos);
     assert_eq!(varying, vec!["tls".to_string()]);
-    assert_eq!(jig_core::live::short_label(&combos[0], &varying), "tls=true");
+    assert_eq!(
+        jig_core::live::short_label(&combos[0], &varying),
+        "tls=true"
+    );
 }
 
 #[test]
@@ -231,7 +298,10 @@ fn a_single_combination_still_shows_its_dimensions() {
     let combos = vec![vec![("tls".to_string(), "true".to_string())]];
     let varying = jig_core::live::varying_dimensions(&combos);
     assert!(varying.is_empty(), "nothing varies with one combination");
-    assert_eq!(jig_core::live::short_label(&combos[0], &varying), "tls=true");
+    assert_eq!(
+        jig_core::live::short_label(&combos[0], &varying),
+        "tls=true"
+    );
 }
 
 #[test]
@@ -250,14 +320,13 @@ fn only_failures_interrupt_the_live_view() {
     }));
 }
 
-
 // The summary line is the only row that outlives every task row, so it is the only place a phase
 // after the last task can be shown. A single-case run tears down *after* all task rows have
 // finished, which is how 10-30s of teardown used to render as a display frozen at "7/7 done".
 
 #[test]
 fn a_run_that_is_still_cleaning_up_does_not_read_as_finished() {
-    use jig_core::live::{summary_line, Phase};
+    use jig_core::live::{Phase, summary_line};
 
     let line = summary_line(
         "zk-smoke",
@@ -275,7 +344,7 @@ fn a_run_that_is_still_cleaning_up_does_not_read_as_finished() {
 
 #[test]
 fn the_phase_precedes_the_counts_so_truncation_cannot_eat_it() {
-    use jig_core::live::{summary_line, Phase};
+    use jig_core::live::{Phase, summary_line};
 
     let line = summary_line(
         "zk-smoke",
@@ -400,18 +469,42 @@ fn the_block_never_exceeds_its_height_budget() {
 fn a_new_task_replaces_the_step_list() {
     let mut u = unit("a", UnitStatus::Running, "trino_version=481");
 
-    apply_step_event(&mut u, &Event::TaskStarted { task_id: "install-minio".to_string() });
-    apply_step_event(&mut u, &Event::StepStarted {
-        task_id: "install-minio".to_string(), index: 0, label: "helm minio".to_string(),
-    });
+    apply_step_event(
+        &mut u,
+        &Event::TaskStarted {
+            task_id: "install-minio".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "install-minio".to_string(),
+            index: 0,
+            label: "helm minio".to_string(),
+        },
+    );
     assert_eq!(u.steps.len(), 1);
 
-    apply_step_event(&mut u, &Event::TaskStarted { task_id: "install-hive".to_string() });
-    apply_step_event(&mut u, &Event::StepStarted {
-        task_id: "install-hive".to_string(), index: 0, label: "manifests hive.yaml".to_string(),
-    });
+    apply_step_event(
+        &mut u,
+        &Event::TaskStarted {
+            task_id: "install-hive".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "install-hive".to_string(),
+            index: 0,
+            label: "manifests hive.yaml".to_string(),
+        },
+    );
 
-    assert_eq!(u.steps.len(), 1, "the previous task's steps are gone, not merged");
+    assert_eq!(
+        u.steps.len(),
+        1,
+        "the previous task's steps are gone, not merged"
+    );
     assert_eq!(u.steps[0].label, "manifests hive.yaml");
 }
 
@@ -432,10 +525,20 @@ fn a_sub_second_duration_keeps_a_decimal() {
 #[test]
 fn cleanup_clears_the_step_list() {
     let mut u = unit("a", UnitStatus::Running, "trino_version=481");
-    apply_step_event(&mut u, &Event::TaskStarted { task_id: "check".to_string() });
-    apply_step_event(&mut u, &Event::StepStarted {
-        task_id: "check".to_string(), index: 0, label: "assert check.py".to_string(),
-    });
+    apply_step_event(
+        &mut u,
+        &Event::TaskStarted {
+            task_id: "check".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "check".to_string(),
+            index: 0,
+            label: "assert check.py".to_string(),
+        },
+    );
     assert_eq!(u.steps.len(), 1);
 
     apply_step_event(&mut u, &Event::CleanupStarted);
@@ -458,18 +561,40 @@ fn a_combination_lists_its_tasks_and_they_stay_put() {
     let mut u = unit("[1/3]", UnitStatus::Running, "trino_version=481");
     u.steps = task_rows(&tasks);
 
-    apply_task_event(&mut u, &Event::TaskStarted { task_id: "setup".to_string() });
-    apply_task_event(&mut u, &Event::TaskCompleted { task_id: "setup".to_string() });
-    apply_task_event(&mut u, &Event::TaskStarted { task_id: "install-minio".to_string() });
-    apply_task_event(&mut u, &Event::HelmInstalling {
-        task_id: "install-minio".to_string(),
-        release: "minio".to_string(),
-        chart: "minio".to_string(),
-    });
+    apply_task_event(
+        &mut u,
+        &Event::TaskStarted {
+            task_id: "setup".to_string(),
+        },
+    );
+    apply_task_event(
+        &mut u,
+        &Event::TaskCompleted {
+            task_id: "setup".to_string(),
+        },
+    );
+    apply_task_event(
+        &mut u,
+        &Event::TaskStarted {
+            task_id: "install-minio".to_string(),
+        },
+    );
+    apply_task_event(
+        &mut u,
+        &Event::HelmInstalling {
+            task_id: "install-minio".to_string(),
+            release: "minio".to_string(),
+            chart: "minio".to_string(),
+        },
+    );
 
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
 
-    assert_eq!(lines.len(), 4, "the combination and all three tasks: {lines:?}");
+    assert_eq!(
+        lines.len(),
+        4,
+        "the combination and all three tasks: {lines:?}"
+    );
     assert!(lines[1].contains("✔ setup"), "{}", lines[1]);
     assert!(lines[2].contains("▶ install-minio"), "{}", lines[2]);
     assert!(lines[2].contains("installing minio"), "{}", lines[2]);
@@ -495,7 +620,10 @@ fn windowing_says_how_much_it_cut() {
     // Focus in the middle: cut on both sides, and the focused row is still visible.
     let (range, above, below) = window(12, 5, 6);
     assert!(above && below);
-    assert!(range.contains(&6), "the running item must survive: {range:?}");
+    assert!(
+        range.contains(&6),
+        "the running item must survive: {range:?}"
+    );
 
     // Focus at the end: nothing below.
     let (range, above, below) = window(12, 5, 11);
@@ -518,13 +646,23 @@ fn windowing_says_how_much_it_cut() {
 #[test]
 fn too_many_units_for_the_terminal_are_windowed_not_dropped() {
     let mut units: Vec<_> = (0..12)
-        .map(|i| unit(&format!("[{i}]"), UnitStatus::Pending, &format!("combo-{i}")))
+        .map(|i| {
+            unit(
+                &format!("[{i}]"),
+                UnitStatus::Pending,
+                &format!("combo-{i}"),
+            )
+        })
         .collect();
     units[9].status = UnitStatus::Running;
 
     let lines = compose_block(&units, Some("run  1/12 done"), 200, 8, &Style::plain());
 
-    assert!(lines.len() <= 8, "must fit the budget: {} lines", lines.len());
+    assert!(
+        lines.len() <= 8,
+        "must fit the budget: {} lines",
+        lines.len()
+    );
     assert!(
         lines.iter().any(|l| l.contains("combo-9")),
         "the running combination must be visible: {lines:?}"

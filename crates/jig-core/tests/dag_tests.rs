@@ -1,6 +1,9 @@
 use std::collections::HashMap;
-use jig_core::config::{Step, Task};
-use jig_core::dag::TaskDag;
+
+use jig_core::{
+    config::{Step, Task},
+    dag::TaskDag,
+};
 
 fn task(id: &str, needs: &[&str], steps: Vec<Step>) -> Task {
     Task {
@@ -40,10 +43,7 @@ fn build_parallel_dag() {
 
 #[test]
 fn detect_cycle() {
-    let tasks = vec![
-        task("a", &["b"], vec![]),
-        task("b", &["a"], vec![]),
-    ];
+    let tasks = vec![task("a", &["b"], vec![]), task("b", &["a"], vec![])];
     let result = TaskDag::build(&tasks);
     assert!(result.is_err());
     let err = format!("{}", result.unwrap_err());
@@ -59,10 +59,7 @@ fn detect_missing_dependency() {
 
 #[test]
 fn mark_complete_unblocks_dependents() {
-    let tasks = vec![
-        task("a", &[], vec![]),
-        task("b", &["a"], vec![]),
-    ];
+    let tasks = vec![task("a", &[], vec![]), task("b", &["a"], vec![])];
     let mut dag = TaskDag::build(&tasks).unwrap();
     assert_eq!(dag.ready_tasks(), vec!["a"]);
     dag.mark_completed("a");

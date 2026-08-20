@@ -1,16 +1,22 @@
-use anyhow::Result;
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::Instant;
-use tokio::sync::mpsc;
-use tokio::sync::Semaphore;
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
 
-use crate::config::{Config, Scenario};
-use crate::events::MatrixEvent;
-use crate::executor::{RunOptions, Runner};
-use crate::reactor::Reactor;
+use anyhow::Result;
+use tokio::sync::{Semaphore, mpsc};
+
+use crate::{
+    config::{Config, Scenario},
+    events::MatrixEvent,
+    executor::{RunOptions, Runner},
+    reactor::Reactor,
+};
 
 pub struct MatrixOptions {
     pub parallel: usize,
@@ -104,7 +110,9 @@ impl MatrixRunner {
                 });
 
                 let result = runner
-                    .run_scenario(&name, &scenario, &config, &case_dir, &opts, &dims, &facts, tx)
+                    .run_scenario(
+                        &name, &scenario, &config, &case_dir, &opts, &dims, &facts, tx,
+                    )
                     .await;
 
                 // run_scenario drops its sender, so the forwarder finishes once drained.

@@ -1,8 +1,7 @@
+use std::{collections::HashMap, path::Path, time::Duration};
+
 use anyhow::{Context, Result};
 use serde::Deserialize;
-use std::collections::HashMap;
-use std::path::Path;
-use std::time::Duration;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,7 +93,10 @@ impl<'de> Deserialize<'de> for DimensionDef {
 
         match raw.dim_type.as_deref() {
             Some("bool") => Ok(Self {
-                values: vec![serde_yaml::Value::Bool(true), serde_yaml::Value::Bool(false)],
+                values: vec![
+                    serde_yaml::Value::Bool(true),
+                    serde_yaml::Value::Bool(false),
+                ],
                 default: serde_yaml::Value::Bool(false),
             }),
             Some("image") => {
@@ -135,8 +137,7 @@ impl Config {
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config file: {}", path.display()))?;
-        let config: Self =
-            serde_yaml::from_str(&content).context("failed to parse config file")?;
+        let config: Self = serde_yaml::from_str(&content).context("failed to parse config file")?;
         config
             .validate()
             .with_context(|| format!("invalid config file: {}", path.display()))?;
@@ -172,9 +173,10 @@ pub fn resolve_overrides(
             let def = definitions.get(name).ok_or_else(|| {
                 anyhow::anyhow!("override references dimension '{name}' which is not defined")
             })?;
-            let last = def.values.last().ok_or_else(|| {
-                anyhow::anyhow!("dimension '{name}' has no values")
-            })?;
+            let last = def
+                .values
+                .last()
+                .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has no values"))?;
             let last_str = match last {
                 serde_yaml::Value::Bool(b) => b.to_string(),
                 serde_yaml::Value::String(s) => s.clone(),
@@ -319,7 +321,10 @@ fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
     Ok(serde_yaml::Value::Mapping(mapping))
 }
 
-pub(crate) fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Result<serde_yaml::Value> {
+pub(crate) fn parse_dimension_value(
+    def: &DimensionDef,
+    value_str: &str,
+) -> Result<serde_yaml::Value> {
     // Image dimensions are pinned by version alone; the declared entry supplies its custom image.
     if def.values.iter().any(serde_yaml::Value::is_mapping) {
         let wanted = value_str.trim();
@@ -567,11 +572,7 @@ impl<'de> Deserialize<'de> for ScenarioDimension {
 /// Unknown selectors are an error rather than a silent "take everything", for the same reason a
 /// near-miss `$jig/` directive is: a case would quietly test more than it says it does, and the run
 /// would look fine.
-fn resolve_selector(
-    name: &str,
-    def: &DimensionDef,
-    selector: &str,
-) -> Result<serde_yaml::Value> {
+fn resolve_selector(name: &str, def: &DimensionDef, selector: &str) -> Result<serde_yaml::Value> {
     match selector {
         "last" => def
             .values

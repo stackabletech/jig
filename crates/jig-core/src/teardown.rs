@@ -10,11 +10,14 @@
 //! that has to be injected into every test as a step, because kuttl owns the namespace delete and
 //! offers no hook before it. jig owns its cleanup phase, so it is just what cleanup does.
 
-use anyhow::Result;
 use std::time::{Duration, Instant};
 
-use crate::poll::poll_until;
-use crate::reactor::{DeleteGrace, KindRef, Reactor, ResourceRef};
+use anyhow::Result;
+
+use crate::{
+    poll::poll_until,
+    reactor::{DeleteGrace, KindRef, Reactor, ResourceRef},
+};
 
 /// Every Stackable CRD lives under this group suffix, so discovery finds them all without
 /// hardcoding product names.

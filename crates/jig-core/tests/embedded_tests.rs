@@ -73,7 +73,11 @@ fn a_repeated_element_becomes_a_sequence() {
 fn a_single_occurrence_is_not_a_sequence() {
     let tree = xml(STATE_MANAGEMENT);
     assert!(tree["stateManagement"]["cluster-provider"].is_mapping());
-    assert!(tree["stateManagement"]["cluster-provider"].as_sequence().is_none());
+    assert!(
+        tree["stateManagement"]["cluster-provider"]
+            .as_sequence()
+            .is_none()
+    );
 }
 
 #[test]
@@ -121,12 +125,10 @@ fn a_namespace_prefix_stays_part_of_the_name() {
 /// without the model knowing anything about Hadoop.
 #[test]
 fn a_key_carried_by_a_child_element_needs_no_special_case() {
-    let tree = xml(
-        "<configuration>\
+    let tree = xml("<configuration>\
            <property><name>common-var</name><value>group-value</value></property>\
            <property><name>role-var</name><value>role-value</value></property>\
-         </configuration>",
-    );
+         </configuration>");
     let properties = tree["configuration"]["property"].as_sequence().unwrap();
     assert_eq!(properties[1]["name"], Value::String("role-var".into()));
     assert_eq!(properties[1]["value"], Value::String("role-value".into()));

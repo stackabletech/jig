@@ -71,8 +71,7 @@ pub fn parse(format: Format, text: &str) -> Result<Value> {
         Format::Xml => parse_xml(text),
         Format::Yaml => serde_yaml::from_str(text).context("not valid YAML"),
         Format::Json => {
-            let json: serde_json::Value =
-                serde_json::from_str(text).context("not valid JSON")?;
+            let json: serde_json::Value = serde_json::from_str(text).context("not valid JSON")?;
             serde_yaml::to_value(json).context("parsed JSON could not be represented")
         }
     }
@@ -126,7 +125,11 @@ pub fn parse_selector(key: &str) -> Result<Option<Selector<'_>>> {
 /// labels it the same way it labels a keyed array in a CRD.
 ///
 /// `prefix` is the schema path of the value being desugared, since `ListKeys` is keyed by full path.
-pub fn desugar(expected: &Value, prefix: &str, keys: &mut crate::assertion::ListKeys) -> Result<Value> {
+pub fn desugar(
+    expected: &Value,
+    prefix: &str,
+    keys: &mut crate::assertion::ListKeys,
+) -> Result<Value> {
     match expected {
         Value::Mapping(map) => {
             let mut out = Mapping::new();
@@ -276,8 +279,7 @@ fn parse_xml(text: &str) -> Result<Value> {
                     "not valid XML at byte {}: {error}",
                     reader.buffer_position()
                 )
-            })?
-        {
+            })? {
             XmlEvent::Start(start) => stack.push(frame_for(&start)?),
             XmlEvent::Empty(empty) => {
                 let frame = frame_for(&empty)?;
@@ -295,9 +297,7 @@ fn parse_xml(text: &str) -> Result<Value> {
             XmlEvent::Text(text) => {
                 // XML 1.0 end-of-line rules: every config file in every operator repo declares 1.0,
                 // and the two versions normalise line endings differently.
-                let decoded = text
-                    .xml10_content()
-                    .context("not valid XML: bad escape")?;
+                let decoded = text.xml10_content().context("not valid XML: bad escape")?;
                 current(&mut stack).text.push_str(decoded.as_ref());
             }
             // `&amp;` and `&#38;` arrive as their own event rather than inside the text. An
@@ -314,9 +314,7 @@ fn parse_xml(text: &str) -> Result<Value> {
                     Some(character) => character.to_string(),
                     None => quick_xml::escape::resolve_predefined_entity(&name)
                         .map(str::to_string)
-                        .with_context(|| {
-                            format!("not valid XML: unknown entity '&{name};'")
-                        })?,
+                        .with_context(|| format!("not valid XML: unknown entity '&{name};'"))?,
                 };
                 current(&mut stack).text.push_str(&resolved);
             }
@@ -336,7 +334,9 @@ fn parse_xml(text: &str) -> Result<Value> {
             current(&mut stack).name
         );
     }
-    let root = stack.pop().expect("the root frame is never popped in the loop");
+    let root = stack
+        .pop()
+        .expect("the root frame is never popped in the loop");
     if root.children.is_empty() {
         bail!("not valid XML: no elements");
     }
@@ -360,8 +360,10 @@ impl Frame {
             return (self.name, Value::String(text.to_string()));
         }
         if !text.is_empty() {
-            self.children
-                .insert(Value::String(TEXT_KEY.to_string()), Value::String(text.to_string()));
+            self.children.insert(
+                Value::String(TEXT_KEY.to_string()),
+                Value::String(text.to_string()),
+            );
         }
         (self.name, Value::Mapping(self.children))
     }

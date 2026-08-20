@@ -1,7 +1,10 @@
-use anyhow::{bail, Result};
-use petgraph::algo::is_cyclic_directed;
-use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::HashMap;
+
+use anyhow::{Result, bail};
+use petgraph::{
+    algo::is_cyclic_directed,
+    graph::{DiGraph, NodeIndex},
+};
 
 use crate::config::Task;
 
@@ -85,7 +88,10 @@ impl TaskDag {
                 .neighbors_directed(idx, petgraph::Direction::Incoming)
                 .all(|dep_idx| {
                     let dep_id = &self.graph[dep_idx];
-                    matches!(self.states[dep_id], TaskState::Completed | TaskState::Skipped)
+                    matches!(
+                        self.states[dep_id],
+                        TaskState::Completed | TaskState::Skipped
+                    )
                 });
             if all_deps_done {
                 ready.push(id.clone());
@@ -122,9 +128,12 @@ impl TaskDag {
     }
 
     pub fn is_done(&self) -> bool {
-        self.states
-            .values()
-            .all(|s| matches!(s, TaskState::Completed | TaskState::Failed | TaskState::Skipped))
+        self.states.values().all(|s| {
+            matches!(
+                s,
+                TaskState::Completed | TaskState::Failed | TaskState::Skipped
+            )
+        })
     }
 
     pub fn summary(&self) -> (usize, usize, usize) {

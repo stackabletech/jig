@@ -1,11 +1,11 @@
-use jig_core::config::{resolve_dimensions, Config, Scenario};
-use jig_core::events::Event;
-use jig_core::executor::{CleanupMode, RunOptions, Runner};
-use jig_core::reactor::MockReactor;
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+
+use jig_core::{
+    config::{Config, Scenario, resolve_dimensions},
+    events::Event,
+    executor::{CleanupMode, RunOptions, Runner},
+    reactor::MockReactor,
+};
 use tokio::sync::mpsc;
 
 /// Full pipeline test: load YAML from fixtures, build DAG, execute with MockReactor,
@@ -78,7 +78,16 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &simple_scenario, &config, test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "smoke",
+            &simple_scenario,
+            &config,
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -126,17 +135,19 @@ tasks:
     )));
 
     // 5. Cleanup happened
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, Event::CleanupStarted)));
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, Event::CleanupCompleted { .. })));
+    assert!(events.iter().any(|e| matches!(e, Event::CleanupStarted)));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::CleanupCompleted { .. }))
+    );
 
     // 6. Scenario completed
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, Event::ScenarioCompleted { passed: true, .. })));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::ScenarioCompleted { passed: true, .. }))
+    );
 }
 
 #[tokio::test]
@@ -183,7 +194,16 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &scenario, &config, test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "smoke",
+            &scenario,
+            &config,
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -241,7 +261,16 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("smoke", &scenario, &config, test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "smoke",
+            &scenario,
+            &config,
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -300,7 +329,16 @@ tasks:
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &config, test_dir, &opts, &dims, &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &config,
+            test_dir,
+            &opts,
+            &dims,
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -314,10 +352,14 @@ tasks:
     while let Ok(event) = rx.try_recv() {
         events.push(event);
     }
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, Event::TaskSkipped { task_id, .. } if task_id == "install-certs")));
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, Event::TaskCompleted { task_id } if task_id == "verify")));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::TaskSkipped { task_id, .. } if task_id == "install-certs"))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::TaskCompleted { task_id } if task_id == "verify"))
+    );
 }

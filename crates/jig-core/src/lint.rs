@@ -10,15 +10,19 @@
 //! shell script that greps for a string, an assertion on a field that is always present. The one
 //! slice that is visible is here, a pattern that matches any input, and the rest is its own task.
 
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use serde_yaml::Value;
 
-use crate::assertion::REGEX_KEY;
-use crate::config::{Config, Scenario, Step, TestCase, resolve_dimensions};
-use crate::manifest::{ManifestDocument, parse_manifest_documents};
-use crate::template::TemplateRenderer;
+use crate::{
+    assertion::REGEX_KEY,
+    config::{Config, Scenario, Step, TestCase, resolve_dimensions},
+    manifest::{ManifestDocument, parse_manifest_documents},
+    template::TemplateRenderer,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
@@ -126,8 +130,7 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
                         name: dimension.clone(),
                         selector: None,
                     }];
-                    if let Err(error) =
-                        resolve_dimensions(&config.dimensions, &declared, &resolved)
+                    if let Err(error) = resolve_dimensions(&config.dimensions, &declared, &resolved)
                     {
                         findings.push(Finding::error(&at, format!("{error:#}")));
                     }
@@ -182,22 +185,23 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         findings.push(Finding::error(at, format!("{error:#}")));
     }
 
-    let dimensions = match resolve_dimensions(&config.dimensions, &scenario.dimensions, &HashMap::new())
-    {
-        Ok(dimensions) => dimensions,
-        Err(error) => {
-            findings.push(Finding::error(at, format!("{error:#}")));
-            return findings;
-        }
-    };
+    let dimensions =
+        match resolve_dimensions(&config.dimensions, &scenario.dimensions, &HashMap::new()) {
+            Ok(dimensions) => dimensions,
+            Err(error) => {
+                findings.push(Finding::error(at, format!("{error:#}")));
+                return findings;
+            }
+        };
 
-    let consts = match crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions) {
-        Ok(consts) => consts,
-        Err(error) => {
-            findings.push(Finding::error(at, format!("{error:#}")));
-            return findings;
-        }
-    };
+    let consts =
+        match crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions) {
+            Ok(consts) => consts,
+            Err(error) => {
+                findings.push(Finding::error(at, format!("{error:#}")));
+                return findings;
+            }
+        };
 
     // The same undetected facts `render` uses: no cluster, so a fact-dependent `if:` takes its false
     // branch. That is a limit on what lint can see, not a claim that the branch is dead.
@@ -239,7 +243,10 @@ fn check_step(
             let Ok(content) = std::fs::read_to_string(&path) else {
                 findings.push(Finding::error(
                     at,
-                    format!("task '{task}' applies '{}', which does not exist", manifests.path),
+                    format!(
+                        "task '{task}' applies '{}', which does not exist",
+                        manifests.path
+                    ),
                 ));
                 return findings;
             };
@@ -336,24 +343,22 @@ fn missing_file(
 /// claiming the field exists, which `$jig/notEmpty` or declaring nothing says honestly.
 fn check_patterns(at: &str, where_: &str, expected: &Value) -> Vec<Finding> {
     let mut findings = Vec::new();
-    walk_patterns(expected, &mut |pattern| {
-        match classify_pattern(pattern) {
-            Vacuity::Anything => findings.push(Finding::warning(
-                at,
-                format!(
-                    "{where_}: pattern '{pattern}' matches any value, so the assertion only claims \
+    walk_patterns(expected, &mut |pattern| match classify_pattern(pattern) {
+        Vacuity::Anything => findings.push(Finding::warning(
+            at,
+            format!(
+                "{where_}: pattern '{pattern}' matches any value, so the assertion only claims \
                      the field exists — declare nothing, or say what it must be"
-                ),
-            )),
-            Vacuity::NonEmpty => findings.push(Finding::warning(
-                at,
-                format!(
-                    "{where_}: pattern '{pattern}' only claims the value is not empty, which \
+            ),
+        )),
+        Vacuity::NonEmpty => findings.push(Finding::warning(
+            at,
+            format!(
+                "{where_}: pattern '{pattern}' only claims the value is not empty, which \
                      '$jig/notEmpty' says directly"
-                ),
-            )),
-            Vacuity::Real => {}
-        }
+            ),
+        )),
+        Vacuity::Real => {}
     });
     findings
 }

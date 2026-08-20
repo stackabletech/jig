@@ -1,4 +1,5 @@
 use std::fmt::Write;
+
 use jig_core::assertion::{match_fields, render_diff, summarise_diff};
 use rstest::rstest;
 use serde_yaml::Value;
@@ -78,8 +79,14 @@ fn multiline_values_show_only_the_changed_lines() {
     let output = render_diff("ConfigMap", "cm", &diff);
     assert!(output.contains("b=999"), "actual's changed line: {output}");
     assert!(output.contains("b=2"), "expected's changed line: {output}");
-    assert!(!output.contains("a=1"), "unchanged lines are noise: {output}");
-    assert!(!output.contains("c=3"), "unchanged lines are noise: {output}");
+    assert!(
+        !output.contains("a=1"),
+        "unchanged lines are noise: {output}"
+    );
+    assert!(
+        !output.contains("c=3"),
+        "unchanged lines are noise: {output}"
+    );
 }
 
 #[test]
@@ -114,7 +121,10 @@ fn a_wholly_different_multiline_value_is_capped() {
         "a 200-line difference should be capped, got {} lines",
         output.lines().count()
     );
-    assert!(output.contains("more line"), "should say what was elided: {output}");
+    assert!(
+        output.contains("more line"),
+        "should say what was elided: {output}"
+    );
 }
 
 #[test]
@@ -140,10 +150,7 @@ fn shared_path_prefixes_are_not_repeated() {
 #[case::not_empty("{$jig/notEmpty: true}", "not empty")]
 #[case::regex("{$jig/regex: 'v[0-9]+'}", "=~ v[0-9]+")]
 #[case::lines("{$jig/lines: ['a', 'b']}", "lines: a, b")]
-fn a_matcher_on_a_missing_key_reads_as_its_claim(
-    #[case] matcher: &str,
-    #[case] wanted: &str,
-) {
+fn a_matcher_on_a_missing_key_reads_as_its_claim(#[case] matcher: &str, #[case] wanted: &str) {
     let expected: serde_yaml::Value =
         serde_yaml::from_str(&format!("data:\n  wanted.yaml: {matcher}")).unwrap();
     let actual: serde_yaml::Value = serde_yaml::from_str("data:\n  other.yaml: x").unwrap();
@@ -214,12 +221,14 @@ fn a_long_value_does_not_take_over_the_summary() {
         acc
     });
     let expected = yaml("data:\n  jvm.config: wanted");
-    let actual: Value =
-        serde_yaml::from_str(&format!("data:\n  jvm.config: |\n{}", 
-            big.lines().fold(String::new(), |mut acc, l| {
-                let _ = writeln!(acc, "    {l}");
-                acc
-            }))).unwrap();
+    let actual: Value = serde_yaml::from_str(&format!(
+        "data:\n  jvm.config: |\n{}",
+        big.lines().fold(String::new(), |mut acc, l| {
+            let _ = writeln!(acc, "    {l}");
+            acc
+        })
+    ))
+    .unwrap();
 
     let diff = match_fields(&expected, &actual).unwrap_err();
     let summary = summarise_diff("ConfigMap", "trino", &diff);
@@ -249,7 +258,10 @@ fn a_long_list_of_fields_starts_counting() {
     let diff = match_fields(&expected, &actual).unwrap_err();
     let summary = summarise_diff("ConfigMap", "big", &diff);
 
-    assert!(summary.starts_with("ConfigMap/big: 12 fields do not match:"), "{summary}");
+    assert!(
+        summary.starts_with("ConfigMap/big: 12 fields do not match:"),
+        "{summary}"
+    );
     assert!(summary.contains("and 6 more"), "{summary}");
     for line in summary.lines() {
         assert!(line.len() < 200, "{} chars: {line}", line.len());
@@ -273,10 +285,14 @@ fn an_empty_value_is_named_in_the_summary() {
 #[test]
 fn values_that_clip_identically_say_so_instead_of_quoting() {
     let shared = "listen.port=8080\nlisten.host=0.0.0.0\nlog.level=";
-    let expected = yaml(&format!("data:\n  app.properties: |\n    {}", 
-        format!("{shared}DEBUG").replace('\n', "\n    ")));
-    let actual = yaml(&format!("data:\n  app.properties: |\n    {}",
-        format!("{shared}INFO").replace('\n', "\n    ")));
+    let expected = yaml(&format!(
+        "data:\n  app.properties: |\n    {}",
+        format!("{shared}DEBUG").replace('\n', "\n    ")
+    ));
+    let actual = yaml(&format!(
+        "data:\n  app.properties: |\n    {}",
+        format!("{shared}INFO").replace('\n', "\n    ")
+    ));
 
     let diff = match_fields(&expected, &actual).unwrap_err();
     let summary = summarise_diff("ConfigMap", "config", &diff);
@@ -309,7 +325,8 @@ fn a_selector_stays_on_the_line_of_the_element_it_selects() {
         "the element and its selector are one line: {rendered}"
     );
     assert!(
-        !rendered.contains("[name=common-var]:\n") || rendered.contains("property[name=common-var]:\n"),
+        !rendered.contains("[name=common-var]:\n")
+            || rendered.contains("property[name=common-var]:\n"),
         "the selector must not start a line of its own: {rendered}"
     );
 }

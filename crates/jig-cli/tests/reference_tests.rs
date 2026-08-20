@@ -9,9 +9,7 @@
 //! behaviours the old docs described wrongly, and no test would have caught any of them. This
 //! guards against omission only.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::process::Command;
+use std::{collections::HashMap, path::PathBuf, process::Command};
 
 fn reference() -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -113,7 +111,9 @@ fn subcommands() -> Vec<Vec<String>> {
     for name in listed_commands(&help_for(&[])) {
         let path = vec![name];
         let children = listed_commands(&help_for(&path));
-        if children.is_empty() { leaves.push(path) } else {
+        if children.is_empty() {
+            leaves.push(path);
+        } else {
             for child in children {
                 let mut nested = path.clone();
                 nested.push(child);

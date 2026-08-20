@@ -30,13 +30,19 @@ fn a_needs_naming_no_task_is_an_error() {
 
 #[test]
 fn a_dependency_cycle_is_an_error() {
-    assert!(lint(BROKEN, &[]).0.contains("cycle"), "cycles are reportable");
+    assert!(
+        lint(BROKEN, &[]).0.contains("cycle"),
+        "cycles are reportable"
+    );
 }
 
 #[test]
 fn a_missing_manifest_or_program_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);
-    assert!(out.contains("applies 'not-here.yaml', which does not exist"), "{out}");
+    assert!(
+        out.contains("applies 'not-here.yaml', which does not exist"),
+        "{out}"
+    );
     assert!(
         out.contains("runs program 'also-not-here.py', which does not exist"),
         "a program is copied into a pod at run time, so a stat call knows sooner: {out}"
@@ -77,7 +83,9 @@ fn a_real_pattern_is_not_reported() {
 #[test]
 fn a_dimension_no_case_uses_is_a_warning() {
     assert!(
-        lint(BROKEN, &[]).0.contains("dimension 'never_used' is declared and used by no case"),
+        lint(BROKEN, &[])
+            .0
+            .contains("dimension 'never_used' is declared and used by no case"),
         "the only way to notice one that has gone stale"
     );
 }

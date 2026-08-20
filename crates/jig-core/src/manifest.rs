@@ -1,12 +1,14 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_yaml::Value;
 
-use crate::assertion::{
-    compile_pattern, EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY, NOT_EMPTY_KEY, REGEX_KEY,
-    XML_KEY, YAML_KEY,
+use crate::{
+    assertion::{
+        EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY, NOT_EMPTY_KEY, REGEX_KEY, XML_KEY, YAML_KEY,
+        compile_pattern,
+    },
+    embedded::Format,
 };
-use crate::embedded::Format;
 
 pub const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
 
@@ -63,8 +65,8 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
         if value.is_null() {
             continue;
         }
-        let mode = assertion_mode(&value)
-            .with_context(|| format!("in YAML document {}", index + 1))?;
+        let mode =
+            assertion_mode(&value).with_context(|| format!("in YAML document {}", index + 1))?;
         validate_directives(&value, mode.is_some())
             .with_context(|| format!("in YAML document {}", index + 1))?;
         match mode {
@@ -121,7 +123,9 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
     match value {
         Value::Mapping(map) => {
             for (key, val) in map {
-                if let Some(name) = key.as_str().and_then(|k| k.strip_prefix(JIG_DIRECTIVE_PREFIX))
+                if let Some(name) = key
+                    .as_str()
+                    .and_then(|k| k.strip_prefix(JIG_DIRECTIVE_PREFIX))
                 {
                     let full = format!("{JIG_DIRECTIVE_PREFIX}{name}");
                     let scope = crate::assertion::KNOWN_DIRECTIVES
@@ -138,11 +142,13 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ),
-                        Some(crate::assertion::DirectiveScope::Assertion) if !is_assertion => bail!(
-                            "'{full}' is an assertion directive, but this document is not \
+                        Some(crate::assertion::DirectiveScope::Assertion) if !is_assertion => {
+                            bail!(
+                                "'{full}' is an assertion directive, but this document is not \
                              labelled as an assertion and would be applied to the cluster. Add \
                              '{ASSERTION_LABEL_KEY}: exists' or remove the directive"
-                        ),
+                            )
+                        }
                         Some(crate::assertion::DirectiveScope::Applied) if is_assertion => bail!(
                             "'{full}' builds a value to apply, so it has no meaning in an \
                              assertion — an assertion says what a field must be, and reading it \
@@ -378,7 +384,9 @@ fn validate_lines(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
     };
 
     if lines.is_empty() {
-        bail!("'{LINES_KEY}' is empty, so it asserts nothing — list the lines, or drop the matcher");
+        bail!(
+            "'{LINES_KEY}' is empty, so it asserts nothing — list the lines, or drop the matcher"
+        );
     }
 
     for line in lines {

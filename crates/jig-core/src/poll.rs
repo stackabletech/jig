@@ -11,19 +11,18 @@
 //! state was reached; it cannot express "the operator did not act", because that claim is about a
 //! stretch of time rather than a moment in it.
 
+use std::{
+    future::Future,
+    time::{Duration, Instant},
+};
+
 use anyhow::Result;
-use std::future::Future;
-use std::time::{Duration, Instant};
 
 /// Retry `attempt` every `interval` until it succeeds or `deadline` passes.
 ///
 /// Always attempts at least once, even if the deadline has already passed. On expiry the last
 /// error is returned rather than a bare timeout, so callers can report what was actually wrong.
-pub async fn poll_until<F, Fut, T>(
-    deadline: Instant,
-    interval: Duration,
-    attempt: F,
-) -> Result<T>
+pub async fn poll_until<F, Fut, T>(deadline: Instant, interval: Duration, attempt: F) -> Result<T>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T>>,

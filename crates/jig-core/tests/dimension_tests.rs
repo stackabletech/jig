@@ -1,8 +1,9 @@
-use jig_core::config::{
-    apply_preset_default, expand_matrix, expand_matrix_with_pins, resolve_dimensions,
-    resolve_overrides, Config,
-};
 use std::collections::HashMap;
+
+use jig_core::config::{
+    Config, apply_preset_default, expand_matrix, expand_matrix_with_pins, resolve_dimensions,
+    resolve_overrides,
+};
 
 /// Mirrors the shape every operator repo's `test-definition.yaml` uses.
 fn parity_config() -> Config {
@@ -44,7 +45,10 @@ dimensions:
 }
 
 fn version_of(value: &serde_yaml::Value) -> &str {
-    value.get("version").and_then(|v| v.as_str()).expect("the fixture is valid")
+    value
+        .get("version")
+        .and_then(|v| v.as_str())
+        .expect("the fixture is valid")
 }
 
 // A case says which slice of a dimension it wants, rather than the config declaring a second
@@ -287,7 +291,10 @@ fn explicit_set_overrides_the_preset_default() {
     )
     .unwrap();
 
-    assert_eq!(pins["openshift"], "true", "explicit set must win over default");
+    assert_eq!(
+        pins["openshift"], "true",
+        "explicit set must win over default"
+    );
     assert_eq!(pins["zookeeper_version"], "3.9.5");
 }
 
@@ -303,7 +310,11 @@ fn preset_default_collapses_the_matrix_to_one_combination() {
     .unwrap();
 
     let combos = expand_matrix_with_pins(&config.dimensions, &scenario_dims(), &pins).unwrap();
-    assert_eq!(combos.len(), 1, "every dimension pinned means one combination");
+    assert_eq!(
+        combos.len(),
+        1,
+        "every dimension pinned means one combination"
+    );
 }
 
 #[test]
@@ -336,7 +347,10 @@ dimensions:
 
     let resolved = resolve_dimensions(&config.dimensions, &scenario_dims, &overrides).unwrap();
     assert_eq!(resolved["use_server_tls"], serde_yaml::Value::Bool(false));
-    assert_eq!(resolved["zookeeper_version"], serde_yaml::Value::String("3.9.4".into()));
+    assert_eq!(
+        resolved["zookeeper_version"],
+        serde_yaml::Value::String("3.9.4".into())
+    );
 }
 
 #[test]

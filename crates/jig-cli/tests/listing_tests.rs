@@ -114,7 +114,10 @@ fn a_combination_is_printed_as_the_pairs_set_takes() {
 
     let value = combination.replace("(default)", "").trim().to_string();
     // One value --set takes whole: comma-separated pairs, no spaces to quote around.
-    assert!(!value.contains(' '), "a combination must paste as one argument: '{value}'");
+    assert!(
+        !value.contains(' '),
+        "a combination must paste as one argument: '{value}'"
+    );
     for pair in value.split(',') {
         assert!(pair.contains('='), "'{pair}' is not a name=value pair");
     }
@@ -125,5 +128,8 @@ fn the_plain_listing_also_says_how_to_run_one() {
     let out = list(&["cases"]);
     assert!(out.contains("narrow"), "{out}");
     assert!(out.contains("To run one:"), "{out}");
-    assert!(out.contains("--expanded"), "it points at the fuller view: {out}");
+    assert!(
+        out.contains("--expanded"),
+        "it points at the fuller view: {out}"
+    );
 }

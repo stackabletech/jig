@@ -137,7 +137,11 @@ fn an_image_dimension_contributes_its_version_not_its_reference() {
 fn a_value_no_label_can_hold_is_left_off() {
     let long = "x".repeat(64);
     for illegal in ["has/slash", "has:colon", "-leading-dash", &long, ""] {
-        assert_eq!(label_value(illegal), None, "{illegal:?} is not a label value");
+        assert_eq!(
+            label_value(illegal),
+            None,
+            "{illegal:?} is not a label value"
+        );
     }
     for legal in ["3.9.4", "true", "a", "zk-smoke", "a_b.c-d"] {
         assert_eq!(label_value(legal).as_deref(), Some(legal));

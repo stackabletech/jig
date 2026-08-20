@@ -8,9 +8,13 @@
 //! A run registers each namespace as it creates one and deregisters it once teardown has
 //! finished, so the handler knows what is outstanding.
 
-use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 static LIVE_NAMESPACES: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);

@@ -318,9 +318,9 @@ fn strip_jig_metadata(value: &Value) -> Value {
             .get(field)
             .and_then(|m| m.as_mapping())
             .is_some_and(|map| {
-                map.keys()
-                    .filter_map(|k| k.as_str())
-                    .any(|k| k.starts_with(crate::stamp::PREFIX) || k == crate::stamp::MANAGED_BY_KEY)
+                map.keys().filter_map(|k| k.as_str()).any(|k| {
+                    k.starts_with(crate::stamp::PREFIX) || k == crate::stamp::MANAGED_BY_KEY
+                })
             })
     });
     // Cloning a live object is not free and most of them carry nothing of ours — a namespaced object
@@ -414,7 +414,10 @@ fn describe(mismatch: &Mismatch) -> String {
     // reading `is listen.port=8080…, expected listen.port=8080…` claims a difference while showing
     // none. The diff below is where that difference is legible; say so rather than quoting.
     if actual == expected {
-        return format!("{} differs further in than this line shows", mismatch.path());
+        return format!(
+            "{} differs further in than this line shows",
+            mismatch.path()
+        );
     }
 
     format!("{} is {actual}, expected {expected}", mismatch.path())
@@ -483,8 +486,18 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
                 // exactly what exact matching exists to catch, so show only what differs.
                 let _ = writeln!(output, "{indent}{segment}:");
                 let inner = "  ".repeat(i + 2);
-                write_lines(&mut output, &inner, '-', &lines_only_in(&m.actual, &m.expected));
-                write_lines(&mut output, &inner, '+', &lines_only_in(&m.expected, &m.actual));
+                write_lines(
+                    &mut output,
+                    &inner,
+                    '-',
+                    &lines_only_in(&m.actual, &m.expected),
+                );
+                write_lines(
+                    &mut output,
+                    &inner,
+                    '+',
+                    &lines_only_in(&m.expected, &m.actual),
+                );
             } else {
                 let _ = writeln!(output, "{indent}-   {segment}: {}", m.actual);
                 let _ = writeln!(output, "{indent}+   {segment}: {}", m.expected);
@@ -761,12 +774,7 @@ fn expected_lines(expected: &Value) -> Option<Vec<String>> {
         })
 }
 
-fn match_lines(
-    wanted: &[String],
-    actual: &Value,
-    path: &[String],
-    mismatches: &mut Vec<Mismatch>,
-) {
+fn match_lines(wanted: &[String], actual: &Value, path: &[String], mismatches: &mut Vec<Mismatch>) {
     let Value::String(text) = actual else {
         mismatches.push(Mismatch {
             segments: path.to_vec(),
@@ -816,9 +824,7 @@ fn nearest_line<'a>(wanted: &str, present: &[&'a str]) -> Option<&'a str> {
 /// Characters shared at the start plus characters shared at the end, never counting more than
 /// either string has.
 fn shared_ends(a: &str, b: &str) -> usize {
-    let common = |x: &mut dyn Iterator<Item = (char, char)>| {
-        x.take_while(|(p, q)| p == q).count()
-    };
+    let common = |x: &mut dyn Iterator<Item = (char, char)>| x.take_while(|(p, q)| p == q).count();
     let front = common(&mut a.chars().zip(b.chars()));
     let back = common(&mut a.chars().rev().zip(b.chars().rev()));
     (front + back).min(a.chars().count()).min(b.chars().count())
@@ -911,8 +917,11 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
                     // `ZOOKEEPER_HOSTS` into an answer rather than a hunt.
                     match current.as_mapping() {
                         Some(map) => {
-                            let keys: Vec<String> =
-                                map.keys().filter_map(|k| k.as_str()).map(str::to_string).collect();
+                            let keys: Vec<String> = map
+                                .keys()
+                                .filter_map(|k| k.as_str())
+                                .map(str::to_string)
+                                .collect();
                             format!("no '{walked}' — this level has: {}", keys.join(", "))
                         }
                         None => format!("no '{walked}' — that level is not a mapping"),

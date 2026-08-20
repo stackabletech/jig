@@ -1,9 +1,11 @@
 //! The plan has to be the same numbers the run will produce, or it is worse than not printing it.
 
-use jig_core::config::{discover_test_cases, Config};
-use jig_core::plan::plan;
-use std::collections::HashMap;
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
+
+use jig_core::{
+    config::{Config, discover_test_cases},
+    plan::plan,
+};
 
 fn trino_config() -> Config {
     Config::from_file(Path::new("../../tests/trino/jig.yaml")).expect("the fixture is valid")
@@ -21,7 +23,14 @@ fn trino_case(name: &str) -> Vec<jig_core::config::TestCase> {
 /// 3 × 2 = 6 rather than 3 × 3 × 2.
 #[test]
 fn a_matrix_plan_counts_every_combination() {
-    let planned = plan(&trino_config(), &trino_case("tls"), &HashMap::new(), None, true).unwrap();
+    let planned = plan(
+        &trino_config(),
+        &trino_case("tls"),
+        &HashMap::new(),
+        None,
+        true,
+    )
+    .unwrap();
 
     assert_eq!(planned.combination_count(), 6);
     assert_eq!(planned.summary(), "1 case, 6 combinations");
@@ -31,7 +40,14 @@ fn a_matrix_plan_counts_every_combination() {
 /// not answering a different question from what is about to happen.
 #[test]
 fn a_plain_plan_is_one_combination_per_case() {
-    let planned = plan(&trino_config(), &trino_case("tls"), &HashMap::new(), None, false).unwrap();
+    let planned = plan(
+        &trino_config(),
+        &trino_case("tls"),
+        &HashMap::new(),
+        None,
+        false,
+    )
+    .unwrap();
 
     assert_eq!(planned.summary(), "1 case, 1 combination");
     assert!(planned.cases[0].combinations[0].is_default);
@@ -45,7 +61,11 @@ fn a_set_narrows_the_plan() {
 
     let planned = plan(&trino_config(), &trino_case("tls"), &overrides, None, true).unwrap();
 
-    assert_eq!(planned.combination_count(), 2, "6 combinations pinned down to the two tls ones");
+    assert_eq!(
+        planned.combination_count(),
+        2,
+        "6 combinations pinned down to the two tls ones"
+    );
     for combination in &planned.cases[0].combinations {
         assert!(
             combination.label().contains("client_security=tls,"),
@@ -60,8 +80,14 @@ fn a_set_narrows_the_plan() {
 /// were reduced to one, which is the bug this asserts against.
 #[test]
 fn an_image_dimension_prints_as_its_version() {
-    let planned =
-        plan(&trino_config(), &trino_case("logging"), &HashMap::new(), None, true).unwrap();
+    let planned = plan(
+        &trino_config(),
+        &trino_case("logging"),
+        &HashMap::new(),
+        None,
+        true,
+    )
+    .unwrap();
 
     let labels: Vec<String> = planned.cases[0]
         .combinations
@@ -83,7 +109,13 @@ fn an_image_dimension_prints_as_its_version() {
 /// is the kind of thing that makes them stop trusting the rest of the output.
 #[test]
 fn the_summary_is_singularised() {
-    let planned =
-        plan(&trino_config(), &trino_case("listener"), &HashMap::new(), None, true).unwrap();
+    let planned = plan(
+        &trino_config(),
+        &trino_case("listener"),
+        &HashMap::new(),
+        None,
+        true,
+    )
+    .unwrap();
     assert_eq!(planned.summary(), "1 case, 1 combination");
 }

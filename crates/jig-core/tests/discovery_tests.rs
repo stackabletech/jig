@@ -1,5 +1,6 @@
-use jig_core::config::discover_test_cases;
 use std::path::Path;
+
+use jig_core::config::discover_test_cases;
 
 #[test]
 fn discover_test_cases_finds_smoke() {

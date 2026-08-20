@@ -1,11 +1,11 @@
-use jig_core::config::{AssertStep, Config, ManifestsStep, RunStep, Scenario, Step, Task};
-use jig_core::events::Event;
-use jig_core::executor::{CleanupMode, RunOptions, Runner};
-use jig_core::reactor::{KindRef, MockReactor};
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+
+use jig_core::{
+    config::{AssertStep, Config, ManifestsStep, RunStep, Scenario, Step, Task},
+    events::Event,
+    executor::{CleanupMode, RunOptions, Runner},
+    reactor::{KindRef, MockReactor},
+};
 use tokio::sync::mpsc;
 
 fn manifests_step(path: &str) -> Step {
@@ -102,16 +102,34 @@ async fn executor_creates_and_deletes_namespace() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
     assert!(result.passed);
     let events = collect_events(rx);
-    assert!(has_event(&events, |e| matches!(e, Event::ScenarioStarted { .. })));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::ScenarioStarted { .. }
+    )));
     assert!(has_event(&events, |e| matches!(e, Event::CleanupStarted)));
-    assert!(has_event(&events, |e| matches!(e, Event::CleanupCompleted { .. })));
-    assert!(has_event(&events, |e| matches!(e, Event::ScenarioCompleted { passed: true, .. })));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::CleanupCompleted { .. }
+    )));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::ScenarioCompleted { passed: true, .. }
+    )));
 }
 
 #[tokio::test]
@@ -135,7 +153,16 @@ async fn executor_applies_manifests() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -159,7 +186,12 @@ async fn executor_assertion_passes_immediately() {
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
     )
     .unwrap();
-    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", expected);
+    reactor.set_resource(
+        "apps/v1",
+        "StatefulSet",
+        "zookeeper-server-default",
+        expected,
+    );
 
     let runner = Runner::new(Arc::new(reactor));
     let (tx, rx) = mpsc::unbounded_channel();
@@ -179,7 +211,16 @@ async fn executor_assertion_passes_immediately() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -195,10 +236,8 @@ async fn executor_assertion_passes_immediately() {
 async fn executor_assertion_timeout() {
     let reactor = MockReactor::new();
     // Set a resource that doesn't match the assertion
-    let wrong: serde_yaml::Value = serde_yaml::from_str(
-        "status:\n  readyReplicas: 0\n  replicas: 1",
-    )
-    .unwrap();
+    let wrong: serde_yaml::Value =
+        serde_yaml::from_str("status:\n  readyReplicas: 0\n  replicas: 1").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -223,14 +262,26 @@ async fn executor_assertion_timeout() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
     assert!(!result.passed);
     assert_eq!(result.tasks_failed, 1);
     let events = collect_events(rx);
-    assert!(has_event(&events, |e| matches!(e, Event::TaskFailed { .. })));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::TaskFailed { .. }
+    )));
 }
 
 #[tokio::test]
@@ -263,7 +314,16 @@ async fn executor_dag_ordering() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -302,13 +362,25 @@ async fn executor_run_step() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
     assert!(result.passed);
     let events = collect_events(rx);
-    assert!(has_event(&events, |e| matches!(e, Event::RunCompleted { exit_code: 0, .. })));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::RunCompleted { exit_code: 0, .. }
+    )));
 }
 
 #[tokio::test]
@@ -334,7 +406,16 @@ async fn executor_cleanup_on_success_only() {
     };
 
     let _ = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -369,7 +450,16 @@ async fn cleanup_is_timed_separately_from_the_run() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -404,7 +494,16 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -441,7 +540,16 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -498,7 +606,16 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let started = std::time::Instant::now();
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
     let elapsed = started.elapsed();
@@ -541,13 +658,28 @@ async fn run_step_is_bounded_by_the_deadline() {
 
     let started = std::time::Instant::now();
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
     let elapsed = started.elapsed();
 
-    assert!(!result.passed, "a hung command must fail the task, not hang jig");
-    assert!(elapsed < Duration::from_secs(5), "run step was not bounded: {elapsed:?}");
+    assert!(
+        !result.passed,
+        "a hung command must fail the task, not hang jig"
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "run step was not bounded: {elapsed:?}"
+    );
 
     let events = collect_events(rx);
     assert!(has_event(&events, |e| matches!(e, Event::RunFailed { .. })));
@@ -581,13 +713,28 @@ async fn assert_step_retries_until_the_command_succeeds() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
-    assert!(result.passed, "assert: must retry, not fail on the first attempt");
+    assert!(
+        result.passed,
+        "assert: must retry, not fail on the first attempt"
+    );
     let events = collect_events(rx);
-    assert!(has_event(&events, |e| matches!(e, Event::AssertPassed { .. })));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertPassed { .. }
+    )));
 }
 
 #[tokio::test]
@@ -616,7 +763,16 @@ async fn assert_step_fails_when_the_deadline_passes() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -653,7 +809,16 @@ async fn run_step_captures_output_when_it_succeeds() {
     };
 
     runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -688,7 +853,16 @@ async fn run_step_captures_output_when_it_fails() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -727,7 +901,16 @@ async fn assert_step_captures_output_of_the_attempt_that_passed() {
     };
 
     runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -760,7 +943,16 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -775,10 +967,16 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
 #[tokio::test]
 async fn absent_assertion_fails_while_the_resource_still_exists() {
     let reactor = MockReactor::new();
-    let still_there: serde_yaml::Value =
-        serde_yaml::from_str("apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: test-zk-server-secondary")
-            .unwrap();
-    reactor.set_resource("apps/v1", "StatefulSet", "test-zk-server-secondary", still_there);
+    let still_there: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: test-zk-server-secondary",
+    )
+    .unwrap();
+    reactor.set_resource(
+        "apps/v1",
+        "StatefulSet",
+        "test-zk-server-secondary",
+        still_there,
+    );
 
     let runner = Runner::new(Arc::new(reactor));
     let (tx, rx) = mpsc::unbounded_channel();
@@ -802,7 +1000,16 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -847,7 +1054,16 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -887,7 +1103,16 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -915,7 +1140,9 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
     let first_applied = applied_order.first().expect("something was applied");
 
     assert!(
-        deletes.last().is_some_and(|last| last.contains(first_applied)),
+        deletes
+            .last()
+            .is_some_and(|last| last.contains(first_applied)),
         "the first resource applied must be the last deleted. applied: {applied_order:?}, \
          deletes: {deletes:?}"
     );
@@ -943,7 +1170,16 @@ async fn cleanup_failure_is_reported_not_swallowed() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1004,7 +1240,16 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1061,7 +1306,16 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("tests/fixtures/simple/tests/smoke"),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1104,7 +1358,12 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
     )
     .unwrap();
-    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+    reactor.set_resource(
+        "apps/v1",
+        "StatefulSet",
+        "zookeeper-server-default",
+        matching,
+    );
 
     let runner = Runner::new(Arc::new(reactor));
     let (tx, rx) = mpsc::unbounded_channel();
@@ -1130,7 +1389,16 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1149,7 +1417,12 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
     )
     .unwrap();
-    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+    reactor.set_resource(
+        "apps/v1",
+        "StatefulSet",
+        "zookeeper-server-default",
+        matching,
+    );
 
     // Matches when the assertion is first made, then goes wrong 60ms in. This is the operator
     // scaling back up despite the pause, and *no* poll-until-true assertion can see it.
@@ -1189,7 +1462,16 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1197,7 +1479,10 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
     let events = collect_events(rx);
     // It matched first — otherwise this would be an ordinary assertion failure and would prove
     // nothing about the window.
-    assert!(has_event(&events, |e| matches!(e, Event::AssertionMatched { .. })));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertionMatched { .. }
+    )));
     assert!(has_event(&events, |e| matches!(e, Event::Holding { .. })));
     assert!(!has_event(&events, |e| matches!(e, Event::Held { .. })));
 
@@ -1221,7 +1506,12 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
     )
     .unwrap();
-    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+    reactor.set_resource(
+        "apps/v1",
+        "StatefulSet",
+        "zookeeper-server-default",
+        matching,
+    );
 
     let runner = Runner::new(Arc::new(reactor));
     let (tx, rx) = mpsc::unbounded_channel();
@@ -1249,7 +1539,16 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1291,14 +1590,26 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
             id: "check".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![assert_step_remaining("check-it", Duration::from_millis(300))],
+            steps: vec![assert_step_remaining(
+                "check-it",
+                Duration::from_millis(300),
+            )],
             if_condition: None,
             vars: HashMap::default(),
         }],
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1311,7 +1622,8 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
 /// The scenario every diagnostics test wants: one assertion that can never match, so the failure
 /// arrives at the deadline the way a real one does.
 async fn failure_diagnostics(reactor: MockReactor) -> String {
-    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").expect("the fixture is valid");
+    let wrong: serde_yaml::Value =
+        serde_yaml::from_str("status:\n  readyReplicas: 0").expect("the fixture is valid");
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -1335,7 +1647,16 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
     };
 
     runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("tests/fixtures/simple/tests/smoke"),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .expect("the fixture is valid");
 
@@ -1513,7 +1834,16 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("tests/fixtures/simple/tests/smoke"),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1550,7 +1880,10 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
             _ => None,
         })
         .expect("the task should have failed");
-    assert!(error.contains("wrong-first") && error.contains("wrong-last"), "{error}");
+    assert!(
+        error.contains("wrong-first") && error.contains("wrong-last"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
@@ -1588,7 +1921,16 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
     };
 
     runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("tests/fixtures/simple/tests/smoke"),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1596,7 +1938,10 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
         .iter()
         .filter(|e| matches!(e, Event::AssertionFailed { diff, .. } if diff.contains("a namespace-wide complaint")))
         .count();
-    assert_eq!(carrying, 1, "the cluster's state is per namespace, not per assertion");
+    assert_eq!(
+        carrying, 1,
+        "the cluster's state is per namespace, not per assertion"
+    );
 }
 
 // --- `vars:` and `program:` ---------------------------------------------------------------------
@@ -1635,7 +1980,16 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
         tasks: vec![task],
     };
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .expect("the fixture is valid");
     (result.passed, collect_events(rx))
@@ -1653,7 +2007,10 @@ async fn a_bound_var_reaches_the_step_that_uses_it() {
 
     let (passed, events) = run_task(reactor, var_task("data.ZOOKEEPER_HOSTS")).await;
 
-    assert!(passed, "the step's command should have rendered to `echo zk:2181`");
+    assert!(
+        passed,
+        "the step's command should have rendered to `echo zk:2181`"
+    );
     // Reported, not silent: a run that behaves differently for a value it never mentioned is the
     // failure mode cluster facts were built to avoid.
     assert!(has_event(&events, |e| matches!(
@@ -1676,7 +2033,10 @@ async fn a_var_that_never_resolves_fails_the_task_without_running_its_steps() {
     assert!(!passed);
     // Running the steps anyway would mean rendering `{{ vars.server }}` against nothing, and the
     // error would be about a template rather than about the cluster.
-    assert!(!has_event(&events, |e| matches!(e, Event::RunStarted { .. })));
+    assert!(!has_event(&events, |e| matches!(
+        e,
+        Event::RunStarted { .. }
+    )));
 
     let error = events
         .iter()
@@ -1686,7 +2046,10 @@ async fn a_var_that_never_resolves_fails_the_task_without_running_its_steps() {
         })
         .expect("the task should have failed");
     assert!(error.contains("server"), "{error}");
-    assert!(error.contains("OTHER"), "the keys that are there belong in it: {error}");
+    assert!(
+        error.contains("OTHER"),
+        "the keys that are there belong in it: {error}"
+    );
 }
 
 #[tokio::test]
@@ -1717,7 +2080,16 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1765,7 +2137,16 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
 
     let case_dir = Path::new("tests/fixtures/simple/tests/smoke");
     runner
-        .run_scenario("test", &scenario, &empty_config(), case_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            case_dir,
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
 
@@ -1883,7 +2264,16 @@ spec:
     };
 
     let result = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await
         .unwrap();
     assert!(result.passed);
@@ -1952,7 +2342,16 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
     };
 
     let _ = runner
-        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/slow"), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("tests/fixtures/slow"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
         .await;
 
     let events = collect_events(rx);
@@ -2008,7 +2407,9 @@ async fn declared_namespace_labels_are_applied_when_their_condition_holds() {
 
     let labels: HashMap<String, String> = reactor.namespace_labels().into_iter().collect();
     assert_eq!(
-        labels.get("pod-security.kubernetes.io/enforce").map(String::as_str),
+        labels
+            .get("pod-security.kubernetes.io/enforce")
+            .map(String::as_str),
         Some("privileged")
     );
     assert_eq!(labels.get("team").map(String::as_str), Some("platform"));
@@ -2034,7 +2435,10 @@ async fn a_namespace_label_value_can_read_a_dimension() {
             .unwrap();
 
     let mut dims = HashMap::new();
-    dims.insert("use_tls".to_string(), serde_yaml::Value::String("true".into()));
+    dims.insert(
+        "use_tls".to_string(),
+        serde_yaml::Value::String("true".into()),
+    );
 
     let (tx, _rx) = mpsc::unbounded_channel();
     Runner::new(reactor.clone())

@@ -15,15 +15,16 @@
 //! * only a single task's output can grow unbounded, and that is capped head+tail with an
 //!   explicit count of what was dropped. Never silently.
 
-use std::collections::BTreeMap;
-use std::fmt::Write;
-use std::time::Duration;
+use std::{
+    collections::BTreeMap,
+    fmt::Write,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use serde::Serialize;
 
-use crate::events::Event;
-use crate::style::Style;
-use std::path::{Path, PathBuf};
+use crate::{events::Event, style::Style};
 
 /// Matches the CLI's `--test-directory` default, so the reproduce command can leave it out when
 /// it would say nothing.
@@ -257,11 +258,15 @@ impl RunReport {
             // A case with no dimensions has no combination label, and the trailing separator around
             // an empty one reads as a value that failed to render.
             let label = combination.label();
-            let heading = if label.is_empty() { format!("━━━ [{}/{}] FAILED ━━━\n", combination.index + 1, total) } else { format!(
-                "━━━ [{}/{}] FAILED ━━━ {label} ━━━\n",
-                combination.index + 1,
-                total
-            ) };
+            let heading = if label.is_empty() {
+                format!("━━━ [{}/{}] FAILED ━━━\n", combination.index + 1, total)
+            } else {
+                format!(
+                    "━━━ [{}/{}] FAILED ━━━ {label} ━━━\n",
+                    combination.index + 1,
+                    total
+                )
+            };
             out.push_str(&style.red(&heading));
             out.push('\n');
             out.push_str(&Self::render_timeline(combination, *style));
@@ -334,7 +339,9 @@ impl RunReport {
             let note = if namespace_kept {
                 format!("{namespace}  (kept — kubectl delete ns {namespace})")
             } else {
-                format!("{namespace}  (deleted by --cleanup=always; use on-success or never to keep it)")
+                format!(
+                    "{namespace}  (deleted by --cleanup=always; use on-success or never to keep it)"
+                )
             };
             let _ = writeln!(out, "\n  {}  {note}", style.dim("namespace"));
         }
@@ -348,7 +355,11 @@ impl RunReport {
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(",");
-        let sets = if pairs.is_empty() { String::new() } else { format!(" --set {pairs}") };
+        let sets = if pairs.is_empty() {
+            String::new()
+        } else {
+            format!(" --set {pairs}")
+        };
 
         // Only when it is not the default. In an operator repo the cases sit in ./tests and the
         // flag is noise; anywhere else — including this repo since cases moved to
@@ -491,7 +502,11 @@ impl RunReport {
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(",");
-        if pairs.is_empty() { format!("jig run --case {}", self.case) } else { format!("jig run --case {} --set {pairs}", self.case) }
+        if pairs.is_empty() {
+            format!("jig run --case {}", self.case)
+        } else {
+            format!("jig run --case {} --set {pairs}", self.case)
+        }
     }
 }
 

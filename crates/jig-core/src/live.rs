@@ -14,8 +14,10 @@
 //!   makes the cursor-up count wrong and leaves debris on screen,
 //! * nothing is drawn at all unless stdout is a terminal.
 
-use std::io::{IsTerminal, Write};
-use std::time::Duration;
+use std::{
+    io::{IsTerminal, Write},
+    time::Duration,
+};
 
 use crate::style::Style;
 
@@ -40,10 +42,7 @@ impl UnitStatus {
     }
 
     fn is_finished(self) -> bool {
-        matches!(
-            self,
-            Self::Passed | Self::Failed | Self::Skipped
-        )
+        matches!(self, Self::Passed | Self::Failed | Self::Skipped)
     }
 }
 
@@ -117,7 +116,6 @@ impl StepState {
 impl UnitState {
     /// Ceiling per unit, so one running unit cannot claim a whole tall terminal.
     pub const MAX_PANE_ROWS: usize = 8;
-
 }
 
 /// Whole seconds, and minutes once it gets long. Sub-second precision ticking at 8Hz is motion
@@ -323,10 +321,7 @@ pub fn compose_block(
                 });
             }
             if below {
-                lines.push(style.dim(&format!(
-                    "    … {} more",
-                    unit.steps.len() - visible.end
-                )));
+                lines.push(style.dim(&format!("    … {} more", unit.steps.len() - visible.end)));
             }
         }
     }
@@ -412,10 +407,9 @@ pub fn varying_dimensions(combinations: &[Vec<(String, String)>]) -> Vec<String>
     first
         .iter()
         .filter(|(key, value)| {
-            combinations.iter().any(|dims| {
-                dims.iter()
-                    .any(|(k, v)| k == key && v != value)
-            })
+            combinations
+                .iter()
+                .any(|dims| dims.iter().any(|(k, v)| k == key && v != value))
         })
         .map(|(key, _)| key.clone())
         .collect()
@@ -483,7 +477,9 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
         // Everything below describes what the *running* step is doing, so it lands on whichever
         // step is running rather than needing an index of its own.
         Event::AssertionPolling { kind, name, .. } => {
-            running_step(unit, |step| step.detail = format!("waiting for {kind}/{name}"));
+            running_step(unit, |step| {
+                step.detail = format!("waiting for {kind}/{name}");
+            });
         }
         // Replaces "waiting for X" with what is currently wrong with X. Strictly more useful: the
         // resource being waited on is already on the step's label, and this is the only place a
@@ -504,7 +500,9 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
             running_step(unit, |step| step.detail = format!("read {name}"));
         }
         Event::Holding { window, .. } => {
-            running_step(unit, |step| step.detail = format!("holding for {window:.0?}"));
+            running_step(unit, |step| {
+                step.detail = format!("holding for {window:.0?}");
+            });
         }
         _ => {}
     }
@@ -688,11 +686,7 @@ impl LiveDisplay {
 
     fn summary(&self) -> Option<String> {
         let (label, started) = self.context.as_ref()?;
-        let done = self
-            .units
-            .iter()
-            .filter(|u| u.status.is_finished())
-            .count();
+        let done = self.units.iter().filter(|u| u.status.is_finished()).count();
         let failed = self
             .units
             .iter()
@@ -807,8 +801,10 @@ impl LiveDisplay {
     }
 
     fn size() -> (usize, usize) {
-        terminal_size::terminal_size()
-            .map_or((80, 24), |(terminal_size::Width(w), terminal_size::Height(h))| (w as usize, h as usize))
+        terminal_size::terminal_size().map_or(
+            (80, 24),
+            |(terminal_size::Width(w), terminal_size::Height(h))| (w as usize, h as usize),
+        )
     }
 
     fn erase(&mut self) {

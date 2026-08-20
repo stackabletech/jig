@@ -5,13 +5,13 @@
 //! sets it poisons every other test sharing the process. Cargo gives each `tests/*.rs` file its
 //! own binary, which is the isolation this needs.
 
-use jig_core::config::{Config, Scenario, Task};
-use jig_core::executor::{CleanupMode, RunOptions, Runner};
-use jig_core::reactor::MockReactor;
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+
+use jig_core::{
+    config::{Config, Scenario, Task},
+    executor::{CleanupMode, RunOptions, Runner},
+    reactor::MockReactor,
+};
 use tokio::sync::mpsc;
 
 /// A scenario abandoned mid-flight is not a scenario that passed.

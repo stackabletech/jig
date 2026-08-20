@@ -1,8 +1,7 @@
+use std::{collections::HashMap, path::Path};
+
 use anyhow::{Context, Result};
-use std::collections::HashMap;
-use std::path::Path;
-use tera::Context as TeraContext;
-use tera::Tera;
+use tera::{Context as TeraContext, Tera};
 
 #[derive(Clone)]
 pub struct TemplateRenderer {
@@ -57,8 +56,7 @@ impl TemplateRenderer {
     }
 
     pub fn render_string(&self, template: &str) -> Result<String> {
-        Tera::one_off(template, &self.context, false)
-            .context("failed to render template")
+        Tera::one_off(template, &self.context, false).context("failed to render template")
     }
 }
 

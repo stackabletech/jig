@@ -1,12 +1,22 @@
-use jig_core::template::TemplateRenderer;
 use std::collections::HashMap;
+
+use jig_core::template::TemplateRenderer;
 
 #[test]
 fn interpolate_bool_dimension() {
     let mut dims = HashMap::new();
     dims.insert("use_tls".to_string(), serde_yaml::Value::Bool(true));
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
-    let result = renderer.render_string("{% if dimensions.use_tls %}yes{% endif %}").unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &dims,
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
+    let result = renderer
+        .render_string("{% if dimensions.use_tls %}yes{% endif %}")
+        .unwrap();
     assert_eq!(result, "yes");
 }
 
@@ -14,8 +24,17 @@ fn interpolate_bool_dimension() {
 fn interpolate_false_bool_dimension() {
     let mut dims = HashMap::new();
     dims.insert("use_tls".to_string(), serde_yaml::Value::Bool(false));
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
-    let result = renderer.render_string("{% if dimensions.use_tls %}yes{% else %}no{% endif %}").unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &dims,
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
+    let result = renderer
+        .render_string("{% if dimensions.use_tls %}yes{% else %}no{% endif %}")
+        .unwrap();
     assert_eq!(result, "no");
 }
 
@@ -29,9 +48,11 @@ const IMAGE_BLOCK: &str = r#"  image:
     productVersion: "{{ dimensions.zookeeper_version.version }}""#;
 
 fn image_dimension(config_yaml: &str) -> HashMap<String, serde_yaml::Value> {
-    let config: jig_core::config::Config = serde_yaml::from_str(config_yaml).expect("the fixture is valid");
+    let config: jig_core::config::Config =
+        serde_yaml::from_str(config_yaml).expect("the fixture is valid");
     let dims = vec!["zookeeper_version".into()];
-    jig_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new()).expect("the fixture is valid")
+    jig_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new())
+        .expect("the fixture is valid")
 }
 
 #[test]
@@ -47,12 +68,18 @@ dimensions:
 "#,
     );
 
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &dims,
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
     let result = renderer.render_string(IMAGE_BLOCK).unwrap();
 
     assert_eq!(
-        result,
-        "  image:\n    productVersion: \"3.9.4\"",
+        result, "  image:\n    productVersion: \"3.9.4\"",
         "a bare version must not emit a custom: key"
     );
 }
@@ -72,7 +99,14 @@ dimensions:
 "#,
     );
 
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &dims,
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
     let result = renderer.render_string(IMAGE_BLOCK).unwrap();
 
     assert_eq!(
@@ -84,9 +118,21 @@ dimensions:
 #[test]
 fn interpolate_string_dimension() {
     let mut dims = HashMap::new();
-    dims.insert("zk_version".to_string(), serde_yaml::Value::String("3.9.4".into()));
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
-    let result = renderer.render_string("v: {{ dimensions.zk_version }}").unwrap();
+    dims.insert(
+        "zk_version".to_string(),
+        serde_yaml::Value::String("3.9.4".into()),
+    );
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &dims,
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
+    let result = renderer
+        .render_string("v: {{ dimensions.zk_version }}")
+        .unwrap();
     assert_eq!(result, "v: 3.9.4");
 }
 
@@ -94,21 +140,44 @@ fn interpolate_string_dimension() {
 fn interpolate_consts() {
     let mut consts = HashMap::new();
     consts.insert("zk_version".to_string(), serde_yaml::Value::from("3.9.4"));
-    let renderer = TemplateRenderer::new("test-ns", &consts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
-    let result = renderer.render_string("version: {{ consts.zk_version }}").unwrap();
+    let renderer = TemplateRenderer::new(
+        "test-ns",
+        &consts,
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
+    let result = renderer
+        .render_string("version: {{ consts.zk_version }}")
+        .unwrap();
     assert_eq!(result, "version: 3.9.4");
 }
 
 #[test]
 fn interpolate_namespace() {
-    let renderer = TemplateRenderer::new("jig-smoke-abc", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let renderer = TemplateRenderer::new(
+        "jig-smoke-abc",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
     let result = renderer.render_string("ns: {{ namespace }}").unwrap();
     assert_eq!(result, "ns: jig-smoke-abc");
 }
 
 #[test]
 fn passthrough_without_templates() {
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
     let input = "apiVersion: v1\nkind: Pod";
     let result = renderer.render_string(input).unwrap();
     assert_eq!(result, input);
@@ -116,7 +185,14 @@ fn passthrough_without_templates() {
 
 #[test]
 fn error_on_undefined_variable() {
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
     let result = renderer.render_string("{{ consts.nonexistent }}");
     assert!(result.is_err());
 }
@@ -125,8 +201,17 @@ fn error_on_undefined_variable() {
 fn interpolate_env_var() {
     // SAFETY: No other tests read/write JIG_TEST_VAR concurrently
     unsafe { std::env::set_var("JIG_TEST_VAR", "hello") };
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
-    let result = renderer.render_string("val: {{ env.JIG_TEST_VAR }}").unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
+    let result = renderer
+        .render_string("val: {{ env.JIG_TEST_VAR }}")
+        .unwrap();
     assert_eq!(result, "val: hello");
     unsafe { std::env::remove_var("JIG_TEST_VAR") };
 }
@@ -134,7 +219,14 @@ fn interpolate_env_var() {
 #[test]
 fn conditional_on_missing_env_var() {
     unsafe { std::env::remove_var("JIG_TEST_MISSING") };
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
     let result = renderer
         .render_string("{% if env.JIG_TEST_MISSING %}yes{% endif %}")
         .unwrap();
@@ -145,7 +237,14 @@ fn conditional_on_missing_env_var() {
 fn conditional_on_present_env_var() {
     // SAFETY: No other tests read/write JIG_TEST_COND concurrently
     unsafe { std::env::set_var("JIG_TEST_COND", "1") };
-    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
     let result = renderer
         .render_string("{% if env.JIG_TEST_COND %}yes{% endif %}")
         .unwrap();
@@ -167,7 +266,9 @@ fn test_dir_is_the_case_directorys_parent() {
     )
     .unwrap();
 
-    let path = renderer.render_string("{{ test_dir }}/shared.sh").expect("the template renders");
+    let path = renderer
+        .render_string("{{ test_dir }}/shared.sh")
+        .expect("the template renders");
 
     let expected = std::fs::canonicalize(case_dir.parent().unwrap()).unwrap();
     assert_eq!(path, format!("{}/shared.sh", expected.display()));

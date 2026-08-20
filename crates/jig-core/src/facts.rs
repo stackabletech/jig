@@ -15,8 +15,9 @@
 //! from, because a run that behaves differently for reasons it did not mention is the failure mode
 //! this whole idea risks introducing.
 
-use anyhow::{bail, Result};
 use std::collections::HashMap;
+
+use anyhow::{Result, bail};
 
 /// Where a fact's value came from, for reporting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

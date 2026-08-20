@@ -19,9 +19,7 @@ impl ColorChoice {
             Self::Always => true,
             Self::Never => false,
             // NO_COLOR is a de-facto standard; honouring it costs one line.
-            Self::Auto => {
-                std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal()
-            }
+            Self::Auto => std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal(),
         }
     }
 }

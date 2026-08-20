@@ -1,8 +1,10 @@
-use jig_core::events::Event;
-use jig_core::report::{RunReport, TaskOutcome};
-use jig_core::style::{ColorChoice, Style};
-use std::path::Path;
-use std::time::Duration;
+use std::{path::Path, time::Duration};
+
+use jig_core::{
+    events::Event,
+    report::{RunReport, TaskOutcome},
+    style::{ColorChoice, Style},
+};
 
 fn dims() -> Vec<(String, String)> {
     vec![
@@ -104,7 +106,10 @@ fn a_failed_tasks_output_is_never_dropped() {
     report.plan(0, dims());
 
     report.observe(0, &started("verify"));
-    report.observe(0, &run_output("verify", "the line that explains everything"));
+    report.observe(
+        0,
+        &run_output("verify", "the line that explains everything"),
+    );
     report.observe(
         0,
         &Event::TaskFailed {
@@ -221,7 +226,10 @@ fn the_report_gives_a_reproduce_command_for_that_combination() {
         "{rendered}"
     );
     assert!(rendered.contains("jig-zk-smoke-abc12345"), "{rendered}");
-    assert!(rendered.contains("deleted"), "should say the namespace is gone:\n{rendered}");
+    assert!(
+        rendered.contains("deleted"),
+        "should say the namespace is gone:\n{rendered}"
+    );
 }
 
 #[test]
@@ -251,7 +259,13 @@ fn the_reproduce_command_carries_the_test_directory() {
     // and this is the line people copy out of a failure.
     let mut report = RunReport::new("zk-smoke", Path::new("tests/zookeeper"), false);
     report.plan(0, vec![("openshift".into(), "false".into())]);
-    report.observe(0, &Event::ScenarioStarted { name: "c".into(), namespace: "ns".into() });
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "c".into(),
+            namespace: "ns".into(),
+        },
+    );
     report.finish(0, false, Duration::from_secs(1));
 
     let rendered = report.render(&Style::plain(), true);
@@ -266,7 +280,13 @@ fn the_reproduce_command_omits_the_default_test_directory() {
     // In an operator repo the cases sit in ./tests, and a redundant flag is noise.
     let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, vec![]);
-    report.observe(0, &Event::ScenarioStarted { name: "c".into(), namespace: "ns".into() });
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "c".into(),
+            namespace: "ns".into(),
+        },
+    );
     report.finish(0, false, Duration::from_secs(1));
 
     let rendered = report.render(&Style::plain(), true);
@@ -280,8 +300,19 @@ fn the_reproduce_command_omits_the_default_test_directory() {
 fn diff_lines_are_coloured_in_the_report_but_command_output_is_not() {
     let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, vec![]);
-    report.observe(0, &Event::ScenarioStarted { name: "c".into(), namespace: "ns".into() });
-    report.observe(0, &Event::TaskStarted { task_id: "t".into() });
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "c".into(),
+            namespace: "ns".into(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskStarted {
+            task_id: "t".into(),
+        },
+    );
     report.observe(
         0,
         &Event::AssertionFailed {
@@ -301,12 +332,21 @@ fn diff_lines_are_coloured_in_the_report_but_command_output_is_not() {
             stderr: String::new(),
         },
     );
-    report.observe(0, &Event::TaskFailed { task_id: "t".into(), error: "boom".into() });
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "t".into(),
+            error: "boom".into(),
+        },
+    );
     report.finish(0, false, Duration::from_secs(1));
 
     let rendered = report.render(&Style::new(ColorChoice::Always), true);
     let red = "\u{1b}[31m";
-    assert!(rendered.contains(red), "the diff's '-' line should be red: {rendered:?}");
+    assert!(
+        rendered.contains(red),
+        "the diff's '-' line should be red: {rendered:?}"
+    );
     let out_line = rendered
         .lines()
         .find(|l| l.contains("not a diff"))
@@ -321,8 +361,19 @@ fn diff_lines_are_coloured_in_the_report_but_command_output_is_not() {
 fn every_line_of_a_multiline_diff_is_indented() {
     let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, vec![]);
-    report.observe(0, &Event::ScenarioStarted { name: "c".into(), namespace: "ns".into() });
-    report.observe(0, &Event::TaskStarted { task_id: "t".into() });
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "c".into(),
+            namespace: "ns".into(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskStarted {
+            task_id: "t".into(),
+        },
+    );
     report.observe(
         0,
         &Event::AssertionFailed {
@@ -332,7 +383,13 @@ fn every_line_of_a_multiline_diff_is_indented() {
             diff: "first\nsecond\nthird".into(),
         },
     );
-    report.observe(0, &Event::TaskFailed { task_id: "t".into(), error: "boom".into() });
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "t".into(),
+            error: "boom".into(),
+        },
+    );
     report.finish(0, false, Duration::from_secs(1));
 
     let rendered = report.render(&Style::plain(), true);

@@ -132,7 +132,11 @@ fn exact_reports_every_undeclared_key_not_just_the_first() {
     let expected = yaml("data:\n  $jig/exact: true\n  a: \"1\"");
     let actual = yaml("data:\n  a: \"1\"\n  b: \"2\"\n  c: \"3\"");
     let diff = match_fields(&expected, &actual).unwrap_err();
-    let mut paths: Vec<String> = diff.mismatches.iter().map(jig_core::assertion::Mismatch::path).collect();
+    let mut paths: Vec<String> = diff
+        .mismatches
+        .iter()
+        .map(jig_core::assertion::Mismatch::path)
+        .collect();
     paths.sort();
     assert_eq!(paths, vec!["data.b", "data.c"]);
 }
@@ -160,8 +164,7 @@ fn regex_mismatch_reports_the_pattern_as_a_pattern() {
     assert_eq!(diff.mismatches[0].path(), "data.ZOOKEEPER_CHROOT");
     assert_eq!(diff.mismatches[0].actual, "/wrong");
     assert_eq!(
-        diff.mismatches[0].expected,
-        "=~ ^/znode-[0-9a-f-]+$",
+        diff.mismatches[0].expected, "=~ ^/znode-[0-9a-f-]+$",
         "the pattern should be marked as one, not printed as an expected literal"
     );
 }
@@ -230,12 +233,17 @@ fn ignores_metadata_labels_assertion_label() {
 // Kubernetes schema by the caller and passed in — `env` by name, `ports` by containerPort+protocol,
 // `volumeMounts` by mountPath — so there is no per-kind table here and no guessing.
 
-use jig_core::assertion::{match_fields_with_keys, ListKeys};
+use jig_core::assertion::{ListKeys, match_fields_with_keys};
 
 fn keys(pairs: &[(&str, &[&str])]) -> ListKeys {
     pairs
         .iter()
-        .map(|(path, ks)| (path.to_string(), ks.iter().map(std::string::ToString::to_string).collect()))
+        .map(|(path, ks)| {
+            (
+                path.to_string(),
+                ks.iter().map(std::string::ToString::to_string).collect(),
+            )
+        })
         .collect()
 }
 
@@ -465,7 +473,9 @@ fn a_field_path_is_the_one_the_diffs_print() {
     // Quoting a segment with a dot, and indexing an array — so a path copied out of a failure can
     // be pasted into a binding.
     assert_eq!(
-        read_field(&resource(), r#"data."zoo.cfg""#).unwrap().as_str(),
+        read_field(&resource(), r#"data."zoo.cfg""#)
+            .unwrap()
+            .as_str(),
         Some("tickTime=2000\n")
     );
     assert_eq!(
@@ -518,10 +528,8 @@ fn not_empty_matches_content_and_rejects_the_absence_of_it(
     #[case] actual_yaml: &str,
     #[case] should_match: bool,
 ) {
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("field: {$jig/notEmpty: true}").unwrap();
-    let actual: serde_yaml::Value =
-        serde_yaml::from_str(&format!("field: {actual_yaml}")).unwrap();
+    let expected: serde_yaml::Value = serde_yaml::from_str("field: {$jig/notEmpty: true}").unwrap();
+    let actual: serde_yaml::Value = serde_yaml::from_str(&format!("field: {actual_yaml}")).unwrap();
 
     let result = match_fields(&expected, &actual);
     assert_eq!(
@@ -535,8 +543,7 @@ fn not_empty_matches_content_and_rejects_the_absence_of_it(
 /// A number is never empty, so this matcher cannot be pressed into service as a threshold.
 #[test]
 fn not_empty_says_nothing_about_a_number_being_zero() {
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("port: {$jig/notEmpty: true}").unwrap();
+    let expected: serde_yaml::Value = serde_yaml::from_str("port: {$jig/notEmpty: true}").unwrap();
     let actual: serde_yaml::Value = serde_yaml::from_str("port: 0").unwrap();
 
     assert!(
@@ -699,7 +706,9 @@ fn exact_applies_inside_a_parsed_document() {
     );
     let diff = match_fields(&missing_one, &state_management()).unwrap_err();
     assert!(
-        diff.mismatches.iter().any(|m| m.path().contains("property")),
+        diff.mismatches
+            .iter()
+            .any(|m| m.path().contains("property")),
         "exact must report the undeclared properties: {diff}"
     );
 }
@@ -811,9 +820,7 @@ fn a_single_element_that_is_not_the_selected_one_still_fails() {
 /// undeclared key, so the assertion would fail on jig's bookkeeping rather than on the object.
 #[test]
 fn exact_matching_on_labels_ignores_jigs_own() {
-    let expected = yaml(
-        "metadata:\n  labels:\n    $jig/exact: true\n    app: zookeeper",
-    );
+    let expected = yaml("metadata:\n  labels:\n    $jig/exact: true\n    app: zookeeper");
     let actual = yaml(
         "metadata:\n  labels:\n    app: zookeeper\n    \
          app.kubernetes.io/managed-by: jig\n    \
@@ -844,9 +851,7 @@ fn jigs_annotations_are_ignored_the_same_way() {
 #[test]
 fn an_object_labelled_only_by_jig_still_matches_exactly() {
     let expected = yaml("metadata:\n  name: demo\n  $jig/exact: true");
-    let actual = yaml(
-        "metadata:\n  name: demo\n  labels:\n    jig.stackable.tech/case: smoke",
-    );
+    let actual = yaml("metadata:\n  name: demo\n  labels:\n    jig.stackable.tech/case: smoke");
     assert!(
         match_fields(&expected, &actual).is_ok(),
         "{:?}",
@@ -864,7 +869,9 @@ fn a_genuinely_undeclared_label_is_still_reported() {
     );
     let diff = match_fields(&expected, &actual).unwrap_err();
     assert!(
-        diff.mismatches.iter().any(|m| m.path().contains("someone-elses")),
+        diff.mismatches
+            .iter()
+            .any(|m| m.path().contains("someone-elses")),
         "{diff}"
     );
 }

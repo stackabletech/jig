@@ -1,7 +1,6 @@
+use std::{collections::HashMap, path::Path, time::Duration};
+
 use jig_core::config::{Config, Scenario, Step};
-use std::path::Path;
-use std::time::Duration;
-use std::collections::HashMap;
 
 #[test]
 fn parse_dimensions_bool_type() {
@@ -15,7 +14,13 @@ dimensions:
 ";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let dim = &config.dimensions["use_server_tls"];
-    assert_eq!(dim.values, vec![serde_yaml::Value::Bool(true), serde_yaml::Value::Bool(false)]);
+    assert_eq!(
+        dim.values,
+        vec![
+            serde_yaml::Value::Bool(true),
+            serde_yaml::Value::Bool(false)
+        ]
+    );
     assert_eq!(dim.default, serde_yaml::Value::Bool(false));
 }
 
@@ -32,7 +37,11 @@ tasks:
       - manifests: setup.yaml
 ";
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
-    let names: Vec<&str> = scenario.dimensions.iter().map(|d| d.name.as_str()).collect();
+    let names: Vec<&str> = scenario
+        .dimensions
+        .iter()
+        .map(|d| d.name.as_str())
+        .collect();
     assert_eq!(names, vec!["use_server_tls", "openshift"]);
 }
 
@@ -61,7 +70,10 @@ tasks:
       - manifests: setup.yaml
 ";
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
-    assert_eq!(scenario.tasks[0].if_condition, Some("dimensions.use_server_tls".to_string()));
+    assert_eq!(
+        scenario.tasks[0].if_condition,
+        Some("dimensions.use_server_tls".to_string())
+    );
     assert_eq!(scenario.tasks[1].if_condition, None);
 }
 
@@ -91,8 +103,8 @@ fn parse_global_config() {
 fn name_declared_as_both_const_and_dimension_is_an_error() {
     // The zk-smoke false-pass class: a template reads consts.zookeeper_version while a dimension
     // of the same name varies, so every combination renders identically and all N runs pass.
-    let err = Config::from_file(Path::new("tests/fixtures/const-dimension-collision.yaml"))
-        .unwrap_err();
+    let err =
+        Config::from_file(Path::new("tests/fixtures/const-dimension-collision.yaml")).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
         msg.contains("zookeeper_version"),
@@ -145,7 +157,10 @@ tasks:
 ";
     let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
-    assert!(msg.contains("retires"), "error should name the unknown key: {msg}");
+    assert!(
+        msg.contains("retires"),
+        "error should name the unknown key: {msg}"
+    );
 }
 
 #[test]
@@ -175,7 +190,10 @@ presetz:
 ";
     let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
     let msg = err.to_string();
-    assert!(msg.contains("presetz"), "error should name the unknown key: {msg}");
+    assert!(
+        msg.contains("presetz"),
+        "error should name the unknown key: {msg}"
+    );
 }
 
 #[test]
@@ -187,7 +205,10 @@ tasks: []
 ";
     let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
-    assert!(msg.contains("taskz"), "error should name the unknown key: {msg}");
+    assert!(
+        msg.contains("taskz"),
+        "error should name the unknown key: {msg}"
+    );
 }
 
 #[test]
@@ -201,7 +222,10 @@ tasks:
 ";
     let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
-    assert!(msg.contains("timeoout"), "error should name the unknown key: {msg}");
+    assert!(
+        msg.contains("timeoout"),
+        "error should name the unknown key: {msg}"
+    );
 }
 
 #[test]
@@ -242,7 +266,10 @@ presets:
 "#;
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let preset = &config.presets["smoke"];
-    assert_eq!(preset.cases.as_ref().unwrap(), &vec!["zk-smoke".to_string()]);
+    assert_eq!(
+        preset.cases.as_ref().unwrap(),
+        &vec!["zk-smoke".to_string()]
+    );
 }
 
 #[test]
@@ -269,10 +296,8 @@ presets:
 
 #[test]
 fn parse_scenario() {
-    let scenario = Scenario::from_file(
-        Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml"),
-    )
-    .unwrap();
+    let scenario =
+        Scenario::from_file(Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml")).unwrap();
     assert_eq!(scenario.tasks.len(), 4);
     assert_eq!(scenario.tasks[0].id, "setup");
     assert!(scenario.tasks[0].needs.is_empty());
@@ -283,10 +308,8 @@ fn parse_scenario() {
 
 #[test]
 fn parse_scenario_step_types() {
-    let scenario = Scenario::from_file(
-        Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml"),
-    )
-    .unwrap();
+    let scenario =
+        Scenario::from_file(Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml")).unwrap();
 
     // setup has a manifests step
     match &scenario.tasks[0].steps[0] {
@@ -296,7 +319,12 @@ fn parse_scenario_step_types() {
 
     // check has a run step
     match &scenario.tasks[3].steps[0] {
-        Step::Run(step) => assert!(step.command.as_shell().unwrap().contains("kubectl get pods")),
+        Step::Run(step) => assert!(
+            step.command
+                .as_shell()
+                .unwrap()
+                .contains("kubectl get pods")
+        ),
         _ => panic!("expected Run step"),
     }
 }
@@ -305,15 +333,17 @@ fn parse_scenario_step_types() {
 #[test]
 fn case_consts_join_the_global_ones() {
     let mut config = HashMap::new();
-    config.insert("registry".to_string(), serde_yaml::Value::from("oci.example"));
+    config.insert(
+        "registry".to_string(),
+        serde_yaml::Value::from("oci.example"),
+    );
     let mut scenario = HashMap::new();
     scenario.insert(
         "rolegroups".to_string(),
         serde_yaml::from_str("- {name: a}\n- {name: b}").unwrap(),
     );
 
-    let merged =
-        jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap();
+    let merged = jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap();
 
     assert_eq!(merged.len(), 2);
     assert_eq!(merged["rolegroups"].as_sequence().unwrap().len(), 2);
@@ -324,12 +354,18 @@ fn case_consts_join_the_global_ones() {
 #[test]
 fn a_case_const_may_not_shadow_a_global_one() {
     let mut config = HashMap::new();
-    config.insert("registry".to_string(), serde_yaml::Value::from("oci.example"));
+    config.insert(
+        "registry".to_string(),
+        serde_yaml::Value::from("oci.example"),
+    );
     let mut scenario = HashMap::new();
     scenario.insert("registry".to_string(), serde_yaml::Value::from("elsewhere"));
 
     let err = jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap_err();
-    assert!(format!("{err}").contains("both jig.yaml and this case"), "{err}");
+    assert!(
+        format!("{err}").contains("both jig.yaml and this case"),
+        "{err}"
+    );
 }
 
 /// Same silent-false-pass the global const/dimension check exists to prevent: templates reading
@@ -346,7 +382,10 @@ fn a_case_const_may_not_shadow_a_dimension() {
     scenario.insert("trino_version".to_string(), serde_yaml::Value::from("2"));
 
     let err = jig_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions).unwrap_err();
-    assert!(format!("{err}").contains("every combination would be"), "{err}");
+    assert!(
+        format!("{err}").contains("every combination would be"),
+        "{err}"
+    );
 }
 
 /// A step label is one row of a subtree, not the command. `wont-hold`'s `run:` is a 120-character
@@ -357,10 +396,22 @@ fn a_step_label_is_short_enough_to_be_a_row() {
         "tasks:\n  - id: t\n    steps:\n      - run: setsid bash -c 'sleep 5; kubectl patch cm drifting -n {{ namespace }} --type=merge -p \"x\"' > /dev/null 2>&1 &\n      - manifests: quiet.yaml\n      - helm: {release: minio, chart: minio}\n",
     )
     .unwrap();
-    let labels: Vec<String> = scenario.tasks[0].steps.iter().map(jig_core::config::Step::label).collect();
+    let labels: Vec<String> = scenario.tasks[0]
+        .steps
+        .iter()
+        .map(jig_core::config::Step::label)
+        .collect();
 
-    assert!(labels[0].len() <= 52, "too long to be a row: {:?}", labels[0]);
-    assert!(labels[0].ends_with('…'), "and it should say it was cut: {:?}", labels[0]);
+    assert!(
+        labels[0].len() <= 52,
+        "too long to be a row: {:?}",
+        labels[0]
+    );
+    assert!(
+        labels[0].ends_with('…'),
+        "and it should say it was cut: {:?}",
+        labels[0]
+    );
     assert!(labels[0].starts_with("run setsid bash"), "{:?}", labels[0]);
     // Short ones are left alone.
     assert_eq!(labels[1], "manifests quiet.yaml");
@@ -404,8 +455,14 @@ tasks:
 #[test]
 fn a_patch_without_identity_is_a_parse_error() {
     let cases = [
-        ("kind", "apiVersion: v1\n          metadata:\n            name: x"),
-        ("apiVersion", "kind: ConfigMap\n          metadata:\n            name: x"),
+        (
+            "kind",
+            "apiVersion: v1\n          metadata:\n            name: x",
+        ),
+        (
+            "apiVersion",
+            "kind: ConfigMap\n          metadata:\n            name: x",
+        ),
         ("metadata.name", "apiVersion: v1\n          kind: ConfigMap"),
     ];
 
@@ -488,5 +545,7 @@ fn an_unknown_namespace_key_is_rejected() {
 
 #[test]
 fn a_namespace_label_needs_a_name_and_a_value() {
-    assert!(serde_yaml::from_str::<Config>("namespace:\n  labels:\n    - name: only-a-name\n").is_err());
+    assert!(
+        serde_yaml::from_str::<Config>("namespace:\n  labels:\n    - name: only-a-name\n").is_err()
+    );
 }

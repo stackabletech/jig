@@ -1,18 +1,23 @@
-use anyhow::{Context, Result};
-use async_trait::async_trait;
-use k8s_openapi::api::core::v1::{Event, Namespace, Pod};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1 as metav1;
-use kube::{
-    api::{Api, DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams},
-    discovery::{self, verbs, Discovery, Scope},
-    Client,
-};
-use serde_yaml::Value;
 use std::process::Stdio;
 
-use crate::assertion::ListKeys;
-use crate::reactor::{
-    ClusterEvent, CommandOutput, DeleteGrace, KindRef, PodTrouble, Reactor, ResourceRef,
+use anyhow::{Context, Result};
+use async_trait::async_trait;
+use k8s_openapi::{
+    api::core::v1::{Event, Namespace, Pod},
+    apimachinery::pkg::apis::meta::v1 as metav1,
+};
+use kube::{
+    Client,
+    api::{Api, DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams},
+    discovery::{self, Discovery, Scope, verbs},
+};
+use serde_yaml::Value;
+
+use crate::{
+    assertion::ListKeys,
+    reactor::{
+        ClusterEvent, CommandOutput, DeleteGrace, KindRef, PodTrouble, Reactor, ResourceRef,
+    },
 };
 
 pub struct KubeReactor {
@@ -58,8 +63,8 @@ fn describe_cluster(config: &kube::Config) -> String {
 #[async_trait]
 impl Reactor for KubeReactor {
     async fn apply(&self, namespace: &str, resource: &Value) -> Result<()> {
-        let json_value: serde_json::Value = serde_yaml::from_value(resource.clone())
-            .context("failed to convert YAML to JSON")?;
+        let json_value: serde_json::Value =
+            serde_yaml::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
 
         let api_version = resource
             .get("apiVersion")
@@ -224,7 +229,10 @@ impl Reactor for KubeReactor {
             .kill_on_drop(true);
 
         let output = match stdin {
-            None => builder.output().await.context("failed to execute command")?,
+            None => builder
+                .output()
+                .await
+                .context("failed to execute command")?,
             Some(input) => {
                 use tokio::io::AsyncWriteExt;
                 let mut child = builder.spawn().context("failed to execute command")?;
@@ -358,9 +366,12 @@ impl Reactor for KubeReactor {
     }
 
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
-        let (ar, caps) =
-            resolve_api_resource(&self.client, &resource.kind.api_version, &resource.kind.kind)
-                .await?;
+        let (ar, caps) = resolve_api_resource(
+            &self.client,
+            &resource.kind.api_version,
+            &resource.kind.kind,
+        )
+        .await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // Already gone is the expected case: owner-reference GC runs concurrently with teardown.
@@ -458,9 +469,9 @@ impl Reactor for KubeReactor {
                     .last_timestamp
                     .or_else(|| event.event_time.map(|t| metav1::Time(t.0)))
                     .or_else(|| event.metadata.creation_timestamp.clone());
-                let age = when.as_ref().and_then(|t| {
-                    (chrono::Utc::now() - t.0).to_std().ok()
-                });
+                let age = when
+                    .as_ref()
+                    .and_then(|t| (chrono::Utc::now() - t.0).to_std().ok());
                 (
                     when.map(|t| t.0.to_rfc3339()),
                     ClusterEvent {
@@ -533,7 +544,10 @@ impl Reactor for KubeReactor {
                 // A container merely starting up says `ContainerCreating` or `PodInitializing`, and
                 // reporting those on a failure would be the same noise this whole method replaces.
                 let Some(reason) = reason else { continue };
-                if matches!(reason.as_str(), "ContainerCreating" | "PodInitializing" | "Completed") {
+                if matches!(
+                    reason.as_str(),
+                    "ContainerCreating" | "PodInitializing" | "Completed"
+                ) {
                     continue;
                 }
                 troubled.push(PodTrouble {

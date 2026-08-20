@@ -6,9 +6,11 @@
 //! enough to catch it: no request is ever sent.
 
 use jig_core::kube_reactor::api_for;
-use kube::api::ApiResource;
-use kube::discovery::{ApiCapabilities, Scope};
-use kube::{Client, Config};
+use kube::{
+    Client, Config,
+    api::ApiResource,
+    discovery::{ApiCapabilities, Scope},
+};
 
 // Needs a tokio runtime present even though no request is ever sent: the client wraps a tower
 // buffer service, which spawns.
@@ -67,8 +69,5 @@ async fn a_namespaced_resource_is_still_addressed_through_its_namespace() {
     );
 
     let url = api.resource_url();
-    assert!(
-        url.contains("namespaces/jig-zk-smoke-8cdb0000"),
-        "{url}"
-    );
+    assert!(url.contains("namespaces/jig-zk-smoke-8cdb0000"), "{url}");
 }

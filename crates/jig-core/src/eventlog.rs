@@ -8,10 +8,12 @@
 //! Written to a path, never to stdout: stdout is a live stream of interleaved combinations, and
 //! mixing a machine format into it recreates the parsing problem this exists to remove.
 
-use std::fs::File;
-use std::io::{BufWriter, Write};
-use std::path::Path;
-use std::sync::Mutex;
+use std::{
+    fs::File,
+    io::{BufWriter, Write},
+    path::Path,
+    sync::Mutex,
+};
 
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -121,7 +123,7 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
         } => {
             record.task = Some(task_id.clone());
             record.message = Some(release.clone());
-            record.elapsed_ms = Some(elapsed.as_millis() );
+            record.elapsed_ms = Some(elapsed.as_millis());
         }
         Event::TaskFailed { task_id, error } => {
             record.task = Some(task_id.clone());
@@ -131,7 +133,11 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.message = Some(reason.clone());
         }
-        Event::VarBound { task_id, name, value } => {
+        Event::VarBound {
+            task_id,
+            name,
+            value,
+        } => {
             record.task = Some(task_id.clone());
             record.message = Some(format!("{name}={value}"));
         }
@@ -162,7 +168,10 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.resource = Some(target.clone());
         }
         Event::AssertionPolling {
-            task_id, kind, name, ..
+            task_id,
+            kind,
+            name,
+            ..
         } => {
             record.task = Some(task_id.clone());
             record.resource = Some(format!("{kind}/{name}"));

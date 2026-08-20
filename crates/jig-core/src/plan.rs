@@ -7,12 +7,17 @@
 //! Everything here is derived from `expand_matrix_with_pins`, which the run itself uses, so the
 //! plan cannot disagree with what happens next.
 
-use crate::config::{
-    apply_preset_default, expand_matrix_with_pins, resolve_dimensions, Config, Scenario, TestCase,
-};
-use crate::matrix_runner::dimension_pairs;
-use anyhow::{Context, Result};
 use std::collections::HashMap;
+
+use anyhow::{Context, Result};
+
+use crate::{
+    config::{
+        Config, Scenario, TestCase, apply_preset_default, expand_matrix_with_pins,
+        resolve_dimensions,
+    },
+    matrix_runner::dimension_pairs,
+};
 
 /// One combination, as the dimension values that identify it.
 ///
@@ -77,11 +82,7 @@ impl Plan {
 }
 
 fn plural<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
-    if n == 1 {
-        one
-    } else {
-        many
-    }
+    if n == 1 { one } else { many }
 }
 
 /// Expand `cases` the way the run about to start will.

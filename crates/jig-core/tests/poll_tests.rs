@@ -1,6 +1,9 @@
+use std::{
+    sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
+};
+
 use jig_core::poll::{poll_until, with_deadline};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 const INTERVAL: Duration = Duration::from_millis(5);
 

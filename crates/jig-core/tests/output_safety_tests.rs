@@ -1,6 +1,4 @@
-use jig_core::events::Event;
-use jig_core::output::EventFormatter;
-use jig_core::style::Style;
+use jig_core::{events::Event, output::EventFormatter, style::Style};
 
 fn run_completed(stdout: &str, stderr: &str) -> Event {
     Event::RunCompleted {

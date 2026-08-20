@@ -1,21 +1,28 @@
-use std::fmt::Write;
+use std::{
+    collections::HashMap,
+    fmt::Write,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
 use anyhow::{Context, Result};
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-use crate::assertion::{match_fields_with_keys, render_diff, summarise_diff};
-use crate::config::{Config, Scenario, Step};
-use crate::dag::TaskDag;
-use crate::events::Event;
-use crate::manifest::{parse_manifest_documents, AssertionMode, ManifestDocument};
-use crate::poll::{hold_for, poll_until, poll_until_reporting, with_deadline};
-use crate::reactor::{CommandOutput, KindRef, Reactor, ResourceRef};
-use crate::teardown::{Applied, ordered_teardown};
-use crate::template::TemplateRenderer;
+use crate::{
+    assertion::{match_fields_with_keys, render_diff, summarise_diff},
+    config::{Config, Scenario, Step},
+    dag::TaskDag,
+    events::Event,
+    manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
+    poll::{hold_for, poll_until, poll_until_reporting, with_deadline},
+    reactor::{CommandOutput, KindRef, Reactor, ResourceRef},
+    teardown::{Applied, ordered_teardown},
+    template::TemplateRenderer,
+};
 
 pub struct Runner {
     reactor: Arc<dyn Reactor>,
@@ -129,7 +136,8 @@ impl Runner {
         // and conditioned like everything else, so the renderer has to be up first. It only needs the
         // namespace *name*, which is generated above. A config that cannot render now also fails
         // before a namespace is created rather than orphaning one.
-        let consts = crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
+        let consts =
+            crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
         let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir)?;
 
         let mut namespace_labels = stamp.labels(None);
@@ -157,7 +165,8 @@ impl Runner {
             applied: &applied,
             event_tx: &event_tx,
         };
-        let mut reported_skips: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut reported_skips: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
         let mut any_failed = false;
         'dag: while !dag.is_done() {
             // One task per pass, so a task unblocked by the one that just finished takes its
@@ -241,7 +250,8 @@ impl Runner {
                                 error: format!("{e:#}"),
                             });
                             for task in &scenario.tasks {
-                                if dag.is_skipped(&task.id) && reported_skips.insert(task.id.clone())
+                                if dag.is_skipped(&task.id)
+                                    && reported_skips.insert(task.id.clone())
                                 {
                                     let _ = event_tx.send(Event::TaskSkipped {
                                         task_id: task.id.clone(),
@@ -484,7 +494,12 @@ impl Runner {
             match step {
                 Step::Manifests(step) => {
                     self.execute_manifests_step(
-                        task_id, &step.path, index, deadline, step.remains, ctx,
+                        task_id,
+                        &step.path,
+                        index,
+                        deadline,
+                        step.remains,
+                        ctx,
                     )
                     .await?;
                 }
@@ -552,7 +567,8 @@ impl Runner {
 
         // jig owns the path inside the pod, so no test has to invent a convention for it.
         let basename = std::path::Path::new(&program)
-            .file_name().map_or_else(|| program.clone(), |n| n.to_string_lossy().to_string());
+            .file_name()
+            .map_or_else(|| program.clone(), |n| n.to_string_lossy().to_string());
         let remote = format!("/tmp/jig-{basename}");
 
         // Copied on every run rather than cached: `cluster-operation` invokes the same program
@@ -618,13 +634,16 @@ impl Runner {
             let value = poll_until(deadline, ctx.opts.poll_interval, || async {
                 let object = self
                     .reactor
-                    .get(ctx.namespace, &binding.api_version, &binding.kind, &binding.name)
+                    .get(
+                        ctx.namespace,
+                        &binding.api_version,
+                        &binding.kind,
+                        &binding.name,
+                    )
                     .await?;
                 crate::assertion::read_field(&object, &binding.field)
                     .map(format_scalar)
-                    .map_err(|e| {
-                        anyhow::anyhow!("{}/{}: {e}", binding.kind, binding.name)
-                    })
+                    .map_err(|e| anyhow::anyhow!("{}/{}: {e}", binding.kind, binding.name))
             })
             .await
             .with_context(|| format!("var '{name}' never became readable"))?;
@@ -977,9 +996,11 @@ impl Runner {
                         file.display()
                     )
                 })?;
-                Some(ctx.renderer.render_string(&raw).with_context(|| {
-                    format!("failed to render helm values {}", file.display())
-                })?)
+                Some(
+                    ctx.renderer.render_string(&raw).with_context(|| {
+                        format!("failed to render helm values {}", file.display())
+                    })?,
+                )
             }
             None => None,
         };
@@ -1006,10 +1027,7 @@ impl Runner {
             if crate::interrupt::is_interrupted() {
                 anyhow::bail!("cancelled while installing helm release '{release}'");
             }
-            anyhow::bail!(
-                "helm release '{release}' failed: {}",
-                output.stderr.trim()
-            );
+            anyhow::bail!("helm release '{release}' failed: {}", output.stderr.trim());
         }
 
         let _ = ctx.event_tx.send(Event::HelmInstalled {
@@ -1038,7 +1056,8 @@ impl Runner {
         let output = match with_deadline(
             deadline,
             &format!("command '{rendered_command}'"),
-            self.reactor.run_command(&rendered_command, ctx.case_dir, None),
+            self.reactor
+                .run_command(&rendered_command, ctx.case_dir, None),
         )
         .await
         {
@@ -1116,20 +1135,21 @@ impl Runner {
             deadline,
             interval,
             || async {
-            let output = with_deadline(
-                deadline,
-                &format!("assert command '{rendered_command}'"),
-                self.reactor.run_command(&rendered_command, ctx.case_dir, None),
-            )
-            .await?;
+                let output = with_deadline(
+                    deadline,
+                    &format!("assert command '{rendered_command}'"),
+                    self.reactor
+                        .run_command(&rendered_command, ctx.case_dir, None),
+                )
+                .await?;
 
-            *last_attempt.lock().expect("lock poisoned") = Some(output.clone());
+                *last_attempt.lock().expect("lock poisoned") = Some(output.clone());
 
-            if output.exit_code == 0 {
-                Ok(output)
-            } else {
-                anyhow::bail!("exited with code {}", output.exit_code)
-            }
+                if output.exit_code == 0 {
+                    Ok(output)
+                } else {
+                    anyhow::bail!("exited with code {}", output.exit_code)
+                }
             },
             |error| {
                 // The exit code alone repeats what the `assert` line already implies, so the last
@@ -1177,18 +1197,21 @@ impl Runner {
                         window,
                     });
 
-                    if let Err(e) =
-                        hold_for(window, deadline, interval, || async {
-                            let output = self.reactor.run_command(&rendered_command, ctx.case_dir, None).await?;
-                            if output.exit_code == 0 {
-                                Ok(())
-                            } else {
-                                anyhow::bail!("exited with code {}", output.exit_code)
-                            }
-                        })
-                        .await
+                    if let Err(e) = hold_for(window, deadline, interval, || async {
+                        let output = self
+                            .reactor
+                            .run_command(&rendered_command, ctx.case_dir, None)
+                            .await?;
+                        if output.exit_code == 0 {
+                            Ok(())
+                        } else {
+                            anyhow::bail!("exited with code {}", output.exit_code)
+                        }
+                    })
+                    .await
                     {
-                        let error = format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
+                        let error =
+                            format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
                         let _ = ctx.event_tx.send(Event::AssertFailed {
                             task_id: task_id.to_string(),
                             command: rendered_command,
@@ -1333,7 +1356,10 @@ fn format_scalar(value: &serde_yaml::Value) -> String {
         serde_yaml::Value::String(s) => s.clone(),
         serde_yaml::Value::Number(n) => n.to_string(),
         serde_yaml::Value::Bool(b) => b.to_string(),
-        other => serde_yaml::to_string(other).unwrap_or_default().trim_end().to_string(),
+        other => serde_yaml::to_string(other)
+            .unwrap_or_default()
+            .trim_end()
+            .to_string(),
     }
 }
 
@@ -1395,8 +1421,9 @@ fn random_suffix() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::HashSet;
+
+    use super::*;
 
     /// Matrix combinations start concurrently, so suffixes must be unique when many are generated
     /// at the same instant — not merely when generated one after another.

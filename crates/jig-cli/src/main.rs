@@ -1,26 +1,29 @@
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use anyhow::Context;
+use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        apply_preset_default, discover_test_cases, expand_matrix_with_pins, merge_preset_overrides,
-        parse_duration_str, resolve_dimensions, resolve_overrides, Config, Scenario,
+        Config, Scenario, apply_preset_default, discover_test_cases, expand_matrix_with_pins,
+        merge_preset_overrides, parse_duration_str, resolve_dimensions, resolve_overrides,
     },
+    eventlog::EventLog,
     events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
-    live::{short_label, varying_dimensions, LiveDisplay, UnitState, UnitStatus},
+    live::{LiveDisplay, UnitState, UnitStatus, short_label, varying_dimensions},
     manifest::parse_manifest_documents,
-    matrix_runner::{dimension_pairs, MatrixOptions, MatrixRunner},
+    matrix_runner::{MatrixOptions, MatrixRunner, dimension_pairs},
     output::{EventFormatter, MatrixFormatter},
-    eventlog::EventLog,
-    telemetry::Telemetry,
     report::{RunReport, RunSummary},
     style::{ColorChoice, Style},
+    telemetry::Telemetry,
     template::TemplateRenderer,
 };
-use anyhow::Context;
-use clap::{Parser, Subcommand, ValueEnum};
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(name = "jig", about = "Kubernetes integration test runner")]
@@ -388,11 +391,17 @@ fn write_json_report(
 
     let summary = RunSummary::from_reports(&reports, !matches!(opts.cleanup, CleanupMode::Always));
     let json = serde_json::to_string_pretty(&summary)?;
-    std::fs::write(path, json + "
-")
-        .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
-    println!("
-  results written to {}", path.display());
+    std::fs::write(
+        path,
+        json + "
+",
+    )
+    .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
+    println!(
+        "
+  results written to {}",
+        path.display()
+    );
     Ok(())
 }
 
@@ -403,7 +412,7 @@ fn write_json_report(
 async fn wait_for_stop_signal() {
     #[cfg(unix)]
     {
-        use tokio::signal::unix::{signal, SignalKind};
+        use tokio::signal::unix::{SignalKind, signal};
         // Without SIGTERM we still honour Ctrl+C rather than giving up on both.
         let Ok(mut term) = signal(SignalKind::terminate()) else {
             let _ = tokio::signal::ctrl_c().await;
@@ -438,8 +447,11 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
 
     let namespaces = jig_core::interrupt::outstanding_namespaces();
     if namespaces.is_empty() {
-        println!("
-{}", style.yellow("interrupted"));
+        println!(
+            "
+{}",
+            style.yellow("interrupted")
+        );
         std::process::exit(130);
     }
 
@@ -549,9 +561,10 @@ async fn main() -> anyhow::Result<()> {
                 .and_then(|name| config.presets.get(name))
                 .and_then(|p| p.default.clone());
             let (preset_cases, raw_overrides) = if let Some(ref preset_name) = effective_preset {
-                let p = config.presets.get(preset_name).ok_or_else(|| {
-                    anyhow::anyhow!("preset '{preset_name}' not found in config")
-                })?;
+                let p = config
+                    .presets
+                    .get(preset_name)
+                    .ok_or_else(|| anyhow::anyhow!("preset '{preset_name}' not found in config"))?;
                 // TODO: revisit whether --case should override preset's cases
                 if p.cases.is_some() && case.is_some() {
                     anyhow::bail!(
@@ -587,10 +600,7 @@ async fn main() -> anyhow::Result<()> {
             };
 
             if filtered.is_empty() {
-                eprintln!(
-                    "Test case '{}' not found",
-                    case.as_deref().unwrap_or("?")
-                );
+                eprintln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
                 std::process::exit(1);
             }
 
@@ -668,11 +678,8 @@ async fn main() -> anyhow::Result<()> {
                         &overrides,
                         preset_default.as_deref(),
                     )?;
-                    let combinations = expand_matrix_with_pins(
-                        &config.dimensions,
-                        &scenario.dimensions,
-                        &pins,
-                    )?;
+                    let combinations =
+                        expand_matrix_with_pins(&config.dimensions, &scenario.dimensions, &pins)?;
 
                     // Only when there is no live block. The summary line names the case, live and
                     // in the record it leaves behind, so with the block up this printed the name
@@ -711,9 +718,7 @@ async fn main() -> anyhow::Result<()> {
 
                         let mut ticker =
                             tokio::time::interval(std::time::Duration::from_millis(120));
-                        ticker.set_missed_tick_behavior(
-                            tokio::time::MissedTickBehavior::Skip,
-                        );
+                        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
                         loop {
                             let event = tokio::select! {
@@ -743,7 +748,11 @@ async fn main() -> anyhow::Result<()> {
                                             .iter()
                                             .enumerate()
                                             .map(|(index, dims)| UnitState {
-                                                tag: format!("[{}/{}]", index + 1, combinations.len()),
+                                                tag: format!(
+                                                    "[{}/{}]",
+                                                    index + 1,
+                                                    combinations.len()
+                                                ),
                                                 label: short_label(dims, &varying),
                                                 status: UnitStatus::Pending,
                                                 detail: String::new(),
@@ -781,9 +790,17 @@ async fn main() -> anyhow::Result<()> {
                                     });
                                     live.update(*index, |u| u.elapsed = started.elapsed());
                                 }
-                                MatrixEvent::CombinationFinished { index, passed, elapsed } => {
+                                MatrixEvent::CombinationFinished {
+                                    index,
+                                    passed,
+                                    elapsed,
+                                } => {
                                     report.finish(*index, *passed, *elapsed);
-                                    let status = if *passed { UnitStatus::Passed } else { UnitStatus::Failed };
+                                    let status = if *passed {
+                                        UnitStatus::Passed
+                                    } else {
+                                        UnitStatus::Failed
+                                    };
                                     let elapsed = *elapsed;
                                     live.update(*index, |u| {
                                         u.status = status;
@@ -794,20 +811,34 @@ async fn main() -> anyhow::Result<()> {
                             }
                             // With the live view up, a routine event belongs in its unit's pane,
                             // not scrolling past. Only failures interrupt.
-                            if let (Some(log), MatrixEvent::Scenario { index, event: inner }) =
-                                (&event_log, &event)
+                            if let (
+                                Some(log),
+                                MatrixEvent::Scenario {
+                                    index,
+                                    event: inner,
+                                },
+                            ) = (&event_log, &event)
                             {
                                 // Losing the log should never fail a run.
                                 let _ = log.write(Some(*index), inner);
                             }
 
-                            if let (Some(telemetry), MatrixEvent::Scenario { index, event: inner }) =
-                                (&telemetry, &event)
+                            if let (
+                                Some(telemetry),
+                                MatrixEvent::Scenario {
+                                    index,
+                                    event: inner,
+                                },
+                            ) = (&telemetry, &event)
                             {
                                 telemetry.record(Some(*index), inner);
                             }
 
-                            if let MatrixEvent::Scenario { index, event: inner } = &event {
+                            if let MatrixEvent::Scenario {
+                                index,
+                                event: inner,
+                            } = &event
+                            {
                                 // A new task starts with a clean pane: the previous task's lines
                                 // are history, and history is what made the pane useless while a
                                 // long assertion polled in silence.
@@ -868,8 +899,7 @@ async fn main() -> anyhow::Result<()> {
                     .await?;
 
                     let (formatter, report) = printer.await?;
-                    let keeps_failed_namespace =
-                        !matches!(opts.cleanup, CleanupMode::Always);
+                    let keeps_failed_namespace = !matches!(opts.cleanup, CleanupMode::Always);
                     print!("{}", report.render(&style, keeps_failed_namespace));
                     reports.push(report);
                     print!("{}", formatter.failure_summary());
@@ -902,8 +932,7 @@ async fn main() -> anyhow::Result<()> {
                         &overrides,
                         preset_default.as_deref(),
                     )?;
-                    let dims =
-                        resolve_dimensions(&config.dimensions, &scenario.dimensions, &pins)?;
+                    let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &pins)?;
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
                     let formatter = EventFormatter::with_style(style);
@@ -959,9 +988,7 @@ async fn main() -> anyhow::Result<()> {
 
                         let mut ticker =
                             tokio::time::interval(std::time::Duration::from_millis(120));
-                        ticker.set_missed_tick_behavior(
-                            tokio::time::MissedTickBehavior::Skip,
-                        );
+                        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
                         loop {
                             let event = tokio::select! {
@@ -986,13 +1013,14 @@ async fn main() -> anyhow::Result<()> {
                             // The step list, in the one place both loops share. This is the half
                             // that used to be written twice and drift.
                             if let Some(task_id) = event.task_id()
-                                && let Some(i) = index_of(task_id) {
-                                    let elapsed = task_started.elapsed();
-                                    live.update(i, |u| {
-                                        u.elapsed = elapsed;
-                                        jig_core::live::apply_step_event(u, &event);
-                                    });
-                                }
+                                && let Some(i) = index_of(task_id)
+                            {
+                                let elapsed = task_started.elapsed();
+                                live.update(i, |u| {
+                                    u.elapsed = elapsed;
+                                    jig_core::live::apply_step_event(u, &event);
+                                });
+                            }
 
                             match &event {
                                 Event::TaskStarted { task_id } => {
@@ -1049,7 +1077,6 @@ async fn main() -> anyhow::Result<()> {
                                 // silence. The matrix path has always set this; without it here,
                                 _ => {}
                             }
-
 
                             if !live.is_enabled() || jig_core::live::is_notable(&event) {
                                 live.log(&formatter.format(&event));
@@ -1133,10 +1160,7 @@ async fn main() -> anyhow::Result<()> {
                 };
 
                 if filtered.is_empty() {
-                    eprintln!(
-                        "Test case '{}' not found",
-                        case.as_deref().unwrap_or("?")
-                    );
+                    eprintln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
                     std::process::exit(1);
                 }
 
@@ -1156,7 +1180,10 @@ async fn main() -> anyhow::Result<()> {
 
                     // Filter cases by preset if applicable
                     let cases_to_show: Vec<_> = if let Some(ref pc) = preset_cases {
-                        filtered.into_iter().filter(|c| pc.contains(&c.name)).collect()
+                        filtered
+                            .into_iter()
+                            .filter(|c| pc.contains(&c.name))
+                            .collect()
                     } else {
                         filtered
                     };
@@ -1188,7 +1215,11 @@ async fn main() -> anyhow::Result<()> {
                             }
                         );
                         for combination in &case.combinations {
-                            let marker = if combination.is_default { "  (default)" } else { "" };
+                            let marker = if combination.is_default {
+                                "  (default)"
+                            } else {
+                                ""
+                            };
                             println!("  {}{marker}", combination.label());
                         }
                     }
@@ -1238,7 +1269,11 @@ async fn main() -> anyhow::Result<()> {
                     println!("{name}");
                     for value in &def.values {
                         let shown = describe_dimension_value(value);
-                        let marker = if value == &def.default { "  (default)" } else { "" };
+                        let marker = if value == &def.default {
+                            "  (default)"
+                        } else {
+                            ""
+                        };
                         println!("    {shown}{marker}");
                     }
                     match users.get(*name) {
@@ -1367,11 +1402,11 @@ async fn main() -> anyhow::Result<()> {
                         .iter()
                         .map(|name| {
                             let b = &task.vars[*name];
-                            println!(
-                                "# reads {}: {}/{}.{}",
-                                name, b.kind, b.name, b.field
-                            );
-                            ((*name).clone(), format!("<{}/{}.{}>", b.kind, b.name, b.field))
+                            println!("# reads {}: {}/{}.{}", name, b.kind, b.name, b.field);
+                            (
+                                (*name).clone(),
+                                format!("<{}/{}.{}>", b.kind, b.name, b.field),
+                            )
                         })
                         .collect();
                     renderer.with_vars(&placeholders)

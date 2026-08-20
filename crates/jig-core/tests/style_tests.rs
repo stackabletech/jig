@@ -1,7 +1,6 @@
-use jig_core::events::Event;
-use jig_core::output::EventFormatter;
-use jig_core::style::Style;
 use std::time::Duration;
+
+use jig_core::{events::Event, output::EventFormatter, style::Style};
 
 fn scenario_completed(passed: bool) -> Event {
     Event::ScenarioCompleted {
@@ -44,6 +43,12 @@ fn a_diff_colours_expected_and_actual_differently() {
     });
 
     // The whole point of a diff is telling the two sides apart at a glance.
-    assert!(line.contains("\x1b[31m-   2"), "actual should be red: {line:?}");
-    assert!(line.contains("\x1b[32m+   3"), "expected should be green: {line:?}");
+    assert!(
+        line.contains("\x1b[31m-   2"),
+        "actual should be red: {line:?}"
+    );
+    assert!(
+        line.contains("\x1b[32m+   3"),
+        "expected should be green: {line:?}"
+    );
 }

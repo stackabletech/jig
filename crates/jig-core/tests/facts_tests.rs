@@ -3,8 +3,9 @@
 //! `openshift` was a *dimension* upstream, which meant every case carried a value for it and the
 //! matrix expanded over something nobody chooses. It is a fact about the target, so jig sniffs it.
 
-use jig_core::facts::ClusterFacts;
 use std::collections::HashMap;
+
+use jig_core::facts::ClusterFacts;
 
 #[test]
 fn openshift_is_detected_from_its_api_groups() {
@@ -47,7 +48,10 @@ fn an_override_wins_over_detection() {
     assert!(!facts.openshift);
 
     facts
-        .apply_overrides(&HashMap::from([("openshift".to_string(), "true".to_string())]))
+        .apply_overrides(&HashMap::from([(
+            "openshift".to_string(),
+            "true".to_string(),
+        )]))
         .unwrap();
     assert!(facts.openshift);
     assert_eq!(facts.source_of("openshift"), "overridden");
@@ -59,7 +63,10 @@ fn an_unknown_fact_is_rejected_rather_than_ignored() {
     // nothing would leave a run behaving differently from what was asked, with nothing to say so.
     let mut facts = ClusterFacts::detect(&["v1".to_string()]);
     let err = facts
-        .apply_overrides(&HashMap::from([("openshfit".to_string(), "true".to_string())]))
+        .apply_overrides(&HashMap::from([(
+            "openshfit".to_string(),
+            "true".to_string(),
+        )]))
         .unwrap_err();
     let msg = format!("{err:#}");
     assert!(
@@ -72,7 +79,10 @@ fn an_unknown_fact_is_rejected_rather_than_ignored() {
 fn a_non_boolean_override_is_rejected() {
     let mut facts = ClusterFacts::detect(&["v1".to_string()]);
     let err = facts
-        .apply_overrides(&HashMap::from([("openshift".to_string(), "yes".to_string())]))
+        .apply_overrides(&HashMap::from([(
+            "openshift".to_string(),
+            "yes".to_string(),
+        )]))
         .unwrap_err();
     assert!(format!("{err:#}").contains("true or false"));
 }

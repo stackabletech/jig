@@ -1,11 +1,9 @@
-use jig_core::manifest::{parse_manifest_documents, AssertionMode, ManifestDocument};
+use jig_core::manifest::{AssertionMode, ManifestDocument, parse_manifest_documents};
 
 #[test]
 fn parse_multi_doc_yaml_splits_apply_and_assert() {
-    let content = std::fs::read_to_string(
-        "tests/fixtures/simple/tests/smoke/zookeeper.yaml",
-    )
-    .unwrap();
+    let content =
+        std::fs::read_to_string("tests/fixtures/simple/tests/smoke/zookeeper.yaml").unwrap();
     let docs = parse_manifest_documents(&content).unwrap();
     assert_eq!(docs.len(), 2);
     assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
@@ -14,10 +12,8 @@ fn parse_multi_doc_yaml_splits_apply_and_assert() {
 
 #[test]
 fn assertion_spec_extracts_metadata() {
-    let content = std::fs::read_to_string(
-        "tests/fixtures/simple/tests/smoke/zookeeper.yaml",
-    )
-    .unwrap();
+    let content =
+        std::fs::read_to_string("tests/fixtures/simple/tests/smoke/zookeeper.yaml").unwrap();
     let docs = parse_manifest_documents(&content).unwrap();
     if let ManifestDocument::Assert(spec) = &docs[1] {
         assert_eq!(spec.api_version, "apps/v1");
@@ -379,7 +375,9 @@ data:
     let msg = format!("{err:#}");
     // Quoted, because the unquoted form is a substring of the typo and would assert nothing.
     assert!(
-        msg.contains("'$jig/regexp'") && msg.contains("'$jig/exact'") && msg.contains("'$jig/regex'"),
+        msg.contains("'$jig/regexp'")
+            && msg.contains("'$jig/exact'")
+            && msg.contains("'$jig/regex'"),
         "a typo should list what jig does know: {msg}"
     );
 }
@@ -673,8 +671,8 @@ fn a_selector_in_a_yaml_document_is_rejected_with_the_reason() {
 
 #[test]
 fn a_parse_directive_needs_a_structure_to_match() {
-    let err =
-        parse_manifest_documents(&assertion_with("  f.xml:\n    $jig/xml: some text\n")).unwrap_err();
+    let err = parse_manifest_documents(&assertion_with("  f.xml:\n    $jig/xml: some text\n"))
+        .unwrap_err();
     let msg = format!("{err:#}");
     assert!(msg.contains("must be a mapping"), "{msg}");
 }

@@ -1,7 +1,9 @@
-use std::fmt::Write;
-use crate::events::{Event, MatrixEvent};
-use crate::style::Style;
-use std::time::Instant;
+use std::{fmt::Write, time::Instant};
+
+use crate::{
+    events::{Event, MatrixEvent},
+    style::Style,
+};
 
 /// Dimension pairs as a display label.
 fn join_pairs(dims: &[(String, String)]) -> String {
@@ -10,7 +12,6 @@ fn join_pairs(dims: &[(String, String)]) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
-
 
 /// Strip escape sequences and control characters from text jig did not produce.
 ///
@@ -171,12 +172,7 @@ impl MatrixFormatter {
         let mut out = format!("\n{heading}\n");
         for (index, reason) in &self.failures {
             let label = self.label(*index);
-            let _ = writeln!(
-                out,
-                "  {} {}",
-                self.style.bold(&self.tag(*index)),
-                label
-            );
+            let _ = writeln!(out, "  {} {}", self.style.bold(&self.tag(*index)), label);
             let _ = writeln!(out, "        {}", self.style.dim(reason));
         }
         out
@@ -229,7 +225,11 @@ impl MatrixFormatter {
                 format!(
                     "{} {} ({:.1}s): {}",
                     self.tag(*index),
-                    if *passed { self.style.green("PASSED") } else { self.style.red("FAILED") },
+                    if *passed {
+                        self.style.green("PASSED")
+                    } else {
+                        self.style.red("FAILED")
+                    },
                     elapsed.as_secs_f64(),
                     self.label(*index)
                 )
@@ -327,7 +327,11 @@ impl EventFormatter {
             Event::TaskSkipped { task_id, reason } => {
                 format!("{ts} [{task_id}] {}: {reason}", s.yellow("Skipped"))
             }
-            Event::VarBound { task_id, name, value } => {
+            Event::VarBound {
+                task_id,
+                name,
+                value,
+            } => {
                 format!("{ts} [{task_id}] {} {name} = {value}", s.cyan("bound "))
             }
             Event::Holding {
@@ -438,12 +442,17 @@ impl EventFormatter {
                 stderr,
             } => {
                 format!(
-                    "{ts} [{task_id}] Command {}: {error}{}", s.red("FAILED"),
+                    "{ts} [{task_id}] Command {}: {error}{}",
+                    s.red("FAILED"),
                     render_output(stdout, stderr, *s)
                 )
             }
             Event::ScenarioCompleted { passed, elapsed } => {
-                let status = if *passed { s.green("PASSED") } else { s.red("FAILED") };
+                let status = if *passed {
+                    s.green("PASSED")
+                } else {
+                    s.red("FAILED")
+                };
                 format!("{ts} Scenario {status} ({:.1}s)", elapsed.as_secs_f64())
             }
             Event::AssertStarted { task_id, command } => {
@@ -456,7 +465,8 @@ impl EventFormatter {
                 stdout,
                 stderr,
             } => format!(
-                "{ts} [{task_id}] assert {} after {:.1}s: {}{}", s.green("passed"),
+                "{ts} [{task_id}] assert {} after {:.1}s: {}{}",
+                s.green("passed"),
                 elapsed.as_secs_f64(),
                 command.lines().next().unwrap_or(command),
                 render_output(stdout, stderr, *s)
@@ -482,7 +492,10 @@ impl EventFormatter {
                 format!("{ts} Cleanup done ({:.1}s)", elapsed.as_secs_f64())
             }
             Event::CleanupFailed { error } => {
-                format!("{ts} Cleanup {}: {error} (namespace may be left behind)", s.red("FAILED"))
+                format!(
+                    "{ts} Cleanup {}: {error} (namespace may be left behind)",
+                    s.red("FAILED")
+                )
             }
         }
     }

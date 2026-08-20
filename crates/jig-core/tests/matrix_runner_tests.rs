@@ -1,12 +1,12 @@
-use jig_core::config::{Config, Scenario};
-use jig_core::events::MatrixEvent;
-use jig_core::executor::{CleanupMode, RunOptions};
-use jig_core::matrix_runner::{MatrixOptions, MatrixRunner};
-use jig_core::reactor::MockReactor;
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+
+use jig_core::{
+    config::{Config, Scenario},
+    events::MatrixEvent,
+    executor::{CleanupMode, RunOptions},
+    matrix_runner::{MatrixOptions, MatrixRunner},
+    reactor::MockReactor,
+};
 
 fn default_opts() -> RunOptions {
     RunOptions {

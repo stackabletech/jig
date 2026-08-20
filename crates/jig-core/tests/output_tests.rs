@@ -1,5 +1,7 @@
-use jig_core::events::{Event, MatrixEvent};
-use jig_core::output::MatrixFormatter;
+use jig_core::{
+    events::{Event, MatrixEvent},
+    output::MatrixFormatter,
+};
 
 #[test]
 fn every_line_of_a_multi_line_event_carries_its_combination_tag() {
@@ -37,8 +39,9 @@ fn every_line_of_a_multi_line_event_carries_its_combination_tag() {
     assert!(rendered.contains("a warning"));
 }
 
-use jig_core::output::format_event;
 use std::time::Duration;
+
+use jig_core::output::format_event;
 
 #[test]
 fn format_scenario_started() {
@@ -106,6 +109,12 @@ fn a_retrying_assertion_says_what_is_wrong_without_calling_it_a_failure() {
     };
     let output = format_event(&event);
     assert!(output.contains("not yet:"), "{output}");
-    assert!(output.contains("status.readyReplicas is <missing>"), "{output}");
-    assert!(!output.contains("FAILED"), "nothing has failed yet: {output}");
+    assert!(
+        output.contains("status.readyReplicas is <missing>"),
+        "{output}"
+    );
+    assert!(
+        !output.contains("FAILED"),
+        "nothing has failed yet: {output}"
+    );
 }

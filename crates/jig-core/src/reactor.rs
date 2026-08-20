@@ -1,10 +1,13 @@
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
 use anyhow::Result;
 use async_trait::async_trait;
 use serde_yaml::Value;
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub struct CommandOutput {
@@ -298,8 +301,10 @@ impl MockReactor {
 
     /// What the cluster claims to serve, for tests of fact detection.
     pub fn set_api_groups(&self, groups: &[&str]) {
-        *self.api_groups.lock().expect("lock poisoned") =
-            groups.iter().map(std::string::ToString::to_string).collect();
+        *self.api_groups.lock().expect("lock poisoned") = groups
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
     }
 
     /// Which lists this mock claims are identified by key, for tests of by-key matching.
@@ -470,10 +475,7 @@ impl MockReactor {
     }
 
     pub fn fail_namespace_deletion(&self, error: &str) {
-        *self
-            .namespace_deletion_error
-            .lock()
-            .expect("lock poisoned") = Some(error.to_string());
+        *self.namespace_deletion_error.lock().expect("lock poisoned") = Some(error.to_string());
     }
 
     pub fn set_resource(&self, api_version: &str, kind: &str, name: &str, value: Value) {
@@ -484,13 +486,7 @@ impl MockReactor {
             .insert(key, value);
     }
 
-    pub fn set_command_result(
-        &self,
-        command: &str,
-        exit_code: i32,
-        stdout: &str,
-        stderr: &str,
-    ) {
+    pub fn set_command_result(&self, command: &str, exit_code: i32, stdout: &str, stderr: &str) {
         self.command_results.lock().expect("lock poisoned").insert(
             command.to_string(),
             CommandOutput {
@@ -721,10 +717,13 @@ impl Reactor for MockReactor {
         label_selector: Option<&str>,
         grace: DeleteGrace,
     ) -> Result<()> {
-        self.teardown_log.lock().expect("lock poisoned").push(format!(
-            "delete_collection {kind} selector={} grace={grace:?}",
-            label_selector.unwrap_or("-")
-        ));
+        self.teardown_log
+            .lock()
+            .expect("lock poisoned")
+            .push(format!(
+                "delete_collection {kind} selector={} grace={grace:?}",
+                label_selector.unwrap_or("-")
+            ));
 
         if self
             .undeletable_kinds

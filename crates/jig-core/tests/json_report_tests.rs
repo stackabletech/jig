@@ -1,7 +1,9 @@
-use jig_core::events::Event;
-use jig_core::report::{RunReport, RunSummary};
-use std::path::Path;
-use std::time::Duration;
+use std::{path::Path, time::Duration};
+
+use jig_core::{
+    events::Event,
+    report::{RunReport, RunSummary},
+};
 
 /// A run that fails in the shape a retry harness would otherwise have to reconstruct by regex.
 fn failed_report() -> RunReport {

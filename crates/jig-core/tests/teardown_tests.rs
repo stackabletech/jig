@@ -1,7 +1,12 @@
-use jig_core::reactor::{KindRef, MockReactor, Reactor, ResourceRef};
-use jig_core::teardown::{ordered_teardown, Applied};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use jig_core::{
+    reactor::{KindRef, MockReactor, Reactor, ResourceRef},
+    teardown::{Applied, ordered_teardown},
+};
 
 const VENDOR: &str = "stackable.tech/vendor";
 
@@ -134,9 +139,10 @@ async fn leaves_stackable_managed_workloads_to_their_operator() {
 
     // Deleting a Stackable-managed StatefulSet directly races the operator into recreating it
     // from a stale informer cache. They must go via their CR instead.
-    let direct_sts_delete = reactor.teardown_log().into_iter().find(|entry| {
-        entry.contains("StatefulSet") && !entry.contains("notin")
-    });
+    let direct_sts_delete = reactor
+        .teardown_log()
+        .into_iter()
+        .find(|entry| entry.contains("StatefulSet") && !entry.contains("notin"));
     assert!(
         direct_sts_delete.is_none(),
         "Stackable-managed StatefulSets must not be deleted directly, got: {direct_sts_delete:?}"
@@ -214,7 +220,11 @@ async fn succeeds_on_an_already_empty_namespace() {
         .await
         .unwrap();
 
-    assert!(!Reactor::namespace_exists(&reactor, "jig-test").await.unwrap());
+    assert!(
+        !Reactor::namespace_exists(&reactor, "jig-test")
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]

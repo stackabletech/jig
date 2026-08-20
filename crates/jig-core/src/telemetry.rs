@@ -22,15 +22,17 @@
 //! map keyed by what the events carry, and closed when the matching finish event arrives. Anything
 //! still open at shutdown is ended there, so an interrupted run still exports a usable trace.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::Duration;
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 use anyhow::{Context as _, Result};
-use opentelemetry::trace::{Status, TraceContextExt, Tracer, TracerProvider};
-use opentelemetry::{Context, KeyValue};
-use opentelemetry_sdk::Resource;
-use opentelemetry_sdk::trace::{SdkTracer, SdkTracerProvider};
+use opentelemetry::{
+    Context, KeyValue,
+    trace::{Status, TraceContextExt, Tracer, TracerProvider},
+};
+use opentelemetry_sdk::{
+    Resource,
+    trace::{SdkTracer, SdkTracerProvider},
+};
 use opentelemetry_semantic_conventions::attribute as semconv;
 
 use crate::events::Event;
@@ -112,7 +114,13 @@ fn traces_url(endpoint: &str) -> String {
     match endpoint.split_once("://") {
         // No scheme to reason about; hand it over untouched and let the exporter complain.
         None => endpoint.to_string(),
-        Some((_, rest)) => if rest.contains('/') { endpoint.to_string() } else { format!("{trimmed}/v1/traces") },
+        Some((_, rest)) => {
+            if rest.contains('/') {
+                endpoint.to_string()
+            } else {
+                format!("{trimmed}/v1/traces")
+            }
+        }
     }
 }
 
@@ -245,10 +253,17 @@ impl State {
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let name = if label.is_empty() { "combination".to_string() } else { format!("combination {label}") };
+        let name = if label.is_empty() {
+            "combination".to_string()
+        } else {
+            format!("combination {label}")
+        };
 
         let tracer = self.tracer.clone();
-        let mut attributes = vec![KeyValue::new(attr::COMBINATION, i64::try_from(index).unwrap_or(i64::MAX))];
+        let mut attributes = vec![KeyValue::new(
+            attr::COMBINATION,
+            i64::try_from(index).unwrap_or(i64::MAX),
+        )];
         for (key, value) in &dimensions {
             attributes.push(KeyValue::new(
                 format!("{}.{key}", attr::DIMENSION),
@@ -341,10 +356,14 @@ impl State {
                 );
             }
             Event::TaskConditionMet { task_id, condition } => {
-                self.event(index, "task.condition_met", vec![
-                    KeyValue::new(attr::TASK, task_id.clone()),
-                    KeyValue::new(attr::CONDITION, condition.clone()),
-                ]);
+                self.event(
+                    index,
+                    "task.condition_met",
+                    vec![
+                        KeyValue::new(attr::TASK, task_id.clone()),
+                        KeyValue::new(attr::CONDITION, condition.clone()),
+                    ],
+                );
             }
 
             Event::StepStarted {
@@ -373,17 +392,25 @@ impl State {
                     .steps
                     .insert(*step, cx);
             }
-            Event::StepItems { index: step, total, .. } => {
+            Event::StepItems {
+                index: step, total, ..
+            } => {
                 if let Some(cx) = self
                     .combinations
                     .get(&index)
                     .and_then(|open| open.steps.get(step))
                 {
-                    cx.span()
-                        .set_attribute(KeyValue::new(attr::STEP_ITEMS, i64::try_from(*total).unwrap_or(i64::MAX)));
+                    cx.span().set_attribute(KeyValue::new(
+                        attr::STEP_ITEMS,
+                        i64::try_from(*total).unwrap_or(i64::MAX),
+                    ));
                 }
             }
-            Event::StepFinished { index: step, failed, .. } => {
+            Event::StepFinished {
+                index: step,
+                failed,
+                ..
+            } => {
                 if let Some(cx) = self
                     .combinations
                     .get_mut(&index)
@@ -417,14 +444,21 @@ impl State {
                     .assertions
                     .insert(format!("{kind}/{name}"), cx);
             }
-            Event::AssertionMatched { kind, name, elapsed, .. } => {
+            Event::AssertionMatched {
+                kind,
+                name,
+                elapsed,
+                ..
+            } => {
                 if let Some(cx) = self.take_assertion(index, kind, name) {
                     let span = cx.span();
                     span.set_attribute(KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64));
                     span.end();
                 }
             }
-            Event::AssertionFailed { kind, name, diff, .. } => {
+            Event::AssertionFailed {
+                kind, name, diff, ..
+            } => {
                 match self.take_assertion(index, kind, name) {
                     Some(cx) => {
                         let span = cx.span();
@@ -437,90 +471,128 @@ impl State {
                     }
                     // A failure with no open span: the deadline arm reports the whole file rather
                     // than one object.
-                    None => self.event(index, "assertion.failed", vec![
-                        KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
-                        KeyValue::new(attr::RESOURCE_NAME, name.clone()),
-                        KeyValue::new(attr::DIFF, diff.clone()),
-                    ]),
+                    None => self.event(
+                        index,
+                        "assertion.failed",
+                        vec![
+                            KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
+                            KeyValue::new(attr::RESOURCE_NAME, name.clone()),
+                            KeyValue::new(attr::DIFF, diff.clone()),
+                        ],
+                    ),
                 }
             }
             Event::AssertionRetrying { detail, .. } => {
-                self.event(index, "assertion.retrying", vec![KeyValue::new(
-                    attr::DETAIL,
-                    detail.clone(),
-                )]);
+                self.event(
+                    index,
+                    "assertion.retrying",
+                    vec![KeyValue::new(attr::DETAIL, detail.clone())],
+                );
             }
 
             Event::ManifestApplying { path, .. } => {
-                self.event(index, "manifest.applying", vec![KeyValue::new(
-                    attr::MANIFEST_PATH,
-                    path.clone(),
-                )]);
+                self.event(
+                    index,
+                    "manifest.applying",
+                    vec![KeyValue::new(attr::MANIFEST_PATH, path.clone())],
+                );
             }
             Event::ManifestApplied { path, .. } => {
-                self.event(index, "manifest.applied", vec![KeyValue::new(
-                    attr::MANIFEST_PATH,
-                    path.clone(),
-                )]);
+                self.event(
+                    index,
+                    "manifest.applied",
+                    vec![KeyValue::new(attr::MANIFEST_PATH, path.clone())],
+                );
             }
             Event::Patched { target, .. } => {
-                self.event(index, "patch.applied", vec![KeyValue::new(
-                    attr::RESOURCE_NAME,
-                    target.clone(),
-                )]);
+                self.event(
+                    index,
+                    "patch.applied",
+                    vec![KeyValue::new(attr::RESOURCE_NAME, target.clone())],
+                );
             }
             Event::VarBound { name, value, .. } => {
-                self.event(index, "var.bound", vec![
-                    KeyValue::new(attr::VAR_NAME, name.clone()),
-                    KeyValue::new(attr::VAR_VALUE, value.clone()),
-                ]);
+                self.event(
+                    index,
+                    "var.bound",
+                    vec![
+                        KeyValue::new(attr::VAR_NAME, name.clone()),
+                        KeyValue::new(attr::VAR_VALUE, value.clone()),
+                    ],
+                );
             }
             Event::Holding { what, window, .. } => {
-                self.event(index, "remains.holding", vec![
-                    KeyValue::new(attr::DETAIL, what.clone()),
-                    KeyValue::new(attr::WINDOW_MS, window.as_millis() as i64),
-                ]);
+                self.event(
+                    index,
+                    "remains.holding",
+                    vec![
+                        KeyValue::new(attr::DETAIL, what.clone()),
+                        KeyValue::new(attr::WINDOW_MS, window.as_millis() as i64),
+                    ],
+                );
             }
             Event::Held { what, window, .. } => {
-                self.event(index, "remains.held", vec![
-                    KeyValue::new(attr::DETAIL, what.clone()),
-                    KeyValue::new(attr::WINDOW_MS, window.as_millis() as i64),
-                ]);
+                self.event(
+                    index,
+                    "remains.held",
+                    vec![
+                        KeyValue::new(attr::DETAIL, what.clone()),
+                        KeyValue::new(attr::WINDOW_MS, window.as_millis() as i64),
+                    ],
+                );
             }
 
             Event::HelmInstalling { release, chart, .. } => {
-                self.event(index, "helm.installing", vec![
-                    KeyValue::new(attr::HELM_RELEASE, release.clone()),
-                    KeyValue::new(attr::HELM_CHART, chart.clone()),
-                ]);
+                self.event(
+                    index,
+                    "helm.installing",
+                    vec![
+                        KeyValue::new(attr::HELM_RELEASE, release.clone()),
+                        KeyValue::new(attr::HELM_CHART, chart.clone()),
+                    ],
+                );
             }
-            Event::HelmInstalled { release, elapsed, .. } => {
-                self.event(index, "helm.installed", vec![
-                    KeyValue::new(attr::HELM_RELEASE, release.clone()),
-                    KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
-                ]);
+            Event::HelmInstalled {
+                release, elapsed, ..
+            } => {
+                self.event(
+                    index,
+                    "helm.installed",
+                    vec![
+                        KeyValue::new(attr::HELM_RELEASE, release.clone()),
+                        KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
+                    ],
+                );
             }
 
             Event::RunStarted { command, .. } | Event::AssertStarted { command, .. } => {
-                self.event(index, "command.started", vec![KeyValue::new(
-                    attr::COMMAND,
-                    command.clone(),
-                )]);
+                self.event(
+                    index,
+                    "command.started",
+                    vec![KeyValue::new(attr::COMMAND, command.clone())],
+                );
             }
             Event::RunCompleted { exit_code, .. } => {
-                self.event(index, "command.completed", vec![KeyValue::new(
-                    attr::EXIT_CODE,
-                    i64::from(*exit_code),
-                )]);
+                self.event(
+                    index,
+                    "command.completed",
+                    vec![KeyValue::new(attr::EXIT_CODE, i64::from(*exit_code))],
+                );
             }
             Event::RunFailed { error, .. } => {
                 self.fail(index, "command.failed", error.clone(), Vec::new());
             }
-            Event::AssertPassed { command, elapsed, .. } => {
-                self.event(index, "assert.passed", vec![
-                    KeyValue::new(attr::COMMAND, command.clone()),
-                    KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
-                ]);
+            Event::AssertPassed {
+                command, elapsed, ..
+            } => {
+                self.event(
+                    index,
+                    "assert.passed",
+                    vec![
+                        KeyValue::new(attr::COMMAND, command.clone()),
+                        KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
+                    ],
+                );
             }
             Event::AssertFailed {
                 command,
@@ -528,10 +600,15 @@ impl State {
                 elapsed,
                 ..
             } => {
-                self.fail(index, "assert.failed", error.clone(), vec![
-                    KeyValue::new(attr::COMMAND, command.clone()),
-                    KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
-                ]);
+                self.fail(
+                    index,
+                    "assert.failed",
+                    error.clone(),
+                    vec![
+                        KeyValue::new(attr::COMMAND, command.clone()),
+                        KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
+                    ],
+                );
             }
 
             // Teardown is the most Kubernetes-heavy phase of a run and the one that surprises people
@@ -542,8 +619,7 @@ impl State {
                 let span = tracer
                     .span_builder("cleanup")
                     .start_with_context(&tracer, &parent);
-                self.combinations.entry(index).or_default().cleanup =
-                    Some(parent.with_span(span));
+                self.combinations.entry(index).or_default().cleanup = Some(parent.with_span(span));
             }
             Event::CleanupCompleted { elapsed } => {
                 self.end_cleanup(index, Some(*elapsed), None);
