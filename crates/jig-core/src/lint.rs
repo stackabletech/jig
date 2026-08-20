@@ -276,45 +276,60 @@ fn check_step(
                 }
             }
         }
-        other => findings.extend(check_command_step(at, task, other, case_dir)),
+        // A `program:` is copied into a pod and run, so a missing one fails the task at run time —
+        // after a cluster, a namespace and whatever the task depended on. It is a stat call to know
+        // sooner.
+        Step::Run(run) => findings.extend(missing_file(
+            at,
+            task,
+            program_of(&run.command),
+            "runs program",
+            case_dir,
+        )),
+        Step::Assert(assert) => findings.extend(missing_file(
+            at,
+            task,
+            program_of(&assert.command),
+            "asserts with program",
+            case_dir,
+        )),
+        Step::Helm(helm) => findings.extend(missing_file(
+            at,
+            task,
+            helm.values.as_deref(),
+            "installs a chart with values file",
+            case_dir,
+        )),
+        // Nothing to check statically: the target is named in the document itself and the object it
+        // patches is created by an earlier step, which only a cluster can confirm.
+        Step::Patch(_) => {}
     }
 
     findings
 }
 
-/// A `program:` is copied into a pod and run, so a missing one fails the task at run time — after a
-/// cluster, a namespace and whatever the task depended on. It is a stat call to know sooner.
-fn check_command_step(at: &str, task: &str, step: &Step, case_dir: &Path) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    let mut check = |path: &str, what: &str| {
-        if !case_dir.join(path).exists() {
-            findings.push(Finding::error(
-                at,
-                format!("task '{task}' {what} '{path}', which does not exist"),
-            ));
-        }
-    };
-
-    match step {
-        Step::Run(run) => {
-            if let crate::config::Command::Program(program) = &run.command {
-                check(&program.program, "runs program");
-            }
-        }
-        Step::Assert(assert) => {
-            if let crate::config::Command::Program(program) = &assert.command {
-                check(&program.program, "asserts with program");
-            }
-        }
-        Step::Helm(helm) => {
-            if let Some(values) = &helm.values {
-                check(values, "installs a chart with values file");
-            }
-        }
-        Step::Manifests(_) | Step::Patch(_) => {}
+/// The script a step runs inside a pod, when it runs one rather than a shell command.
+fn program_of(command: &crate::config::Command) -> Option<&str> {
+    match command {
+        crate::config::Command::Program(program) => Some(&program.program),
+        crate::config::Command::Shell(_) => None,
     }
+}
 
-    findings
+fn missing_file(
+    at: &str,
+    task: &str,
+    path: Option<&str>,
+    what: &str,
+    case_dir: &Path,
+) -> Vec<Finding> {
+    match path {
+        Some(path) if !case_dir.join(path).exists() => vec![Finding::error(
+            at,
+            format!("task '{task}' {what} '{path}', which does not exist"),
+        )],
+        _ => Vec::new(),
+    }
 }
 
 /// Patterns that match any input, anywhere in an assertion's expected fields.

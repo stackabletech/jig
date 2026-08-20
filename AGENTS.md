@@ -165,6 +165,10 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 7. Document it in `docs/reference.md` under Steps
 8. If it creates something teardown has to remove, record it in `AppliedLog` — that log is walked in
    reverse, which is how ordering between a fixture and what depends on it comes out right
+9. **Say what `jig lint` can check about it, in `lint.rs`'s `check_step`.** That match is exhaustive
+   on purpose, so this cannot be skipped — the crate will not compile until the new variant is
+   handled. "Nothing is checkable" is a valid answer and wants the empty arm with a comment saying
+   why, the way `patch:` does
 
 ### Adding a New Assertion Feature
 
