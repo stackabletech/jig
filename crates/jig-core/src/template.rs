@@ -1,8 +1,7 @@
 //! Rendering a manifest, a command or a condition with Tera.
 //!
-//! What a template can read is fixed and small — the namespace, the case's consts, its dimension
-//! values, the cluster facts and `test_dir` — because a test that reads something undeclared is a
-//! test whose behaviour cannot be predicted from its own file.
+//! A template can read the namespace, the case's consts, its dimension values, the cluster facts,
+//! `test_dir` and the process environment. Nothing else.
 use std::{collections::HashMap, path::Path};
 
 use anyhow::{Context, Result};
@@ -14,9 +13,8 @@ pub struct TemplateRenderer {
 
     /// Every top-level name bound into the context, in insertion order.
     ///
-    /// Recorded here rather than read back out of the context, because Tera's `Context` does not
-    /// expose its keys. Kept so [`Self::variable_names`] cannot fall behind what is actually
-    /// bound — every binding goes through [`Self::bind`], which appends to this.
+    /// Tera's `Context` does not expose its keys, so every binding must go through [`Self::bind`]
+    /// or [`Self::variable_names`] falls behind what is bound.
     names: Vec<String>,
 }
 
@@ -66,9 +64,7 @@ impl TemplateRenderer {
 
     /// A copy of this renderer with `vars` added, for one task.
     ///
-    /// Per task rather than per scenario because that is the scope the bindings are declared in,
-    /// and because two tasks reading the same field at different times should get different
-    /// answers — that is the point of reading them live.
+    /// Per task, so two tasks reading the same field at different times get different answers.
     pub fn with_vars(&self, vars: &std::collections::HashMap<String, String>) -> Self {
         let mut next = self.clone();
         next.bind("vars", vars);

@@ -12,8 +12,7 @@ use serde_yaml::{Mapping, Value};
 
 /// The domain jig owns on the objects it touches.
 ///
-/// Shared with `assertion.rs`, which strips it from a live object before matching — otherwise
-/// `$jig/exact` on `metadata.labels` would fail on labels jig itself added.
+/// `assertion.rs` strips this prefix from a live object before matching.
 pub const PREFIX: &str = "jig.stackable.tech/";
 
 /// Set on everything, including the namespace. The one label that predates the rest.
@@ -25,16 +24,13 @@ const MAX_LABEL_VALUE: usize = 63;
 
 /// Everything jig stamps on one combination's objects.
 ///
-/// Built once per scenario, since a case name, a run and a combination do not change while it runs.
-/// The task varies per object, so it is passed in rather than stored.
+/// Built once per scenario. The task varies per object, so it is passed in rather than stored.
 #[derive(Debug, Clone)]
 pub struct Stamp {
     case: String,
     run: String,
-    /// The namespace name, which is already unique per combination and readable — so it doubles as
-    /// the combination identifier rather than jig generating a second random string nobody can tie
-    /// back to anything. For a cluster-scoped object this is the only thing that says where it came
-    /// from.
+    /// The namespace name, which is already unique per combination and doubles as its identifier.
+    /// For a cluster-scoped object it is the only thing saying where the object came from.
     combination: String,
     /// Dimension name to value, already reduced to something a label can hold. A dimension whose
     /// value cannot be one is absent here and present in `dimensions_exact`.
@@ -141,8 +137,7 @@ impl Stamp {
 
     /// Add the labels and annotations to a manifest about to be applied.
     ///
-    /// Declared entries win: a test that sets a label jig would also set keeps its own, because the
-    /// document is the specification and jig is only adding provenance to it.
+    /// A declared entry wins: a test setting a label jig would also set keeps its own value.
     pub fn apply_to(&self, object: &mut Value, task: &str, manifest: &str) {
         merge_into(object, "labels", self.labels(Some(task)));
         merge_into(object, "annotations", self.annotations(Some(manifest)));
@@ -168,9 +163,7 @@ fn dimension_value(value: &Value) -> String {
 
 /// The value if a label may hold it, or `None`.
 ///
-/// No transformation: jig either uses the value as it is or leaves the label off. Trimming a value to
-/// fit would produce two dimensions that select as one, which is the failure mode a selector cannot
-/// see.
+/// Never transformed: a trimmed value would make two dimensions select as one.
 pub fn label_value(raw: &str) -> Option<String> {
     if raw.is_empty() || raw.len() > MAX_LABEL_VALUE {
         return None;
@@ -222,8 +215,7 @@ fn merge_into(object: &mut Value, field: &str, entries: Vec<(String, String)>) {
 
 /// An identifier for one `jig run`, shared by every combination it starts.
 ///
-/// Short because it has to fit a label beside everything else, and hex because a label value admits
-/// no punctuation beyond `-`, `_` and `.`.
+/// Short and hex, so it fits a label value's length and charset.
 pub fn new_run_id() -> String {
     format!("{:08x}", rand::random::<u32>())
 }

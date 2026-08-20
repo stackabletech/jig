@@ -21,9 +21,7 @@ use crate::{
 
 /// One combination, as the dimension values that identify it.
 ///
-/// Formatted here rather than carried as raw YAML because every consumer wants the same string, and
-/// the two that formatted it separately had already drifted — one printed `487`, the other
-/// `Mapping {"version": String("487"), "custom_image": Null}`.
+/// Formatted once here, so no consumer formats it differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Combination {
     pub dimensions: Vec<(String, String)>,
@@ -35,9 +33,7 @@ impl Combination {
     /// `trino_version=481,use_internal_tls=false`, or `(no dimensions)` for a case that declares
     /// none — which is a real and unremarkable case, not an error.
     ///
-    /// Comma-separated rather than space-separated so the line is exactly what `--set` takes: the
-    /// whole combination pastes after `--set` in one go, with no shell quoting and nothing to
-    /// transform. That is the entire reason a listing is worth reading.
+    /// Comma-separated, so the whole combination pastes after `--set` with no shell quoting.
     pub fn label(&self) -> String {
         if self.dimensions.is_empty() {
             return "(no dimensions)".to_string();
@@ -68,8 +64,7 @@ impl Plan {
 
     /// `6 cases, 13 combinations`, singularised, for the startup block.
     ///
-    /// Printed on every run rather than only large ones: the question it answers is "did my
-    /// `--set` narrow anything", and that needs answering just as much when the answer is one.
+    /// Printed on every run, not only large ones: it answers whether `--set` narrowed anything.
     pub fn summary(&self) -> String {
         let cases = self.cases.len();
         let combinations = self.combination_count();
@@ -87,8 +82,8 @@ fn plural<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
 
 /// Expand `cases` the way the run about to start will.
 ///
-/// `matrix` mirrors the run's own decision: without it a case contributes the single combination a
-/// plain `jig run` would pick, so the plan is not a different question from what happens.
+/// `matrix` must mirror the run's own decision, or the plan answers a different question from the
+/// one the run is about to.
 pub fn plan(
     config: &Config,
     cases: &[TestCase],

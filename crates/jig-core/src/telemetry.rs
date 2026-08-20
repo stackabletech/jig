@@ -91,10 +91,8 @@ struct State {
 
 /// Append the OTLP/HTTP traces path when the endpoint is a bare base URL.
 ///
-/// An endpoint passed programmatically is used *verbatim* by the exporter — only
-/// `OTEL_EXPORTER_OTLP_ENDPOINT` gets `/v1/traces` appended for you. So `--otlp http://host:4318`
-/// would POST to `/`, which a real collector 404s while a permissive test sink accepts, making the
-/// mistake invisible where it matters most. A path the caller wrote themselves is left alone.
+/// The exporter appends `/v1/traces` only to `OTEL_EXPORTER_OTLP_ENDPOINT`, never to an endpoint
+/// passed programmatically. A path the caller wrote themselves is left alone.
 fn traces_url(endpoint: &str) -> String {
     let trimmed = endpoint.trim_end_matches('/');
     match endpoint.split_once("://") {
@@ -114,8 +112,7 @@ impl Telemetry {
     /// Build an exporter pointing at `endpoint`, or at whatever `OTEL_EXPORTER_OTLP_ENDPOINT` says
     /// when that is `None`.
     ///
-    /// Returns an error rather than falling back to a no-op: a run asked to export and silently not
-    /// exporting is worse than one that says the collector is unreachable.
+    /// Errors rather than falling back to a no-op.
     pub fn new(case: &str, endpoint: Option<&str>) -> Result<Self> {
         let mut builder = opentelemetry_otlp::SpanExporter::builder().with_http();
         if let Some(endpoint) = endpoint {
@@ -166,8 +163,8 @@ impl Telemetry {
 
     /// Record a combination's dimension values, so its span can be named and attributed by them.
     ///
-    /// Called from the same place the report is planned, because the dimensions arrive in
-    /// `MatrixEvent::Planned` and never appear on a scenario event.
+    /// The dimensions arrive in `MatrixEvent::Planned` and never on a scenario event, so this must
+    /// be called from where the report is planned.
     pub fn plan(&self, combination: usize, dimensions: Vec<(String, String)>) {
         if let Ok(mut state) = self.state.lock() {
             state.dimensions.insert(combination, dimensions);
@@ -193,9 +190,8 @@ impl Telemetry {
 
     /// End every span still open, leaving the exporter running.
     ///
-    /// Called on the normal path and on interrupt. A span left open is never exported, so an
-    /// interrupted run would otherwise produce a trace missing exactly the task that was running —
-    /// the one you wanted to look at.
+    /// Must run on the interrupt path too: a span left open is never exported, so the trace would
+    /// be missing the task that was running.
     pub fn finish(&self) {
         if let Ok(mut state) = self.state.lock() {
             let indices: Vec<usize> = state.combinations.keys().copied().collect();

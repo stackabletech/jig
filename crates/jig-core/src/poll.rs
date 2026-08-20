@@ -25,10 +25,8 @@ where
 
 /// `poll_until`, plus a look at each failure that is about to be retried.
 ///
-/// A ten-minute assertion otherwise says only what it is waiting *for*, never what is currently
-/// wrong with it, and throws away a perfectly good diff on every attempt. The callback runs after a
-/// failure and before the sleep — so only when there will be another try, never for the final
-/// error, which the caller already receives.
+/// The callback runs after a failure and before the sleep, so only when there will be another try.
+/// It never sees the final error, which the caller receives.
 pub async fn poll_until_reporting<F, Fut, T, R>(
     deadline: Instant,
     interval: Duration,
