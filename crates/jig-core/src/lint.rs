@@ -1,14 +1,10 @@
 //! Everything that can be checked about a suite without a cluster, reported all at once.
 //!
-//! `jig render` already parses and validates *one* case and fails on the first problem, which suits
-//! a command whose output you are about to read. A linter answers a different question: is this
-//! suite sound, all of it, before anyone spends a cluster run. So this walks every case and
-//! collects instead of stopping.
+//! Walks every case and collects, where `jig render` validates one case and stops at the first
+//! problem.
 //!
-//! Deliberately structural. Whether an assertion is *meaningful* — whether it could ever fail — is a
-//! separate and much harder question, and the cases worth catching are not statically visible: a
-//! shell script that greps for a string, an assertion on a field that is always present. The one
-//! slice that is visible is here, a pattern that matches any input, and the rest is its own task.
+//! Structural only. Whether an assertion could ever fail is not decided here, apart from a pattern
+//! that matches any input.
 
 use std::{
     collections::{HashMap, HashSet},

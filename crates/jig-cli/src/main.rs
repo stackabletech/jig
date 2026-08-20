@@ -258,15 +258,11 @@ fn render_command(
     Ok(())
 }
 
-/// The config sits inside the test directory, mirroring where `test-definition.yaml` lives in an
-/// operator repo. Deriving the default from `--test-directory` is what lets an operator repo run
-/// `jig run --all` with no flags at all.
-/// Build the span exporter, if this run was asked to export.
+/// Builds the span exporter, if this run was asked to export.
 ///
-/// `--otlp` with no value means "use OTEL_EXPORTER_OTLP_ENDPOINT", which is the variable every other
-/// OpenTelemetry tool reads. A build failure is fatal rather than a warning: a run told to export and
-/// silently not exporting is the one outcome worth failing over, and an unreachable collector is not
-/// detectable here: that appears later, from the exporter thread.
+/// `--otlp` with no value means "use OTEL_EXPORTER_OTLP_ENDPOINT". A build failure is fatal: a run
+/// told to export and silently not exporting is worth failing over. An unreachable collector is not
+/// detectable here and appears later, from the exporter thread.
 fn telemetry_for(otlp: Option<&String>, case: &str) -> anyhow::Result<Option<Arc<Telemetry>>> {
     let Some(endpoint) = otlp else {
         return Ok(None);
@@ -280,12 +276,8 @@ fn telemetry_for(otlp: Option<&String>, case: &str) -> anyhow::Result<Option<Arc
 
 /// The line that turns a listed combination into a command you can run.
 ///
-/// A real combination and not a template, so it can be pasted and then edited. That is what anyone
-/// reading a list of thirty is about to do anyway.
-///
-/// The *default* combination, not the first one — it is the one a plain `jig run` picks, so it is the
-/// anchor a reader already has, and spelling it out is the only place the default values appear as
-/// flags rather than as a marker in a list.
+/// A real combination and not a template, so it can be pasted and edited. The *default*
+/// combination, not the first one, since that is what a plain `jig run` picks.
 fn run_hint(plan: &jig_core::plan::Plan, test_directory: &std::path::Path) -> String {
     let Some(case) = plan.cases.first() else {
         return String::new();
@@ -328,6 +320,8 @@ fn describe_dimension_value(value: &serde_yaml::Value) -> String {
     }
 }
 
+/// Defaults to `<test-directory>/jig.yaml`, mirroring where `test-definition.yaml` sits in an
+/// operator repo.
 fn config_path(config: Option<PathBuf>, test_directory: &Path) -> PathBuf {
     config.unwrap_or_else(|| test_directory.join("jig.yaml"))
 }

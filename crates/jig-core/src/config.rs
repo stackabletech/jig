@@ -303,10 +303,7 @@ impl Config {
 /// Resolves every override against the declared dimensions, expanding `last` to the value it
 /// names and passing anything else through unchanged.
 ///
-/// An override naming no declared dimension is an error rather than a no-op. A typo'd `--set` key
-/// would otherwise select nothing and still report a pass — and since `jig list cases --expanded`
-/// advertises its lines as paste-able after `--set`, a renamed dimension turns every stale paste
-/// in a CI job or a runbook into a run of something else.
+/// An override naming no declared dimension is an error, not a no-op.
 pub fn resolve_overrides(
     definitions: &HashMap<String, DimensionDef>,
     raw_overrides: &HashMap<String, String>,
@@ -342,13 +339,7 @@ pub fn resolve_overrides(
 /// Fill in a preset's `default:` expression for every scenario dimension that is not explicitly
 /// pinned, then let the explicit pins win.
 ///
-/// This is beku's unnamed patch (`- expr: last`, no `name`), which pins every dimension of a test
-/// at once. Its `smoke-latest` and `openshift` suites are exactly "pin everything to last, then
-/// override these few", and jig's `set:` map alone cannot express that — a map has no order, so
-/// there is no "everything else" to apply a fallback to.
-///
-/// Not implemented, because no operator repo uses either: `expr: first`, and patches scoped to a
-/// single test via `test:`.
+/// `expr: first` and patches scoped to a single test via `test:` are not supported.
 pub fn apply_preset_default(
     definitions: &HashMap<String, DimensionDef>,
     scenario_dims: &[ScenarioDimension],
@@ -409,8 +400,7 @@ pub fn resolve_dimensions(
 ///     custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
 /// ```
 ///
-/// kuttl packed both into one comma-separated string, which is why every product manifest carried
-/// a `find(",")` / `split(',')` dance. That syntax is rejected rather than supported.
+/// The packed comma-separated form kuttl used is rejected.
 fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
     let (version, custom_image) = match value {
         serde_yaml::Value::String(version) => {
@@ -607,16 +597,8 @@ pub struct Scenario {
     pub dimensions: Vec<ScenarioDimension>,
     /// Data this case's templates read, in the same `consts.` namespace as `jig.yaml`'s.
     ///
-    /// Exists because several cases are built around a **table** that had nowhere to live: four
-    /// rolegroups against the resources the operator should compute for each, or four pods against
-    /// the log attribution each should report. Written out per document it appears
-    /// three or four times across manifests, assertions and a shell script, with nothing keeping
-    /// the copies in step; a number changed in one of them is a test that passes while asserting
-    /// something else.
-    ///
-    /// Case-scoped rather than global because a table is about one case. Tera can iterate it
-    /// (`{% for row in consts.rolegroups %}`) from anywhere the renderer reaches, which includes
-    /// `run:` steps — the part a manifest-only mechanism could not have covered.
+    /// Case-scoped, and visible everywhere the renderer reaches, including `run:` steps. Tera can
+    /// iterate a table here with `{% for row in consts.rolegroups %}`.
     #[serde(default)]
     pub consts: HashMap<String, serde_yaml::Value>,
     pub tasks: Vec<Task>,
@@ -657,10 +639,8 @@ pub fn merge_consts(
 ///   - openshift                 # every value
 /// ```
 ///
-/// The selector exists so the *case* can narrow a dimension the config declares once. Upstream needs
-/// two dimensions for this — `zookeeper` and `zookeeper-latest` — because beku has no way to say it,
-/// which puts the newest version in two places that must be bumped together and silently freezes the
-/// "latest" cases when one is forgotten.
+/// The selector lets a case narrow a dimension the config declares once. A `--set` on the command
+/// line beats it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenarioDimension {
     pub name: String,
@@ -803,14 +783,10 @@ pub enum Step {
 /// A partial object, sent as a JSON merge patch (RFC 7386).
 ///
 /// The document is both the target and the change: `apiVersion`, `kind` and `metadata.name` say
-/// what to patch, everything else is what to set. That is the same shape as a manifest and as an
-/// assertion, so a reader who can read one can read this. The alternative was a kubectl-style
-/// `resource: trinocluster/trino` beside a separate patch body: shorter to type, and a third way
-/// of naming an object.
+/// what to patch, everything else is what to set.
 ///
-/// Merge-patch semantics, which surprise people: a `null` deletes the field, and an array is
-/// replaced whole instead of merged. Strategic merge patch is not an option for
-/// custom resources — it needs `patchStrategy` metadata that CRDs do not carry.
+/// Merge-patch semantics surprise people: a `null` deletes the field, and an array is replaced
+/// whole. Not strategic merge patch, which CRDs cannot support.
 #[derive(Debug, Clone)]
 pub struct PatchStep {
     /// Held unrendered. Scenario files are parsed as YAML before anything templates them, so
@@ -841,14 +817,9 @@ impl PatchStep {
 
 /// A helm chart the test needs standing up before the thing under test.
 ///
-/// Always `helm upgrade --install`: idempotent, and it covers the one upstream case that wanted
-/// `upgrade` without a second knob to explain.
-///
-/// No `wait:`. Assertions already wait, so the chart's readiness is stated where every other
-/// readiness claim is, and there is one deadline rather than two that can disagree.
-///
-/// No `set:` either. The values file is rendered, so a conditional that would otherwise be four
-/// `--set` flags threaded through a shell continuation is a `{% if %}` in the values file.
+/// Always `helm upgrade --install`, so it is idempotent. No `wait:`, because an assertion is how
+/// readiness is claimed. No `set:`, because the values file is rendered and can carry a
+/// `{% if %}`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HelmStep {

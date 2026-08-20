@@ -1,11 +1,9 @@
 //! Parsing a ConfigMap value that is itself a document, so an assertion can be written against its
 //! structure rather than its serialisation.
 //!
-//! A generated config file is text to Kubernetes and a document to the product reading it. Matching
-//! it as text means a claim about one property is spelled as a claim about the bytes around it: the
-//! pairing "the property named `common-var` has the value `group-value`" becomes a regex spanning
-//! two lines, and a line-based matcher cannot express it at all, because the same lines appear under
-//! a different property.
+//! Matching such a value as text cannot express a pairing: "the property named `common-var` has the
+//! value `group-value`" is a claim about two fields, and the same lines appear under other
+//! properties.
 
 use anyhow::{Context, Result, bail};
 use quick_xml::events::Event as XmlEvent;
@@ -119,12 +117,11 @@ pub fn parse_selector(key: &str) -> Result<Option<Selector<'_>>> {
 /// fields as it goes.
 ///
 /// `property[@name=Directory]: /stackable/data/state` becomes
-/// `property: [{"@name": Directory, "#text": /stackable/data/state}]` plus a `ListKeys` entry saying
-/// `property` is identified by `@name`. So the selector is sugar over keyed list matching rather
-/// than a second matching path: one implementation of "find the element I meant", and the diff
-/// labels it the same way it labels a keyed array in a CRD.
+/// `property: [{"@name": Directory, "#text": /stackable/data/state}]`, plus a `ListKeys` entry
+/// saying `property` is identified by `@name`.
 ///
-/// `prefix` is the schema path of the value being desugared, since `ListKeys` is keyed by full path.
+/// `prefix` must be the schema path of the value being desugared, since `ListKeys` is keyed by
+/// full path.
 pub fn desugar(
     expected: &Value,
     prefix: &str,
@@ -241,23 +238,17 @@ fn child(prefix: &str, name: &str) -> String {
 
 /// Parse an XML document into a tree of mappings, sequences and strings.
 ///
-/// The model, and why each part of it is needed by a real assertion:
+/// The model:
 ///
-/// - Attributes become `@name` keys. nifi's `<property name="Directory">/stackable/data/state</property>`
-///   puts the identity in an attribute and the value in the text, so an attribute-dropping model
-///   cannot express the claim at all.
-/// - An element repeated among its siblings becomes a sequence. Four `<property>` elements under one
-///   provider are four elements, not four collisions.
-/// - Text is the element's value when it has nothing else, and `#text` when it also has attributes
-///   or children.
-/// - Comments, processing instructions and the XML declaration are dropped, as is whitespace-only
-///   text between elements. Every one of those is formatting rather than content — logback's
-///   ten-line comment about `checkIncrement` is the clearest case, and a byte-exact assertion
-///   freezes it.
+/// - an attribute becomes an `@name` key,
+/// - an element repeated among its siblings becomes a sequence,
+/// - text is the element's value when it has nothing else, and `#text` when it also has attributes
+///   or children,
+/// - comments, processing instructions, the XML declaration and whitespace-only text between
+///   elements are dropped.
 ///
-/// Namespaces are kept as written: `<ns:foo>` is the key `ns:foo` and `xmlns:ns` is an ordinary
-/// `@xmlns:ns` attribute. Resolving prefixes to URIs would make the assertion depend on a
-/// declaration it cannot see, and no config file in any operator repo needs it.
+/// Namespace prefixes are kept as written and never resolved to URIs: `<ns:foo>` is the key
+/// `ns:foo`, and `xmlns:ns` is an ordinary `@xmlns:ns` attribute.
 fn parse_xml(text: &str) -> Result<Value> {
     let mut reader = quick_xml::Reader::from_str(text);
     // Text is trimmed once per element, in `Frame::finish`, not per event. The reader splits a text

@@ -153,12 +153,8 @@ pub trait Reactor: Send + Sync {
 
     /// Run a shell command with `cwd` as its working directory.
     ///
-    /// The directory is a parameter rather than inherited from jig's own process, so a `run:` step
-    /// resolves `./check.sh` against the case directory the way `manifests:` and `program:` already
-    /// do. Inheriting it made a case's paths depend on where jig was started.
-    ///
-    /// `stdin` is what a `helm:` step feeds its rendered values through, so nothing is written to
-    /// disk. `None` leaves the child's stdin closed.
+    /// `cwd` is a parameter and never inherited from jig's own process, so `./check.sh` resolves
+    /// against the case directory. `None` for `stdin` leaves the child's stdin closed.
     async fn run_command(
         &self,
         command: &str,

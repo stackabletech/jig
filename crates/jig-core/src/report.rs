@@ -1,19 +1,12 @@
 //! What happened, kept for the end of the run.
 //!
-//! The streaming output answers "what is happening now". This answers "what went wrong", which is
-//! a different question and needs different data: the shape of the DAG, where in it a combination
-//! died, and enough surrounding output to act on — for every failed combination, after they have
-//! all finished interleaving.
+//! Retention is per task and outcome-aware, not a global byte cap, so a long successful step cannot
+//! evict the failure being looked for:
 //!
-//! Retention is per task and outcome-aware, rather than a global byte cap. A global cap is what
-//! makes `docker buildx` lose the part you needed: it evicts oldest-first across the whole build,
-//! so a long successful step can push out the failure you are looking for. Here:
-//!
-//! * the running task keeps everything, since it is the one that might fail next,
-//! * a task that passes drops its detail (unless `verbose`), because nobody reads it,
+//! * the running task keeps everything,
+//! * a task that passes drops its detail unless `verbose`,
 //! * a failed task is frozen and never evicted,
-//! * only a single task's output can grow unbounded, and that is capped head+tail with an
-//!   explicit count of what was dropped. Never silently.
+//! * one task's output can grow unbounded, capped head+tail with a count of what was dropped.
 
 use std::{
     collections::BTreeMap,

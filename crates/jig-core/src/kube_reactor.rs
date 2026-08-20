@@ -607,14 +607,11 @@ impl Reactor for KubeReactor {
 
 /// The right `Api` for a resource, namespaced or not, decided by discovery rather than by the caller.
 ///
-/// One helper instead of the branch repeated per method. `delete` was the method written without it:
-/// it built a namespaced path for every resource, so a cluster-scoped delete requested a URL that
-/// cannot exist, got a 404, and had that 404 swallowed by the arm that exists for "owner-reference GC
-/// already removed this". Three `AuthenticationClass`/`SecretClass` objects survived 21 hours and
-/// every run reported clean.
+/// Every method must go through here. Building a namespaced path for a cluster-scoped resource
+/// requests a URL that cannot exist, and the resulting 404 is indistinguishable from the one that
+/// means owner-reference GC already removed the object.
 ///
-/// Public so the scope decision can be tested without a cluster. Everything else in this file needs
-/// a real API server, which is why the bug lived here and nowhere else.
+/// Public so the scope decision can be tested without a cluster.
 pub fn api_for(
     client: &Client,
     ar: &kube::api::ApiResource,

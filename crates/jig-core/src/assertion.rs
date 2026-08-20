@@ -12,13 +12,7 @@ const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
 /// `$jig/exact: true` inside a mapping makes that mapping an exact match: keys the live object
 /// carries but the assertion does not declare become mismatches.
 ///
-/// It lives in the document rather than in a label because it is a per-subtree matching rule, not
-/// a fact about the document. Writing it inside the mapping it governs also means there is no path
-/// syntax to invent, and no separator to pack several paths into.
-///
-/// Scoped to the mapping it appears in and deliberately not inherited: `metadata` carries a uid and
-/// a resourceVersion nobody wants to declare, so an exactness that spread downwards would be
-/// unusable on any real resource.
+/// Scoped to the mapping it appears in, and not inherited by nested mappings.
 pub const EXACT_KEY: &str = "$jig/exact";
 
 /// `$jig/regex: '<pattern>'`, written as a mapping's only key, stands in for the value itself:
@@ -30,57 +24,31 @@ pub const EXACT_KEY: &str = "$jig/exact";
 pub const REGEX_KEY: &str = "$jig/regex";
 
 /// `$jig/lines: [...]`, written as a mapping's only key, asserts that each entry appears as a
-/// complete line of the value. For a generated config file where a handful of lines are the claim
-/// and the rest moves with the product.
+/// complete line of the value.
 ///
-/// Every use of this before it existed was a regex — `(?s).*\n-Xmx3276m\n(.*\n)?-Xmx...` — and
-/// those went wrong twice on the first attempt, once at the cost of a five-minute cluster run,
-/// because the escaping and the newline handling are fiddly in a way a list of strings is not. `$jig/exact` is not the alternative: `jvm.config` and `config.properties` carry a
-/// generated shared secret and a dozen keys that change every release.
-///
-/// Order-independent on purpose. The lines being adjacent, or in the order declared, is not part of
-/// the claim, and a matcher that quietly required it is the trap the regex version fell into.
+/// Order-independent, and adjacency is not part of the claim. A line matches whole: a substring of
+/// a longer line does not count.
 pub const LINES_KEY: &str = "$jig/lines";
 
 /// `$jig/notEmpty: true`, written as a mapping's only key, asserts the field is there and has
 /// something in it, without saying what.
 ///
-/// For a value the product generates and changes every release, where the claim is that it was
-/// generated at all: a 174-line `vector.yaml` is not worth asserting line by line, and omitting the
-/// key is not available under `$jig/exact`, which makes an undeclared key a mismatch.
-///
-/// A string counts as empty when it is whitespace, not only when it is `""` — a config file of
-/// three newlines is not content. That is deliberately stricter than the `{$jig/regex: '(?s).+'}`
-/// this replaces, which passes on a single newline.
+/// A string counts as empty when it is whitespace, not only when it is `""`.
 pub const NOT_EMPTY_KEY: &str = "$jig/notEmpty";
 
 /// `$jig/fromFile: <path>`, written as a mapping's only key, stands in for the value: the contents
 /// of that file, relative to the case directory.
 ///
-/// For a fixture too big or too awkward to inline — a ConfigMap of deliberately-malformed log
-/// events, say, which wants to stay lintable as the thing it is. The alternative was
-/// `kubectl create configmap --from-file`, which put a shell line in an otherwise declarative file
-/// and resolved its path against jig's working directory rather than the case's.
-///
-/// Resolved *after* the document is parsed, so the contents become a string node. Splicing the
-/// file into the YAML source instead would have to get block-scalar indentation right for
-/// multi-line XML and quoting right for JSON, and getting either wrong yields a value that is
-/// subtly not the fixture.
+/// The path is relative to the case directory. Resolved after the document is parsed, so the
+/// contents arrive as a string node and no quoting or block-scalar indentation applies to them.
 pub const FROM_FILE_KEY: &str = "$jig/fromFile";
 
 /// `$jig/xml: {...}`, written as a mapping's only key, parses the value as XML and matches the
 /// declared structure against the result.
 ///
-/// A generated config file is text to Kubernetes and a document to the product reading it. That
-/// difference is not cosmetic. The claim "the property named `common-var` has the value
-/// `group-value`" is about a *pairing*, and no matcher over the text can express one. `$jig/lines`
-/// passes on Hive's `hive-site.xml` with the two values swapped, because both lines still occur —
-/// under different properties. That is the mistake the assertion exists to catch.
-///
 /// Attributes are `@name` keys, an element's own text is the value or `#text`, and a repeated
-/// element is a sequence. Since a single occurrence is not a sequence and a repeated one is, an
-/// element is picked with a selector — `property[@name=Directory]` — rather than by writing the
-/// sequence out, which keeps the assertion the same whether the document has one or four.
+/// element is a sequence. A selector such as `property[@name=Directory]` picks one element, and
+/// matches whether the document holds one occurrence or many.
 pub const XML_KEY: &str = "$jig/xml";
 
 /// `$jig/yaml: {...}`, as `$jig/xml` but for a YAML value — `vector.yaml`, asserted as
@@ -156,17 +124,10 @@ pub fn is_matcher(value: &Value) -> bool {
             .any(|key| key == REGEX_KEY || key == LINES_KEY || key == NOT_EMPTY_KEY)
 }
 
-/// Compile an assertion pattern. Anchored on both ends, so the pattern has to describe the entire
-/// value rather than appear somewhere inside it.
+/// Compiles an assertion pattern, anchored at both ends: the pattern must describe the whole value.
 ///
-/// A searching regex is how an assertion under-constrains without looking like it does, and this
-/// suite already has one of those: upstream's ZooKeeper health check asserts the string
-/// `quorum_size` is *present* in the metrics body and never reads the value, so three servers that
-/// never formed a quorum pass it. `$jig/regex: 'leader'` matching `standalone-leader-ish` would be
-/// the same bug with better syntax. Anchors in the pattern stay harmless.
-///
-/// Used by both the matcher and the parse-time guard, so a pattern cannot validate under one
-/// anchoring and match under another.
+/// The matcher and the parse-time guard must both come through here, or a pattern validates under
+/// one anchoring and matches under another. Anchors written in the pattern stay harmless.
 pub fn compile_pattern(pattern: &str) -> Result<regex::Regex, regex::Error> {
     regex::Regex::new(&format!("^(?:{pattern})$"))
 }
@@ -227,11 +188,8 @@ fn quote_segment(segment: &str) -> String {
 
 /// Path segments as they are shown, with each `[key=value]` folded into the element it selects.
 ///
-/// The diff prints one segment per line, and a selector on a line of its own reads as a level of
-/// nesting that does not exist. Folded, the line says `property[name=common-var]` — the same text the
-/// assertion used to select it.
-/// Quoting happens per raw segment, before folding: the element name and the selector are judged
-/// separately, so a dotted value inside the brackets does not drag quotes around the whole thing.
+/// Quoting is decided per raw segment, before folding, so a dotted value inside the brackets does
+/// not drag quotes around the whole segment.
 fn display_segments(segments: &[String]) -> Vec<String> {
     let mut folded: Vec<String> = Vec::new();
     for segment in segments {
@@ -258,12 +216,8 @@ impl std::fmt::Display for FieldDiff {
 /// Which fields identify the elements of a list, keyed by document path with array indices removed,
 /// so `spec.template.spec.containers.env` and not `spec.template.spec.containers[0].env`.
 ///
-/// The caller reads this from the Kubernetes schema (`x-kubernetes-list-map-keys`) instead of
-/// guessing here, because guessing is wrong for half the lists that matter: `ports` is identified by
-/// `containerPort` *and* `protocol` together, and `volumeMounts` by `mountPath`, not by the `name`
-/// they also carry. A list with no entry here keeps positional matching, which is both today's
-/// behaviour and the right one for lists the schema calls `atomic` — `command` and `args`, where
-/// position *is* the meaning.
+/// The caller supplies these from the Kubernetes schema (`x-kubernetes-list-map-keys`). A list with
+/// no entry here matches positionally, which is what the schema's `atomic` lists want.
 pub type ListKeys = std::collections::HashMap<String, Vec<String>>;
 
 /// Compare expected fields against actual. Extra fields in actual are ignored.
@@ -314,11 +268,7 @@ fn key_of(element: &Value, key_fields: &[String]) -> Option<Vec<Value>> {
 
 /// Remove jig's own labels and annotations from a live object before matching.
 ///
-/// jig stamps what it applies with the run, combination and task that produced it. Those are
-/// provenance, not part of what the object *is*, so an assertion must not see them — under
-/// `$jig/exact` on `metadata.labels` every one of them would be an undeclared key and the assertion
-/// would fail on jig's own bookkeeping. Stripping here rather than documenting the hazard makes it
-/// impossible rather than merely known.
+/// Without this, `$jig/exact` on `metadata.labels` fails on jig's own provenance keys.
 fn strip_jig_metadata(value: &Value) -> Value {
     let Some(metadata) = value.get("metadata") else {
         return value.clone();
@@ -711,16 +661,10 @@ fn compare_values(
     }
 }
 
-/// Match a live value against a pattern.
+/// Parses the live value as `format`, then matches the declared structure against the result.
 ///
-/// Only scalars have text to match, so a mapping or sequence is a mismatch rather than a pass — as
-/// is a pattern that does not compile, which the parse-time guard normally catches first. Both err
-/// towards failing, since a false pass is the one outcome an assertion must never produce.
-/// Parse the live value as `format`, then match the declared structure against the result.
-///
-/// The comparison itself is the ordinary one: selectors are rewritten into the keyed sequences the
-/// matcher already walks, so subset matching, `$jig/exact`, nested matchers and the diff labelling
-/// all work inside a parsed document without a second implementation.
+/// Selectors are rewritten into keyed sequences, so subset matching, `$jig/exact`, nested matchers
+/// and diff labelling all apply inside the parsed document.
 fn match_embedded(
     format: crate::embedded::Format,
     declared: &Value,
@@ -840,6 +784,10 @@ fn shared_ends(a: &str, b: &str) -> usize {
     (front + back).min(a.chars().count()).min(b.chars().count())
 }
 
+/// Matches a live value against a pattern.
+///
+/// A mapping or sequence is a mismatch, as is a pattern that does not compile: both fail rather
+/// than pass.
 fn match_regex(pattern: &str, actual: &Value, path: &[String], mismatches: &mut Vec<Mismatch>) {
     let text = match actual {
         Value::String(s) => Some(s.clone()),
@@ -905,12 +853,9 @@ fn matcher_summary(value: &Value) -> Option<String> {
 
 /// Read one field out of a resource, addressed the way jig's diffs print a path.
 ///
-/// The syntax is deliberately the same one `Mismatch::path` produces: dotted segments, a quoted
-/// segment when it contains a dot, `[n]` for an array index. So a path copied out of a failure can
-/// be pasted into a `vars:` binding — `data."zoo.cfg"`, `status.ingressAddresses[0].address`.
-///
-/// The quoting is not decoration. Kubernetes keys contain dots (`zoo.cfg`, `logback.xml`), which is
-/// why paths are a `Vec<String>` everywhere else in this file rather than a joined string.
+/// Same syntax `Mismatch::path` produces: dotted segments, a quoted segment when it contains a dot,
+/// `[n]` for an array index. `data."zoo.cfg"`, `status.ingressAddresses[0].address`. The quoting is
+/// required, since Kubernetes keys contain dots.
 pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String> {
     let mut current = value;
     let mut walked = String::new();
@@ -1024,16 +969,8 @@ fn is_not_empty_matcher(expected: &Value) -> bool {
 
 /// Present, and with something in it.
 ///
-/// What "empty" means per kind, and why each is not only an omission:
-///
-/// - a string of only whitespace, so a generated config of three newlines fails rather than passing
-///   the way `{$jig/regex: '(?s).+'}` did
-/// - an empty list or mapping, where the claim is that the product populated it
-/// - `null`, which is a key present with nothing behind it
-///
-/// A number or a bool is never empty. `0` and `false` are values, and a matcher that called them
-/// empty would be a threshold wearing the wrong name — see the task for why that is deliberately
-/// a different matcher.
+/// Empty means: a string of only whitespace, an empty list or mapping, or `null`. A number or a
+/// bool is never empty, so `0` and `false` pass.
 fn match_not_empty(actual: &Value, path: &[String], mismatches: &mut Vec<Mismatch>) {
     let empty = match actual {
         Value::Null => true,

@@ -1,19 +1,11 @@
 //! Facts about the cluster jig is pointed at.
 //!
-//! A *dimension* says "vary this test across these values". A *fact* says "this is what the target
-//! is". `openshift` is the latter and was modelled as the former upstream, because beku had nothing
-//! else — which meant every case carried a value for something nobody chooses, and the matrix
-//! expanded over it.
+//! A *dimension* varies a test across values; a *fact* describes the target. `openshift` is a fact,
+//! so nothing expands over it.
 //!
-//! Named after the same idea in Ansible and Puppet, and separated from provided input the way every
-//! comparable tool separates it: Salt's grains from its pillar, Terraform's `data` from its `var`,
-//! Helm's `.Capabilities` from its `.Values`. Exposed to templates and `if:` conditions as
-//! `facts.cluster.<name>`; `env` was not reused because it already means process environment
-//! variables.
-//!
-//! Detected, not declared — but never silently. jig prints what it found and where each value came
-//! from, because a run that behaves differently for reasons it did not mention is the failure mode
-//! this whole idea risks introducing.
+//! Exposed to templates and `if:` conditions as `facts.cluster.<name>`. Detected rather than
+//! declared, and printed at startup with where each value came from: a run that behaves differently
+//! must say why.
 
 use std::collections::HashMap;
 

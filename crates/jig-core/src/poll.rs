@@ -1,15 +1,8 @@
-//! Deadline-bounded waiting.
+//! Deadline-bounded waiting, in three shapes: retry until it works, bound a one-shot, or hold
+//! something already true and fail when it stops.
 //!
-//! jig waits for things in several places — a manifest assertion becoming true, an `assert:`
-//! command exiting 0, a `run:` command returning, and (later) a namespace finishing its teardown.
-//! They are the same two shapes: retry until it works, or bound a one-shot. Both take a deadline
-//! rather than a retry count, because `N × interval` is not a time limit once each attempt's own
-//! runtime counts.
-//!
-//! `hold_for` is the third shape and the mirror image of the first: keep checking something that is
-//! *already* true and fail the moment it stops being. Retrying until success can only ever prove a
-//! state was reached; it cannot express "the operator did not act", because that claim is about a
-//! stretch of time rather than a moment in it.
+//! All three take a deadline and not a retry count: `N × interval` is not a time limit once each
+//! attempt's own runtime counts.
 
 use std::{
     future::Future,
@@ -66,22 +59,11 @@ where
     }
 }
 
-/// Keep checking `attempt` every `interval` for `window`, failing the moment it stops succeeding.
+/// Re-checks `attempt` every `interval` for `window`, failing the moment it stops succeeding.
 ///
-/// The caller has already proven `attempt` succeeds once, so this sleeps before re-checking rather
-/// than after: an immediate re-check would only repeat what the caller just learned.
-///
-/// Running out of `deadline` mid-window is a failure, not a pass. Asking for thirty seconds of
-/// evidence and accepting ten is how an assertion goes quietly vacuous, which this function exists
-/// to prevent.
-///
-/// **This samples; it does not observe.** A regression that persists is caught reliably, and one
-/// shorter than `interval` is caught only by luck. Catching a blip would need a watch instead of a
-/// poll, which jig does not have.
-///
-/// Each attempt is bounded by `deadline` in its own right. The deadline check below only runs
-/// between attempts, so an attempt that hangs — a `kubectl exec` into a wedged pod, say — would
-/// never return to it, and the hold would outlive the task deadline it was given.
+/// Assumes the caller has already proven `attempt` succeeds, so it sleeps before re-checking.
+/// Exhausting `deadline` mid-window fails. Each attempt is bounded by `deadline` in its own right.
+/// Samples rather than observes: a regression shorter than `interval` is caught only by luck.
 pub async fn hold_for<F, Fut, T>(
     window: Duration,
     deadline: Instant,

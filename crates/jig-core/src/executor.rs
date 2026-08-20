@@ -35,12 +35,8 @@ pub struct Runner {
 
 /// Everything that is fixed for the duration of one scenario.
 ///
-/// These were threaded through `execute_task` and every `execute_*_step` individually, which is what
-/// pushed those signatures past any reasonable argument count. None of them vary once a run has
-/// started.
-///
-/// `Copy` because every field is a shared reference: handing a task its own context is a pointer
-/// copy, not a clone of anything. `let task_ctx = ctx;` reads as the cheap thing it is.
+/// `Copy` because every field is a shared reference, so handing a task its own context copies
+/// pointers and nothing else.
 #[derive(Clone, Copy)]
 struct RunContext<'a> {
     case_dir: &'a Path,
@@ -380,24 +376,12 @@ impl Runner {
 
     /// What Kubernetes was complaining about in this namespace, ready to append to a failure.
     ///
-    /// An assertion that never came true says what did not match; it does not say why, and the why
-    /// is usually already sitting in the namespace's events. Captured here instead of left to
-    /// `kubectl`, because teardown is about to delete the namespace and take the evidence with it.
+    /// Never fails: a broken lookup here degrades to a note, so diagnostics cannot mask the failure
+    /// they explain.
     ///
-    /// Diagnostics must never mask the failure they are explaining, so a broken lookup here degrades
-    /// to a note instead of an error, and the assertion failure is reported either way.
-    ///
-    /// Two sources, because neither is sufficient alone. **Unready pods are state** and cannot go
-    /// stale: a pod wedged in ImagePullBackOff stops producing events once the kubelet's backoff
-    /// caps out at five minutes, and is still unready. **Warning events are history** and cover
-    /// what has no pod to point at — an operator that refuses to reconcile creates nothing, so
-    /// there is no unready pod, only its complaint.
-    ///
-    /// Events are filtered by age, which is why this function has a second version. An
-    /// assertion only ever fails at its deadline, so by then a namespace that converged normally
-    /// has minutes-old scheduling and readiness-probe warnings from its own startup — and those
-    /// were being reported as the cause of a field mismatch on a healthy object. Nine lines of
-    /// recovered history above the one line that mattered.
+    /// Two sources, because neither covers the other. Unready pods are state and do not go stale;
+    /// warning events cover what has no pod to point at. Events are filtered by age, or a namespace
+    /// that converged normally reports its own startup warnings as the cause.
     async fn cluster_complaints(&self, namespace: &str) -> String {
         const MAX_EVENTS: usize = 10;
 
@@ -1280,13 +1264,10 @@ impl Runner {
     }
 }
 
-/// What a run ctx.applied, in order, so teardown can delete in reverse.
+/// What a run applied, in order, so teardown can delete in reverse.
 ///
-/// Best-effort by design: it records what *jig* ctx.applied. Resources created inside a `run:` step
-/// are invisible here, which is why teardown keeps its discovery sweep. Operator-created children
-/// (StatefulSets, Pods, PVCs) are deliberately not tracked either — owner-reference GC removes
-/// them when their CR goes, and they appear asynchronously long after the step returns, so there
-/// is no honest window in which to watch for them.
+/// Records only what jig itself applied. Resources created inside a `run:` step and
+/// operator-created children are not here, which is why teardown keeps its discovery sweep.
 #[derive(Default)]
 struct AppliedLog(std::sync::Mutex<Vec<Applied>>);
 
@@ -1333,11 +1314,8 @@ impl AppliedLog {
 
 /// The `helm upgrade --install` line for a step.
 ///
-/// Pure, so the interesting half of a `helm:` step is testable without a reactor, a cluster, or a
-/// helm binary. Always `upgrade --install`: idempotent, and it covers `upgrade` without a knob.
-///
-/// `--values -` reads the rendered values from stdin. Nothing is written to disk, so there is no
-/// temp file to clean up and no stale copy to read by accident.
+/// Always `upgrade --install`. `--values -` reads the rendered values from stdin, so nothing is
+/// written to disk.
 pub fn helm_command(
     step: &crate::config::HelmStep,
     namespace: &str,
@@ -1397,12 +1375,8 @@ fn step_deadline(task_deadline: Instant, step_timeout: Option<Duration>) -> Inst
 
 /// The labels a `jig.yaml` declares for the generated namespace, with conditions evaluated.
 ///
-/// This exists so twelve cases across two operator repos can stop opening with a `kubectl patch`
-/// that adds `pod-security.kubernetes.io/enforce: privileged` on OpenShift. jig applies what the
-/// config declares and decides nothing: a case wanting `baseline` writes `baseline`.
-///
-/// The condition uses the same expression as a task's `if:` — same renderer, same facts, same
-/// dimensions — because two condition languages in one file is one too many.
+/// The condition is the same expression language as a task's `if:`, with the same renderer, facts
+/// and dimensions.
 fn declared_namespace_labels(
     config: &crate::config::NamespaceConfig,
     renderer: &TemplateRenderer,

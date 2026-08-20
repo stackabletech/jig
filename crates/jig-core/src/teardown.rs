@@ -1,14 +1,8 @@
 //! Ordered namespace teardown.
 //!
-//! A plain `kubectl delete namespace` races the StatefulSet controller: GC removes a Pod while its
-//! StatefulSet is still alive, the controller recreates it, and the replacement wedges on
-//! ephemeral-PVC ownership or the listener/secret CSI mount and holds `pvc-protection`. The
-//! namespace then sits in `Terminating` until something times out. See
-//! `stackabletech/issues#862` — reproduced on kind, so not an AKS-specific problem.
-//!
-//! The fix is to stop everything that can recreate a Pod *before* deleting the namespace. In kuttl
-//! that has to be injected into every test as a step, because kuttl owns the namespace delete and
-//! offers no hook before it. jig owns its cleanup phase, so it is what cleanup does.
+//! A plain `kubectl delete namespace` races the StatefulSet controller and can leave the namespace
+//! wedged in `Terminating` on `pvc-protection` (`stackabletech/issues#862`). So everything that can
+//! recreate a Pod is stopped before the namespace is deleted.
 
 use std::time::{Duration, Instant};
 
@@ -28,13 +22,10 @@ const STACKABLE_MANAGED: &str = "stackable.tech/vendor=Stackable";
 /// Matches objects whose vendor label is absent or not Stackable, i.e. exactly the unmanaged ones.
 const NOT_STACKABLE_MANAGED: &str = "stackable.tech/vendor notin (Stackable)";
 
-/// Pod-owning workload controllers. Unmanaged instances (test helpers, MinIO/Keycloak/LDAP/KDC)
-/// are deleted directly; Stackable-managed ones are excluded and go via their CR.
 /// One thing this run created, in the order it was created.
 ///
-/// Reversed at teardown, so dependents go before what they depend on. A helm release sits in the
-/// same list as an applied resource because the ordering question is the same one: a chart that
-/// stood up postgres before a CR that uses it has to be uninstalled after that CR is gone.
+/// Reversed at teardown, so dependents go before what they depend on. A helm release shares the
+/// list with applied resources because they answer the same ordering question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Applied {
     Resource(ResourceRef),
@@ -62,13 +53,11 @@ fn pod() -> KindRef {
 /// Tear the namespace down in an order that cannot race the StatefulSet controller, then delete
 /// the namespace and wait for it to actually go.
 ///
-/// The delete calls are best-effort: objects legitimately disappear underneath us during teardown
-/// (owner-reference GC is running concurrently), so a failed delete is not itself interesting. The
-/// waits are what decide success, and they report what is still standing.
-/// `applied` is what this run applied, in apply order. Reversing it is reverse dependency order,
-/// so dependents go before what they depend on — HBase before HDFS before ZooKeeper. The
-/// discovery sweep below still runs: it is the fallback for anything a `run:` step created that
-/// jig never saw.
+/// The delete calls are best-effort, since owner-reference GC removes objects concurrently. The
+/// waits decide success and report what is still standing.
+///
+/// `applied` must be in apply order: it is reversed here to get dependency order. The discovery
+/// sweep still runs, covering anything a `run:` step created that jig never saw.
 pub async fn ordered_teardown(
     reactor: &dyn Reactor,
     namespace: &str,

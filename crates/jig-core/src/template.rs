@@ -90,14 +90,8 @@ impl TemplateRenderer {
 
 /// The directory a case can share files with its siblings through, exposed as `{{ test_dir }}`.
 ///
-/// It is the case directory's parent, because `discover_test_cases` builds every case directory as
-/// `<test-directory>/<name>`. Absolute, so a command using it does not depend on where jig was
-/// started, and so the same case works when it moves into an operator repo and `tests/trino/`
-/// becomes `tests/`.
-///
-/// Falls back to the path as given when it cannot be canonicalised. That only happens for a
-/// directory that does not exist, which every other part of the run reports better than a template
-/// variable could.
+/// The case directory's parent, absolute, so a command using it does not depend on where jig was
+/// started. Falls back to the path as given when it cannot be canonicalised.
 fn test_dir_of(case_dir: &Path) -> std::path::PathBuf {
     let absolute = std::fs::canonicalize(case_dir).unwrap_or_else(|_| case_dir.to_path_buf());
     absolute.parent().unwrap_or(&absolute).to_path_buf()

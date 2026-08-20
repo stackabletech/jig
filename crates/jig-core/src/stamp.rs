@@ -1,16 +1,10 @@
 //! The labels and annotations jig puts on what it creates, so the objects belonging to one run can
 //! be found again.
 //!
-//! Before this, the only mark jig left was `app.kubernetes.io/managed-by` on the namespace, which is
-//! enough to delete leftovers and nothing else. A namespace answers "which combination" for
-//! namespaced objects only, and a test that creates a cluster-scoped object — Hive's port does —
-//! left nothing to trace it back by at all.
-//!
 //! **Labels are for selecting, annotations are for reading.** A label value is capped at 63
-//! characters and admits only alphanumerics with `-`, `_` and `.` inside, so anything that does not
-//! fit is *omitted* rather than mangled: a label that silently became a different string still
-//! answers a selector, and answering wrongly is worse than not answering. The exact value goes in an
-//! annotation, which has no charset limit.
+//! characters and admits only alphanumerics with `-`, `_` and `.`, so a value that does not fit is
+//! *omitted* rather than mangled: a mangled label still answers a selector, wrongly. The exact
+//! value goes in an annotation, which has no charset limit.
 
 use std::collections::HashMap;
 

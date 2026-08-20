@@ -1,26 +1,11 @@
 //! OpenTelemetry spans for a run, built from the event stream.
 //!
-//! A fourth consumer of the same events the plain formatter, the live view and the NDJSON log
-//! already read, which is why this needs no instrumentation inside the executor: the events are
-//! already paired (`TaskStarted`/`TaskCompleted`, `StepStarted`/`StepFinished`) and already carry
-//! the identifiers a span tree needs.
+//! Nests case, combination, task, step and assert, plus cleanup.
 //!
-//! The tree is what a reader wants to ask questions of:
-//!
-//! ```text
-//! case zk-smoke
-//! └── combination zookeeper_version=3.9.4, use_server_tls=true
-//!     ├── task install-zookeeper
-//!     │   ├── step manifests zookeeper.yaml
-//!     │   │   └── assert StatefulSet/test-zk-server-primary
-//!     │   └── step assert kubectl wait …
-//!     └── cleanup
-//! ```
-//!
-//! Spans cannot be scope-based here. Matrix combinations run concurrently and their events
-//! interleave on one channel, so there is no call stack to hang them off — open spans are kept in a
-//! map keyed by what the events carry, and closed when the matching finish event arrives. Anything
-//! still open at shutdown is ended there, so an interrupted run still exports a usable trace.
+//! Spans cannot be scope-based: matrix combinations run concurrently and interleave on one channel,
+//! so there is no call stack to hang them off. Open spans live in a map keyed by what the events
+//! carry, and close when the matching finish event arrives. Anything still open at shutdown is
+//! ended there, so an interrupted run still exports a usable trace.
 
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 

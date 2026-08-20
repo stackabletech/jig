@@ -120,11 +120,8 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
 
 /// Reject near-misses on the `$jig/` directive prefix, wherever they appear in a document body.
 ///
-/// Same reasoning as the reserved label prefix, in both directions. In an assertion, an
-/// unrecognised directive would be treated as a declared field that no live resource has, so the
-/// assertion polls to its deadline and then reports a missing key — a confusing failure a long way
-/// from the typo. In a document meant to be applied, it would be sent to the API server, which is
-/// the destructive case.
+/// Unchecked, a typo would be a declared field in an assertion, or would reach the API server in a
+/// document meant to be applied.
 fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
     match value {
         Value::Mapping(map) => {
@@ -226,21 +223,14 @@ fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
     Ok(())
 }
 
-/// A `$jig/lines` matcher is a non-empty list of whole lines, and is the only key in its mapping.
+/// Checks an embedded-document directive at load time.
 ///
-/// Checked here and not at match time, for the same reason as the regex: every one of these
-/// mistakes would otherwise be a mismatch rediscovered on every poll, so the assertion runs to
-/// the task deadline and then reports something far from the typo.
-/// A `$jig/notEmpty` stands in for one value, so it is the whole mapping or it is a mistake.
+/// `$jig/lines` must be a non-empty list and the only key in its mapping. `$jig/notEmpty` must be
+/// `true` and the only key; `false` is rejected rather than read as "assert this is empty", which
+/// is already spelled `key: ""`.
 ///
-/// `false` is rejected rather than meaning "assert this is empty". That claim is already spelled
-/// exactly, as `key: ""`, and a matcher whose payload flips its meaning reads as a typo either way
-/// round.
-/// Check a parse directive at load time.
-///
-/// Everything here would otherwise appear as a mismatch that polls to the task deadline first: a
-/// mistyped selector names an element no document contains, so the report reads as a missing field
-/// twenty minutes later rather than as the typo it is.
+/// Checked here and not at match time, or a typo becomes a mismatch rediscovered on every poll and
+/// reported at the task deadline.
 fn validate_embedded(map: &serde_yaml::Mapping, val: &Value, format: Format) -> Result<()> {
     let directive = match format {
         Format::Xml => XML_KEY,
@@ -482,13 +472,10 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
 
 /// Replace every `$jig/fromFile` mapping with the contents of the file it names.
 ///
-/// Runs on the parsed document, so the contents arrive as a string node and no amount of quoting,
-/// indentation or YAML metacharacters in the file can change the document's shape.
+/// Runs on the parsed document, so the contents arrive as a string node and no quoting,
+/// indentation or YAML metacharacter in the file can change the document's shape.
 ///
-/// `case_dir` is the base for every path, matching `manifests:` and a helm values file. The old
-/// `kubectl create configmap --from-file` resolved against jig's working directory instead, so a
-/// task read `tests/trino/logging/prepared-logs.airlift.json` on the line above one that read
-/// `log-config.yaml`.
+/// `case_dir` is the base for every path, as it is for `manifests:` and a helm values file.
 pub fn resolve_from_file(value: &mut Value, case_dir: &std::path::Path) -> Result<()> {
     if let Value::Mapping(map) = value {
         // Validation has already established that a `$jig/fromFile` is a string and the mapping's

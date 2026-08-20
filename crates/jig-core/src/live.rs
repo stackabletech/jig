@@ -1,19 +1,11 @@
 //! A live status block pinned below the scrolling log.
 //!
-//! The plain renderer answers "what happened, in order" and is what CI wants. This answers "what
-//! is happening right now", which a scrolling log cannot: with four combinations interleaving,
-//! the state of combination 3 is somewhere above, mixed with everyone else's lines.
+//! Not an alternate-screen TUI: the log scrolls normally and stays in scrollback, and only the
+//! block at the bottom is redrawn in place. Erasing it at the end leaves what the plain renderer
+//! would have produced.
 //!
-//! Deliberately *not* an alternate-screen TUI. The log scrolls normally and stays in scrollback;
-//! only a small block at the bottom is redrawn in place. When the run ends the block is erased,
-//! so what remains is exactly what the plain renderer would have produced.
-//!
-//! Two rules keep the redraw from corrupting the terminal:
-//!
-//! * every drawn line is exactly one row of known width — `truncate` clips it, flattens any
-//!   newline into a space and strips escape sequences, because all three make the block occupy
-//!   more rows than it counts and so leave the cursor-up erase pointing at the wrong place,
-//! * nothing is drawn at all unless stdout is a terminal.
+//! Two rules keep the redraw from corrupting the terminal. Every drawn line must be one row of
+//! known width, which `truncate` enforces. Nothing is drawn at all unless stdout is a terminal.
 
 use std::{
     io::{IsTerminal, Write},
@@ -383,20 +375,11 @@ pub fn compose_record(
     lines
 }
 
-/// One row of known width, whatever was handed in.
+/// One row of known width, whatever was handed in: clipped to `width`, vertical whitespace
+/// flattened to spaces, escape sequences stripped.
 ///
-/// Three ways a drawn line can occupy more rows than the block counts, and all of them end the
-/// same way: the next redraw's cursor-up points at the wrong row and leaves debris that the
-/// ticker then repeats several times a second:
-///
-/// * it is wider than the terminal, so it wraps,
-/// * it contains a newline, so it occupies two rows outright. `summarise_diff` returns one line
-///   per mismatched field and travels to a row's detail as-is, so this is the common case rather
-///   than the exotic one,
-/// * it contains an escape sequence, so it moves the cursor itself. A row's detail is built from
-///   values read off the cluster, which jig did not write.
-///
-/// Callers apply styling to the result, so what arrives here is plain text and stays that way.
+/// Any of those three would make the block occupy more rows than it counts, which desynchronises
+/// the cursor-up erase. Callers style the result, so what arrives here is plain text.
 fn truncate(line: &str, width: usize) -> String {
     let flattened: String = crate::output::sanitize(line)
         .chars()
@@ -620,14 +603,8 @@ pub fn is_notable(event: &crate::events::Event) -> bool {
 
 /// Which part of a run's lifecycle is happening now.
 ///
-/// Only meaningful for a single-case run, where the unit rows are tasks: cleanup happens after every
-/// task row has already finished, so the summary line is the only row left that can own it. A matrix
-/// run has no single phase — its combinations are genuinely at different phases at the same time,
-/// and each one's row shows its own detail.
-///
-/// Named in the CLI's existing vocabulary: `--cleanup`, and the plain formatter's "Cleaning up...".
-/// Teardown is the internal name for the same thing (`teardown.rs`), and using it here would be a
-/// third word for one idea.
+/// Only meaningful for a single-case run. A matrix run has no single phase, since its combinations
+/// are at different phases at once, and each row shows its own detail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     /// Creating the namespace, before the first task.
