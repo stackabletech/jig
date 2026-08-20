@@ -927,6 +927,9 @@ jig list cases --test-directory tests/trino --expanded
 ```
 
 ```
+To run one combination, put --set before each pair below:
+  jig run --test-directory tests/trino --case logging --set trino_version=481
+
 logging (3 combinations)
   trino_version=477
   trino_version=479
@@ -941,7 +944,38 @@ tls (6 combinations)
 `--expanded` is how you find out what a case costs before paying for it, and whether a selector or
 a preset narrowed anything. `(default)` marks the combination a plain `jig run` picks.
 
+Each combination is printed as the `name=value` pairs `--set` takes, so getting from a line to a
+command is mechanical — which is what the first two lines say, with a real example rather than a
+placeholder. Without `--expanded` the listing is case names and the same hint, one level simpler.
+
 Takes `--case`, `--expanded`, `--preset`, `--config`, `--test-directory`.
+
+### `jig list dimensions`
+
+What the suite varies, before you go looking for a case that varies it.
+
+```bash
+jig list dimensions --test-directory tests/zookeeper
+```
+
+```
+use_server_tls
+    true
+    false  (default)
+  used by  zk-smoke
+zookeeper_version
+    3.9.4  (default)
+    3.9.5
+  used by  cluster-operation, delete-rolegroup, logging, zk-smoke, znode
+
+3 dimensions
+```
+
+`used by` is read from each case's own `dimensions:` list, so a dimension declared in `jig.yaml` and
+used by **no case** says so — which is the only way to notice one that has gone stale. An `image`
+dimension shows its custom image beside the version when it has one.
+
+Takes `--config`, `--test-directory`.
 
 ## Reading the output
 

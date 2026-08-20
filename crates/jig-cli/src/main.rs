@@ -174,6 +174,15 @@ enum ListCommands {
         #[arg(long)]
         preset: Option<String>,
     },
+    /// List dimensions, their values and which cases use them
+    Dimensions {
+        #[arg(long, default_value = "tests")]
+        test_directory: PathBuf,
+
+        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
 }
 
 /// Show what a step will execute, and check what can be checked without a cluster.
@@ -237,6 +246,55 @@ fn telemetry_for(otlp: &Option<String>, case: &str) -> anyhow::Result<Option<Arc
         url => Some(url),
     };
     Ok(Some(Arc::new(Telemetry::new(case, endpoint)?)))
+}
+
+/// The line that turns a listed combination into a command you can run.
+///
+/// Concrete rather than a template: the first case's first combination, so it can be pasted and then
+/// edited, which is what anyone reading a list of thirty is about to do anyway.
+fn run_hint(plan: &jig_core::plan::Plan, test_directory: &std::path::Path) -> String {
+    let Some(case) = plan.cases.first() else {
+        return String::new();
+    };
+    let sets: String = case
+        .combinations
+        .first()
+        .map(|combination| {
+            combination
+                .dimensions
+                .iter()
+                .map(|(name, value)| format!(" --set {name}={value}"))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    format!(
+        "To run one combination, put --set before each pair below:\n  jig run --test-directory {} \
+         --case {}{sets}\n\n",
+        test_directory.display(),
+        case.name
+    )
+}
+
+/// A dimension value as a line in a listing.
+///
+/// An `image` dimension's value is a mapping, and the custom image is the part worth showing beside
+/// the version — it is the difference between "3.9.5" and "3.9.5 from a dev build".
+fn describe_dimension_value(value: &serde_yaml::Value) -> String {
+    match value {
+        serde_yaml::Value::Mapping(map) => {
+            let version = map.get("version").and_then(|v| v.as_str()).unwrap_or("?");
+            match map.get("custom_image").and_then(|v| v.as_str()) {
+                Some(image) => format!("{version}  (custom image: {image})"),
+                None => version.to_string(),
+            }
+        }
+        serde_yaml::Value::String(text) => text.clone(),
+        other => serde_yaml::to_string(other)
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
+    }
 }
 
 fn config_path(config: Option<PathBuf>, test_directory: &Path) -> PathBuf {
@@ -1094,6 +1152,11 @@ async fn main() -> anyhow::Result<()> {
                         true,
                     )?;
 
+                    // A listed combination is space-separated `name=value` pairs and `--set` takes
+                    // exactly that, so the transformation is mechanical — say it once, with a real
+                    // example rather than a placeholder nobody can paste.
+                    print!("{}", run_hint(&plan, &test_directory));
+
                     for case in &plan.cases {
                         // The per-case count first: which case is expensive is the thing you are
                         // usually here to find out, and counting rows by eye is what this replaces.
@@ -1118,7 +1181,61 @@ async fn main() -> anyhow::Result<()> {
                     for tc in &filtered {
                         println!("{}", tc.name);
                     }
+                    if let Some(first) = filtered.first() {
+                        println!();
+                        println!(
+                            "To run one:  jig run --test-directory {} --case {}",
+                            test_directory.display(),
+                            first.name
+                        );
+                        println!("Add --expanded to see each case's dimension combinations.");
+                    }
                 }
+            }
+            ListCommands::Dimensions {
+                test_directory,
+                config,
+            } => {
+                let config = Config::from_file(&config_path(config, &test_directory))?;
+                if config.dimensions.is_empty() {
+                    println!("No dimensions declared in {}", test_directory.display());
+                    return Ok(());
+                }
+
+                // Which cases declare each dimension. A dimension nothing uses is dead weight in the
+                // config, and that is worth being able to see.
+                let mut users: HashMap<String, Vec<String>> = HashMap::new();
+                for tc in discover_test_cases(&test_directory).unwrap_or_default() {
+                    let Ok(scenario) = Scenario::from_file(&tc.scenario_file) else {
+                        continue;
+                    };
+                    for name in scenario.dimensions.iter().map(|d| &d.name) {
+                        users.entry(name.clone()).or_default().push(tc.name.clone());
+                    }
+                }
+
+                let mut names: Vec<&String> = config.dimensions.keys().collect();
+                names.sort();
+                for name in &names {
+                    let def = &config.dimensions[*name];
+                    println!("{name}");
+                    for value in &def.values {
+                        let shown = describe_dimension_value(value);
+                        let marker = if value == &def.default { "  (default)" } else { "" };
+                        println!("    {shown}{marker}");
+                    }
+                    match users.get(*name) {
+                        Some(cases) => println!("  used by  {}", cases.join(", ")),
+                        None => println!("  used by  no case"),
+                    }
+                }
+
+                println!();
+                println!(
+                    "{} dimension{}",
+                    names.len(),
+                    if names.len() == 1 { "" } else { "s" }
+                );
             }
         },
 

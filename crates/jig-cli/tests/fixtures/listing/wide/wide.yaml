@@ -1,0 +1,8 @@
+dimensions:
+  - product_version
+  - use_tls
+
+tasks:
+  - id: noop
+    steps:
+      - run: "true"

@@ -1,0 +1,15 @@
+# A fixture for the listing commands: one dimension two cases use, one only `wide` uses, and one
+# nothing uses — the last is the case worth being able to see.
+dimensions:
+  product_version:
+    type: image
+    values:
+      - "1.0.0"
+      - version: "2.0.0"
+        custom_image: "oci.example.test/product:2.0.0-dev"
+    default: "1.0.0"
+  use_tls:
+    type: bool
+  unused_everywhere:
+    values: ["a", "b"]
+    default: "a"
