@@ -16,15 +16,8 @@ dimensions:
   - opa_use_tls
 
 tasks:
-  - id: patch-namespace
-    if: facts.cluster.openshift
-    steps:
-      - run: >
-          kubectl patch namespace {{ namespace }}
-          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
 
   - id: setup
-    needs: [patch-namespace]
     steps:
       - manifests: setup.yaml
 

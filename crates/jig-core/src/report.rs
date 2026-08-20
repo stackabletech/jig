@@ -370,9 +370,9 @@ impl RunReport {
 
 /// Machine-readable results.
 ///
-/// `auto-retry-tests.py` currently recovers the namespace, the failed test and the failing step by
-/// regex over kuttl's console prose. jig holds all three structurally, so it can just say so —
-/// which is what makes that scraping unnecessary.
+/// A retry harness has to recover the namespace, the failed test and the failing step to do anything
+/// useful, and against kuttl that meant regex over console prose. jig holds all three structurally,
+/// so it can just say so — which is what makes the scraping unnecessary.
 #[derive(Debug, Serialize)]
 pub struct RunSummary {
     /// Bumped on any incompatible change, so consumers can be strict about what they parse.

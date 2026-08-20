@@ -41,6 +41,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
         dimensions: HashMap::new(),
         presets: HashMap::new(),
         default_preset: None,
+        namespace: Default::default(),
     };
 
     let opts = RunOptions {

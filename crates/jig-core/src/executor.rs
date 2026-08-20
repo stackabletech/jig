@@ -117,19 +117,27 @@ impl Runner {
 
         let stamp = crate::stamp::Stamp::new(name, &opts.run_id, &namespace, dimensions);
 
+        // Build template renderer
+        // The case's own consts join jig.yaml's, so a table declared beside the tasks that use it
+        // is visible to every manifest, assertion and `run:` step in the case.
+        //
+        // Before the namespace exists, not after: the namespace's own declared labels are rendered
+        // and conditioned like everything else, so the renderer has to be up first. It only needs the
+        // namespace *name*, which is generated above. A config that cannot render now also fails
+        // before a namespace is created rather than orphaning one.
+        let consts = crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
+        let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir)?;
+
+        let mut namespace_labels = stamp.labels(None);
+        namespace_labels.extend(declared_namespace_labels(&config.namespace, &renderer)?);
+
         // Create namespace
         self.reactor
-            .create_namespace(&namespace, &stamp.labels(None))
+            .create_namespace(&namespace, &namespace_labels)
             .await
             .context("failed to create namespace")?;
         // So an interrupt knows what is outstanding and can tear it down.
         crate::interrupt::register_namespace(&namespace);
-
-        // Build template renderer
-        // The case's own consts join jig.yaml's, so a table declared beside the tasks that use it
-        // is visible to every manifest, assertion and `run:` step in the case.
-        let consts = crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
-        let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir)?;
 
         // Build DAG
         let mut dag = TaskDag::build(&scenario.tasks)?;
@@ -1339,6 +1347,42 @@ fn step_deadline(task_deadline: Instant, step_timeout: Option<Duration>) -> Inst
 /// several jig processes can share one cluster in CI. A collision means two runs adopt the same
 /// ctx.namespace and tear down each other's resources. The counter guarantees uniqueness within a
 /// process, the random half separates processes.
+/// The labels a `jig.yaml` declares for the generated namespace, with conditions evaluated.
+///
+/// This exists so twelve cases across two operator repos can stop opening with a `kubectl patch`
+/// that adds `pod-security.kubernetes.io/enforce: privileged` on OpenShift. jig applies what the
+/// config declares and decides nothing: a case wanting `baseline` writes `baseline`.
+///
+/// The condition uses the same expression as a task's `if:` — same renderer, same facts, same
+/// dimensions — because two condition languages in one file is one too many.
+fn declared_namespace_labels(
+    config: &crate::config::NamespaceConfig,
+    renderer: &TemplateRenderer,
+) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for label in &config.labels {
+        if let Some(condition) = &label.if_condition {
+            let rendered = renderer
+                .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
+                .with_context(|| {
+                    format!(
+                        "failed to evaluate if condition for namespace label '{}'",
+                        label.name
+                    )
+                })?;
+            if rendered.trim() != "true" {
+                continue;
+            }
+        }
+
+        let value = renderer
+            .render_string(&label.value)
+            .with_context(|| format!("failed to render namespace label '{}'", label.name))?;
+        out.push((label.name.clone(), value));
+    }
+    Ok(out)
+}
+
 fn random_suffix() -> String {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed) as u16;

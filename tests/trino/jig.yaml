@@ -55,3 +55,12 @@ presets:
   nightly:
     set:
       trino_version: last
+
+# Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
+# opened every case in this directory with the same `kubectl patch`: jig applies what is declared
+# here and decides nothing, so a case needing `baseline` changes this line.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift

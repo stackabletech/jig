@@ -3,7 +3,7 @@ use jig_core::report::{RunReport, RunSummary};
 use std::path::Path;
 use std::time::Duration;
 
-/// A run that fails the way `auto-retry-tests.py` currently has to reconstruct by regex.
+/// A run that fails in the shape a retry harness would otherwise have to reconstruct by regex.
 fn failed_report() -> RunReport {
     let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(

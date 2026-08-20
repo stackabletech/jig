@@ -207,6 +207,32 @@ defined-check. kuttl's packed `"3.9.5,oci.stackable.tech/..."` string is rejecte
 
 Keep `values:` in version order. The `last` selector is positional, not a semver comparison.
 
+### `namespace:`
+
+Labels for the namespace jig generates, applied before any task runs:
+
+```yaml
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
+```
+
+| Key | |
+| --- | --- |
+| `name:` | required |
+| `value:` | required; rendered like every other string in a config, so it can read a dimension |
+| `if:` | optional; the same expression as a task's `if:`. Absent means unconditional |
+
+This is what replaced a `patch-namespace` task at the top of every case, which is why it exists: the
+same `kubectl patch` appeared in thirteen cases across three operator repos. jig applies what is
+declared and decides nothing — a case needing `baseline` writes `baseline`.
+
+A value that no label can hold is still a value jig applies; unlike its
+[own provenance labels](#what-jig-puts-on-the-objects-it-touches) these are the config's claim, so a
+malformed one is the API server's error to report rather than jig's to quietly drop.
+
 ### `presets:`
 
 A named way to run the suite.

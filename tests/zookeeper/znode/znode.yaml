@@ -15,15 +15,8 @@ dimensions:
   - zookeeper_version: last
 
 tasks:
-  - id: patch-namespace
-    if: facts.cluster.openshift
-    steps:
-      - run: >
-          kubectl patch namespace {{ namespace }}
-          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
 
   - id: install-zookeeper
-    needs: [patch-namespace]
     timeout: 10m
     steps:
       - manifests: zookeeper.yaml

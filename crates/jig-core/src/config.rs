@@ -17,6 +17,34 @@ pub struct Config {
     pub presets: HashMap<String, Preset>,
     #[serde(default)]
     pub default_preset: Option<String>,
+    #[serde(default)]
+    pub namespace: NamespaceConfig,
+}
+
+/// What jig puts on the namespace it generates, beyond its own provenance labels.
+///
+/// Only labels, because that is what the concrete need is: twelve cases across two operator repos
+/// each open with a `kubectl patch` adding `pod-security.kubernetes.io/enforce: privileged` on
+/// OpenShift. Declaring it here deletes all twelve without jig deciding anything — a case wanting
+/// `baseline` writes `baseline`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamespaceConfig {
+    #[serde(default)]
+    pub labels: Vec<NamespaceLabel>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamespaceLabel {
+    pub name: String,
+    /// Rendered like every other string in a jig config, so a label can read a dimension. A label
+    /// that silently was not templated would be the surprise.
+    pub value: String,
+    /// The same expression language as a task's `if:` — cluster facts and dimensions. Absent means
+    /// unconditional.
+    #[serde(rename = "if")]
+    pub if_condition: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

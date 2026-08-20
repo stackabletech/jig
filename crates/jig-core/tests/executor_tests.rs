@@ -66,6 +66,7 @@ fn empty_config() -> Config {
         dimensions: HashMap::new(),
         presets: HashMap::new(),
         default_preset: None,
+        namespace: Default::default(),
     }
 }
 
@@ -1972,4 +1973,84 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
         "should name the field that does not match, got {:?}",
         reported[0]
     );
+}
+
+/// Declared namespace labels reach the namespace, and a false condition keeps one off. The point of
+/// the feature: twelve cases stop opening with a `kubectl patch` for OpenShift, without jig deciding
+/// anything about a test's security posture.
+#[tokio::test]
+async fn declared_namespace_labels_are_applied_when_their_condition_holds() {
+    let reactor = Arc::new(MockReactor::new());
+    let scenario: Scenario = serde_yaml::from_str("tasks: []").unwrap();
+    let mut config = empty_config();
+    config.namespace = serde_yaml::from_str(
+        "labels:\n  - name: pod-security.kubernetes.io/enforce\n    value: privileged\n    \
+         if: facts.cluster.openshift\n  - name: team\n    value: platform\n  - name: skipped\n    \
+         value: nope\n    if: not facts.cluster.openshift",
+    )
+    .unwrap();
+
+    let (tx, _rx) = mpsc::unbounded_channel();
+    Runner::new(reactor.clone())
+        .run_scenario(
+            "smoke",
+            &scenario,
+            &config,
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            // openshift=true, so the first condition holds and the third does not.
+            &jig_core::facts::ClusterFacts::detect(&["security.openshift.io/v1".to_string()]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let labels: HashMap<String, String> = reactor.namespace_labels().into_iter().collect();
+    assert_eq!(
+        labels.get("pod-security.kubernetes.io/enforce").map(String::as_str),
+        Some("privileged")
+    );
+    assert_eq!(labels.get("team").map(String::as_str), Some("platform"));
+    assert!(
+        !labels.contains_key("skipped"),
+        "a false condition must keep the label off: {labels:?}"
+    );
+    // And jig's own provenance is still there alongside them.
+    assert_eq!(
+        labels.get("jig.stackable.tech/case").map(String::as_str),
+        Some("smoke")
+    );
+}
+
+/// A label value is templated like every other string in a jig config.
+#[tokio::test]
+async fn a_namespace_label_value_can_read_a_dimension() {
+    let reactor = Arc::new(MockReactor::new());
+    let scenario: Scenario = serde_yaml::from_str("tasks: []").unwrap();
+    let mut config = empty_config();
+    config.namespace =
+        serde_yaml::from_str("labels:\n  - name: tls\n    value: \"{{ dimensions.use_tls }}\"")
+            .unwrap();
+
+    let mut dims = HashMap::new();
+    dims.insert("use_tls".to_string(), serde_yaml::Value::String("true".into()));
+
+    let (tx, _rx) = mpsc::unbounded_channel();
+    Runner::new(reactor.clone())
+        .run_scenario(
+            "smoke",
+            &scenario,
+            &config,
+            Path::new("."),
+            &default_opts(),
+            &dims,
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let labels: HashMap<String, String> = reactor.namespace_labels().into_iter().collect();
+    assert_eq!(labels.get("tls").map(String::as_str), Some("true"));
 }

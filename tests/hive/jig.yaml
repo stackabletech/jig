@@ -40,3 +40,12 @@ presets:
   # Upstream's `openshift` suite is not translated, for the same reason as in the other two repos:
   # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
   # other half is what `nightly` already does.
+
+# Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
+# opened every case in this directory with the same `kubectl patch`: jig applies what is declared
+# here and decides nothing, so a case needing `baseline` changes this line.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift

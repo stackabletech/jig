@@ -446,3 +446,47 @@ tasks:
         .to_string();
     assert!(err.contains("remains"), "error should name remains: {err}");
 }
+
+/// Declared namespace labels. The concrete need: twelve cases each opening with a `kubectl patch`
+/// that adds `pod-security.kubernetes.io/enforce: privileged` on OpenShift.
+#[test]
+fn namespace_labels_parse_with_a_condition() {
+    let config: Config = serde_yaml::from_str(
+        "namespace:\n  labels:\n    - name: pod-security.kubernetes.io/enforce\n      \
+         value: privileged\n      if: facts.cluster.openshift\n    - name: team\n      value: platform",
+    )
+    .unwrap();
+
+    assert_eq!(config.namespace.labels.len(), 2);
+    assert_eq!(
+        config.namespace.labels[0].name,
+        "pod-security.kubernetes.io/enforce"
+    );
+    assert_eq!(config.namespace.labels[0].value, "privileged");
+    assert_eq!(
+        config.namespace.labels[0].if_condition.as_deref(),
+        Some("facts.cluster.openshift")
+    );
+    // Absent means unconditional, not false.
+    assert!(config.namespace.labels[1].if_condition.is_none());
+}
+
+#[test]
+fn a_config_without_a_namespace_block_declares_no_labels() {
+    let config: Config = serde_yaml::from_str("consts: {}").unwrap();
+    assert!(config.namespace.labels.is_empty());
+}
+
+/// A misspelled key inside the block is an error rather than silently ignored, like everywhere else
+/// in a jig config.
+#[test]
+fn an_unknown_namespace_key_is_rejected() {
+    let error = serde_yaml::from_str::<Config>("namespace:\n  generate: true\n")
+        .expect_err("generate: is not a jig key");
+    assert!(format!("{error}").contains("generate"), "{error}");
+}
+
+#[test]
+fn a_namespace_label_needs_a_name_and_a_value() {
+    assert!(serde_yaml::from_str::<Config>("namespace:\n  labels:\n    - name: only-a-name\n").is_err());
+}

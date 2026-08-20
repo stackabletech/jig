@@ -14,15 +14,8 @@ dimensions:
   - trino_version: last
 
 tasks:
-  - id: patch-namespace
-    if: facts.cluster.openshift
-    steps:
-      - run: >
-          kubectl patch namespace {{ namespace }}
-          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
 
   - id: install-trino
-    needs: [patch-namespace]
     # Upstream allows 600s. Trino is slow to start and the image is large.
     timeout: 20m
     steps:

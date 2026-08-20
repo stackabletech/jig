@@ -25,20 +25,12 @@ dimensions:
   - trino_version
 
 tasks:
-  - id: patch-namespace
-    if: facts.cluster.openshift
-    steps:
-      - run: >
-          kubectl patch namespace {{ namespace }}
-          -p '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}'
 
   - id: rbac
-    needs: [patch-namespace]
     steps:
       - manifests: rbac.yaml
 
   - id: install-vector-aggregator
-    needs: [patch-namespace]
     timeout: 10m
     steps:
       - helm:
@@ -55,7 +47,6 @@ tasks:
       - manifests: vector-aggregator-assert.yaml
 
   - id: prepared-logs
-    needs: [patch-namespace]
     steps:
       - manifests: log-config.yaml
 
