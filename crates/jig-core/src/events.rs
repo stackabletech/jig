@@ -179,37 +179,37 @@ impl Event {
     /// second time. Scenario- and cleanup-level events belong to no task and return `None`.
     pub fn task_id(&self) -> Option<&str> {
         match self {
-            Event::TaskStarted { task_id }
-            | Event::TaskCompleted { task_id }
-            | Event::TaskFailed { task_id, .. }
-            | Event::TaskConditionMet { task_id, .. }
-            | Event::TaskSkipped { task_id, .. }
-            | Event::StepStarted { task_id, .. }
-            | Event::StepItems { task_id, .. }
-            | Event::StepFinished { task_id, .. }
-            | Event::ManifestApplying { task_id, .. }
-            | Event::ManifestApplied { task_id, .. }
-            | Event::AssertionRetrying { task_id, .. }
-            | Event::Patched { task_id, .. }
-            | Event::AssertionPolling { task_id, .. }
-            | Event::AssertionMatched { task_id, .. }
-            | Event::AssertionFailed { task_id, .. }
-            | Event::VarBound { task_id, .. }
-            | Event::Holding { task_id, .. }
-            | Event::Held { task_id, .. }
-            | Event::HelmInstalling { task_id, .. }
-            | Event::HelmInstalled { task_id, .. }
-            | Event::RunStarted { task_id, .. }
-            | Event::RunCompleted { task_id, .. }
-            | Event::RunFailed { task_id, .. }
-            | Event::AssertStarted { task_id, .. }
-            | Event::AssertPassed { task_id, .. }
-            | Event::AssertFailed { task_id, .. } => Some(task_id),
-            Event::ScenarioStarted { .. }
-            | Event::ScenarioCompleted { .. }
-            | Event::CleanupStarted
-            | Event::CleanupCompleted { .. }
-            | Event::CleanupFailed { .. } => None,
+            Self::TaskStarted { task_id }
+            | Self::TaskCompleted { task_id }
+            | Self::TaskFailed { task_id, .. }
+            | Self::TaskConditionMet { task_id, .. }
+            | Self::TaskSkipped { task_id, .. }
+            | Self::StepStarted { task_id, .. }
+            | Self::StepItems { task_id, .. }
+            | Self::StepFinished { task_id, .. }
+            | Self::ManifestApplying { task_id, .. }
+            | Self::ManifestApplied { task_id, .. }
+            | Self::AssertionRetrying { task_id, .. }
+            | Self::Patched { task_id, .. }
+            | Self::AssertionPolling { task_id, .. }
+            | Self::AssertionMatched { task_id, .. }
+            | Self::AssertionFailed { task_id, .. }
+            | Self::VarBound { task_id, .. }
+            | Self::Holding { task_id, .. }
+            | Self::Held { task_id, .. }
+            | Self::HelmInstalling { task_id, .. }
+            | Self::HelmInstalled { task_id, .. }
+            | Self::RunStarted { task_id, .. }
+            | Self::RunCompleted { task_id, .. }
+            | Self::RunFailed { task_id, .. }
+            | Self::AssertStarted { task_id, .. }
+            | Self::AssertPassed { task_id, .. }
+            | Self::AssertFailed { task_id, .. } => Some(task_id),
+            Self::ScenarioStarted { .. }
+            | Self::ScenarioCompleted { .. }
+            | Self::CleanupStarted
+            | Self::CleanupCompleted { .. }
+            | Self::CleanupFailed { .. } => None,
         }
     }
 }

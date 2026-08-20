@@ -1,9 +1,10 @@
+use std::fmt::Write;
 use jig_core::assertion::{match_fields, render_diff, summarise_diff};
 use rstest::rstest;
 use serde_yaml::Value;
 
 fn yaml(s: &str) -> Value {
-    serde_yaml::from_str(s).unwrap()
+    serde_yaml::from_str(s).expect("the fixture is valid")
 }
 
 #[test]
@@ -13,8 +14,8 @@ fn render_diff_shows_mismatched_fields() {
     let diff = match_fields(&expected, &actual).unwrap_err();
     let output = render_diff("StatefulSet", "my-sts", &diff);
     assert!(output.contains("StatefulSet/my-sts"));
-    assert!(output.contains("-"));
-    assert!(output.contains("+"));
+    assert!(output.contains('-'));
+    assert!(output.contains('+'));
     assert!(output.contains("readyReplicas"));
 }
 
@@ -96,8 +97,14 @@ fn an_inserted_line_does_not_mark_everything_after_it_as_changed() {
 
 #[test]
 fn a_wholly_different_multiline_value_is_capped() {
-    let big_expected: String = (0..100).map(|i| format!("    e{i}=x\n")).collect();
-    let big_actual: String = (0..100).map(|i| format!("    a{i}=x\n")).collect();
+    let big_expected = (0..100).fold(String::new(), |mut acc, i| {
+        let _ = writeln!(acc, "    e{i}=x");
+        acc
+    });
+    let big_actual = (0..100).fold(String::new(), |mut acc, i| {
+        let _ = writeln!(acc, "    a{i}=x");
+        acc
+    });
     let expected = yaml(&format!("data:\n  f: |\n{big_expected}"));
     let actual = yaml(&format!("data:\n  f: |\n{big_actual}"));
     let diff = match_fields(&expected, &actual).unwrap_err();
@@ -202,11 +209,17 @@ fn a_matcher_summarises_as_its_claim() {
 /// it.
 #[test]
 fn a_long_value_does_not_take_over_the_summary() {
-    let big: String = (0..60).map(|n| format!("line {n}\n")).collect();
+    let big = (0..60).fold(String::new(), |mut acc, n| {
+        let _ = writeln!(acc, "line {n}");
+        acc
+    });
     let expected = yaml("data:\n  jvm.config: wanted");
     let actual: Value =
         serde_yaml::from_str(&format!("data:\n  jvm.config: |\n{}", 
-            big.lines().map(|l| format!("    {l}\n")).collect::<String>())).unwrap();
+            big.lines().fold(String::new(), |mut acc, l| {
+                let _ = writeln!(acc, "    {l}");
+                acc
+            }))).unwrap();
 
     let diff = match_fields(&expected, &actual).unwrap_err();
     let summary = summarise_diff("ConfigMap", "trino", &diff);

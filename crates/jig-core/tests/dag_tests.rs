@@ -1,14 +1,15 @@
+use std::collections::HashMap;
 use jig_core::config::{Step, Task};
 use jig_core::dag::TaskDag;
 
 fn task(id: &str, needs: &[&str], steps: Vec<Step>) -> Task {
     Task {
         id: id.to_string(),
-        needs: needs.iter().map(|s| s.to_string()).collect(),
+        needs: needs.iter().map(std::string::ToString::to_string).collect(),
         timeout: None,
         steps,
         if_condition: None,
-        vars: Default::default(),
+        vars: HashMap::default(),
     }
 }
 

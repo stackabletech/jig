@@ -33,3 +33,6 @@ tracing.workspace = true
 # `testing` brings the in-memory span exporter, so the span tree is asserted without a collector.
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 rstest.workspace = true
+
+[lints]
+workspace = true

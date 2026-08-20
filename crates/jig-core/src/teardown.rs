@@ -176,9 +176,8 @@ pub async fn ordered_teardown(
     poll_until(deadline, interval, || async {
         if reactor.namespace_exists(namespace).await? {
             anyhow::bail!("namespace {namespace} is still terminating")
-        } else {
-            Ok(())
         }
+        Ok(())
     })
     .await?;
 

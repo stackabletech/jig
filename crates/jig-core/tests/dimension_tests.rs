@@ -17,7 +17,7 @@ dimensions:
   openshift:
     type: bool
 "#;
-    serde_yaml::from_str(yaml).unwrap()
+    serde_yaml::from_str(yaml).expect("the fixture is valid")
 }
 
 fn scenario_dims() -> Vec<jig_core::config::ScenarioDimension> {
@@ -40,11 +40,11 @@ dimensions:
         custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
     default: "3.9.4"
 "#;
-    serde_yaml::from_str(yaml).unwrap()
+    serde_yaml::from_str(yaml).expect("the fixture is valid")
 }
 
 fn version_of(value: &serde_yaml::Value) -> &str {
-    value.get("version").and_then(|v| v.as_str()).unwrap()
+    value.get("version").and_then(|v| v.as_str()).expect("the fixture is valid")
 }
 
 // A case says which slice of a dimension it wants, rather than the config declaring a second
@@ -341,12 +341,12 @@ dimensions:
 
 #[test]
 fn resolve_dimensions_with_overrides() {
-    let yaml = r#"
+    let yaml = r"
 consts: {}
 dimensions:
   use_server_tls:
     type: bool
-"#;
+";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_server_tls".into()];
     let mut overrides = HashMap::new();
@@ -368,14 +368,14 @@ fn resolve_dimensions_errors_on_unknown_dimension() {
 
 #[test]
 fn expand_matrix_two_bool_dimensions() {
-    let yaml = r#"
+    let yaml = r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
   openshift:
     type: bool
-"#;
+";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_tls".into(), "openshift".into()];
 
@@ -420,12 +420,12 @@ dimensions:
 
 #[test]
 fn resolve_overrides_last_bool_picks_false() {
-    let yaml = r#"
+    let yaml = r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
-"#;
+";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let mut raw_overrides = HashMap::new();
     raw_overrides.insert("use_tls".to_string(), "last".to_string());
@@ -436,12 +436,12 @@ dimensions:
 
 #[test]
 fn resolve_overrides_passthrough_non_last() {
-    let yaml = r#"
+    let yaml = r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
-"#;
+";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let mut raw_overrides = HashMap::new();
     raw_overrides.insert("use_tls".to_string(), "true".to_string());
@@ -452,14 +452,14 @@ dimensions:
 
 #[test]
 fn expand_matrix_with_pins_reduces_matrix() {
-    let yaml = r#"
+    let yaml = r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
   openshift:
     type: bool
-"#;
+";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_tls".into(), "openshift".into()];
     let mut pins = HashMap::new();
@@ -493,14 +493,14 @@ dimensions:
 
 #[test]
 fn expand_matrix_with_no_pins_is_full_matrix() {
-    let yaml = r#"
+    let yaml = r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
   openshift:
     type: bool
-"#;
+";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_tls".into(), "openshift".into()];
     let pins = HashMap::new();

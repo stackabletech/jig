@@ -58,7 +58,7 @@ fn failed_report() -> RunReport {
 
 #[test]
 fn json_carries_everything_the_retry_wrapper_scrapes_today() {
-    let summary = RunSummary::from_reports(vec![failed_report()], true);
+    let summary = RunSummary::from_reports(&[failed_report()], true);
     let json = serde_json::to_value(&summary).unwrap();
 
     assert_eq!(json["schema"], 1);
@@ -84,7 +84,7 @@ fn json_carries_everything_the_retry_wrapper_scrapes_today() {
 
 #[test]
 fn json_includes_the_task_timeline_and_a_reproduce_command() {
-    let summary = RunSummary::from_reports(vec![failed_report()], false);
+    let summary = RunSummary::from_reports(&[failed_report()], false);
     let json = serde_json::to_value(&summary).unwrap();
     let combination = &json["cases"][0]["combinations"][0];
 
@@ -121,7 +121,7 @@ fn a_passing_run_serialises_as_passed() {
     );
     report.finish(0, true, Duration::from_secs(3));
 
-    let summary = RunSummary::from_reports(vec![report], false);
+    let summary = RunSummary::from_reports(&[report], false);
     let json = serde_json::to_value(&summary).unwrap();
 
     assert_eq!(json["passed"], true);

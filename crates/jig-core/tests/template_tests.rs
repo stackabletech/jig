@@ -29,9 +29,9 @@ const IMAGE_BLOCK: &str = r#"  image:
     productVersion: "{{ dimensions.zookeeper_version.version }}""#;
 
 fn image_dimension(config_yaml: &str) -> HashMap<String, serde_yaml::Value> {
-    let config: jig_core::config::Config = serde_yaml::from_str(config_yaml).unwrap();
+    let config: jig_core::config::Config = serde_yaml::from_str(config_yaml).expect("the fixture is valid");
     let dims = vec!["zookeeper_version".into()];
-    jig_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new()).unwrap()
+    jig_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new()).expect("the fixture is valid")
 }
 
 #[test]
@@ -167,13 +167,13 @@ fn test_dir_is_the_case_directorys_parent() {
     )
     .unwrap();
 
-    let rendered = renderer.render_string("{{ test_dir }}/shared.sh").unwrap();
+    let path = renderer.render_string("{{ test_dir }}/shared.sh").expect("the template renders");
 
     let expected = std::fs::canonicalize(case_dir.parent().unwrap()).unwrap();
-    assert_eq!(rendered, format!("{}/shared.sh", expected.display()));
+    assert_eq!(path, format!("{}/shared.sh", expected.display()));
     assert!(
-        rendered.starts_with('/'),
-        "must be absolute or it inherits jig's working directory, which is the bug: {rendered}"
+        path.starts_with('/'),
+        "must be absolute or it inherits jig's working directory, which is the bug: {path}"
     );
 }
 

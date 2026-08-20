@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use serde_yaml::Value;
 
 const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
@@ -474,18 +476,18 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
 
             if i < last {
                 if i >= shared {
-                    output.push_str(&format!("{indent}{segment}:\n"));
+                    let _ = writeln!(output, "{indent}{segment}:");
                 }
             } else if m.actual.contains('\n') || m.expected.contains('\n') {
                 // Whole-file values. Printing both in full buries the one changed line, which is
                 // exactly what exact matching exists to catch, so show only what differs.
-                output.push_str(&format!("{indent}{segment}:\n"));
+                let _ = writeln!(output, "{indent}{segment}:");
                 let inner = "  ".repeat(i + 2);
                 write_lines(&mut output, &inner, '-', &lines_only_in(&m.actual, &m.expected));
                 write_lines(&mut output, &inner, '+', &lines_only_in(&m.expected, &m.actual));
             } else {
-                output.push_str(&format!("{indent}-   {segment}: {}\n", m.actual));
-                output.push_str(&format!("{indent}+   {segment}: {}\n", m.expected));
+                let _ = writeln!(output, "{indent}-   {segment}: {}", m.actual);
+                let _ = writeln!(output, "{indent}+   {segment}: {}", m.expected);
             }
         }
 
@@ -496,10 +498,10 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
 
 fn write_lines(output: &mut String, indent: &str, marker: char, lines: &[&str]) {
     for line in lines.iter().take(MAX_DIFF_LINES) {
-        output.push_str(&format!("{indent}{marker}   {line}\n"));
+        let _ = writeln!(output, "{indent}{marker}   {line}");
     }
     if let Some(elided) = lines.len().checked_sub(MAX_DIFF_LINES).filter(|n| *n > 0) {
-        output.push_str(&format!("{indent}{marker}   ... {elided} more line(s)\n"));
+        let _ = writeln!(output, "{indent}{marker}   ... {elided} more line(s)");
     }
 }
 
@@ -567,7 +569,7 @@ fn compare_values(
         (Value::Mapping(exp_map), Value::Mapping(act_map)) => {
             let exact = exp_map
                 .get(EXACT_KEY)
-                .and_then(|v| v.as_bool())
+                .and_then(serde_yaml::Value::as_bool)
                 .unwrap_or(false);
 
             for (key, exp_val) in exp_map {
@@ -642,7 +644,7 @@ fn compare_values(
 
                         match found {
                             Some(act_item) => {
-                                compare_values(exp_item, act_item, path, mismatches, keys)
+                                compare_values(exp_item, act_item, path, mismatches, keys);
                             }
                             None => mismatches.push(Mismatch {
                                 segments: path.clone(),
@@ -660,7 +662,7 @@ fn compare_values(
 
                         match act_seq.get(i) {
                             Some(act_item) => {
-                                compare_values(exp_item, act_item, path, mismatches, keys)
+                                compare_values(exp_item, act_item, path, mismatches, keys);
                             }
                             None => mismatches.push(Mismatch {
                                 segments: path.clone(),
@@ -847,8 +849,7 @@ fn match_regex(pattern: &str, actual: &Value, path: &[String], mismatches: &mut 
 
 fn key_name(key: &Value) -> String {
     key.as_str()
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| format!("{key:?}"))
+        .map_or_else(|| format!("{key:?}"), std::string::ToString::to_string)
 }
 
 fn format_value(v: &Value) -> String {
@@ -919,7 +920,7 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
                 })?;
             }
             PathStep::Index(index) => {
-                walked.push_str(&format!("[{index}]"));
+                let _ = write!(walked, "[{index}]");
                 let seq = current
                     .as_sequence()
                     .ok_or_else(|| format!("no '{walked}' — that level is not a list"))?;

@@ -49,7 +49,7 @@ fn annotations_of(object: &Value) -> HashMap<String, String> {
 
 fn configmap() -> Value {
     serde_yaml::from_str("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\ndata:\n  a: b")
-        .unwrap()
+        .expect("the fixture is valid")
 }
 
 #[test]

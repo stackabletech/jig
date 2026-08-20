@@ -5,14 +5,14 @@ use std::collections::HashMap;
 
 #[test]
 fn parse_dimensions_bool_type() {
-    let yaml = r#"
+    let yaml = r"
 consts: {}
 dimensions:
   use_server_tls:
     type: bool
   openshift:
     type: bool
-"#;
+";
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let dim = &config.dimensions["use_server_tls"];
     assert_eq!(dim.values, vec![serde_yaml::Value::Bool(true), serde_yaml::Value::Bool(false)]);
@@ -21,7 +21,7 @@ dimensions:
 
 #[test]
 fn parse_scenario_with_dimensions() {
-    let yaml = r#"
+    let yaml = r"
 dimensions:
   - use_server_tls
   - openshift
@@ -30,7 +30,7 @@ tasks:
   - id: setup
     steps:
       - manifests: setup.yaml
-"#;
+";
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
     let names: Vec<&str> = scenario.dimensions.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(names, vec!["use_server_tls", "openshift"]);
@@ -38,19 +38,19 @@ tasks:
 
 #[test]
 fn parse_scenario_without_dimensions() {
-    let yaml = r#"
+    let yaml = r"
 tasks:
   - id: setup
     steps:
       - manifests: setup.yaml
-"#;
+";
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
     assert!(scenario.dimensions.is_empty());
 }
 
 #[test]
 fn parse_task_with_if_condition() {
-    let yaml = r#"
+    let yaml = r"
 tasks:
   - id: install-certs
     if: dimensions.use_server_tls
@@ -59,7 +59,7 @@ tasks:
   - id: setup
     steps:
       - manifests: setup.yaml
-"#;
+";
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
     assert_eq!(scenario.tasks[0].if_condition, Some("dimensions.use_server_tls".to_string()));
     assert_eq!(scenario.tasks[1].if_condition, None);
@@ -102,12 +102,12 @@ fn name_declared_as_both_const_and_dimension_is_an_error() {
 
 #[test]
 fn parse_assert_step() {
-    let yaml = r#"
+    let yaml = r"
 tasks:
   - id: verify
     steps:
       - assert: kubectl get pods
-"#;
+";
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
     match &scenario.tasks[0].steps[0] {
         Step::Assert(step) => {
@@ -120,13 +120,13 @@ tasks:
 
 #[test]
 fn parse_step_with_timeout() {
-    let yaml = r#"
+    let yaml = r"
 tasks:
   - id: verify
     steps:
       - assert: kubectl get pods
         timeout: 90s
-"#;
+";
     let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
     match &scenario.tasks[0].steps[0] {
         Step::Assert(step) => assert_eq!(step.timeout, Some(Duration::from_secs(90))),
@@ -136,13 +136,13 @@ tasks:
 
 #[test]
 fn unknown_key_in_step_is_an_error() {
-    let yaml = r#"
+    let yaml = r"
 tasks:
   - id: verify
     steps:
       - run: kubectl get pods
         retires: 3
-"#;
+";
     let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(msg.contains("retires"), "error should name the unknown key: {msg}");
@@ -150,13 +150,13 @@ tasks:
 
 #[test]
 fn step_with_two_step_types_is_an_error() {
-    let yaml = r#"
+    let yaml = r"
 tasks:
   - id: verify
     steps:
       - run: kubectl get pods
         assert: kubectl get sts
-"#;
+";
     let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(
@@ -167,12 +167,12 @@ tasks:
 
 #[test]
 fn unknown_key_in_config_is_an_error() {
-    let yaml = r#"
+    let yaml = r"
 consts: {}
 presetz:
   dev:
     set: {}
-"#;
+";
     let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(msg.contains("presetz"), "error should name the unknown key: {msg}");
@@ -180,11 +180,11 @@ presetz:
 
 #[test]
 fn unknown_key_in_scenario_is_an_error() {
-    let yaml = r#"
+    let yaml = r"
 taskz:
   - id: setup
 tasks: []
-"#;
+";
     let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(msg.contains("taskz"), "error should name the unknown key: {msg}");
@@ -192,13 +192,13 @@ tasks: []
 
 #[test]
 fn misspelled_task_timeout_is_an_error() {
-    let yaml = r#"
+    let yaml = r"
 tasks:
   - id: setup
     timeoout: 10m
     steps:
       - manifests: setup.yaml
-"#;
+";
     let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(msg.contains("timeoout"), "error should name the unknown key: {msg}");
@@ -357,7 +357,7 @@ fn a_step_label_is_short_enough_to_be_a_row() {
         "tasks:\n  - id: t\n    steps:\n      - run: setsid bash -c 'sleep 5; kubectl patch cm drifting -n {{ namespace }} --type=merge -p \"x\"' > /dev/null 2>&1 &\n      - manifests: quiet.yaml\n      - helm: {release: minio, chart: minio}\n",
     )
     .unwrap();
-    let labels: Vec<String> = scenario.tasks[0].steps.iter().map(|s| s.label()).collect();
+    let labels: Vec<String> = scenario.tasks[0].steps.iter().map(jig_core::config::Step::label).collect();
 
     assert!(labels[0].len() <= 52, "too long to be a row: {:?}", labels[0]);
     assert!(labels[0].ends_with('…'), "and it should say it was cut: {:?}", labels[0]);
@@ -394,7 +394,7 @@ tasks:
             .get("spec")
             .and_then(|spec| spec.get("clusterOperation"))
             .and_then(|op| op.get("stopped"))
-            .and_then(|stopped| stopped.as_bool()),
+            .and_then(serde_yaml::Value::as_bool),
         Some(true)
     );
 }
@@ -428,7 +428,7 @@ fn a_patch_without_identity_is_a_parse_error() {
 /// to remove.
 #[test]
 fn remains_on_a_patch_is_an_error() {
-    let yaml = r#"
+    let yaml = r"
 tasks:
   - id: t
     steps:
@@ -440,7 +440,7 @@ tasks:
           data:
             a: b
         remains: 10s
-"#;
+";
     let err = serde_yaml::from_str::<Scenario>(yaml)
         .unwrap_err()
         .to_string();

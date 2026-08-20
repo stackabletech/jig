@@ -16,6 +16,7 @@
 //!   explicit count of what was dropped. Never silently.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -256,28 +257,25 @@ impl RunReport {
             // A case with no dimensions has no combination label, and the trailing separator around
             // an empty one reads as a value that failed to render.
             let label = combination.label();
-            let heading = match label.is_empty() {
-                true => format!("━━━ [{}/{}] FAILED ━━━\n", combination.index + 1, total),
-                false => format!(
-                    "━━━ [{}/{}] FAILED ━━━ {label} ━━━\n",
-                    combination.index + 1,
-                    total
-                ),
-            };
+            let heading = if label.is_empty() { format!("━━━ [{}/{}] FAILED ━━━\n", combination.index + 1, total) } else { format!(
+                "━━━ [{}/{}] FAILED ━━━ {label} ━━━\n",
+                combination.index + 1,
+                total
+            ) };
             out.push_str(&style.red(&heading));
             out.push('\n');
-            out.push_str(&self.render_timeline(combination, style));
+            out.push_str(&Self::render_timeline(combination, *style));
 
             if let Some(task) = combination.failed_task() {
                 if let TaskOutcome::Failed(error) = &task.outcome {
-                    out.push_str(&format!("\n  {}\n", style.bold(&format!("{}:", task.id))));
+                    let _ = write!(out, "\n  {}\n", style.bold(&format!("{}:", task.id)));
                     for line in error.lines() {
-                        out.push_str(&format!("  {line}\n"));
+                        let _ = writeln!(out, "  {line}");
                     }
                 }
 
                 if !task.log.is_empty() {
-                    out.push_str(&format!("\n  {}\n", style.dim("output before failure:")));
+                    let _ = writeln!(out, "\n  {}", style.dim("output before failure:"));
                     for (kind, entry) in task.log.entries() {
                         // Indent every line, not just the entry's first: a diff is one entry and
                         // many lines, and only the first used to get the indent.
@@ -287,19 +285,19 @@ impl RunReport {
                                 (Detail::Diff, Some('+')) => style.green(line),
                                 _ => line.to_string(),
                             };
-                            out.push_str(&format!("    {rendered}\n"));
+                            let _ = writeln!(out, "    {rendered}");
                         }
                     }
                 }
             }
 
-            out.push_str(&self.render_footer(combination, style, namespace_kept));
+            out.push_str(&self.render_footer(combination, *style, namespace_kept));
         }
 
         out
     }
 
-    fn render_timeline(&self, combination: &CombinationReport, style: &Style) -> String {
+    fn render_timeline(combination: &CombinationReport, style: Style) -> String {
         let mut out = String::new();
         for task in &combination.tasks {
             let line = match &task.outcome {
@@ -327,7 +325,7 @@ impl RunReport {
     fn render_footer(
         &self,
         combination: &CombinationReport,
-        style: &Style,
+        style: Style,
         namespace_kept: bool,
     ) -> String {
         let mut out = String::new();
@@ -338,7 +336,7 @@ impl RunReport {
             } else {
                 format!("{namespace}  (deleted by --cleanup=always; use on-success or never to keep it)")
             };
-            out.push_str(&format!("\n  {}  {note}\n", style.dim("namespace")));
+            let _ = writeln!(out, "\n  {}  {note}", style.dim("namespace"));
         }
 
         // Re-running one combination out of N is otherwise a matter of working out which --set
@@ -350,10 +348,7 @@ impl RunReport {
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(",");
-        let sets = match pairs.is_empty() {
-            true => String::new(),
-            false => format!(" --set {pairs}"),
-        };
+        let sets = if pairs.is_empty() { String::new() } else { format!(" --set {pairs}") };
 
         // Only when it is not the default. In an operator repo the cases sit in ./tests and the
         // flag is noise; anywhere else — including this repo since cases moved to
@@ -364,11 +359,12 @@ impl RunReport {
             format!(" --test-directory {}", self.test_directory.display())
         };
 
-        out.push_str(&format!(
-            "  {}  jig run --case {}{directory}{sets}\n",
+        let _ = writeln!(
+            out,
+            "  {}  jig run --case {}{directory}{sets}",
             style.dim("reproduce"),
             self.case
-        ));
+        );
 
         out
     }
@@ -418,7 +414,7 @@ pub struct TaskSummary {
 }
 
 impl RunSummary {
-    pub fn from_reports(reports: Vec<RunReport>, namespace_kept: bool) -> Self {
+    pub fn from_reports(reports: &[RunReport], namespace_kept: bool) -> Self {
         let cases: Vec<CaseSummary> = reports
             .iter()
             .map(|report| CaseSummary {
@@ -495,10 +491,7 @@ impl RunReport {
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(",");
-        match pairs.is_empty() {
-            true => format!("jig run --case {}", self.case),
-            false => format!("jig run --case {} --set {pairs}", self.case),
-        }
+        if pairs.is_empty() { format!("jig run --case {}", self.case) } else { format!("jig run --case {} --set {pairs}", self.case) }
     }
 }
 

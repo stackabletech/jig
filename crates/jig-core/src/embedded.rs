@@ -39,14 +39,14 @@ impl Format {
     /// unambiguous; a JSON or YAML key may contain it literally, so the same spelling there would be
     /// a guess about whether a selector was meant.
     pub fn allows_selectors(self) -> bool {
-        self == Format::Xml
+        self == Self::Xml
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Format::Xml => "XML",
-            Format::Yaml => "YAML",
-            Format::Json => "JSON",
+            Self::Xml => "XML",
+            Self::Yaml => "YAML",
+            Self::Json => "JSON",
         }
     }
 
@@ -54,9 +54,9 @@ impl Format {
     /// as a typo.
     pub fn describe(self) -> &'static str {
         match self {
-            Format::Xml => "an XML document",
-            Format::Yaml => "a YAML document",
-            Format::Json => "a JSON document",
+            Self::Xml => "an XML document",
+            Self::Yaml => "a YAML document",
+            Self::Json => "a JSON document",
         }
     }
 }

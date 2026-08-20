@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use serde_yaml::Value;
+use serde_yaml::{Mapping, Value};
 
 /// The domain jig owns on the objects it touches.
 ///
@@ -206,14 +206,14 @@ fn merge_into(object: &mut Value, field: &str, entries: Vec<(String, String)>) {
 
     let metadata = root
         .entry(Value::String("metadata".to_string()))
-        .or_insert_with(|| Value::Mapping(Default::default()));
+        .or_insert_with(|| Value::Mapping(Mapping::default()));
     let Value::Mapping(metadata) = metadata else {
         return;
     };
 
     let target = metadata
         .entry(Value::String(field.to_string()))
-        .or_insert_with(|| Value::Mapping(Default::default()));
+        .or_insert_with(|| Value::Mapping(Mapping::default()));
     let Value::Mapping(target) = target else {
         return;
     };

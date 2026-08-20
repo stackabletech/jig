@@ -454,7 +454,7 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
     let namespace = metadata
         .get("namespace")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+        .map(std::string::ToString::to_string);
 
     Ok(AssertionSpec {
         api_version,

@@ -27,7 +27,7 @@ async fn end_to_end_smoke_test_with_mock_reactor() {
     // The zookeeper.yaml fixture has an assertion for StatefulSet/zookeeper-server-default
     // with status.readyReplicas: 1 and status.replicas: 1
     let zk_sts: serde_yaml::Value = serde_yaml::from_str(
-        r#"
+        r"
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -35,7 +35,7 @@ metadata:
 status:
   readyReplicas: 1
   replicas: 1
-"#,
+",
     )
     .unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", zk_sts);
@@ -49,7 +49,7 @@ status:
 
     // Better approach: create a simpler scenario for the integration test
     let simple_scenario: Scenario = serde_yaml::from_str(
-        r#"
+        r"
 tasks:
   - id: setup
     steps:
@@ -58,7 +58,7 @@ tasks:
     needs: [setup]
     steps:
       - manifests: zookeeper.yaml
-"#,
+",
     )
     .unwrap();
 
@@ -73,7 +73,7 @@ tasks:
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
-        cleanup_timeout: Duration::from_secs(60),
+        cleanup_timeout: Duration::from_mins(1),
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -146,11 +146,11 @@ async fn end_to_end_assertion_failure_skips_dependents() {
         dimensions: HashMap::new(),
         presets: HashMap::new(),
         default_preset: None,
-        namespace: Default::default(),
+        namespace: jig_core::config::NamespaceConfig::default(),
     };
 
     let scenario: Scenario = serde_yaml::from_str(
-        r#"
+        r"
 tasks:
   - id: zookeeper
     steps:
@@ -158,7 +158,7 @@ tasks:
   - id: dependent
     needs: [zookeeper]
     steps: []
-"#,
+",
     )
     .unwrap();
 
@@ -178,7 +178,7 @@ tasks:
         timeout: Duration::from_millis(200),
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
-        cleanup_timeout: Duration::from_secs(60),
+        cleanup_timeout: Duration::from_mins(1),
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -210,16 +210,16 @@ async fn end_to_end_demo_mode_skips_assertions() {
         dimensions: HashMap::new(),
         presets: HashMap::new(),
         default_preset: None,
-        namespace: Default::default(),
+        namespace: jig_core::config::NamespaceConfig::default(),
     };
 
     let scenario: Scenario = serde_yaml::from_str(
-        r#"
+        r"
 tasks:
   - id: zookeeper
     steps:
       - manifests: zookeeper.yaml
-"#,
+",
     )
     .unwrap();
 
@@ -236,7 +236,7 @@ tasks:
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
-        cleanup_timeout: Duration::from_secs(60),
+        cleanup_timeout: Duration::from_mins(1),
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -253,17 +253,17 @@ tasks:
 #[tokio::test]
 async fn conditional_task_skipped_when_false() {
     let config: Config = serde_yaml::from_str(
-        r#"
+        r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
-"#,
+",
     )
     .unwrap();
 
     let scenario: Scenario = serde_yaml::from_str(
-        r#"
+        r"
 dimensions:
   - use_tls
 tasks:
@@ -276,7 +276,7 @@ tasks:
   - id: verify
     needs: [install-certs]
     steps: []
-"#,
+",
     )
     .unwrap();
 
@@ -295,7 +295,7 @@ tasks:
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
-        cleanup_timeout: Duration::from_secs(60),
+        cleanup_timeout: Duration::from_mins(1),
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");

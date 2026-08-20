@@ -1,0 +1,73 @@
+---
+# ADAPTED, not verbatim. Derived from stackabletech/stackablectl's release_stackablectl.yml.
+# Changes: package/binary renamed to jig, the Go setup steps dropped, action SHAs aligned
+# with the newer ones operator-rs uses, and the SBOM path made to match a crates/ layout.
+# VERIFY the SBOM path against jig's actual workspace layout before enabling this.
+name: Release
+
+on:
+  push:
+    tags:
+      - "jig-[0-9]+.[0-9]+.[0-9]+**"
+
+env:
+  CARGO_CYCLONEDX_VERSION: 0.5.7
+  RUST_TOOLCHAIN_VERSION: "1.95.0"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: "-D warnings"
+  RUST_LOG: "info"
+
+permissions: {}
+
+jobs:
+  release:
+    name: Release for ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install rust toolchain
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN_VERSION}"
+          rustup default "${RUST_TOOLCHAIN_VERSION}"
+          rustup target add "${{ matrix.target }}"
+
+      - name: Install cargo-cyclonedx
+        run: cargo install --locked cargo-cyclonedx@${{ env.CARGO_CYCLONEDX_VERSION }}
+
+      - name: Build Binary
+        run: cargo build --target ${{ matrix.target }} --release --package jig-cli
+
+      - name: Generate SBOM
+        run: cargo cyclonedx --all --spec-version 1.5 --describe binaries
+
+      - name: Rename Binary
+        run: mv target/${{ matrix.target }}/release/jig jig-${{ matrix.target }}
+
+      - name: Rename SBOM
+        run: mv crates/jig-cli/jig_bin.cdx.xml jig-${{ matrix.target }}.cdx.xml
+
+      - name: Upload Release Binary and SBOM
+        uses: softprops/action-gh-release@72f2c25fcb47643c292f7107632f7a47c1df5cd8 # v2.3.2
+        with:
+          files: |
+            jig-${{ matrix.target }}
+            jig-${{ matrix.target }}.cdx.xml

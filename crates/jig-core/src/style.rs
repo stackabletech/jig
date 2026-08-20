@@ -16,10 +16,10 @@ pub enum ColorChoice {
 impl ColorChoice {
     fn resolve(self) -> bool {
         match self {
-            ColorChoice::Always => true,
-            ColorChoice::Never => false,
+            Self::Always => true,
+            Self::Never => false,
             // NO_COLOR is a de-facto standard; honouring it costs one line.
-            ColorChoice::Auto => {
+            Self::Auto => {
                 std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal()
             }
         }
@@ -51,7 +51,7 @@ impl Style {
         self.enabled
     }
 
-    fn wrap(&self, code: &str, text: &str) -> String {
+    fn wrap(self, code: &str, text: &str) -> String {
         if self.enabled {
             format!("\x1b[{code}m{text}\x1b[0m")
         } else {

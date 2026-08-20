@@ -31,18 +31,18 @@ pub enum UnitStatus {
 impl UnitStatus {
     fn glyph(self) -> char {
         match self {
-            UnitStatus::Pending => '·',
-            UnitStatus::Running => '▶',
-            UnitStatus::Passed => '✔',
-            UnitStatus::Failed => '✖',
-            UnitStatus::Skipped => '○',
+            Self::Pending => '·',
+            Self::Running => '▶',
+            Self::Passed => '✔',
+            Self::Failed => '✖',
+            Self::Skipped => '○',
         }
     }
 
     fn is_finished(self) -> bool {
         matches!(
             self,
-            UnitStatus::Passed | UnitStatus::Failed | UnitStatus::Skipped
+            Self::Passed | Self::Failed | Self::Skipped
         )
     }
 }
@@ -72,7 +72,7 @@ pub struct UnitState {
 }
 
 /// One step of a running unit.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepState {
     pub label: String,
     pub status: UnitStatus,
@@ -439,6 +439,9 @@ pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
 pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
     use crate::events::Event;
     match event {
+        // Not merged with the `CleanupStarted` arm below, though the bodies match: each has its own
+        // reason, and one comment cannot carry both.
+        #[expect(clippy::match_same_arms)]
         // The step list belongs to whichever task is running *now*. In a single-case run the unit
         // is the task, so this clears an empty list. In a matrix run the unit is a combination and
         // every task restarts its step numbering at zero — without this, task two's first step
@@ -455,7 +458,7 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
                 unit.steps.push(StepState::new(String::new()));
             }
             let step = &mut unit.steps[*index];
-            step.label = label.clone();
+            step.label.clone_from(label);
             step.status = UnitStatus::Running;
             step.started = Some(std::time::Instant::now());
         }
@@ -486,7 +489,7 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
         // resource being waited on is already on the step's label, and this is the only place a
         // reader learns *why* it has not matched before the deadline expires.
         Event::AssertionRetrying { detail, .. } => {
-            running_step(unit, |step| step.detail = detail.clone());
+            running_step(unit, |step| step.detail.clone_from(detail));
         }
         Event::AssertionMatched { .. } => {
             running_step(unit, |step| {
@@ -536,7 +539,7 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
                 _ => UnitStatus::Skipped,
             };
             if let Event::TaskSkipped { reason, .. } = event {
-                row.detail = reason.clone();
+                row.detail.clone_from(reason);
             } else {
                 row.detail.clear();
             }
@@ -549,7 +552,7 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
         Event::AssertionPolling { kind, name, .. } => {
             row.detail = format!("waiting for {kind}/{name}");
         }
-        Event::AssertionRetrying { detail, .. } => row.detail = detail.clone(),
+        Event::AssertionRetrying { detail, .. } => row.detail.clone_from(detail),
         Event::HelmInstalling { release, .. } => row.detail = format!("installing {release}"),
         Event::VarBound { name, .. } => row.detail = format!("read {name}"),
         Event::Holding { window, .. } => row.detail = format!("holding for {window:.0?}"),
@@ -614,9 +617,9 @@ pub enum Phase {
 impl Phase {
     pub fn as_str(self) -> &'static str {
         match self {
-            Phase::SettingUp => "setting up",
-            Phase::Running => "running",
-            Phase::CleaningUp => "cleaning up",
+            Self::SettingUp => "setting up",
+            Self::Running => "running",
+            Self::CleaningUp => "cleaning up",
         }
     }
 }
@@ -799,15 +802,13 @@ impl LiveDisplay {
         // moment that has passed. The counts and the duration are what belong in a record.
         self.phase = None;
 
-        let (width, _) = self.size();
+        let (width, _) = Self::size();
         compose_record(&self.units, self.summary().as_deref(), width, &self.style)
     }
 
-    fn size(&self) -> (usize, usize) {
+    fn size() -> (usize, usize) {
         terminal_size::terminal_size()
-            .map(|(terminal_size::Width(w), terminal_size::Height(h))| (w as usize, h as usize))
-            // Only reached if stdout is a terminal we cannot measure.
-            .unwrap_or((80, 24))
+            .map_or((80, 24), |(terminal_size::Width(w), terminal_size::Height(h))| (w as usize, h as usize))
     }
 
     fn erase(&mut self) {
@@ -828,7 +829,7 @@ impl LiveDisplay {
         // nothing, so those rows stay there as a stale fragment. That is unrecoverable — nothing
         // pulls scrollback back into the viewport — and clamping only stops us emitting the
         // remainder as no-ops.
-        let (_, height) = self.size();
+        let (_, height) = Self::size();
         let reachable = self.drawn_rows.min(height.saturating_sub(1));
         if reachable > 0 {
             let _ = write!(stdout, "\x1b[{reachable}A");
@@ -839,7 +840,7 @@ impl LiveDisplay {
     }
 
     fn draw(&mut self) {
-        let (width, height) = self.size();
+        let (width, height) = Self::size();
         // Leave the terminal room to scroll; filling it exactly leaves nowhere for the next
         // log line to appear.
         let budget = height.saturating_sub(2).max(1);

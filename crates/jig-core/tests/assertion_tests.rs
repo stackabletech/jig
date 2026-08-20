@@ -3,7 +3,7 @@ use rstest::rstest;
 use serde_yaml::Value;
 
 fn yaml(s: &str) -> Value {
-    serde_yaml::from_str(s).unwrap()
+    serde_yaml::from_str(s).expect("the fixture is valid")
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn exact_reports_every_undeclared_key_not_just_the_first() {
     let expected = yaml("data:\n  $jig/exact: true\n  a: \"1\"");
     let actual = yaml("data:\n  a: \"1\"\n  b: \"2\"\n  c: \"3\"");
     let diff = match_fields(&expected, &actual).unwrap_err();
-    let mut paths: Vec<String> = diff.mismatches.iter().map(|m| m.path()).collect();
+    let mut paths: Vec<String> = diff.mismatches.iter().map(jig_core::assertion::Mismatch::path).collect();
     paths.sort();
     assert_eq!(paths, vec!["data.b", "data.c"]);
 }
@@ -235,7 +235,7 @@ use jig_core::assertion::{match_fields_with_keys, ListKeys};
 fn keys(pairs: &[(&str, &[&str])]) -> ListKeys {
     pairs
         .iter()
-        .map(|(path, ks)| (path.to_string(), ks.iter().map(|k| k.to_string()).collect()))
+        .map(|(path, ks)| (path.to_string(), ks.iter().map(std::string::ToString::to_string).collect()))
         .collect()
 }
 
@@ -361,7 +361,7 @@ fn jvm_config() -> serde_yaml::Value {
     serde_yaml::from_str(
         "data:\n  jvm.config: |\n    -server\n    # Heap settings\n    -Xms3276m\n    -Xmx3276m\n    -XX:+UseG1GC\n",
     )
-    .unwrap()
+    .expect("the fixture is valid")
 }
 
 #[test]
@@ -456,7 +456,7 @@ fn resource() -> serde_yaml::Value {
     serde_yaml::from_str(
         "data:\n  ZOOKEEPER_HOSTS: zk:2181\n  zoo.cfg: |\n    tickTime=2000\nstatus:\n  ingressAddresses:\n    - address: 10.0.0.1\n      ports:\n        https: 30629\n",
     )
-    .unwrap()
+    .expect("the fixture is valid")
 }
 
 #[test]

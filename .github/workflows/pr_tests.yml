@@ -1,0 +1,60 @@
+---
+# ADAPTED, not verbatim. Derived from stackabletech/stackablectl's pr_general.yml, which is
+# a `workflow_call` reusable workflow invoked by three path-filtered entrypoints. jig does
+# not need that indirection, so the test job is inlined here with a direct `pull_request`
+# trigger. The Go setup steps from the original are dropped (they existed for stackable-cockpit).
+name: Tests
+
+on:
+  pull_request:
+  merge_group:
+
+env:
+  RUST_TOOLCHAIN_VERSION: "1.95.0"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: "-D warnings"
+  RUSTDOCFLAGS: "-D warnings"
+  RUST_LOG: "info"
+
+permissions: {}
+
+jobs:
+  test:
+    name: Run Cargo Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install rust toolchain
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN_VERSION}"
+          rustup default "${RUST_TOOLCHAIN_VERSION}"
+
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          key: test
+
+      - run: cargo test --workspace --all-features
+
+  doc:
+    name: Run RustDoc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install rust toolchain
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN_VERSION}"
+          rustup default "${RUST_TOOLCHAIN_VERSION}"
+
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          key: doc
+
+      - run: cargo doc --no-deps --document-private-items

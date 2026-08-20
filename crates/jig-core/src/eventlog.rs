@@ -62,7 +62,10 @@ impl EventLog {
     /// and carry on: losing the log should not fail a test run.
     pub fn write(&self, combination: Option<usize>, event: &Event) -> Result<()> {
         let record = record_for(&self.case, combination, event);
-        let mut writer = self.writer.lock().expect("lock poisoned");
+        let mut writer = self
+            .writer
+            .lock()
+            .map_err(|_| anyhow::anyhow!("the event log lock was poisoned by an earlier panic"))?;
         serde_json::to_writer(&mut *writer, &record)?;
         writer.write_all(b"\n")?;
         Ok(())
@@ -95,15 +98,15 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
         Event::ScenarioStarted { namespace, .. } => {
             record.message = Some(namespace.clone());
         }
-        Event::TaskStarted { task_id } | Event::TaskCompleted { task_id } => {
+        Event::TaskStarted { task_id }
+        | Event::TaskCompleted { task_id }
+        | Event::StepItems { task_id, .. }
+        | Event::StepFinished { task_id, .. } => {
             record.task = Some(task_id.clone());
         }
         Event::StepStarted { task_id, label, .. } => {
             record.task = Some(task_id.clone());
             record.message = Some(label.clone());
-        }
-        Event::StepItems { task_id, .. } | Event::StepFinished { task_id, .. } => {
-            record.task = Some(task_id.clone());
         }
         Event::HelmInstalling {
             task_id, release, ..
@@ -252,7 +255,7 @@ fn joined(stdout: &str, stderr: &str) -> String {
     let combined = [stdout.trim(), stderr.trim()]
         .iter()
         .filter(|s| !s.is_empty())
-        .cloned()
+        .copied()
         .collect::<Vec<_>>()
         .join("\n");
     if combined.is_empty() {

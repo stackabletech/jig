@@ -112,10 +112,7 @@ fn traces_url(endpoint: &str) -> String {
     match endpoint.split_once("://") {
         // No scheme to reason about; hand it over untouched and let the exporter complain.
         None => endpoint.to_string(),
-        Some((_, rest)) => match rest.contains('/') {
-            true => endpoint.to_string(),
-            false => format!("{trimmed}/v1/traces"),
-        },
+        Some((_, rest)) => if rest.contains('/') { endpoint.to_string() } else { format!("{trimmed}/v1/traces") },
     }
 }
 
@@ -248,13 +245,10 @@ impl State {
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let name = match label.is_empty() {
-            true => "combination".to_string(),
-            false => format!("combination {label}"),
-        };
+        let name = if label.is_empty() { "combination".to_string() } else { format!("combination {label}") };
 
         let tracer = self.tracer.clone();
-        let mut attributes = vec![KeyValue::new(attr::COMBINATION, index as i64)];
+        let mut attributes = vec![KeyValue::new(attr::COMBINATION, i64::try_from(index).unwrap_or(i64::MAX))];
         for (key, value) in &dimensions {
             attributes.push(KeyValue::new(
                 format!("{}.{key}", attr::DIMENSION),
@@ -332,7 +326,7 @@ impl State {
             }
             Event::TaskCompleted { task_id } => self.end_task(index, task_id, None),
             Event::TaskFailed { task_id, error } => {
-                self.end_task(index, task_id, Some(error.clone()))
+                self.end_task(index, task_id, Some(error.clone()));
             }
             Event::TaskSkipped { task_id, reason } => {
                 // A skip has no duration worth a span of its own, but it must be visible: a task
@@ -367,7 +361,7 @@ impl State {
                 let span = tracer
                     .span_builder(format!("step {label}"))
                     .with_attributes([
-                        KeyValue::new(attr::STEP_INDEX, *step as i64),
+                        KeyValue::new(attr::STEP_INDEX, i64::try_from(*step).unwrap_or(i64::MAX)),
                         KeyValue::new(attr::STEP_LABEL, label.clone()),
                         KeyValue::new(attr::TASK, task_id.clone()),
                     ])
@@ -386,7 +380,7 @@ impl State {
                     .and_then(|open| open.steps.get(step))
                 {
                     cx.span()
-                        .set_attribute(KeyValue::new(attr::STEP_ITEMS, *total as i64));
+                        .set_attribute(KeyValue::new(attr::STEP_ITEMS, i64::try_from(*total).unwrap_or(i64::MAX)));
                 }
             }
             Event::StepFinished { index: step, failed, .. } => {
@@ -516,7 +510,7 @@ impl State {
             Event::RunCompleted { exit_code, .. } => {
                 self.event(index, "command.completed", vec![KeyValue::new(
                     attr::EXIT_CODE,
-                    *exit_code as i64,
+                    i64::from(*exit_code),
                 )]);
             }
             Event::RunFailed { error, .. } => {

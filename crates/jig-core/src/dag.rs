@@ -24,9 +24,11 @@ pub struct TaskDag {
 
 impl std::fmt::Debug for TaskDag {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Only the states: the graph, its indices and the declaration order are noise in a debug
+        // print, and `finish_non_exhaustive` says there are more rather than implying not.
         f.debug_struct("TaskDag")
             .field("states", &self.states)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

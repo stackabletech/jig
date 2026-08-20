@@ -1,3 +1,4 @@
+use std::fmt::Write;
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
@@ -25,6 +26,9 @@ pub struct Runner {
 /// These were threaded through  and every  individually, which is
 /// what pushed those signatures past any reasonable argument count. None of them vary once a run
 /// has started.
+/// Copy because every field is a shared reference: handing a task its own context is a pointer copy,
+/// not a clone of anything. `let task_ctx = ctx;` reads as the cheap thing it is.
+#[derive(Clone, Copy)]
 struct RunContext<'a> {
     case_dir: &'a Path,
     stamp: &'a crate::stamp::Stamp,
@@ -181,13 +185,13 @@ impl Runner {
 
                 // Evaluate if: condition
                 if let Some(condition) = &task.if_condition {
-                    let rendered = renderer
+                    let verdict = renderer
                         .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
                         .with_context(|| {
                             format!("failed to evaluate if condition for task '{task_id}'")
                         })?;
 
-                    if rendered.trim() != "true" {
+                    if verdict.trim() != "true" {
                         dag.mark_skipped_conditional(task_id);
                         reported_skips.insert(task_id.clone());
                         let _ = event_tx.send(Event::TaskSkipped {
@@ -221,7 +225,7 @@ impl Runner {
                 // them. Done here rather than in `execute_task` so the borrow of the per-task
                 // renderer lives exactly as long as the task does.
                 let task_renderer;
-                let mut task_ctx = RunContext { ..ctx };
+                let mut task_ctx = ctx;
                 if !task.vars.is_empty() {
                     let deadline = Instant::now() + task_timeout;
                     match self.resolve_vars(task_id, &task.vars, deadline, &ctx).await {
@@ -380,7 +384,7 @@ impl Runner {
         /// Twelve default poll intervals. A complaint that has not recurred in this long is
         /// describing a moment the cluster has already moved on from; anything still genuinely
         /// broken is either still emitting or is sitting in the unready list above.
-        const STILL_CURRENT: Duration = Duration::from_secs(60);
+        const STILL_CURRENT: Duration = Duration::from_mins(1);
 
         let mut out = String::new();
 
@@ -391,18 +395,20 @@ impl Runner {
             Ok(pods) if !pods.is_empty() => {
                 out.push_str("\n\npods that are not ready:");
                 for pod in &pods {
-                    out.push_str(&format!("\n  {pod}"));
+                    let _ = write!(out, "\n  {pod}");
                     covered.push(format!("Pod/{}", pod.pod));
                 }
             }
             Ok(_) => {}
-            Err(e) => out.push_str(&format!("\n\ncould not read pods: {e:#}")),
+            Err(e) => {
+                let _ = write!(out, "\n\ncould not read pods: {e:#}");
+            }
         }
 
         let events = match self.reactor.warning_events(namespace).await {
             Ok(events) => events,
             Err(e) => {
-                out.push_str(&format!("\n\ncould not read cluster events: {e:#}"));
+                let _ = write!(out, "\n\ncould not read cluster events: {e:#}");
                 return out;
             }
         };
@@ -422,10 +428,10 @@ impl Runner {
             let skipped = current.len().saturating_sub(MAX_EVENTS);
             out.push_str("\n\nwhat the cluster reported:");
             if skipped > 0 {
-                out.push_str(&format!("\n  ... {skipped} earlier warning(s)"));
+                let _ = write!(out, "\n  ... {skipped} earlier warning(s)");
             }
             for event in current.iter().skip(skipped) {
-                out.push_str(&format!("\n  {event}"));
+                let _ = write!(out, "\n  {event}");
             }
         }
 
@@ -546,9 +552,7 @@ impl Runner {
 
         // jig owns the path inside the pod, so no test has to invent a convention for it.
         let basename = std::path::Path::new(&program)
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| program.clone());
+            .file_name().map_or_else(|| program.clone(), |n| n.to_string_lossy().to_string());
         let remote = format!("/tmp/jig-{basename}");
 
         // Copied on every run rather than cached: `cluster-operation` invokes the same program
@@ -677,9 +681,8 @@ impl Runner {
                     .await?;
                 if exists {
                     anyhow::bail!("{}/{} still exists", spec.kind, spec.name)
-                } else {
-                    Ok(())
                 }
+                Ok(())
             }
         }
     }
@@ -1362,7 +1365,7 @@ fn declared_namespace_labels(
     let mut out = Vec::new();
     for label in &config.labels {
         if let Some(condition) = &label.if_condition {
-            let rendered = renderer
+            let verdict = renderer
                 .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
                 .with_context(|| {
                     format!(
@@ -1370,7 +1373,7 @@ fn declared_namespace_labels(
                         label.name
                     )
                 })?;
-            if rendered.trim() != "true" {
+            if verdict.trim() != "true" {
                 continue;
             }
         }

@@ -3,6 +3,7 @@ use jig_core::{
         apply_preset_default, discover_test_cases, expand_matrix_with_pins, merge_preset_overrides,
         parse_duration_str, resolve_dimensions, resolve_overrides, Config, Scenario,
     },
+    events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
     live::{short_label, varying_dimensions, LiveDisplay, UnitState, UnitStatus},
@@ -258,7 +259,7 @@ fn render_command(
 /// OpenTelemetry tool reads. A build failure is fatal rather than a warning: a run told to export and
 /// silently not exporting is the one outcome worth failing over, and an unreachable collector is not
 /// detectable here — that surfaces later, from the exporter thread.
-fn telemetry_for(otlp: &Option<String>, case: &str) -> anyhow::Result<Option<Arc<Telemetry>>> {
+fn telemetry_for(otlp: Option<&String>, case: &str) -> anyhow::Result<Option<Arc<Telemetry>>> {
     let Some(endpoint) = otlp else {
         return Ok(None);
     };
@@ -343,9 +344,9 @@ fn cleanup_description(mode: CleanupMode) -> &'static str {
 impl From<CleanupArg> for CleanupMode {
     fn from(arg: CleanupArg) -> Self {
         match arg {
-            CleanupArg::Always => CleanupMode::Always,
-            CleanupArg::OnSuccess => CleanupMode::OnSuccess,
-            CleanupArg::Never => CleanupMode::Never,
+            CleanupArg::Always => Self::Always,
+            CleanupArg::OnSuccess => Self::OnSuccess,
+            CleanupArg::Never => Self::Never,
         }
     }
 }
@@ -367,9 +368,9 @@ enum ColorArg {
 impl From<ColorArg> for ColorChoice {
     fn from(arg: ColorArg) -> Self {
         match arg {
-            ColorArg::Auto => ColorChoice::Auto,
-            ColorArg::Always => ColorChoice::Always,
-            ColorArg::Never => ColorChoice::Never,
+            ColorArg::Auto => Self::Auto,
+            ColorArg::Always => Self::Always,
+            ColorArg::Never => Self::Never,
         }
     }
 }
@@ -378,14 +379,14 @@ impl From<ColorArg> for ColorChoice {
 /// the live output of a parallel run.
 fn write_json_report(
     path: Option<&std::path::Path>,
-    reports: Vec<RunReport>,
+    reports: &[RunReport],
     opts: &RunOptions,
 ) -> anyhow::Result<()> {
     let Some(path) = path else {
         return Ok(());
     };
 
-    let summary = RunSummary::from_reports(reports, !matches!(opts.cleanup, CleanupMode::Always));
+    let summary = RunSummary::from_reports(&reports, !matches!(opts.cleanup, CleanupMode::Always));
     let json = serde_json::to_string_pretty(&summary)?;
     std::fs::write(path, json + "
 ")
@@ -403,13 +404,10 @@ async fn wait_for_stop_signal() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
-        let mut term = match signal(SignalKind::terminate()) {
-            Ok(term) => term,
-            // Without SIGTERM we still honour Ctrl+C rather than giving up on both.
-            Err(_) => {
-                let _ = tokio::signal::ctrl_c().await;
-                return;
-            }
+        // Without SIGTERM we still honour Ctrl+C rather than giving up on both.
+        let Ok(mut term) = signal(SignalKind::terminate()) else {
+            let _ = tokio::signal::ctrl_c().await;
+            return;
         };
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
@@ -702,7 +700,7 @@ async fn main() -> anyhow::Result<()> {
                         },
                         None => None,
                     };
-                    let telemetry = telemetry_for(&otlp, &tc.name)?;
+                    let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
@@ -731,7 +729,6 @@ async fn main() -> anyhow::Result<()> {
                                     continue;
                                 }
                             };
-                            use jig_core::events::{Event, MatrixEvent};
                             match &event {
                                 MatrixEvent::Planned { combinations, .. } => {
                                     for (index, dims) in combinations.iter().enumerate() {
@@ -780,7 +777,7 @@ async fn main() -> anyhow::Result<()> {
                                         live.update(*index, |u| u.detail = detail);
                                     }
                                     live.update(*index, |u| {
-                                        jig_core::live::apply_task_event(u, event)
+                                        jig_core::live::apply_task_event(u, event);
                                     });
                                     live.update(*index, |u| u.elapsed = started.elapsed());
                                 }
@@ -821,7 +818,7 @@ async fn main() -> anyhow::Result<()> {
                                         u.progress = position.map(|p| (p + 1, total));
                                     });
                                 }
-                            };
+                            }
 
                             let worth_printing = !live.is_enabled()
                                 || match &event {
@@ -836,9 +833,9 @@ async fn main() -> anyhow::Result<()> {
                             // the combination count from `Planned`, which is never notable — so
                             // routing only notable events through it left the total at zero and
                             // every failure line prefixed `[1/0]`.
-                            let line = formatter.format(&event);
+                            let output_line = formatter.format(&event);
                             if worth_printing {
-                                live.log(&line);
+                                live.log(&output_line);
                             } else {
                                 live.refresh();
                             }
@@ -886,7 +883,7 @@ async fn main() -> anyhow::Result<()> {
                     }
                 }
 
-                write_json_report(report_json.as_deref(), reports, &opts)?;
+                write_json_report(report_json.as_deref(), &reports, &opts)?;
 
                 if !all_passed {
                     std::process::exit(1);
@@ -930,7 +927,7 @@ async fn main() -> anyhow::Result<()> {
                         },
                         None => None,
                     };
-                    let telemetry = telemetry_for(&otlp, &tc.name)?;
+                    let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
                     let printer = tokio::spawn(async move {
                         let mut report = RunReport::new(&case_name, &report_dir, verbose);
@@ -978,7 +975,6 @@ async fn main() -> anyhow::Result<()> {
                                     continue;
                                 }
                             };
-                            use jig_core::events::Event;
                             report.observe(0, &event);
                             if let Some(log) = &event_log {
                                 let _ = log.write(None, &event);
@@ -989,15 +985,14 @@ async fn main() -> anyhow::Result<()> {
 
                             // The step list, in the one place both loops share. This is the half
                             // that used to be written twice and drift.
-                            if let Some(task_id) = event.task_id() {
-                                if let Some(i) = index_of(task_id) {
+                            if let Some(task_id) = event.task_id()
+                                && let Some(i) = index_of(task_id) {
                                     let elapsed = task_started.elapsed();
                                     live.update(i, |u| {
                                         u.elapsed = elapsed;
-                                        jig_core::live::apply_step_event(u, &event)
+                                        jig_core::live::apply_step_event(u, &event);
                                     });
                                 }
-                            }
 
                             match &event {
                                 Event::TaskStarted { task_id } => {
@@ -1109,7 +1104,7 @@ async fn main() -> anyhow::Result<()> {
                     );
                 }
 
-                write_json_report(report_json.as_deref(), reports, &opts)?;
+                write_json_report(report_json.as_deref(), &reports, &opts)?;
 
                 if !all_passed {
                     std::process::exit(1);
@@ -1281,7 +1276,7 @@ async fn main() -> anyhow::Result<()> {
             let mut current = String::new();
             for finding in &findings {
                 if finding.location != current {
-                    current = finding.location.clone();
+                    current.clone_from(&finding.location);
                     println!("{}", style.bold(&current));
                 }
                 let label = match finding.severity {
@@ -1388,9 +1383,9 @@ async fn main() -> anyhow::Result<()> {
                             let file_path = tc.dir.join(&step.path);
                             match std::fs::read_to_string(&file_path) {
                                 Ok(content) => {
-                                    let rendered = renderer.render_string(&content)?;
+                                    let manifest = renderer.render_string(&content)?;
                                     println!("# manifests: {}", step.path);
-                                    println!("{rendered}");
+                                    println!("{manifest}");
 
                                     // Render is the only check that costs no cluster, so it
                                     // validates rather than just templating: Tera accepting a file
@@ -1398,7 +1393,7 @@ async fn main() -> anyhow::Result<()> {
                                     // purpose — the rendered document is what you need to see to
                                     // understand the error, and it goes to stdout while the error
                                     // goes to stderr.
-                                    let mut docs = parse_manifest_documents(&rendered)
+                                    let mut docs = parse_manifest_documents(&manifest)
                                         .with_context(|| format!("in {}", step.path))?;
 
                                     // Resolved here too, so a `$jig/fromFile` naming a file that

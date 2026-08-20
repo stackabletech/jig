@@ -76,7 +76,7 @@ pub struct ClusterEvent {
 /// The counterpart to `ClusterEvent` and the reason both exist: an event is *history* and goes
 /// stale, this is *state* and cannot. A pod wedged in ImagePullBackOff for ten minutes stops
 /// producing events once the kubelet's backoff caps out, and still shows up here.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PodTrouble {
     pub pod: String,
     pub container: String,
@@ -291,7 +291,7 @@ impl MockReactor {
             namespace_stuck: Arc::new(Mutex::new(false)),
             warning_events: Arc::new(Mutex::new(Vec::new())),
             unready_pods: Arc::new(Mutex::new(Vec::new())),
-            list_keys: Arc::new(Mutex::new(Default::default())),
+            list_keys: Arc::new(Mutex::new(HashMap::default())),
             api_groups: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -299,7 +299,7 @@ impl MockReactor {
     /// What the cluster claims to serve, for tests of fact detection.
     pub fn set_api_groups(&self, groups: &[&str]) {
         *self.api_groups.lock().expect("lock poisoned") =
-            groups.iter().map(|g| g.to_string()).collect();
+            groups.iter().map(std::string::ToString::to_string).collect();
     }
 
     /// Which lists this mock claims are identified by key, for tests of by-key matching.

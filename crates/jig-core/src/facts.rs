@@ -28,8 +28,8 @@ enum Source {
 impl Source {
     fn as_str(self) -> &'static str {
         match self {
-            Source::Detected => "detected",
-            Source::Overridden => "overridden",
+            Self::Detected => "detected",
+            Self::Overridden => "overridden",
         }
     }
 }

@@ -17,31 +17,31 @@ fn default_opts() -> RunOptions {
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
-        cleanup_timeout: Duration::from_secs(60),
+        cleanup_timeout: Duration::from_mins(1),
     }
 }
 
 #[tokio::test]
 async fn matrix_runner_streams_events_while_combinations_are_still_running() {
     let config: Config = serde_yaml::from_str(
-        r#"
+        r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
-"#,
+",
     )
     .unwrap();
 
     let scenario: Scenario = serde_yaml::from_str(
-        r#"
+        r"
 dimensions:
   - use_tls
 tasks:
   - id: wait
     steps:
       - manifests: slow.yaml
-"#,
+",
     )
     .unwrap();
 
@@ -113,23 +113,23 @@ tasks:
 #[tokio::test]
 async fn matrix_runner_runs_all_combinations() {
     let config: Config = serde_yaml::from_str(
-        r#"
+        r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
-"#,
+",
     )
     .unwrap();
 
     let scenario: Scenario = serde_yaml::from_str(
-        r#"
+        r"
 dimensions:
   - use_tls
 tasks:
   - id: setup
     steps: []
-"#,
+",
     )
     .unwrap();
 
@@ -172,24 +172,24 @@ tasks:
 #[tokio::test]
 async fn matrix_runner_fail_fast_stops_early() {
     let config: Config = serde_yaml::from_str(
-        r#"
+        r"
 consts: {}
 dimensions:
   use_tls:
     type: bool
-"#,
+",
     )
     .unwrap();
 
     let scenario: Scenario = serde_yaml::from_str(
-        r#"
+        r"
 dimensions:
   - use_tls
 tasks:
   - id: zk
     steps:
       - manifests: zookeeper.yaml
-"#,
+",
     )
     .unwrap();
 

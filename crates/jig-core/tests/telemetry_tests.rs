@@ -19,6 +19,7 @@ fn spans(exporter: &InMemorySpanExporter) -> Vec<SpanData> {
     exporter.get_finished_spans().expect("spans are readable")
 }
 
+#[expect(clippy::panic, reason = "a helper that cannot find the span under test has to fail loudly")]
 fn named<'a>(spans: &'a [SpanData], name: &str) -> &'a SpanData {
     spans
         .iter()
@@ -341,11 +342,11 @@ fn spans_still_open_at_shutdown_are_ended() {
     // No finish events at all, as after Ctrl+C.
     telemetry.finish();
 
-    let exported = names(&spans(&exporter));
-    for expected in ["case smoke", "combination", "task install", "step helm minio", "assert Pod/minio-0"] {
+    let span_names = names(&spans(&exporter));
+    for name in ["case smoke", "combination", "task install", "step helm minio", "assert Pod/minio-0"] {
         assert!(
-            exported.contains(&expected.to_string()),
-            "{expected} was left open and never exported; got {exported:?}"
+            span_names.contains(&name.to_string()),
+            "{name} was left open and never exported; got {span_names:?}"
         );
     }
 }

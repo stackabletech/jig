@@ -6,12 +6,12 @@ use std::collections::HashMap;
 use std::path::Path;
 
 fn trino_config() -> Config {
-    Config::from_file(Path::new("../../tests/trino/jig.yaml")).unwrap()
+    Config::from_file(Path::new("../../tests/trino/jig.yaml")).expect("the fixture is valid")
 }
 
 fn trino_case(name: &str) -> Vec<jig_core::config::TestCase> {
     discover_test_cases(Path::new("../../tests/trino"))
-        .unwrap()
+        .expect("the fixture is valid")
         .into_iter()
         .filter(|case| case.name == name)
         .collect()
@@ -66,7 +66,7 @@ fn an_image_dimension_prints_as_its_version() {
     let labels: Vec<String> = planned.cases[0]
         .combinations
         .iter()
-        .map(|combination| combination.label())
+        .map(jig_core::plan::Combination::label)
         .collect();
 
     assert_eq!(

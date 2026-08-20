@@ -453,7 +453,7 @@ fn a_combination_lists_its_tasks_and_they_stay_put() {
 
     let tasks: Vec<String> = ["setup", "install-minio", "install-hive"]
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     let mut u = unit("[1/3]", UnitStatus::Running, "trino_version=481");
     u.steps = task_rows(&tasks);

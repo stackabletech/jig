@@ -186,7 +186,7 @@ impl Reactor for KubeReactor {
         // Already gone is success. The interrupt handler tears down every namespace the run
         // created, including ones whose combination finished and cleaned up after itself, so on
         // Ctrl+C the 404 is the normal case rather than the exception.
-        match ns_api.delete(name, &Default::default()).await {
+        match ns_api.delete(name, &DeleteParams::default()).await {
             Ok(_) => Ok(()),
             Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
             Err(e) => Err(e).with_context(|| format!("failed to delete namespace: {name}")),
@@ -456,8 +456,8 @@ impl Reactor for KubeReactor {
                 // FailedScheduling event carries only `eventTime`.
                 let when = event
                     .last_timestamp
-                    .or(event.event_time.map(|t| metav1::Time(t.0)))
-                    .or(event.metadata.creation_timestamp.clone());
+                    .or_else(|| event.event_time.map(|t| metav1::Time(t.0)))
+                    .or_else(|| event.metadata.creation_timestamp.clone());
                 let age = when.as_ref().and_then(|t| {
                     (chrono::Utc::now() - t.0).to_std().ok()
                 });
@@ -633,14 +633,13 @@ fn keys_for_kind(document: &serde_json::Value, api_version: &str, kind: &str) ->
             schema
                 .get("x-kubernetes-group-version-kind")
                 .and_then(|gvks| gvks.as_array())
-                .map(|gvks| {
+                .is_some_and(|gvks| {
                     gvks.iter().any(|gvk| {
                         gvk.get("kind").and_then(|k| k.as_str()) == Some(kind)
                             && gvk.get("group").and_then(|g| g.as_str()) == Some(group)
                             && gvk.get("version").and_then(|v| v.as_str()) == Some(version)
                     })
                 })
-                .unwrap_or(false)
         })
     }) else {
         return ListKeys::new();

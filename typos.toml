@@ -1,0 +1,32 @@
+[files]
+extend-exclude = [
+    # Generated file, full of hash strings that match words
+    "Cargo.nix",
+    # Draw.io SVGs contain cell IDs like "cSLQPx1F..." which trigger false positives
+    "*.drawio.svg",
+]
+
+
+[default.extend-identifiers]
+# "ANDed" is standard Kubernetes label selector terminology.
+# Must be in extend-identifiers (not extend-words) because typos splits on
+# case boundaries -- ANDed becomes AN+Ded before word-level matching.
+ANDed = "ANDed"
+
+
+[default.extend-words]
+# AKS = Azure Kubernetes Service
+AKS = "AKS"
+aks = "aks"
+# flate2 is a crate name
+flate = "flate"
+# ser_as_str is a feature flag name
+ser = "ser"
+# "ANDed" is standard Kubernetes label selector terminology
+ANDed = "ANDed"
+# OpenTelemetry abbreviation ("OT Trace")
+OT = "OT"
+# Intentional CRD shortname in tests (shortname = "fo")
+fo = "fo"
+# Valid English word variant; also baked into test fixture filenames
+unparseable = "unparseable"

@@ -36,14 +36,14 @@ fn empty_yaml_produces_no_documents() {
 
 #[test]
 fn yaml_without_assertion_label_is_apply() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: my-config
 data:
   key: value
-"#;
+";
     let docs = parse_manifest_documents(yaml).unwrap();
     assert_eq!(docs.len(), 1);
     assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
@@ -51,27 +51,29 @@ data:
 
 #[test]
 fn absent_assertion_is_parsed() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-zk-server-secondary
   labels:
     jig.stackable.tech/assertion: absent
-"#;
+";
     let docs = parse_manifest_documents(yaml).unwrap();
     match &docs[0] {
         ManifestDocument::Assert(spec) => {
             assert_eq!(spec.mode, AssertionMode::Absent);
             assert_eq!(spec.name, "test-zk-server-secondary");
         }
-        other => panic!("expected an Assert document, got {other:?}"),
+        other @ ManifestDocument::Apply(_) => {
+            panic!("expected an Assert document, got {other:?}")
+        }
     }
 }
 
 #[test]
 fn exists_is_the_other_assertion_mode() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -80,11 +82,13 @@ metadata:
     jig.stackable.tech/assertion: exists
 data:
   key: value
-"#;
+";
     let docs = parse_manifest_documents(yaml).unwrap();
     match &docs[0] {
         ManifestDocument::Assert(spec) => assert_eq!(spec.mode, AssertionMode::Exists),
-        other => panic!("expected an Assert document, got {other:?}"),
+        other @ ManifestDocument::Apply(_) => {
+            panic!("expected an Assert document, got {other:?}")
+        }
     }
 }
 
@@ -92,7 +96,7 @@ data:
 fn absent_assertion_rejects_field_matching() {
     // An absent assertion only checks that the named resource is gone. Silently ignoring fields
     // here would be a false pass: the author clearly expected them to be checked.
-    let yaml = r#"
+    let yaml = r"
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -101,7 +105,7 @@ metadata:
     jig.stackable.tech/assertion: absent
 status:
   readyReplicas: 3
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
@@ -132,7 +136,7 @@ metadata:
 fn unquoted_true_assertion_label_is_an_error() {
     // `true` without quotes parses as a YAML bool, not the string "true". Silently treating this
     // as an apply would send it to the cluster as a server-side apply against a live resource.
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -141,7 +145,7 @@ metadata:
     jig.stackable.tech/assertion: true
 data:
   key: value
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
@@ -172,7 +176,7 @@ data:
 
 #[test]
 fn non_jig_labels_are_left_alone() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -182,7 +186,7 @@ metadata:
     stackable.tech/vendor: Stackable
 data:
   key: value
-"#;
+";
     let docs = parse_manifest_documents(yaml).unwrap();
     assert_eq!(docs.len(), 1);
     assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
@@ -193,7 +197,7 @@ data:
 
 #[test]
 fn exact_directive_is_accepted_in_an_assertion() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -203,7 +207,7 @@ metadata:
 data:
   $jig/exact: true
   key: value
-"#;
+";
     let docs = parse_manifest_documents(yaml).unwrap();
     assert_eq!(docs.len(), 1);
     assert!(matches!(&docs[0], ManifestDocument::Assert(_)));
@@ -213,7 +217,7 @@ data:
 fn directive_in_an_apply_document_is_rejected() {
     // The destructive case: unlabelled, so without the guard this whole map is server-side applied
     // to a live resource with a `$jig/exact` key in it.
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -221,7 +225,7 @@ metadata:
 data:
   $jig/exact: true
   key: value
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
@@ -232,7 +236,7 @@ data:
 
 #[test]
 fn misspelled_directive_is_rejected() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -242,7 +246,7 @@ metadata:
 data:
   $jig/exsact: true
   key: value
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
@@ -276,7 +280,7 @@ data:
 
 #[test]
 fn regex_directive_is_accepted_in_an_assertion() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -286,7 +290,7 @@ metadata:
 data:
   ZOOKEEPER_CHROOT:
     $jig/regex: '^/znode-[0-9a-f-]+$'
-"#;
+";
     let docs = parse_manifest_documents(yaml).unwrap();
     assert_eq!(docs.len(), 1);
     assert!(matches!(&docs[0], ManifestDocument::Assert(_)));
@@ -296,7 +300,7 @@ data:
 fn an_invalid_regex_is_rejected_at_parse_time() {
     // Not at poll time. A bad pattern discovered mid-run polls to the task deadline (10m for
     // install-zookeeper) and then reports a mismatch, which points nowhere near the typo.
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -306,7 +310,7 @@ metadata:
 data:
   key:
     $jig/regex: '^/znode-[0-9a-f-+$'
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
@@ -317,7 +321,7 @@ data:
 
 #[test]
 fn regex_directive_must_be_a_string() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -327,7 +331,7 @@ metadata:
 data:
   key:
     $jig/regex: true
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     assert!(
         format!("{err:#}").contains("must be a string"),
@@ -339,7 +343,7 @@ data:
 fn a_regex_matcher_cannot_have_siblings() {
     // `{$jig/regex: '...', other: value}` has no meaning, and silently ignoring the sibling is the
     // failure class this guard exists to close.
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -350,7 +354,7 @@ data:
   key:
     $jig/regex: '^ok$'
     stray: value
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     assert!(
         format!("{err:#}").contains("stray"),
@@ -360,7 +364,7 @@ data:
 
 #[test]
 fn misspelled_directive_names_every_known_directive() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -370,7 +374,7 @@ metadata:
 data:
   key:
     $jig/regexp: '^ok$'
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     let msg = format!("{err:#}");
     // Quoted, because the unquoted form is a substring of the typo and would assert nothing.
@@ -382,7 +386,7 @@ data:
 
 #[test]
 fn directive_nested_deep_in_an_apply_document_is_still_caught() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -394,7 +398,7 @@ spec:
         - name: main
           env:
             $jig/exact: true
-"#;
+";
     let err = parse_manifest_documents(yaml).unwrap_err();
     assert!(format!("{err:#}").contains("not labelled as an assertion"));
 }
@@ -404,7 +408,7 @@ spec:
 
 #[test]
 fn an_empty_lines_matcher_is_rejected() {
-    let yaml = r#"
+    let yaml = r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -414,7 +418,7 @@ metadata:
 data:
   conf:
     $jig/lines: []
-"#;
+";
     let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
     assert!(err.contains("asserts nothing"), "{err}");
 }
@@ -467,7 +471,7 @@ fn from_file_takes_the_value_from_disk() {
     let expected = std::fs::read_to_string(fixtures.join("awkward-fixture.txt")).unwrap();
 
     let mut docs = parse_manifest_documents(
-        r#"
+        r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -475,7 +479,7 @@ metadata:
 data:
   awkward.txt:
     $jig/fromFile: awkward-fixture.txt
-"#,
+",
     )
     .unwrap();
 
@@ -524,7 +528,7 @@ fn from_file_reports_a_missing_file() {
 fn a_directive_in_the_wrong_kind_of_document_is_rejected() {
     // `$jig/fromFile` builds a value to apply, so it means nothing in an assertion.
     let err = parse_manifest_documents(
-        r#"
+        r"
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -534,7 +538,7 @@ metadata:
 data:
   k:
     $jig/fromFile: some.txt
-"#,
+",
     )
     .unwrap_err();
     let msg = format!("{err:#}");

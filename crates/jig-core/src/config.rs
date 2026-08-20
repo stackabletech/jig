@@ -93,7 +93,7 @@ impl<'de> Deserialize<'de> for DimensionDef {
         let raw = Raw::deserialize(deserializer)?;
 
         match raw.dim_type.as_deref() {
-            Some("bool") => Ok(DimensionDef {
+            Some("bool") => Ok(Self {
                 values: vec![serde_yaml::Value::Bool(true), serde_yaml::Value::Bool(false)],
                 default: serde_yaml::Value::Bool(false),
             }),
@@ -104,7 +104,7 @@ impl<'de> Deserialize<'de> for DimensionDef {
                 let default = raw.default.ok_or_else(|| {
                     serde::de::Error::custom("image dimension must have a 'default'")
                 })?;
-                Ok(DimensionDef {
+                Ok(Self {
                     values: values
                         .iter()
                         .map(parse_image_value)
@@ -125,7 +125,7 @@ impl<'de> Deserialize<'de> for DimensionDef {
                         "dimension must have a 'default' when using explicit values",
                     )
                 })?;
-                Ok(DimensionDef { values, default })
+                Ok(Self { values, default })
             }
         }
     }
@@ -135,7 +135,7 @@ impl Config {
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config file: {}", path.display()))?;
-        let config: Config =
+        let config: Self =
             serde_yaml::from_str(&content).context("failed to parse config file")?;
         config
             .validate()
@@ -321,7 +321,7 @@ fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
 
 pub(crate) fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Result<serde_yaml::Value> {
     // Image dimensions are pinned by version alone; the declared entry supplies its custom image.
-    if def.values.iter().any(|v| v.is_mapping()) {
+    if def.values.iter().any(serde_yaml::Value::is_mapping) {
         let wanted = value_str.trim();
         let matching: Vec<&serde_yaml::Value> = def
             .values
@@ -349,7 +349,7 @@ pub(crate) fn parse_dimension_value(def: &DimensionDef, value_str: &str) -> Resu
         };
     }
 
-    let is_bool = def.values.iter().any(|v| v.is_bool());
+    let is_bool = def.values.iter().any(serde_yaml::Value::is_bool);
     if is_bool {
         match value_str {
             "true" => Ok(serde_yaml::Value::Bool(true)),
@@ -383,7 +383,7 @@ pub fn expand_matrix(
     for (name, values) in axes {
         let mut new_combos = Vec::new();
         for combo in &combos {
-            for value in values.iter() {
+            for value in values {
                 let mut new_combo = combo.clone();
                 new_combo.insert(name.to_string(), value.clone());
                 new_combos.push(new_combo);
@@ -435,7 +435,7 @@ pub fn expand_matrix_with_pins(
         for combo in &combos {
             for value in &values {
                 let mut new_combo = combo.clone();
-                new_combo.insert(name.to_string(), value.clone());
+                new_combo.insert(name.clone(), value.clone());
                 new_combos.push(new_combo);
             }
         }
@@ -506,7 +506,7 @@ pub fn merge_consts(
 /// two dimensions for this — `zookeeper` and `zookeeper-latest` — because beku has no way to say it,
 /// which puts the newest version in two places that must be bumped together and silently freezes the
 /// "latest" cases when one is forgotten.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenarioDimension {
     pub name: String,
     /// `None` takes every value the dimension declares. Currently only `last` is understood.
@@ -588,7 +588,7 @@ impl Scenario {
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read scenario file: {}", path.display()))?;
-        let scenario: Scenario =
+        let scenario: Self =
             serde_yaml::from_str(&content).context("failed to parse scenario file")?;
         Ok(scenario)
     }
@@ -746,16 +746,16 @@ impl Command {
     /// The shell text of a shell command, for tests and for callers that only understand strings.
     pub fn as_shell(&self) -> Option<&str> {
         match self {
-            Command::Shell(command) => Some(command),
-            Command::Program(_) => None,
+            Self::Shell(command) => Some(command),
+            Self::Program(_) => None,
         }
     }
 
     /// For events and error messages, before templating.
     pub fn describe(&self) -> String {
         match self {
-            Command::Shell(command) => command.clone(),
-            Command::Program(spec) => {
+            Self::Shell(command) => command.clone(),
+            Self::Program(spec) => {
                 let mut out = spec.program.clone();
                 if !spec.args.is_empty() {
                     out.push(' ');
@@ -799,22 +799,22 @@ impl Step {
     /// step can be listed before it runs — which is the point of listing them at all.
     pub fn label(&self) -> String {
         match self {
-            Step::Manifests(step) => format!("manifests {}", step.path),
-            Step::Run(step) => format!("run {}", short_command(&step.command.describe())),
-            Step::Assert(step) => format!("assert {}", short_command(&step.command.describe())),
-            Step::Helm(step) => format!("helm {}", step.release),
-            Step::Patch(step) => format!("patch {}", step.target()),
+            Self::Manifests(step) => format!("manifests {}", step.path),
+            Self::Run(step) => format!("run {}", short_command(&step.command.describe())),
+            Self::Assert(step) => format!("assert {}", short_command(&step.command.describe())),
+            Self::Helm(step) => format!("helm {}", step.release),
+            Self::Patch(step) => format!("patch {}", step.target()),
         }
     }
 
     /// Per-step timeout override. The task deadline still applies: a step never outlives its task.
     pub fn timeout(&self) -> Option<Duration> {
         match self {
-            Step::Manifests(step) => step.timeout,
-            Step::Run(step) => step.timeout,
-            Step::Assert(step) => step.timeout,
-            Step::Helm(step) => step.timeout,
-            Step::Patch(step) => step.timeout,
+            Self::Manifests(step) => step.timeout,
+            Self::Run(step) => step.timeout,
+            Self::Assert(step) => step.timeout,
+            Self::Helm(step) => step.timeout,
+            Self::Patch(step) => step.timeout,
         }
     }
 }
@@ -858,7 +858,7 @@ impl<'de> Deserialize<'de> for Step {
         }
 
         if let Some(path) = raw.manifests {
-            return Ok(Step::Manifests(ManifestsStep {
+            return Ok(Self::Manifests(ManifestsStep {
                 path,
                 timeout,
                 remains,
@@ -866,7 +866,7 @@ impl<'de> Deserialize<'de> for Step {
         }
 
         if let Some(value) = raw.assert {
-            return Ok(Step::Assert(AssertStep {
+            return Ok(Self::Assert(AssertStep {
                 command: parse_command(value)?,
                 timeout,
                 remains,
@@ -883,7 +883,7 @@ impl<'de> Deserialize<'de> for Step {
                      the command should keep passing",
                 ));
             }
-            return Ok(Step::Run(RunStep {
+            return Ok(Self::Run(RunStep {
                 command: parse_command(value)?,
                 timeout,
             }));
@@ -921,7 +921,7 @@ impl<'de> Deserialize<'de> for Step {
                     "'patch' needs a 'metadata.name' to say what it is patching",
                 ));
             }
-            return Ok(Step::Patch(PatchStep { body, timeout }));
+            return Ok(Self::Patch(PatchStep { body, timeout }));
         }
 
         let value = raw.helm.expect("exactly one kind, checked above");
@@ -947,7 +947,7 @@ impl<'de> Deserialize<'de> for Step {
             )));
         }
         step.timeout = step.timeout.or(timeout);
-        Ok(Step::Helm(step))
+        Ok(Self::Helm(step))
     }
 }
 
@@ -1068,11 +1068,11 @@ mod tests {
 
     #[test]
     fn test_parse_duration_minutes() {
-        assert_eq!(parse_duration("10m").unwrap(), Duration::from_secs(600));
+        assert_eq!(parse_duration("10m").unwrap(), Duration::from_mins(10));
     }
 
     #[test]
     fn test_parse_duration_combined() {
-        assert_eq!(parse_duration("1h30m").unwrap(), Duration::from_secs(5400));
+        assert_eq!(parse_duration("1h30m").unwrap(), Duration::from_mins(90));
     }
 }

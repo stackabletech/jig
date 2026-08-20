@@ -25,14 +25,14 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "never-runs".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -41,7 +41,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
         dimensions: HashMap::new(),
         presets: HashMap::new(),
         default_preset: None,
-        namespace: Default::default(),
+        namespace: jig_core::config::NamespaceConfig::default(),
     };
 
     let opts = RunOptions {
@@ -52,7 +52,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
-        cleanup_timeout: Duration::from_secs(60),
+        cleanup_timeout: Duration::from_mins(1),
     };
 
     jig_core::interrupt::mark_interrupted();

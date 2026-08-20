@@ -1,3 +1,4 @@
+use std::fmt::Write;
 use crate::events::{Event, MatrixEvent};
 use crate::style::Style;
 use std::time::Instant;
@@ -63,7 +64,7 @@ pub fn sanitize(text: &str) -> String {
 
 /// Indent captured command output under the line that reports it, tagging which stream it came
 /// from. Empty streams render as nothing, so quiet commands stay one line.
-fn render_output(stdout: &str, stderr: &str, style: &Style) -> String {
+fn render_output(stdout: &str, stderr: &str, style: Style) -> String {
     let mut out = String::new();
     for (label, stream, is_err) in [("out", stdout, false), ("err", stderr, true)] {
         for line in sanitize(stream)
@@ -76,7 +77,7 @@ fn render_output(stdout: &str, stderr: &str, style: &Style) -> String {
             } else {
                 format!("{}{line}", style.dim(&format!("{label} | ")))
             };
-            out.push_str(&format!("\n      {rendered}"));
+            let _ = write!(out, "\n      {rendered}");
         }
     }
     out
@@ -87,7 +88,7 @@ const INLINE_DETAIL_LINES: usize = 12;
 
 /// Indent detail under its event line and bound it, so one enormous diff cannot flood a stream
 /// that other combinations are writing to at the same time.
-fn render_detail(detail: &str, style: &Style) -> String {
+fn render_detail(detail: &str, style: Style) -> String {
     let sanitized = sanitize(detail);
     let lines: Vec<&str> = sanitized
         .lines()
@@ -102,16 +103,17 @@ fn render_detail(detail: &str, style: &Style) -> String {
             Some('+') => style.green(line),
             _ => style.dim(line),
         };
-        out.push_str(&format!("\n      {coloured}"));
+        let _ = write!(out, "\n      {coloured}");
     }
     if lines.len() > INLINE_DETAIL_LINES {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n      {}",
             style.dim(&format!(
                 "... {} more lines (see the failure report)",
                 lines.len() - INLINE_DETAIL_LINES
             ))
-        ));
+        );
     }
     out
 }
@@ -169,12 +171,13 @@ impl MatrixFormatter {
         let mut out = format!("\n{heading}\n");
         for (index, reason) in &self.failures {
             let label = self.label(*index);
-            out.push_str(&format!(
-                "  {} {}\n",
+            let _ = writeln!(
+                out,
+                "  {} {}",
                 self.style.bold(&self.tag(*index)),
                 label
-            ));
-            out.push_str(&format!("        {}\n", self.style.dim(reason)));
+            );
+            let _ = writeln!(out, "        {}", self.style.dim(reason));
         }
         out
     }
@@ -194,7 +197,7 @@ impl MatrixFormatter {
                     if *total == 1 { "" } else { "s" }
                 );
                 for (index, label) in labels.iter().enumerate() {
-                    out.push_str(&format!("\n  {} {label}", self.tag(index)));
+                    let _ = write!(out, "\n  {} {label}", self.tag(index));
                 }
                 out
             }
@@ -257,8 +260,7 @@ impl MatrixFormatter {
     fn label(&self, index: usize) -> &str {
         self.labels
             .get(index)
-            .map(String::as_str)
-            .unwrap_or("(unknown combination)")
+            .map_or("(unknown combination)", String::as_str)
     }
 
     /// Tag *every* line, not just the first.
@@ -393,7 +395,7 @@ impl EventFormatter {
                     "{ts} [{task_id}] {} {kind}/{name} {}{}",
                     s.bold("assert"),
                     s.red("FAILED"),
-                    render_detail(diff, s)
+                    render_detail(diff, *s)
                 )
             }
             // The plain formatter already prints each step's own events; a step boundary adds
@@ -426,7 +428,7 @@ impl EventFormatter {
             } => {
                 format!(
                     "{ts} [{task_id}] Command exited {exit_code}{}",
-                    render_output(stdout, stderr, s)
+                    render_output(stdout, stderr, *s)
                 )
             }
             Event::RunFailed {
@@ -437,7 +439,7 @@ impl EventFormatter {
             } => {
                 format!(
                     "{ts} [{task_id}] Command {}: {error}{}", s.red("FAILED"),
-                    render_output(stdout, stderr, s)
+                    render_output(stdout, stderr, *s)
                 )
             }
             Event::ScenarioCompleted { passed, elapsed } => {
@@ -457,7 +459,7 @@ impl EventFormatter {
                 "{ts} [{task_id}] assert {} after {:.1}s: {}{}", s.green("passed"),
                 elapsed.as_secs_f64(),
                 command.lines().next().unwrap_or(command),
-                render_output(stdout, stderr, s)
+                render_output(stdout, stderr, *s)
             ),
             Event::AssertFailed {
                 task_id,
@@ -470,7 +472,7 @@ impl EventFormatter {
                 "{ts} [{task_id}] assert FAILED after {:.1}s: {}\n  {error}{}",
                 elapsed.as_secs_f64(),
                 command.lines().next().unwrap_or(command),
-                render_output(stdout, stderr, s)
+                render_output(stdout, stderr, *s)
             ),
             Event::TaskConditionMet { task_id, condition } => {
                 format!("{ts} [{task_id}] running: condition '{condition}' is true")

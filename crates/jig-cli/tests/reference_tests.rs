@@ -9,6 +9,7 @@
 //! behaviours the old docs described wrongly, and no test would have caught any of them. This
 //! guards against omission only.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -49,13 +50,13 @@ fn every_template_variable_is_documented() {
     let reference = reference();
     let renderer = jig_core::template::TemplateRenderer::new(
         "ns",
-        &Default::default(),
-        &Default::default(),
+        &HashMap::default(),
+        &HashMap::default(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("."),
     )
     .unwrap()
-    .with_vars(&Default::default());
+    .with_vars(&HashMap::default());
 
     for name in renderer.variable_names() {
         assert!(
@@ -112,14 +113,11 @@ fn subcommands() -> Vec<Vec<String>> {
     for name in listed_commands(&help_for(&[])) {
         let path = vec![name];
         let children = listed_commands(&help_for(&path));
-        match children.is_empty() {
-            true => leaves.push(path),
-            false => {
-                for child in children {
-                    let mut nested = path.clone();
-                    nested.push(child);
-                    leaves.push(nested);
-                }
+        if children.is_empty() { leaves.push(path) } else {
+            for child in children {
+                let mut nested = path.clone();
+                nested.push(child);
+                leaves.push(nested);
             }
         }
     }

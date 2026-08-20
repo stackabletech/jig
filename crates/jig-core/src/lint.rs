@@ -31,8 +31,8 @@ pub enum Severity {
 impl Severity {
     pub fn as_str(self) -> &'static str {
         match self {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
+            Self::Error => "error",
+            Self::Warning => "warning",
         }
     }
 }
@@ -106,30 +106,30 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
         }
 
         for (dimension, value) in &preset.set {
-            match config.dimensions.get(dimension) {
-                None => findings.push(Finding::error(
+            if config.dimensions.get(dimension).is_none() {
+                findings.push(Finding::error(
                     &at,
                     format!("pins dimension '{dimension}', which is not declared"),
-                )),
-                // The same two calls the run path makes, in the same order: `resolve_overrides`
-                // expands a selector like `last` into a literal, and only then is the literal
-                // checked against the declared values. Checking with the second alone reports
-                // `last` as an undeclared value, which is how this first went wrong.
-                Some(_) => {
-                    let raw = HashMap::from([(dimension.clone(), value.clone())]);
-                    match crate::config::resolve_overrides(&config.dimensions, &raw) {
-                        Err(error) => findings.push(Finding::error(&at, format!("{error:#}"))),
-                        Ok(resolved) => {
-                            let declared = [crate::config::ScenarioDimension {
-                                name: dimension.clone(),
-                                selector: None,
-                            }];
-                            if let Err(error) =
-                                resolve_dimensions(&config.dimensions, &declared, &resolved)
-                            {
-                                findings.push(Finding::error(&at, format!("{error:#}")));
-                            }
-                        }
+                ));
+                continue;
+            }
+
+            // The same two calls the run path makes, in the same order: `resolve_overrides` expands
+            // a selector like `last` into a literal, and only then is the literal checked against the
+            // declared values. Checking with the second alone reports `last` as an undeclared value,
+            // which is how this first went wrong.
+            let raw = HashMap::from([(dimension.clone(), value.clone())]);
+            match crate::config::resolve_overrides(&config.dimensions, &raw) {
+                Err(error) => findings.push(Finding::error(&at, format!("{error:#}"))),
+                Ok(resolved) => {
+                    let declared = [crate::config::ScenarioDimension {
+                        name: dimension.clone(),
+                        selector: None,
+                    }];
+                    if let Err(error) =
+                        resolve_dimensions(&config.dimensions, &declared, &resolved)
+                    {
+                        findings.push(Finding::error(&at, format!("{error:#}")));
                     }
                 }
             }
@@ -236,19 +236,16 @@ fn check_step(
     match step {
         Step::Manifests(manifests) => {
             let path = case_dir.join(&manifests.path);
-            let content = match std::fs::read_to_string(&path) {
-                Ok(content) => content,
-                Err(_) => {
-                    findings.push(Finding::error(
-                        at,
-                        format!("task '{task}' applies '{}', which does not exist", manifests.path),
-                    ));
-                    return findings;
-                }
+            let Ok(content) = std::fs::read_to_string(&path) else {
+                findings.push(Finding::error(
+                    at,
+                    format!("task '{task}' applies '{}', which does not exist", manifests.path),
+                ));
+                return findings;
             };
 
-            let rendered = match renderer.render_string(&content) {
-                Ok(rendered) => rendered,
+            let manifest = match renderer.render_string(&content) {
+                Ok(manifest) => manifest,
                 Err(error) => {
                     findings.push(Finding::error(
                         at,
@@ -258,7 +255,7 @@ fn check_step(
                 }
             };
 
-            match parse_manifest_documents(&rendered) {
+            match parse_manifest_documents(&manifest) {
                 Err(error) => findings.push(Finding::error(
                     at,
                     format!("task '{task}', {}: {error:#}", manifests.path),

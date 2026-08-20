@@ -56,7 +56,7 @@ fn default_opts() -> RunOptions {
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
-        cleanup_timeout: Duration::from_secs(60),
+        cleanup_timeout: Duration::from_mins(1),
     }
 }
 
@@ -66,7 +66,7 @@ fn empty_config() -> Config {
         dimensions: HashMap::new(),
         presets: HashMap::new(),
         default_preset: None,
-        namespace: Default::default(),
+        namespace: jig_core::config::NamespaceConfig::default(),
     }
 }
 
@@ -90,14 +90,14 @@ async fn executor_creates_and_deletes_namespace() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "empty".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -122,14 +122,14 @@ async fn executor_applies_manifests() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "setup".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("setup/rbac.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -166,14 +166,14 @@ async fn executor_assertion_passes_immediately() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -210,14 +210,14 @@ async fn executor_assertion_timeout() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -241,7 +241,7 @@ async fn executor_dag_ordering() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![
             Task {
                 id: "first".to_string(),
@@ -249,7 +249,7 @@ async fn executor_dag_ordering() {
                 timeout: None,
                 steps: vec![],
                 if_condition: None,
-                vars: Default::default(),
+                vars: HashMap::default(),
             },
             Task {
                 id: "second".to_string(),
@@ -257,7 +257,7 @@ async fn executor_dag_ordering() {
                 timeout: None,
                 steps: vec![],
                 if_condition: None,
-                vars: Default::default(),
+                vars: HashMap::default(),
             },
         ],
     };
@@ -290,14 +290,14 @@ async fn executor_run_step() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "cmd".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![run_step("echo hello\n")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -322,14 +322,14 @@ async fn executor_cleanup_on_success_only() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "ok".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -357,14 +357,14 @@ async fn cleanup_is_timed_separately_from_the_run() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "ok".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -392,14 +392,14 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "ok".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -428,14 +428,14 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -484,14 +484,14 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("three-asserts.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -528,14 +528,14 @@ async fn run_step_is_bounded_by_the_deadline() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "hangs".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![run_step("sleep forever")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -569,14 +569,14 @@ async fn assert_step_retries_until_the_command_succeeds() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "verify".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![assert_step("check-zk")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -604,14 +604,14 @@ async fn assert_step_fails_when_the_deadline_passes() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "verify".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![assert_step("never-ok")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -641,14 +641,14 @@ async fn run_step_captures_output_when_it_succeeds() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![run_step("echo hi")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -676,14 +676,14 @@ async fn run_step_captures_output_when_it_fails() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![run_step("boom")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -715,14 +715,14 @@ async fn assert_step_captures_output_of_the_attempt_that_passed() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "verify".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![assert_step("check-zk")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -747,14 +747,14 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "removed".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("absent.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -789,14 +789,14 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "removed".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("absent.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -835,14 +835,14 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "noop".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -874,14 +874,14 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
     // setup/rbac.yaml applies a ServiceAccount then a RoleBinding that references it.
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "setup".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("setup/rbac.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -931,14 +931,14 @@ async fn cleanup_failure_is_reported_not_swallowed() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "noop".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -981,7 +981,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     // it is stated here rather than left to how the ids happen to sort.
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![
             Task {
                 id: "aaa-fails".to_string(),
@@ -989,7 +989,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
                 timeout: None,
                 steps: vec![manifests_step("zookeeper.yaml")],
                 if_condition: None,
-                vars: Default::default(),
+                vars: HashMap::default(),
             },
             Task {
                 id: "zzz-independent".to_string(),
@@ -997,7 +997,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
                 timeout: None,
                 steps: vec![],
                 if_condition: None,
-                vars: Default::default(),
+                vars: HashMap::default(),
             },
         ],
     };
@@ -1049,14 +1049,14 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1114,7 +1114,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1124,7 +1124,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
                 Duration::from_millis(120),
             )],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1173,7 +1173,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1183,7 +1183,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
                 Duration::from_millis(400),
             )],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1233,7 +1233,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
@@ -1243,7 +1243,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
                 Duration::from_secs(5),
             )],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1286,14 +1286,14 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![assert_step_remaining("check-it", Duration::from_millis(300))],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1311,7 +1311,7 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
 /// The scenario every diagnostics test wants: one assertion that can never match, so the failure
 /// arrives at the deadline the way a real one does.
 async fn failure_diagnostics(reactor: MockReactor) -> String {
-    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").unwrap();
+    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").expect("the fixture is valid");
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -1323,21 +1323,21 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("zookeeper.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
     runner
         .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
         .await
-        .unwrap();
+        .expect("the fixture is valid");
 
     collect_events(rx)
         .iter()
@@ -1362,7 +1362,7 @@ async fn warnings_the_cluster_has_moved_on_from_are_not_reported_as_the_cause() 
             object: "Pod/zookeeper-server-default-0".to_string(),
             message: "waiting for the ephemeral volume controller".to_string(),
             count: 1,
-            age: Some(Duration::from_secs(240)),
+            age: Some(Duration::from_mins(4)),
         },
         jig_core::reactor::ClusterEvent {
             event_type: "Warning".to_string(),
@@ -1370,7 +1370,7 @@ async fn warnings_the_cluster_has_moved_on_from_are_not_reported_as_the_cause() 
             object: "Pod/zookeeper-server-default-0".to_string(),
             message: "Readiness probe failed: connection refused".to_string(),
             count: 4,
-            age: Some(Duration::from_secs(180)),
+            age: Some(Duration::from_mins(3)),
         },
     ]);
 
@@ -1501,14 +1501,14 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("mixed-asserts.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1576,14 +1576,14 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "zk".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("three-asserts.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1631,13 +1631,13 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![task],
     };
     let result = runner
         .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
         .await
-        .unwrap();
+        .expect("the fixture is valid");
     (result.passed, collect_events(rx))
 }
 
@@ -1697,7 +1697,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
@@ -1712,7 +1712,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
                 timeout: None,
             })],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1752,14 +1752,14 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "check".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![run_step("./check.sh"), assert_step("./verify.sh")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1868,7 +1868,7 @@ spec:
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "stop".to_string(),
             needs: vec![],
@@ -1878,7 +1878,7 @@ spec:
                 timeout: None,
             })],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
@@ -1940,14 +1940,14 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
 
     let scenario = Scenario {
         dimensions: vec![],
-        consts: Default::default(),
+        consts: HashMap::default(),
         tasks: vec![Task {
             id: "wait".to_string(),
             needs: vec![],
             timeout: None,
             steps: vec![manifests_step("slow-assert.yaml")],
             if_condition: None,
-            vars: Default::default(),
+            vars: HashMap::default(),
         }],
     };
 
