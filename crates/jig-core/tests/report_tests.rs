@@ -451,3 +451,38 @@ fn a_combination_still_names_its_dimensions() {
         "{rendered}"
     );
 }
+
+/// A combination that errored before any task ran has no timeline and no failed task, so the
+/// error itself is the whole report. Rendered as ERRORED rather than FAILED because the two want
+/// different first moves: a failure is the product's, an error is the suite's or the cluster's.
+#[test]
+fn an_errored_combination_renders_its_error_under_its_own_verdict() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
+    report.error(
+        0,
+        "failed to create namespace jig-zk-smoke-868b0000: already exists".to_string(),
+    );
+
+    let rendered = report.render(&Style::plain(), false);
+
+    assert!(
+        rendered.contains("ERRORED"),
+        "an error is not a failed assertion and must not read as one: {rendered}"
+    );
+    assert!(
+        rendered.contains("already exists"),
+        "the only thing known about this combination must appear: {rendered}"
+    );
+}
+
+/// A skipped combination is not a failure. Reporting it as one would put a wall of nothing in
+/// front of the failure that actually caused the fail-fast.
+#[test]
+fn a_skipped_combination_is_not_in_the_failure_report() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
+    report.skip(0, "fail-fast".to_string());
+
+    assert_eq!(report.render(&Style::plain(), false), "");
+}

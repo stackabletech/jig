@@ -4,6 +4,7 @@ use jig_core::{
     events::Event,
     report::{RunReport, RunSummary},
 };
+use rstest::rstest;
 
 /// A run that fails in the shape a retry harness would otherwise have to reconstruct by regex.
 fn failed_report() -> RunReport {
@@ -129,4 +130,78 @@ fn a_passing_run_serialises_as_passed() {
     assert_eq!(json["passed"], true);
     assert_eq!(json["cases"][0]["combinations"][0]["outcome"], "passed");
     assert!(json["cases"][0]["combinations"][0]["failed_task"].is_null());
+}
+
+// ---------------------------------------------------------------------------
+// A combination that never reached a verdict. Every one of these read as
+// `"passed": true` while the run itself exited 1.
+// ---------------------------------------------------------------------------
+
+/// A combination planned and then abandoned or broken, with no task ever failing.
+fn report_with_unfinished_combination() -> RunReport {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
+    report.plan(1, vec![("openshift".to_string(), "true".to_string())]);
+    report
+}
+
+/// The exact contradiction: the run exits 1 and the file a retry harness reads says it passed.
+#[rstest]
+#[case::errored("errored")]
+#[case::skipped("skipped")]
+#[case::still_running("running")]
+fn a_combination_without_a_verdict_is_not_a_pass(#[case] outcome: &str) {
+    let mut report = report_with_unfinished_combination();
+    match outcome {
+        "errored" => report.error(1, "namespace jig-zk-smoke-1 already exists".to_string()),
+        "skipped" => report.skip(1, "fail-fast".to_string()),
+        // `running` is the untouched entry `plan` left behind.
+        _ => {}
+    }
+
+    let summary = RunSummary::from_reports(&[report], false);
+    let json = serde_json::to_value(&summary).unwrap();
+
+    assert_eq!(
+        json["passed"], false,
+        "a run with a {outcome} combination has not passed"
+    );
+    assert_eq!(json["cases"][0]["combinations"][1]["outcome"], outcome);
+}
+
+/// An errored combination has no failed task to name, so the error has to travel on the
+/// combination or it is lost entirely.
+#[test]
+fn an_errored_combination_carries_its_error() {
+    let mut report = report_with_unfinished_combination();
+    report.error(1, "namespace jig-zk-smoke-1 already exists".to_string());
+
+    let summary = RunSummary::from_reports(&[report], true);
+    let json = serde_json::to_value(&summary).unwrap();
+    let combination = &json["cases"][0]["combinations"][1];
+
+    assert_eq!(
+        combination["error"], "namespace jig-zk-smoke-1 already exists",
+        "an error outside every task must still reach the report"
+    );
+    assert_eq!(combination["failed_task"], serde_json::Value::Null);
+    assert_eq!(
+        combination["namespace_kept"], true,
+        "teardown may not have run, so the reader is pointed at the namespace"
+    );
+}
+
+/// A skipped combination is not a failure and must not be reported as one — but it is also not a
+/// pass, which is what the case above covers.
+#[test]
+fn a_skipped_combination_says_why() {
+    let mut report = report_with_unfinished_combination();
+    report.skip(1, "fail-fast".to_string());
+
+    let summary = RunSummary::from_reports(&[report], true);
+    let json = serde_json::to_value(&summary).unwrap();
+    let combination = &json["cases"][0]["combinations"][1];
+
+    assert_eq!(combination["outcome"], "skipped");
+    assert_eq!(combination["error"], "fail-fast");
 }

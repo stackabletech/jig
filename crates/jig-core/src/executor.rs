@@ -152,11 +152,11 @@ impl Runner {
         let mut namespace_labels = stamp.labels(None);
         namespace_labels.extend(declared_namespace_labels(&config.namespace, &renderer)?);
 
-        // Create namespace
+        // No context added here: the reactor's own says the same thing and names the namespace,
+        // and both together read as "failed to create namespace: failed to create namespace: ...".
         self.reactor
             .create_namespace(&namespace, &namespace_labels)
-            .await
-            .context("failed to create namespace")?;
+            .await?;
         // So an interrupt knows what is outstanding and can tear it down.
         crate::interrupt::register_namespace(&namespace);
 

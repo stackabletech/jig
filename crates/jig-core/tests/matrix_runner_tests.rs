@@ -214,6 +214,7 @@ tasks:
         },
     ];
 
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let result = MatrixRunner::run(
         "test",
         &scenario,
@@ -224,11 +225,30 @@ tasks:
         &combinations,
         &jig_core::facts::ClusterFacts::detect(&[]),
         reactor,
-        tokio::sync::mpsc::unbounded_channel().0,
+        tx,
     )
     .await
     .unwrap();
 
-    assert!(result.failed >= 1);
-    assert_eq!(result.total, 2);
+    // `failed >= 1` alone passes when fail-fast does nothing at all: both combinations fail on
+    // their own, so the count is met either way. What distinguishes the two is that the second
+    // combination never ran.
+    assert_eq!(
+        (result.failed, result.skipped, result.total),
+        (1, 1, 2),
+        "the first combination fails and the second must be abandoned, not run"
+    );
+
+    let mut skipped_reasons = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let MatrixEvent::CombinationSkipped { index, reason } = event {
+            skipped_reasons.push((index, reason));
+        }
+    }
+    assert_eq!(
+        skipped_reasons,
+        vec![(1, "fail-fast".to_string())],
+        "an abandoned combination must say so, or every consumer keyed on start and finish shows \
+         it running forever"
+    );
 }

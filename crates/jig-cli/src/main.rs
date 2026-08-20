@@ -812,7 +812,22 @@ async fn main() -> anyhow::Result<()> {
                                         u.elapsed = elapsed;
                                     });
                                 }
-                                _ => {}
+                                MatrixEvent::CombinationErrored { index, error } => {
+                                    report.error(*index, error.clone());
+                                    // Failed rather than a status of its own: the row is an
+                                    // outcome and this one did not pass. What kind of not-passing
+                                    // it was is the failure report's job, which prints it as
+                                    // ERRORED with the error underneath.
+                                    live.update(*index, |u| u.status = UnitStatus::Failed);
+                                }
+                                MatrixEvent::CombinationSkipped { index, reason } => {
+                                    report.skip(*index, reason.clone());
+                                    let reason = reason.clone();
+                                    live.update(*index, |u| {
+                                        u.status = UnitStatus::Skipped;
+                                        u.detail = reason;
+                                    });
+                                }
                             }
                             // With the live view up, a routine event belongs in its unit's pane,
                             // not scrolling past. Only failures interrupt.
@@ -1100,19 +1115,37 @@ async fn main() -> anyhow::Result<()> {
                         report
                     });
 
-                    let result = runner
+                    let outcome = runner
                         .run_scenario(
                             &tc.name, &scenario, &config, &tc.dir, &opts, &dims, &facts, tx,
                         )
-                        .await?;
+                        .await;
 
                     let mut report = printer.await?;
-                    report.finish(0, result.passed, result.elapsed);
+                    // An error here used to unwind straight out of the subcommand, which is before
+                    // the JSON report is written — so the one run a retry harness most needs to
+                    // read about produced no file at all. Recorded as an outcome instead.
+                    let result = match outcome {
+                        Ok(result) => {
+                            report.finish(0, result.passed, result.elapsed);
+                            Some(result)
+                        }
+                        Err(error) => {
+                            eprintln!("{} {error:#}", style.red("error:"));
+                            report.error(0, format!("{error:#}"));
+                            None
+                        }
+                    };
                     print!(
                         "{}",
                         report.render(&style, !matches!(opts.cleanup, CleanupMode::Always))
                     );
                     reports.push(report);
+
+                    let Some(result) = result else {
+                        all_passed = false;
+                        continue;
+                    };
 
                     if !result.passed {
                         all_passed = false;

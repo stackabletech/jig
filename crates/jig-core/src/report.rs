@@ -111,8 +111,19 @@ pub struct TaskRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CombinationOutcome {
     Running,
+
     Passed,
+
+    /// A task failed, so the combination reached a verdict and the verdict was no.
     Failed,
+
+    /// The combination never reached a verdict: something outside the tasks failed, so there is no
+    /// failed task to point at and the error is carried here instead.
+    Errored(String),
+
+    /// Never ran to completion — abandoned by fail-fast, or by an interrupt. Distinct from
+    /// `Failed` because nothing was tested, and from `Running` because nothing more will happen.
+    Skipped(String),
 }
 
 #[derive(Debug, Clone)]
@@ -236,10 +247,34 @@ impl RunReport {
         }
     }
 
+    /// Records a combination that never reached a verdict.
+    ///
+    /// Without this the entry planted by `plan` stays `Running` for the rest of the run, which is
+    /// how `--report-json` came to say `"passed": true` for a run that exited 1.
+    pub fn error(&mut self, index: usize, error: String) {
+        if let Some(entry) = self.combinations.get_mut(&index) {
+            entry.outcome = CombinationOutcome::Errored(error);
+        }
+    }
+
+    /// Records a combination that was abandoned rather than run.
+    pub fn skip(&mut self, index: usize, reason: String) {
+        if let Some(entry) = self.combinations.get_mut(&index) {
+            entry.outcome = CombinationOutcome::Skipped(reason);
+        }
+    }
+
+    /// Every combination that needs reporting: one that failed a task, and one that never got far
+    /// enough to have a task fail.
     pub fn failures(&self) -> Vec<&CombinationReport> {
         self.combinations
             .values()
-            .filter(|c| c.outcome == CombinationOutcome::Failed)
+            .filter(|c| {
+                matches!(
+                    c.outcome,
+                    CombinationOutcome::Failed | CombinationOutcome::Errored(_)
+                )
+            })
             .collect()
     }
 
@@ -258,11 +293,17 @@ impl RunReport {
             // A case with no dimensions has no combination label, and the trailing separator around
             // an empty one reads as a value that failed to render.
             let label = combination.label();
+            // ERRORED rather than FAILED, because the two want different first moves from the
+            // reader: a failure is the product's, an error is usually the suite's or the cluster's.
+            let verdict = match combination.outcome {
+                CombinationOutcome::Errored(_) => "ERRORED",
+                _ => "FAILED",
+            };
             let heading = if label.is_empty() {
-                format!("━━━ [{}/{}] FAILED ━━━\n", combination.index + 1, total)
+                format!("━━━ [{}/{}] {verdict} ━━━\n", combination.index + 1, total)
             } else {
                 format!(
-                    "━━━ [{}/{}] FAILED ━━━ {label} ━━━\n",
+                    "━━━ [{}/{}] {verdict} ━━━ {label} ━━━\n",
                     combination.index + 1,
                     total
                 )
@@ -270,6 +311,14 @@ impl RunReport {
             out.push_str(&style.red(&heading));
             out.push('\n');
             out.push_str(&Self::render_timeline(combination, *style));
+
+            // An errored combination has no failed task to point at, so the error is the report.
+            if let CombinationOutcome::Errored(error) = &combination.outcome {
+                let _ = write!(out, "\n  {}\n", style.bold("error:"));
+                for line in error.lines() {
+                    let _ = writeln!(out, "  {line}");
+                }
+            }
 
             if let Some(task) = combination.failed_task() {
                 if let TaskOutcome::Failed(error) = &task.outcome {
@@ -438,9 +487,12 @@ impl RunSummary {
             })
             .collect();
 
+        // Every combination must have passed, rather than merely not have failed. A retry harness
+        // reads this field to decide whether to retry, so an errored, skipped or still-`running`
+        // combination reading as a pass is the one answer it must never get.
         let passed = cases
             .iter()
-            .all(|case| case.combinations.iter().all(|c| c.outcome != "failed"));
+            .all(|case| case.combinations.iter().all(|c| c.outcome == "passed"));
 
         Self {
             schema: 1,
@@ -457,19 +509,32 @@ impl RunReport {
             index: c.index,
             dimensions: c.dimensions.iter().cloned().collect(),
             namespace: c.namespace.clone(),
-            // Only a failed combination's namespace is ever kept.
-            namespace_kept: namespace_kept && c.outcome == CombinationOutcome::Failed,
+            // Only a combination that did not pass keeps its namespace. An errored one counts:
+            // whatever failed happened outside the tasks, so teardown may not have run at all, and
+            // pointing the reader at a namespace that is gone beats leaving one they never look for.
+            namespace_kept: namespace_kept
+                && matches!(
+                    c.outcome,
+                    CombinationOutcome::Failed | CombinationOutcome::Errored(_)
+                ),
             outcome: match c.outcome {
                 CombinationOutcome::Passed => "passed",
                 CombinationOutcome::Failed => "failed",
+                CombinationOutcome::Errored(_) => "errored",
+                CombinationOutcome::Skipped(_) => "skipped",
                 CombinationOutcome::Running => "running",
             },
             elapsed_seconds: c.elapsed.map(|e| e.as_secs_f64()),
             failed_task: failed.map(|t| t.id.clone()),
-            error: failed.and_then(|t| match &t.outcome {
-                TaskOutcome::Failed(error) => Some(error.clone()),
-                _ => None,
-            }),
+            // A failed task's error, or the combination's own when it never reached a task.
+            error: match &c.outcome {
+                CombinationOutcome::Errored(error) => Some(error.clone()),
+                CombinationOutcome::Skipped(reason) => Some(reason.clone()),
+                _ => failed.and_then(|t| match &t.outcome {
+                    TaskOutcome::Failed(error) => Some(error.clone()),
+                    _ => None,
+                }),
+            },
             tasks: c
                 .tasks
                 .iter()

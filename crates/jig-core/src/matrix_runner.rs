@@ -126,7 +126,16 @@ impl MatrixRunner {
                 let _ = forwarder.await;
 
                 match result {
-                    Ok(result) if result.cancelled => Outcome::Skipped,
+                    // Abandoned partway through. Without a terminal event every start/finish-keyed
+                    // consumer — the live row, the report entry, the telemetry span — sees this
+                    // combination running for the rest of the process.
+                    Ok(result) if result.cancelled => {
+                        let _ = event_tx.send(MatrixEvent::CombinationSkipped {
+                            index,
+                            reason: "interrupted".to_string(),
+                        });
+                        Outcome::Skipped
+                    }
                     Ok(result) => {
                         if !result.passed && fail_fast {
                             cancel.store(true, Ordering::Relaxed);
