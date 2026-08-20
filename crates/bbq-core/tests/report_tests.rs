@@ -344,3 +344,53 @@ fn every_line_of_a_multiline_diff_is_indented() {
         );
     }
 }
+
+/// A case with no dimensions has no combination label, and the separator around an empty one reads
+/// as a value that failed to render. Visible in every failing example that declares no dimensions.
+#[test]
+fn a_case_without_dimensions_has_no_empty_separator() {
+    let mut report = RunReport::new("stuck-pod", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    report.observe(0, &started("never-ready"));
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "never-ready".to_string(),
+            error: "readyReplicas is <missing>".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(30));
+
+    let rendered = report.render(&Style::plain(), false);
+    assert!(
+        rendered.contains("━━━ [1/1] FAILED ━━━\n"),
+        "the heading should end after FAILED: {rendered}"
+    );
+    assert!(
+        !rendered.contains("FAILED ━━━  ━━━"),
+        "no empty label slot: {rendered}"
+    );
+}
+
+/// And a case that *does* have dimensions still names them, since that is the whole point of the
+/// slot being there.
+#[test]
+fn a_combination_still_names_its_dimensions() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, dims());
+    report.observe(0, &started("verify"));
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "verify".to_string(),
+            error: "nope".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(5));
+
+    let rendered = report.render(&Style::plain(), false);
+    assert!(
+        rendered.contains("FAILED ━━━ use_server_tls=true, openshift=false ━━━"),
+        "{rendered}"
+    );
+}

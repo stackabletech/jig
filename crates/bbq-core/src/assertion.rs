@@ -394,8 +394,15 @@ fn short_value(value: &str) -> String {
     out
 }
 
+/// `-` is what the cluster has and `+` is what the assertion declared, which is the opposite way
+/// round from `diff -u` and so gets said rather than assumed. A `$bbq/regex` line makes it worse by
+/// putting a literal `+` inside the value (`+   version: =~ 3\.9\.[0-9]+`), and the legend travels
+/// with the diff because the diff is shown in two places — inline as it happens, and again in the
+/// failure report.
+const DIFF_LEGEND: &str = "(- actual, + expected)";
+
 pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
-    let mut output = format!("Assertion failed: {kind}/{name}\n\n");
+    let mut output = format!("Assertion failed: {kind}/{name}  {DIFF_LEGEND}\n\n");
     let mut previous: Vec<String> = Vec::new();
 
     for m in &diff.mismatches {

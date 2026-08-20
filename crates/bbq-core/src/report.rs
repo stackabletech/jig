@@ -253,12 +253,18 @@ impl RunReport {
 
         for combination in failures {
             out.push('\n');
-            out.push_str(&style.red(&format!(
-                "━━━ [{}/{}] FAILED ━━━ {} ━━━\n",
-                combination.index + 1,
-                total,
-                combination.label()
-            )));
+            // A case with no dimensions has no combination label, and the trailing separator around
+            // an empty one reads as a value that failed to render.
+            let label = combination.label();
+            let heading = match label.is_empty() {
+                true => format!("━━━ [{}/{}] FAILED ━━━\n", combination.index + 1, total),
+                false => format!(
+                    "━━━ [{}/{}] FAILED ━━━ {label} ━━━\n",
+                    combination.index + 1,
+                    total
+                ),
+            };
+            out.push_str(&style.red(&heading));
             out.push('\n');
             out.push_str(&self.render_timeline(combination, style));
 

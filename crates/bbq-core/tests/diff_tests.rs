@@ -321,3 +321,23 @@ fn a_dotted_selector_value_is_not_quoted() {
         "data.\"hive-site.xml\".configuration.property[name=hive.metastore.warehouse.dir].value"
     );
 }
+
+/// `-` is actual and `+` is expected, the opposite way round from `diff -u`, so the diff says which
+/// is which rather than leaving a reader fluent in diffs to guess. A `$bbq/regex` value can itself
+/// contain a `+`, which is what makes guessing genuinely ambiguous.
+#[test]
+fn a_diff_says_which_side_is_which() {
+    let expected = yaml("data:\n  variant: b");
+    let actual = yaml("data:\n  variant: a");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let rendered = render_diff("ConfigMap", "demo-config", &diff);
+
+    let heading = rendered.lines().next().unwrap_or_default();
+    assert!(
+        heading.contains("- actual") && heading.contains("+ expected"),
+        "the heading carries the legend: {heading}"
+    );
+    // And the legend describes what is actually below it.
+    assert!(rendered.contains("-   variant: a"), "{rendered}");
+    assert!(rendered.contains("+   variant: b"), "{rendered}");
+}
