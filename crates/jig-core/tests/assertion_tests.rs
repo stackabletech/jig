@@ -803,3 +803,68 @@ fn a_single_element_that_is_not_the_selected_one_still_fails() {
     let diff = match_fields(&claim, &wrong).unwrap_err();
     assert_eq!(diff.mismatches[0].actual, "<missing>");
 }
+
+// jig stamps what it applies with the run, combination and task that produced it. Those are
+// provenance, not part of what the object is, so matching must not see them.
+
+/// The hazard stamping introduced: under `$jig/exact` every one of jig's own labels would be an
+/// undeclared key, so the assertion would fail on jig's bookkeeping rather than on the object.
+#[test]
+fn exact_matching_on_labels_ignores_jigs_own() {
+    let expected = yaml(
+        "metadata:\n  labels:\n    $jig/exact: true\n    app: zookeeper",
+    );
+    let actual = yaml(
+        "metadata:\n  labels:\n    app: zookeeper\n    \
+         app.kubernetes.io/managed-by: jig\n    \
+         jig.stackable.tech/case: zk-smoke\n    \
+         jig.stackable.tech/run: a1b2c3d4\n    \
+         jig.stackable.tech/dim-use_server_tls: 'true'",
+    );
+    assert!(
+        match_fields(&expected, &actual).is_ok(),
+        "{:?}",
+        match_fields(&expected, &actual).unwrap_err()
+    );
+}
+
+#[test]
+fn jigs_annotations_are_ignored_the_same_way() {
+    let expected = yaml("metadata:\n  annotations:\n    $jig/exact: true\n    owner: platform");
+    let actual = yaml(
+        "metadata:\n  annotations:\n    owner: platform\n    \
+         jig.stackable.tech/manifest: zookeeper.yaml\n    \
+         jig.stackable.tech/reproduce: --set use_server_tls=true",
+    );
+    assert!(match_fields(&expected, &actual).is_ok());
+}
+
+/// And an object whose *only* labels were jig's must not be left asserting on an empty map, which no
+/// real object has — the same reason the assertion label is stripped this way.
+#[test]
+fn an_object_labelled_only_by_jig_still_matches_exactly() {
+    let expected = yaml("metadata:\n  name: demo\n  $jig/exact: true");
+    let actual = yaml(
+        "metadata:\n  name: demo\n  labels:\n    jig.stackable.tech/case: smoke",
+    );
+    assert!(
+        match_fields(&expected, &actual).is_ok(),
+        "{:?}",
+        match_fields(&expected, &actual).unwrap_err()
+    );
+}
+
+/// A real undeclared label is still caught: stripping jig's own must not become "ignore all labels".
+#[test]
+fn a_genuinely_undeclared_label_is_still_reported() {
+    let expected = yaml("metadata:\n  labels:\n    $jig/exact: true\n    app: zookeeper");
+    let actual = yaml(
+        "metadata:\n  labels:\n    app: zookeeper\n    \
+         jig.stackable.tech/case: smoke\n    someone-elses: label",
+    );
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert!(
+        diff.mismatches.iter().any(|m| m.path().contains("someone-elses")),
+        "{diff}"
+    );
+}

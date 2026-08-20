@@ -49,6 +49,7 @@ fn assert_step_remaining(command: &str, remains: Duration) -> Step {
 
 fn default_opts() -> RunOptions {
     RunOptions {
+        run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,
         fail_fast: false,

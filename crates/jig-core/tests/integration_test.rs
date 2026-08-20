@@ -66,6 +66,7 @@ tasks:
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let opts = RunOptions {
+        run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,
         fail_fast: false,
@@ -169,6 +170,7 @@ tasks:
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let opts = RunOptions {
+        run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,
         fail_fast: false,
@@ -225,6 +227,7 @@ tasks:
     let (tx, _rx) = mpsc::unbounded_channel();
 
     let opts = RunOptions {
+        run_id: "testrun".to_string(),
         assertions_enabled: false,
         cleanup: CleanupMode::Always,
         fail_fast: false,
@@ -283,6 +286,7 @@ tasks:
         resolve_dimensions(&config.dimensions, &scenario.dimensions, &HashMap::new()).unwrap();
 
     let opts = RunOptions {
+        run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,
         fail_fast: false,

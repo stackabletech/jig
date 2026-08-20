@@ -93,6 +93,40 @@ Each combination gets its own namespace, `jig-<case>-<random>`, labelled
 kubectl delete ns -l app.kubernetes.io/managed-by=jig
 ```
 
+### What jig puts on the objects it touches
+
+Every object jig creates or applies is labelled with where it came from, so it can be found again —
+which matters most for a cluster-scoped object, whose namespace cannot answer the question.
+
+| Label | |
+| --- | --- |
+| `app.kubernetes.io/managed-by` | `jig` |
+| `jig.stackable.tech/case` | the case name |
+| `jig.stackable.tech/run` | one `jig run`, shared by every combination it started |
+| `jig.stackable.tech/combination` | the namespace, which is already unique per combination |
+| `jig.stackable.tech/dim-<name>` | one per dimension value |
+| `jig.stackable.tech/task` | the task that applied it; absent on the namespace itself |
+
+```bash
+kubectl get all -A -l jig.stackable.tech/run=4a4abc57      # one whole invocation
+kubectl get all -A -l jig.stackable.tech/case=smoke        # every combination of one case
+kubectl get cm -A -l jig.stackable.tech/dim-use_tls=true   # one side of a dimension
+```
+
+Annotations carry what a label cannot. A label value is capped at 63 characters and admits only
+alphanumerics with `-`, `_` and `.`, so a value that does not fit is **left off rather than trimmed**
+— a label that silently became a different string still answers a selector. The exact value is in
+`jig.stackable.tech/dimensions`, alongside `jig.stackable.tech/reproduce` with the `--set` flags for
+that combination and `jig.stackable.tech/manifest` with the file the object came from.
+
+That is also why an `image` dimension contributes its *version*: the custom image is a registry
+reference with `/` and `:` in it, which no label value may contain.
+
+**A declared label wins.** A test that sets `app.kubernetes.io/managed-by` itself keeps its own value
+— the document is the specification and jig is only adding provenance. And assertions never see any
+of this: `jig.stackable.tech/` labels and annotations are stripped from the live object before
+matching, so `$jig/exact` on `metadata.labels` does not fail on jig's own bookkeeping.
+
 ## `jig.yaml`
 
 The operator-repo equivalent of `tests/test-definition.yaml`. Four keys, all optional. An unknown

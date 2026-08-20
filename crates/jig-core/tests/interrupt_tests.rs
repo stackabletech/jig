@@ -44,6 +44,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
     };
 
     let opts = RunOptions {
+        run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,
         fail_fast: false,

@@ -156,16 +156,18 @@ impl Reactor for KubeReactor {
         Ok(yaml)
     }
 
-    async fn create_namespace(&self, name: &str) -> Result<()> {
+    async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<()> {
         let ns_api: Api<Namespace> = Api::all(self.client.clone());
+        let labels: serde_json::Map<String, serde_json::Value> = labels
+            .iter()
+            .map(|(key, value)| (key.clone(), serde_json::Value::String(value.clone())))
+            .collect();
         let ns = serde_json::from_value(serde_json::json!({
             "apiVersion": "v1",
             "kind": "Namespace",
             "metadata": {
                 "name": name,
-                "labels": {
-                    "app.kubernetes.io/managed-by": "jig"
-                }
+                "labels": labels
             }
         }))
         .context("failed to build namespace object")?;

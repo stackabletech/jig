@@ -14,6 +14,7 @@ pub mod manifest;
 pub mod output;
 pub mod poll;
 pub mod plan;
+pub mod stamp;
 pub mod style;
 pub mod reactor;
 pub mod report;

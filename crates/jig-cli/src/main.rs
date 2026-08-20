@@ -516,7 +516,10 @@ async fn main() -> anyhow::Result<()> {
                 std::process::exit(1);
             }
 
+            // One id for the whole invocation, so every combination's objects share it and
+            // `-l jig.stackable.tech/run=<id>` selects the run rather than one namespace.
             let opts = RunOptions {
+                run_id: jig_core::stamp::new_run_id(),
                 assertions_enabled: !no_assertions,
                 cleanup: cleanup.into(),
                 fail_fast,

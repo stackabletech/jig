@@ -27,6 +27,7 @@ pub struct Runner {
 /// has started.
 struct RunContext<'a> {
     case_dir: &'a Path,
+    stamp: &'a crate::stamp::Stamp,
     renderer: &'a TemplateRenderer,
     namespace: &'a str,
     opts: &'a RunOptions,
@@ -37,6 +38,10 @@ struct RunContext<'a> {
 #[derive(Debug, Clone)]
 pub struct RunOptions {
     pub assertions_enabled: bool,
+    /// Identifies one `jig run`, shared by every combination it starts, so
+    /// `-l jig.stackable.tech/run=<id>` selects the whole invocation. Lives here rather than being
+    /// generated per scenario precisely because it has to be the same across combinations.
+    pub run_id: String,
     pub cleanup: CleanupMode,
     pub fail_fast: bool,
     pub timeout: Duration,
@@ -110,9 +115,11 @@ impl Runner {
             namespace: namespace.clone(),
         });
 
+        let stamp = crate::stamp::Stamp::new(name, &opts.run_id, &namespace, dimensions);
+
         // Create namespace
         self.reactor
-            .create_namespace(&namespace)
+            .create_namespace(&namespace, &stamp.labels(None))
             .await
             .context("failed to create namespace")?;
         // So an interrupt knows what is outstanding and can tear it down.
@@ -131,6 +138,7 @@ impl Runner {
         let applied = AppliedLog::default();
         let ctx = RunContext {
             case_dir,
+            stamp: &stamp,
             renderer: &renderer,
             namespace: &namespace,
             opts,
@@ -718,8 +726,13 @@ impl Runner {
         for doc in &docs {
             match doc {
                 ManifestDocument::Apply(value) => {
-                    self.reactor.apply(ctx.namespace, value).await?;
-                    ctx.applied.record(value);
+                    // Stamped rather than applied as declared, so an object can be traced back to
+                    // the run, combination and task that made it. Declared labels win, and
+                    // assertions strip jig's own before matching.
+                    let mut stamped = value.clone();
+                    ctx.stamp.stamp(&mut stamped, task_id, path);
+                    self.reactor.apply(ctx.namespace, &stamped).await?;
+                    ctx.applied.record(&stamped);
                 }
                 ManifestDocument::Assert(spec) if ctx.opts.assertions_enabled => {
                     let _ = ctx.event_tx.send(Event::AssertionPolling {

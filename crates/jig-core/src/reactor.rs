@@ -127,7 +127,12 @@ pub trait Reactor: Send + Sync {
         kind: &str,
         name: &str,
     ) -> Result<Value>;
-    async fn create_namespace(&self, name: &str) -> Result<()>;
+    /// Create the test namespace, carrying the labels that identify the run it belongs to.
+    ///
+    /// The labels are passed in rather than built here: which run and which combination this is are
+    /// facts the executor holds, and a reactor that invented them could not agree with the ones on
+    /// every other object.
+    async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<()>;
     async fn delete_namespace(&self, name: &str) -> Result<()>;
     /// Run a shell command with `cwd` as its working directory.
     ///
@@ -219,6 +224,7 @@ pub struct MockReactor {
     resources: Arc<Mutex<HashMap<String, Value>>>,
     command_results: Arc<Mutex<HashMap<String, CommandOutput>>>,
     namespaces_created: Arc<Mutex<Vec<String>>>,
+    namespace_labels: Arc<Mutex<Vec<(String, String)>>>,
     namespaces_deleted: Arc<Mutex<Vec<String>>>,
     namespace_deletion_error: Arc<Mutex<Option<String>>>,
     command_failures: Arc<Mutex<HashMap<String, usize>>>,
@@ -266,6 +272,7 @@ impl MockReactor {
             resources: Arc::new(Mutex::new(HashMap::new())),
             command_results: Arc::new(Mutex::new(HashMap::new())),
             namespaces_created: Arc::new(Mutex::new(Vec::new())),
+            namespace_labels: Arc::new(Mutex::new(Vec::new())),
             namespaces_deleted: Arc::new(Mutex::new(Vec::new())),
             namespace_deletion_error: Arc::new(Mutex::new(None)),
             command_failures: Arc::new(Mutex::new(HashMap::new())),
@@ -511,6 +518,12 @@ impl MockReactor {
             .clone()
     }
 
+    /// The labels the namespace was created with, so a test can assert on the run's identity rather
+    /// than only that a namespace happened.
+    pub fn namespace_labels(&self) -> Vec<(String, String)> {
+        self.namespace_labels.lock().expect("lock poisoned").clone()
+    }
+
     pub fn deleted_namespaces(&self) -> Vec<String> {
         self.namespaces_deleted
             .lock()
@@ -621,11 +634,15 @@ impl Reactor for MockReactor {
             .ok_or_else(|| anyhow::anyhow!("resource not found: {key}"))
     }
 
-    async fn create_namespace(&self, name: &str) -> Result<()> {
+    async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<()> {
         self.namespaces_created
             .lock()
             .expect("lock poisoned")
             .push(name.to_string());
+        self.namespace_labels
+            .lock()
+            .expect("lock poisoned")
+            .extend(labels.iter().cloned());
         Ok(())
     }
 

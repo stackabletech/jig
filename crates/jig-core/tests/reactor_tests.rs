@@ -35,7 +35,7 @@ async fn mock_reactor_run_command_returns_configured_result() {
 #[tokio::test]
 async fn mock_reactor_namespace_lifecycle() {
     let reactor = MockReactor::new();
-    reactor.create_namespace("test-ns").await.unwrap();
+    reactor.create_namespace("test-ns", &[]).await.unwrap();
     reactor.delete_namespace("test-ns").await.unwrap();
     assert_eq!(reactor.created_namespaces(), vec!["test-ns"]);
     assert_eq!(reactor.deleted_namespaces(), vec!["test-ns"]);

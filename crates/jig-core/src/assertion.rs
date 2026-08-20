@@ -271,8 +271,9 @@ pub fn match_fields_with_keys(
     keys: &ListKeys,
 ) -> Result<(), FieldDiff> {
     let cleaned = strip_assertion_labels(expected);
+    let actual = strip_jig_metadata(actual);
     let mut mismatches = Vec::new();
-    compare_values(&cleaned, actual, &mut Vec::new(), &mut mismatches, keys);
+    compare_values(&cleaned, &actual, &mut Vec::new(), &mut mismatches, keys);
     if mismatches.is_empty() {
         Ok(())
     } else {
@@ -297,6 +298,57 @@ fn key_of(element: &Value, key_fields: &[String]) -> Option<Vec<Value>> {
         .iter()
         .map(|field| mapping.get(Value::String(field.clone())).cloned())
         .collect()
+}
+
+/// Remove jig's own labels and annotations from a live object before matching.
+///
+/// jig stamps what it applies with the run, combination and task that produced it. Those are
+/// provenance, not part of what the object *is*, so an assertion must not see them — under
+/// `$jig/exact` on `metadata.labels` every one of them would be an undeclared key and the assertion
+/// would fail on jig's own bookkeeping. Stripping here rather than documenting the hazard makes it
+/// impossible rather than merely known.
+fn strip_jig_metadata(value: &Value) -> Value {
+    let Some(metadata) = value.get("metadata") else {
+        return value.clone();
+    };
+    let has_ours = ["labels", "annotations"].iter().any(|field| {
+        metadata
+            .get(field)
+            .and_then(|m| m.as_mapping())
+            .is_some_and(|map| {
+                map.keys()
+                    .filter_map(|k| k.as_str())
+                    .any(|k| k.starts_with(crate::stamp::PREFIX) || k == crate::stamp::MANAGED_BY_KEY)
+            })
+    });
+    // Cloning a live object is not free and most of them carry nothing of ours — a namespaced object
+    // asserted before any stamping, or any object in a test that predates this.
+    if !has_ours {
+        return value.clone();
+    }
+
+    let mut value = value.clone();
+    let Some(Value::Mapping(metadata)) = value.get_mut("metadata") else {
+        return value;
+    };
+    for field in ["labels", "annotations"] {
+        let key = Value::String(field.to_string());
+        let emptied = match metadata.get_mut(&key) {
+            Some(Value::Mapping(map)) => {
+                map.retain(|k, _| {
+                    k.as_str().is_none_or(|k| {
+                        !k.starts_with(crate::stamp::PREFIX) && k != crate::stamp::MANAGED_BY_KEY
+                    })
+                });
+                map.is_empty()
+            }
+            _ => false,
+        };
+        if emptied {
+            metadata.remove(&key);
+        }
+    }
+    value
 }
 
 /// Remove the jig assertion label from metadata.labels, and remove
