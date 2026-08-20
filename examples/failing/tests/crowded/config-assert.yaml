@@ -10,7 +10,7 @@ metadata:
   name: node-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   # 1. Six disagreements inside a forty-line file. Only the changed lines are shown, which is what
   #    makes a whole-file diff readable at all — and the cap at twenty lines per side is visible here.
@@ -58,22 +58,22 @@ data:
 
   # 2. A pattern that cannot match, reported as a pattern rather than as a value.
   environment:
-    $bbq/regex: '^(staging|development)$'
+    $jig/regex: '^(staging|development)$'
 
   # 3. Three lines declared, none of which the file has.
   long.properties:
-    $bbq/lines:
+    $jig/lines:
       - "coordinator.discovery.uri=http://coordinator.staging.svc.cluster.local:8080/v1/announcement"
       - "internal-communication.shared-secret=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       - "node.internal-address=worker-0.workers"
 
   # 4. Empty, which is what a generator writes when it runs and does nothing.
   vector.yaml:
-    $bbq/notEmpty: true
+    $jig/notEmpty: true
 
   # 5. Three properties wrong inside a parsed XML document, and one right.
   hive-site.xml:
-    $bbq/xml:
+    $jig/xml:
       configuration:
         property[name=hive.metastore.warehouse.dir]:
           value: /stackable/warehouse/override
@@ -86,7 +86,7 @@ data:
 
   # 6. A parsed JSON document, where a number and a bool are the claim.
   telemetry.json:
-    $bbq/json:
+    $jig/json:
       endpoint: http://collector:4318
       sample_rate: 1.0
       enabled: true
@@ -104,7 +104,7 @@ data:
     -Xmx2G
     -XX:+UseG1GC
 ---
-# 10. The same object again, asserted exactly. Under `$bbq/exact` every key the live object carries
+# 10. The same object again, asserted exactly. Under `$jig/exact` every key the live object carries
 #     and this document does not is its own mismatch, so this one assertion produces a dozen lines.
 apiVersion: v1
 kind: ConfigMap
@@ -112,9 +112,9 @@ metadata:
   name: node-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
-  $bbq/exact: true
+  $jig/exact: true
   replicas: "{{ dimensions.replica_count }}"
   environment: "staging"
   region: "eu-central-1"
@@ -136,7 +136,7 @@ metadata:
   name: worker-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   role: "worker"
 ---
@@ -148,7 +148,7 @@ metadata:
   name: coordinator-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   role: "coordinator"
   discovery: "https://coordinator.{{ namespace }}.svc.cluster.local:8443"

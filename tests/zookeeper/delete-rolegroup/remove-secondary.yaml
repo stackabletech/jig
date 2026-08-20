@@ -39,7 +39,7 @@ metadata:
   name: test-zk-server-primary
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 3
   replicas: 3
@@ -51,4 +51,4 @@ metadata:
   name: test-zk-server-secondary
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: absent
+    jig.stackable.tech/assertion: absent

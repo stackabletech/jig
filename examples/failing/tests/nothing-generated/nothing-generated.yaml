@@ -1,4 +1,4 @@
-# Shows what `$bbq/notEmpty` says when the product did not generate what it claimed to.
+# Shows what `$jig/notEmpty` says when the product did not generate what it claimed to.
 #
 # The real use is a sidecar config the operator writes: ~174 lines that change every release, so
 # the claim worth making is "it exists and has content in it", not its text. Here a ConfigMap

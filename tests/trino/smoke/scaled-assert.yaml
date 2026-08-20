@@ -7,7 +7,7 @@ metadata:
   name: trino-coordinator-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1
@@ -18,7 +18,7 @@ metadata:
   name: trino-worker-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 2
   replicas: 2

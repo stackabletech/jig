@@ -6,6 +6,6 @@ metadata:
   name: drifting
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   state: quiet

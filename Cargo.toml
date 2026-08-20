@@ -1,14 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/bbq-core", "crates/bbq-cli"]
+members = ["crates/jig-core", "crates/jig-cli"]
 
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/stackabletech/bbq"
+repository = "https://github.com/stackabletech/jig"
 
 [workspace.dependencies]
-bbq-core = { path = "crates/bbq-core" }
+jig-core = { path = "crates/jig-core" }
 anyhow = "1.0"
 async-trait = "0.1"
 clap = { version = "4.5", features = ["derive"] }
@@ -19,7 +19,7 @@ kube = { version = "2", features = ["runtime", "client", "derive", "rustls-tls"]
 opentelemetry = "0.32"
 opentelemetry_sdk = "0.32"
 # The default transport is OTLP over HTTP/protobuf with a blocking client, which suits a batch
-# processor on its own thread and keeps the exporter out of bbq's tokio runtime.
+# processor on its own thread and keeps the exporter out of jig's tokio runtime.
 opentelemetry-otlp = { version = "0.32", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client", "internal-logs"] }
 # `semconv_experimental` for the `test.*` attributes: a test runner's spans are exactly what those
 # describe, and they are constants rather than behaviour, so tracking the spec costs nothing.

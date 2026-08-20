@@ -34,7 +34,7 @@ metadata:
   name: test-metastore
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1

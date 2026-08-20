@@ -1,21 +1,21 @@
-# bbq — What it is and why it exists
+# jig — What it is and why it exists
 
 > Internal overview. To write a test see [docs/reference.md](docs/reference.md); for the
-> contributor guide see [AGENTS.md](AGENTS.md); for why bbq is shaped this way see
+> contributor guide see [AGENTS.md](AGENTS.md); for why jig is shaped this way see
 > [DECISIONS.md](DECISIONS.md). The backlog is tracked outside this repo.
 
-## What bbq is
+## What jig is
 
-**bbq** ("better better kuttl") is a Rust-based Kubernetes integration-test runner. You point it
+**jig** is a Rust-based Kubernetes integration-test runner. You point it
 at a directory of test cases; each case is a DAG of tasks that apply manifests to a real cluster,
-poll for expected state, and run shell commands — and bbq tells you, readably, what passed, what
+poll for expected state, and run shell commands — and jig tells you, readably, what passed, what
 failed, and why.
 
 It is a from-scratch replacement for [kuttl](https://kuttl.dev), the tool Stackable currently uses
 to test the Stackable Data Platform operators. kuttl is unmaintained and has a long list of
 papercuts (below) that we can no longer work around.
 
-A second goal: bbq is meant to also *run* our user-facing **demos**. Demos set up infrastructure
+A second goal: jig is meant to also *run* our user-facing **demos**. Demos set up infrastructure
 and execute scripts just like tests do — the only difference is that "installing a demo" is just
 "running a test with the assertions ignored" (`--no-assertions`). One syntax, two uses.
 
@@ -38,24 +38,24 @@ collected requests (`dump/reference/Testing Tool Improvement requests - Kuttl.md
 - **Silent false passes.** A test that matches *nothing* is reported as PASS.
 
 We evaluated [Chainsaw](https://kyverno.github.io/chainsaw/) (actively maintained, JMESPath
-queries, try/catch/finally) as an off-the-shelf alternative. bbq instead builds the pieces we
+queries, try/catch/finally) as an off-the-shelf alternative. jig instead builds the pieces we
 specifically want — readable output, a real matrix model, Kubernetes-aware behaviour, demo reuse,
 and a testable Rust codebase — rather than adopting a general tool and bending it.
 
-## What bbq does today
+## What jig does today
 
 - **Task DAG.** Each test case (`tests/<name>/<name>.yaml`) is a set of `tasks` with explicit
   `needs:` dependencies and per-task `timeout:`. Cycles are detected up front.
 - **Step types:** `manifests:` (apply YAML to the cluster) and `run:` (shell command, exit 0 =
   pass).
-- **Co-located assertions.** Any YAML doc carrying the label `bbq.stackable.tech/assertion: exists`
+- **Co-located assertions.** Any YAML doc carrying the label `jig.stackable.tech/assertion: exists`
   is *not* applied — it is polled against the live cluster until its fields match or the timeout
   fires. Assertions live right next to the manifests they check.
 - **Templating (Tera).** `{{ namespace }}` (auto-generated per test), `{{ consts.* }}` (from
-  `bbq.yaml`), `{{ env.* }}`, and `{{ dimensions.* }}`.
+  `jig.yaml`), `{{ env.* }}`, and `{{ dimensions.* }}`.
 - **Dimensions + matrix expansion.** Dimensions (e.g. `zookeeper_version`, `use_server_tls`,
   `openshift`) with explicit defaults expand into concrete test cases. `--set k=v` pins one value;
-  presets (`dev`, `nightly`, `openshift`, …) name reusable selections/overrides for CI. bbq owns
+  presets (`dev`, `nightly`, `openshift`, …) name reusable selections/overrides for CI. jig owns
   the matrix, so `list`/`render` stay meaningful and CI doesn't reinvent expansion.
 - **Conditional tasks.** `if: dimensions.openshift` skips a task when the condition is falsy (e.g.
   the OpenShift-only namespace patch).
@@ -66,7 +66,7 @@ and a testable Rust codebase — rather than adopting a general tool and bending
 
 ## How that maps to the kuttl pain points
 
-| kuttl pain | bbq |
+| kuttl pain | jig |
 | --- | --- |
 | Unreadable output | Event-driven renderer with per-test progress and diffs |
 | No templating / matrices | Tera + first-class dimensions/matrix expansion |
@@ -79,11 +79,11 @@ and a testable Rust codebase — rather than adopting a general tool and bending
 ## "What can it do that Helm can't?"
 
 This comparison is a bit apples-to-oranges, and worth being clear about: **Helm is a package
-manager and templating/release tool, not a test runner.** They solve different problems, so bbq
-doesn't "replace" Helm — the tool bbq replaces is kuttl.
+manager and templating/release tool, not a test runner.** They solve different problems, so jig
+doesn't "replace" Helm — the tool jig replaces is kuttl.
 
 The closest Helm feature is `helm test`: it runs a Pod annotated as a test hook and passes or fails
-on the Pod's exit code. That's all it does. bbq goes well beyond that:
+on the Pod's exit code. That's all it does. jig goes well beyond that:
 
 - **Asserts on live cluster state**, not just a single pod exit code — it polls arbitrary
   resources and field values until they match or time out.
@@ -92,15 +92,15 @@ on the Pod's exit code. That's all it does. bbq goes well beyond that:
 - **Reports readable progress and diffs** across many tests, and labels/cleans up namespaces.
 - **Reuses the same definition to install demos** (assertions off).
 
-Where Helm *is* relevant: some products are installed via Helm charts. bbq's plan is to support
+Where Helm *is* relevant: some products are installed via Helm charts. jig's plan is to support
 that through the existing `run:` step (call `helm` directly) and, if it earns its keep, a native
-`helm:` step later. bbq drives the test; Helm remains one way to put software on the
+`helm:` step later. jig drives the test; Helm remains one way to put software on the
 cluster.
 
 ## Roadmap headlines
 
 Not yet implemented but planned: true parallel execution of ready DAG tasks, CEL-based assertions,
-the remaining matchers (`$bbq/greaterThan`, `$bbq/notEmpty` — `$bbq/regex` is in), partial/by-field
+the remaining matchers (`$jig/greaterThan`, `$jig/notEmpty` — `$jig/regex` is in), partial/by-field
 array matching, `exclude:` constraints and `--sample/--seed`
 for the matrix, `patch:`/`helm:` step types, reusable task libraries (`uses:`/`with:`), global
 `preTasks` (install operators once), cluster-state dumps on failure, JUnit output, and shared-cluster

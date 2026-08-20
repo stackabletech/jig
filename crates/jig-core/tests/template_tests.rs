@@ -1,0 +1,198 @@
+use jig_core::template::TemplateRenderer;
+use std::collections::HashMap;
+
+#[test]
+fn interpolate_bool_dimension() {
+    let mut dims = HashMap::new();
+    dims.insert("use_tls".to_string(), serde_yaml::Value::Bool(true));
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string("{% if dimensions.use_tls %}yes{% endif %}").unwrap();
+    assert_eq!(result, "yes");
+}
+
+#[test]
+fn interpolate_false_bool_dimension() {
+    let mut dims = HashMap::new();
+    dims.insert("use_tls".to_string(), serde_yaml::Value::Bool(false));
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string("{% if dimensions.use_tls %}yes{% else %}no{% endif %}").unwrap();
+    assert_eq!(result, "no");
+}
+
+/// The SDP `spec.image` block, written the way a product manifest should be able to write it.
+/// The kuttl equivalent is six lines of `.find(",")` and `.split(',')[n]` in every manifest in
+/// every operator repo.
+const IMAGE_BLOCK: &str = r#"  image:
+{%- if dimensions.zookeeper_version.custom_image %}
+    custom: "{{ dimensions.zookeeper_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.zookeeper_version.version }}""#;
+
+fn image_dimension(config_yaml: &str) -> HashMap<String, serde_yaml::Value> {
+    let config: jig_core::config::Config = serde_yaml::from_str(config_yaml).unwrap();
+    let dims = vec!["zookeeper_version".into()];
+    jig_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new()).unwrap()
+}
+
+#[test]
+fn image_dimension_renders_product_version_only() {
+    let dims = image_dimension(
+        r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    type: image
+    values: ["3.9.4", "3.9.5"]
+    default: "3.9.4"
+"#,
+    );
+
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string(IMAGE_BLOCK).unwrap();
+
+    assert_eq!(
+        result,
+        "  image:\n    productVersion: \"3.9.4\"",
+        "a bare version must not emit a custom: key"
+    );
+}
+
+#[test]
+fn image_dimension_renders_custom_image() {
+    let dims = image_dimension(
+        r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    type: image
+    values: ["3.9.4"]
+    default:
+      version: "3.9.4"
+      custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.4-stackable0.0.0-dev"
+"#,
+    );
+
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string(IMAGE_BLOCK).unwrap();
+
+    assert_eq!(
+        result,
+        "  image:\n    custom: \"oci.stackable.tech/sdp/zookeeper:3.9.4-stackable0.0.0-dev\"\n    productVersion: \"3.9.4\""
+    );
+}
+
+#[test]
+fn interpolate_string_dimension() {
+    let mut dims = HashMap::new();
+    dims.insert("zk_version".to_string(), serde_yaml::Value::String("3.9.4".into()));
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &dims, &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string("v: {{ dimensions.zk_version }}").unwrap();
+    assert_eq!(result, "v: 3.9.4");
+}
+
+#[test]
+fn interpolate_consts() {
+    let mut consts = HashMap::new();
+    consts.insert("zk_version".to_string(), serde_yaml::Value::from("3.9.4"));
+    let renderer = TemplateRenderer::new("test-ns", &consts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string("version: {{ consts.zk_version }}").unwrap();
+    assert_eq!(result, "version: 3.9.4");
+}
+
+#[test]
+fn interpolate_namespace() {
+    let renderer = TemplateRenderer::new("jig-smoke-abc", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string("ns: {{ namespace }}").unwrap();
+    assert_eq!(result, "ns: jig-smoke-abc");
+}
+
+#[test]
+fn passthrough_without_templates() {
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let input = "apiVersion: v1\nkind: Pod";
+    let result = renderer.render_string(input).unwrap();
+    assert_eq!(result, input);
+}
+
+#[test]
+fn error_on_undefined_variable() {
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string("{{ consts.nonexistent }}");
+    assert!(result.is_err());
+}
+
+#[test]
+fn interpolate_env_var() {
+    // SAFETY: No other tests read/write JIG_TEST_VAR concurrently
+    unsafe { std::env::set_var("JIG_TEST_VAR", "hello") };
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer.render_string("val: {{ env.JIG_TEST_VAR }}").unwrap();
+    assert_eq!(result, "val: hello");
+    unsafe { std::env::remove_var("JIG_TEST_VAR") };
+}
+
+#[test]
+fn conditional_on_missing_env_var() {
+    unsafe { std::env::remove_var("JIG_TEST_MISSING") };
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer
+        .render_string("{% if env.JIG_TEST_MISSING %}yes{% endif %}")
+        .unwrap();
+    assert_eq!(result, "");
+}
+
+#[test]
+fn conditional_on_present_env_var() {
+    // SAFETY: No other tests read/write JIG_TEST_COND concurrently
+    unsafe { std::env::set_var("JIG_TEST_COND", "1") };
+    let renderer = TemplateRenderer::new("ns", &HashMap::new(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), std::path::Path::new("tests/fixtures/simple/tests/smoke")).unwrap();
+    let result = renderer
+        .render_string("{% if env.JIG_TEST_COND %}yes{% endif %}")
+        .unwrap();
+    assert_eq!(result, "yes");
+    unsafe { std::env::remove_var("JIG_TEST_COND") };
+}
+
+/// `{{ test_dir }}` is the case directory's parent, absolute, so a `run:` step reaching a helper
+/// script shared with a sibling case does not depend on where jig was started.
+#[test]
+fn test_dir_is_the_case_directorys_parent() {
+    let case_dir = std::path::Path::new("tests/fixtures/simple/tests/smoke");
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        case_dir,
+    )
+    .unwrap();
+
+    let rendered = renderer.render_string("{{ test_dir }}/shared.sh").unwrap();
+
+    let expected = std::fs::canonicalize(case_dir.parent().unwrap()).unwrap();
+    assert_eq!(rendered, format!("{}/shared.sh", expected.display()));
+    assert!(
+        rendered.starts_with('/'),
+        "must be absolute or it inherits jig's working directory, which is the bug: {rendered}"
+    );
+}
+
+/// A case directory that cannot be canonicalised still renders rather than failing the whole run.
+/// The path is wrong, but every other part of the run reports a missing directory better than a
+/// template variable can.
+#[test]
+fn test_dir_falls_back_when_the_case_directory_is_missing() {
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("no/such/place/case"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        renderer.render_string("{{ test_dir }}").unwrap(),
+        "no/such/place"
+    );
+}

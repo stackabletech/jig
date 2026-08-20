@@ -1,0 +1,42 @@
+# Hive's equivalent of tests/test-definition.yaml. Third operator ported, after ZooKeeper and Trino.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hive_version`).
+
+# Fixture versions nothing distinguishes. Upstream declares `postgres` and `opa-latest` as
+# dimensions with one value each, which costs nothing today and reads as though the tests vary over
+# them. They do not.
+consts:
+  postgres_chart_version: "12.5.6"
+  opa_version: "1.16.2"
+
+dimensions:
+  # Upstream carries `hive` (four versions), `hive-latest`, `hive-old` and `hive-new` because beku
+  # cannot express "newest only" per case. Here it is one dimension and a case selects: `smoke` takes
+  # all four, `orphaned-resources` and `cluster-operation` would say `- hive_version: last`, and
+  # `upgrade` wants first and last, which is the one selector jig does not have yet.
+  # Keep in version order — `last` is positional, not semver.
+  hive_version:
+    type: image
+    values: ["3.1.3", "4.0.0", "4.0.1", "4.2.0"]
+    default: "4.2.0"
+
+  # Whether the metastore reaches MinIO and OPA over TLS. Both change the pod: a CA cert volume, a
+  # mount, and a `cert-tools generate-pkcs12-truststore` line in the entrypoint.
+  s3_use_tls:
+    type: bool
+  opa_use_tls:
+    type: bool
+
+presets:
+  nightly:
+    set:
+      hive_version: last
+      s3_use_tls: "true"
+      opa_use_tls: "true"
+  smoke_latest:
+    cases:
+      - smoke
+    default: last
+  # Upstream's `openshift` suite is not translated, for the same reason as in the other two repos:
+  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
+  # other half is what `nightly` already does.

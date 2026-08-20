@@ -1,4 +1,4 @@
-# Rendered by bbq and piped to helm on stdin, so the TLS branch reads as YAML rather than as
+# Rendered by jig and piped to helm on stdin, so the TLS branch reads as YAML rather than as
 # `--set` flags spliced into a shell continuation.
 global:
   security:

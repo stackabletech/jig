@@ -1,7 +1,7 @@
 # Shows what a `remains:` failure looks like: a claim that is true when asserted and stops being
-# true while bbq is still watching.
+# true while jig is still watching.
 #
-# This is the failure no other assertion in bbq can see. `state: quiet` matches on the first poll,
+# This is the failure no other assertion in jig can see. `state: quiet` matches on the first poll,
 # so an ordinary assertion passes in milliseconds and never learns that something changed it five
 # seconds later — which is precisely why both operators' pause tests could not fail.
 #

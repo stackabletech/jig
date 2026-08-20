@@ -6,7 +6,7 @@ metadata:
   namespace: "{{ namespace }}"
 data:
   # A value whose exact text nobody can declare in advance. The realistic case is a uid in a
-  # discovery ConfigMap, which is what `$bbq/regex` was built for.
+  # discovery ConfigMap, which is what `$jig/regex` was built for.
   chroot: /znode-8f3c1e2a-4b7d-11ef-9c2a-0242ac110002
   mode: standalone
   version: 3.9.4-stackable0.0.0-dev
@@ -30,8 +30,8 @@ metadata:
   name: drifted-patterns
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
-  chroot: {$bbq/regex: '/znode-[0-9-]+'}
-  mode: {$bbq/regex: 'leader'}
-  version: {$bbq/regex: '3\.9\.[0-9]+'}
+  chroot: {$jig/regex: '/znode-[0-9-]+'}
+  mode: {$jig/regex: 'leader'}
+  version: {$jig/regex: '3\.9\.[0-9]+'}

@@ -34,7 +34,7 @@ metadata:
   name: test-zk-server-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 spec:
   template:
     spec:

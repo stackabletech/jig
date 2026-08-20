@@ -1,4 +1,4 @@
-# Shows the diagnostics bbq appends when a failure has a cause the cluster already knows about.
+# Shows the diagnostics jig appends when a failure has a cause the cluster already knows about.
 #
 # The assertion is on a StatefulSet and the thing that is broken is a Pod it owns, which is the
 # common shape: nothing in the test mentions the pod, so without the events the failure says only

@@ -1,0 +1,1974 @@
+use jig_core::config::{AssertStep, Config, ManifestsStep, RunStep, Scenario, Step, Task};
+use jig_core::events::Event;
+use jig_core::executor::{CleanupMode, RunOptions, Runner};
+use jig_core::reactor::{KindRef, MockReactor};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+fn manifests_step(path: &str) -> Step {
+    Step::Manifests(ManifestsStep {
+        path: path.to_string(),
+        timeout: None,
+        remains: None,
+    })
+}
+
+fn manifests_step_remaining(path: &str, remains: Duration) -> Step {
+    Step::Manifests(ManifestsStep {
+        path: path.to_string(),
+        timeout: None,
+        remains: Some(remains),
+    })
+}
+
+fn run_step(command: &str) -> Step {
+    Step::Run(RunStep {
+        command: jig_core::config::Command::Shell(command.to_string()),
+        timeout: None,
+    })
+}
+
+fn assert_step(command: &str) -> Step {
+    Step::Assert(AssertStep {
+        command: jig_core::config::Command::Shell(command.to_string()),
+        timeout: None,
+        remains: None,
+    })
+}
+
+fn assert_step_remaining(command: &str, remains: Duration) -> Step {
+    Step::Assert(AssertStep {
+        command: jig_core::config::Command::Shell(command.to_string()),
+        timeout: None,
+        remains: Some(remains),
+    })
+}
+
+fn default_opts() -> RunOptions {
+    RunOptions {
+        assertions_enabled: true,
+        cleanup: CleanupMode::Always,
+        fail_fast: false,
+        timeout: Duration::from_secs(2),
+        poll_interval: Duration::from_millis(50),
+        max_timeout: None,
+        cleanup_timeout: Duration::from_secs(60),
+    }
+}
+
+fn empty_config() -> Config {
+    Config {
+        consts: HashMap::new(),
+        dimensions: HashMap::new(),
+        presets: HashMap::new(),
+        default_preset: None,
+    }
+}
+
+fn collect_events(mut rx: mpsc::UnboundedReceiver<Event>) -> Vec<Event> {
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    events
+}
+
+fn has_event(events: &[Event], pred: impl Fn(&Event) -> bool) -> bool {
+    events.iter().any(pred)
+}
+
+#[tokio::test]
+async fn executor_creates_and_deletes_namespace() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "empty".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::ScenarioStarted { .. })));
+    assert!(has_event(&events, |e| matches!(e, Event::CleanupStarted)));
+    assert!(has_event(&events, |e| matches!(e, Event::CleanupCompleted { .. })));
+    assert!(has_event(&events, |e| matches!(e, Event::ScenarioCompleted { passed: true, .. })));
+}
+
+#[tokio::test]
+async fn executor_applies_manifests() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "setup".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("setup/rbac.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::ManifestApplying { task_id, path } if task_id == "setup" && path == "setup/rbac.yaml"
+    )));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::ManifestApplied { task_id, path } if task_id == "setup" && path == "setup/rbac.yaml"
+    )));
+}
+
+#[tokio::test]
+async fn executor_assertion_passes_immediately() {
+    let reactor = MockReactor::new();
+    // Pre-configure the resource that the assertion expects
+    let expected: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
+    )
+    .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", expected);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("zookeeper.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertionMatched { kind, name, .. } if kind == "StatefulSet" && name == "zookeeper-server-default"
+    )));
+}
+
+#[tokio::test]
+async fn executor_assertion_timeout() {
+    let reactor = MockReactor::new();
+    // Set a resource that doesn't match the assertion
+    let wrong: serde_yaml::Value = serde_yaml::from_str(
+        "status:\n  readyReplicas: 0\n  replicas: 1",
+    )
+    .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(200);
+    opts.poll_interval = Duration::from_millis(50);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("zookeeper.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    assert_eq!(result.tasks_failed, 1);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::TaskFailed { .. })));
+}
+
+#[tokio::test]
+async fn executor_dag_ordering() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![
+            Task {
+                id: "first".to_string(),
+                needs: vec![],
+                timeout: None,
+                steps: vec![],
+                if_condition: None,
+                vars: Default::default(),
+            },
+            Task {
+                id: "second".to_string(),
+                needs: vec!["first".to_string()],
+                timeout: None,
+                steps: vec![],
+                if_condition: None,
+                vars: Default::default(),
+            },
+        ],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+
+    // Find task started events and verify ordering
+    let started: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::TaskStarted { task_id } => Some(task_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, vec!["first", "second"]);
+}
+
+#[tokio::test]
+async fn executor_run_step() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("echo hello\n", 0, "hello\n", "");
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "cmd".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("echo hello\n")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::RunCompleted { exit_code: 0, .. })));
+}
+
+#[tokio::test]
+async fn executor_cleanup_on_success_only() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.cleanup = CleanupMode::OnSuccess;
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "ok".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let _ = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::CleanupStarted)));
+}
+
+// Cleanup is deliberately outside the run's reported duration — that number is "how long the test
+// took" and has to stay comparable between runs. But it was 15.3s of a 37.6s zk-smoke run, so it is
+// far too large to leave unaccounted, hence its own figure.
+
+#[tokio::test]
+async fn cleanup_is_timed_separately_from_the_run() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.cleanup = CleanupMode::Always;
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "ok".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(
+        result.cleanup_elapsed.is_some(),
+        "a run that cleaned up should report how long it took"
+    );
+}
+
+#[tokio::test]
+async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
+    // Distinct from "took no measurable time": with --cleanup never there is nothing to report, and
+    // printing "cleanup 0.0s" would claim a teardown happened.
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.cleanup = CleanupMode::Never;
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "ok".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.cleanup_elapsed.is_none());
+}
+
+#[tokio::test]
+async fn executor_no_cleanup_on_failure_with_on_success_mode() {
+    let reactor = MockReactor::new();
+    // Set wrong resource so assertion fails
+    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  ready: false").unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.cleanup = CleanupMode::OnSuccess;
+    opts.timeout = Duration::from_millis(200);
+    opts.poll_interval = Duration::from_millis(50);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("zookeeper.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(!has_event(&events, |e| matches!(e, Event::CleanupStarted)));
+}
+
+#[tokio::test]
+async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
+    let reactor = MockReactor::new();
+    // Documents become ready 150ms apart, so they must be waited for in sequence. All three take
+    // 450ms, which does not fit in a 250ms task. The multiplication only shows up on documents
+    // that succeed: a failing one aborts the task before the later ones are reached.
+    for (name, delay_ms) in [
+        ("never-ready-a", 150),
+        ("never-ready-b", 300),
+        ("never-ready-c", 450),
+    ] {
+        let ready: serde_yaml::Value = serde_yaml::from_str(&format!(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: {name}\nstatus:\n  readyReplicas: 3"
+        ))
+        .unwrap();
+        reactor.set_resource_after(
+            "apps/v1",
+            "StatefulSet",
+            name,
+            Duration::from_millis(delay_ms),
+            ready,
+        );
+    }
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let task_timeout = Duration::from_millis(250);
+    let mut opts = default_opts();
+    opts.timeout = task_timeout;
+    opts.poll_interval = Duration::from_millis(10);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("three-asserts.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let started = std::time::Instant::now();
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+
+    // The deadline used to be recomputed per document, giving each a fresh 250ms — so all three
+    // completed and the task passed despite taking far longer than its timeout allows.
+    assert!(
+        !result.passed,
+        "work needing 450ms must not pass under a {task_timeout:?} task timeout"
+    );
+    assert!(
+        elapsed < task_timeout * 2,
+        "a task with a {task_timeout:?} timeout ran for {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn run_step_is_bounded_by_the_deadline() {
+    let reactor = MockReactor::new();
+    reactor.hang_command("sleep forever");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(200);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "hangs".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("sleep forever")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let started = std::time::Instant::now();
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+
+    assert!(!result.passed, "a hung command must fail the task, not hang jig");
+    assert!(elapsed < Duration::from_secs(5), "run step was not bounded: {elapsed:?}");
+
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::RunFailed { .. })));
+}
+
+#[tokio::test]
+async fn assert_step_retries_until_the_command_succeeds() {
+    let reactor = MockReactor::new();
+    // Fails the first two attempts, like a health check right after a deploy.
+    reactor.fail_command_times("check-zk", 2);
+    reactor.set_command_result("check-zk", 0, "ok", "");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_secs(5);
+    opts.poll_interval = Duration::from_millis(10);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "verify".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![assert_step("check-zk")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed, "assert: must retry, not fail on the first attempt");
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::AssertPassed { .. })));
+}
+
+#[tokio::test]
+async fn assert_step_fails_when_the_deadline_passes() {
+    let reactor = MockReactor::new();
+    reactor.fail_command_times("never-ok", usize::MAX);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(150);
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "verify".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![assert_step("never-ok")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    // The failure must say why the command failed, not just that it timed out. The command's own
+    // output is now carried structurally rather than stringified into the error.
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertFailed { error, stderr, .. }
+            if error.contains("exited with code 1") && stderr.contains("not ready yet")
+    )));
+}
+
+#[tokio::test]
+async fn run_step_captures_output_when_it_succeeds() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("echo hi", 0, "namespace/jig-x patched\n", "a warning\n");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("echo hi")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    // A passing command's output used to be dropped: only the exit code was reported.
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::RunCompleted { stdout, stderr, .. }
+            if stdout.contains("patched") && stderr.contains("a warning")
+    )));
+}
+
+#[tokio::test]
+async fn run_step_captures_output_when_it_fails() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("boom", 3, "partial output\n", "it broke\n");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("boom")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::RunFailed { stdout, stderr, .. }
+            if stdout.contains("partial output") && stderr.contains("it broke")
+    )));
+}
+
+#[tokio::test]
+async fn assert_step_captures_output_of_the_attempt_that_passed() {
+    let reactor = MockReactor::new();
+    reactor.fail_command_times("check-zk", 1);
+    reactor.set_command_result("check-zk", 0, "Test successful!\n", "");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(10);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "verify".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![assert_step("check-zk")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertPassed { stdout, .. } if stdout.contains("Test successful!")
+    )));
+}
+
+#[tokio::test]
+async fn absent_assertion_passes_when_the_resource_is_gone() {
+    let reactor = MockReactor::new();
+    // Nothing registered, so the StatefulSet does not exist.
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "removed".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("absent.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertionMatched { name, .. } if name == "test-zk-server-secondary"
+    )));
+}
+
+#[tokio::test]
+async fn absent_assertion_fails_while_the_resource_still_exists() {
+    let reactor = MockReactor::new();
+    let still_there: serde_yaml::Value =
+        serde_yaml::from_str("apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: test-zk-server-secondary")
+            .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "test-zk-server-secondary", still_there);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(150);
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "removed".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("absent.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::AssertionFailed { diff, .. } if diff.contains("still exists")
+    )));
+}
+
+#[tokio::test]
+async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
+    let zk = KindRef::new("zookeeper.stackable.tech/v1alpha1", "ZookeeperCluster");
+    let sts = KindRef::new("apps/v1", "StatefulSet");
+
+    let reactor = MockReactor::new();
+    reactor.set_discoverable_kinds(std::slice::from_ref(&zk));
+    reactor.add_object(&zk, "test-zk", &[]);
+    reactor.add_owned_object(
+        &sts,
+        "test-zk-server",
+        &[("stackable.tech/vendor", "Stackable")],
+        (&zk, "test-zk"),
+    );
+
+    let reactor = Arc::new(reactor);
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "noop".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    // Cleanup must not be a bare delete_namespace: the CRs go first, so the StatefulSet
+    // controller cannot recreate pods while the namespace is terminating.
+    assert!(
+        reactor.live_objects(&zk).is_empty(),
+        "cleanup should have deleted the Stackable CRs first"
+    );
+    let log = reactor.teardown_log();
+    assert!(
+        log.len() > 1 && log.last().map(String::as_str) == Some("delete_namespace"),
+        "namespace delete must come last, got: {log:#?}"
+    );
+}
+
+#[tokio::test]
+async fn cleanup_deletes_applied_resources_in_reverse_order() {
+    let reactor = Arc::new(MockReactor::new());
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    // setup/rbac.yaml applies a ServiceAccount then a RoleBinding that references it.
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "setup".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("setup/rbac.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    let deletes: Vec<String> = reactor
+        .teardown_log()
+        .into_iter()
+        .filter(|entry| entry.starts_with("delete "))
+        .collect();
+
+    assert!(
+        deletes.len() >= 2,
+        "cleanup should delete what the run applied, got: {deletes:#?}"
+    );
+
+    let applied_order: Vec<String> = reactor
+        .applied_resources()
+        .iter()
+        .filter_map(|r| {
+            r.get("metadata")
+                .and_then(|m| m.get("name"))
+                .and_then(|n| n.as_str())
+                .map(String::from)
+        })
+        .collect();
+    let first_applied = applied_order.first().expect("something was applied");
+
+    assert!(
+        deletes.last().is_some_and(|last| last.contains(first_applied)),
+        "the first resource applied must be the last deleted. applied: {applied_order:?}, \
+         deletes: {deletes:?}"
+    );
+}
+
+#[tokio::test]
+async fn cleanup_failure_is_reported_not_swallowed() {
+    let reactor = MockReactor::new();
+    reactor.fail_namespace_deletion("namespace stuck in Terminating");
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "noop".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    // The test itself passed; only cleanup failed.
+    assert!(result.passed);
+
+    let events = collect_events(rx);
+    assert!(
+        has_event(&events, |e| matches!(e, Event::CleanupFailed { .. })),
+        "a failed namespace deletion must be reported, not discarded"
+    );
+    assert!(
+        !has_event(&events, |e| matches!(e, Event::CleanupCompleted { .. })),
+        "cleanup must not report success when the delete failed"
+    );
+}
+
+#[tokio::test]
+async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
+    let reactor = MockReactor::new();
+    // No resources configured, so assertions will fail
+    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  ready: false").unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.fail_fast = true;
+    opts.timeout = Duration::from_millis(200);
+    opts.poll_interval = Duration::from_millis(50);
+
+    // Unblocked tasks run in declaration order, so the failing one is declared first and the
+    // independent one is still pending when fail-fast kicks in. Order is the point of the test, so
+    // it is stated here rather than left to how the ids happen to sort.
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![
+            Task {
+                id: "aaa-fails".to_string(),
+                needs: vec![],
+                timeout: None,
+                steps: vec![manifests_step("zookeeper.yaml")],
+                if_condition: None,
+                vars: Default::default(),
+            },
+            Task {
+                id: "zzz-independent".to_string(),
+                needs: vec![],
+                timeout: None,
+                steps: vec![],
+                if_condition: None,
+                vars: Default::default(),
+            },
+        ],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    assert!(result.tasks_failed >= 1);
+
+    let events = collect_events(rx);
+    assert!(
+        !has_event(&events, |e| matches!(
+            e,
+            Event::TaskStarted { task_id } if task_id == "zzz-independent"
+        )),
+        "fail_fast must stop the scenario, but 'zzz-independent' still ran"
+    );
+}
+
+// Kubernetes already knows why a namespace is not converging, and before this it never reached the
+// output: a StatefulSet assertion that timed out reported only the field diff, so finding
+// "ErrImagePull" meant running `kubectl get events` by hand against a namespace that teardown was
+// about to delete.
+
+#[tokio::test]
+async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
+    let reactor = MockReactor::new();
+    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
+    reactor.set_warning_events(&[jig_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "Failed".to_string(),
+        object: "Pod/zookeeper-server-default-0".to_string(),
+        message: "Failed to pull image \"zookeeper:9.9.9\": not found".to_string(),
+        count: 12,
+        age: Some(Duration::from_secs(3)),
+    }]);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(200);
+    opts.poll_interval = Duration::from_millis(50);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("zookeeper.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    let reported = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::AssertionFailed { diff, .. } => Some(diff.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(
+        reported.contains("Failed to pull image"),
+        "the cluster's own complaint should be in the failure: {reported}"
+    );
+    assert!(
+        reported.contains("Pod/zookeeper-server-default-0"),
+        "and it should say which object: {reported}"
+    );
+    assert!(
+        reported.contains("x12"),
+        "a repeat count is a signal on its own: {reported}"
+    );
+}
+
+// --- `remains:` --------------------------------------------------------------------------------
+//
+// The reason this exists at all: every other assertion here proves a state was *reached*, which
+// cannot express "the operator did not act". Trino and ZooKeeper both ship a pause test that
+// asserts a value the previous step already made true, so it matches on the first poll and an
+// operator ignoring the pause passes.
+
+#[tokio::test]
+async fn a_claim_that_stays_true_survives_its_remains_window() {
+    let reactor = MockReactor::new();
+    let matching: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
+    )
+    .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step_remaining(
+                "zookeeper.yaml",
+                Duration::from_millis(120),
+            )],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let events = collect_events(rx);
+    // Both events matter on a green run: without `Held` there is no way to tell the window
+    // happened from `remains:` being silently ignored.
+    assert!(has_event(&events, |e| matches!(e, Event::Holding { .. })));
+    assert!(has_event(&events, |e| matches!(e, Event::Held { .. })));
+}
+
+#[tokio::test]
+async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
+    let reactor = MockReactor::new();
+    let matching: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
+    )
+    .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+
+    // Matches when the assertion is first made, then goes wrong 60ms in. This is the operator
+    // scaling back up despite the pause, and *no* poll-until-true assertion can see it.
+    let scaled_up: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 3\n  replicas: 3",
+    )
+    .unwrap();
+    reactor.change_resource_after(
+        "apps/v1",
+        "StatefulSet",
+        "zookeeper-server-default",
+        Duration::from_millis(60),
+        scaled_up,
+    );
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step_remaining(
+                "zookeeper.yaml",
+                Duration::from_millis(400),
+            )],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    // It matched first — otherwise this would be an ordinary assertion failure and would prove
+    // nothing about the window.
+    assert!(has_event(&events, |e| matches!(e, Event::AssertionMatched { .. })));
+    assert!(has_event(&events, |e| matches!(e, Event::Holding { .. })));
+    assert!(!has_event(&events, |e| matches!(e, Event::Held { .. })));
+
+    let failure = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    assert!(
+        failure.contains("stopped matching"),
+        "the failure has to say the claim went wrong rather than never arrived: {failure}"
+    );
+}
+
+#[tokio::test]
+async fn running_out_of_task_deadline_mid_window_is_a_failure() {
+    let reactor = MockReactor::new();
+    let matching: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
+    )
+    .unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", matching);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+    // Deliberately shorter than the window below.
+    opts.timeout = Duration::from_millis(100);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step_remaining(
+                "zookeeper.yaml",
+                Duration::from_secs(5),
+            )],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), test_dir, &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    // Asking for five seconds of evidence and accepting a tenth of one is how an assertion goes
+    // quietly vacuous, which is the thing `remains:` exists to remove.
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    let failure = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    assert!(
+        failure.contains("deadline"),
+        "the failure should point at the task timeout, not at the claim: {failure}"
+    );
+}
+
+#[tokio::test]
+async fn an_assert_command_must_keep_passing_for_its_remains_window() {
+    let reactor = MockReactor::new();
+    // Two successful runs, then it starts failing: the check passes, the window opens, and the
+    // thing it was checking goes wrong underneath it.
+    reactor.set_command_result("check-it", 0, "ok", "");
+    reactor.fail_command_after("check-it", 2);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![assert_step_remaining("check-it", Duration::from_millis(300))],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(e, Event::Holding { .. })));
+    assert!(!has_event(&events, |e| matches!(e, Event::Held { .. })));
+}
+
+/// The scenario every diagnostics test wants: one assertion that can never match, so the failure
+/// arrives at the deadline the way a real one does.
+async fn failure_diagnostics(reactor: MockReactor) -> String {
+    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").unwrap();
+    reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(200);
+    opts.poll_interval = Duration::from_millis(50);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("zookeeper.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    collect_events(rx)
+        .iter()
+        .find_map(|e| match e {
+            Event::AssertionFailed { diff, .. } => Some(diff.clone()),
+            _ => None,
+        })
+        .expect("the assertion should have failed")
+}
+
+#[tokio::test]
+async fn warnings_the_cluster_has_moved_on_from_are_not_reported_as_the_cause() {
+    // An assertion only ever fails at its deadline, so a namespace that converged normally always
+    // has minutes-old scheduling and readiness warnings from its own startup by then. Reporting
+    // those as the cause of a field mismatch on a healthy object is what this filters out — it was
+    // nine lines of recovered history above the one line that mattered.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[
+        jig_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "FailedScheduling".to_string(),
+            object: "Pod/zookeeper-server-default-0".to_string(),
+            message: "waiting for the ephemeral volume controller".to_string(),
+            count: 1,
+            age: Some(Duration::from_secs(240)),
+        },
+        jig_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "Unhealthy".to_string(),
+            object: "Pod/zookeeper-server-default-0".to_string(),
+            message: "Readiness probe failed: connection refused".to_string(),
+            count: 4,
+            age: Some(Duration::from_secs(180)),
+        },
+    ]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(
+        !diff.contains("what the cluster reported"),
+        "a cluster with nothing current to say should say nothing: {diff}"
+    );
+}
+
+#[tokio::test]
+async fn an_undatable_warning_counts_as_stale() {
+    // It cannot be shown to be current, and letting unknowns through would put the noise back.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[jig_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "FailedScheduling".to_string(),
+        object: "Pod/zookeeper-server-default-0".to_string(),
+        message: "no nodes available".to_string(),
+        count: 1,
+        age: None,
+    }]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(!diff.contains("what the cluster reported"), "{diff}");
+}
+
+#[tokio::test]
+async fn a_pod_that_is_still_broken_is_reported_however_old_its_events_are() {
+    // The reason unready pods exist alongside events rather than instead of them: the kubelet backs
+    // an image pull off to five minutes, so a pod stuck for ten has a stale last event and is very
+    // much still stuck. State cannot go stale; history can.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[jig_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "Failed".to_string(),
+        object: "Pod/zookeeper-server-default-0".to_string(),
+        message: "Failed to pull image".to_string(),
+        count: 9,
+        age: Some(Duration::from_secs(290)),
+    }]);
+    reactor.set_unready_pods(&[jig_core::reactor::PodTrouble {
+        pod: "zookeeper-server-default-0".to_string(),
+        container: "zookeeper".to_string(),
+        reason: "ImagePullBackOff".to_string(),
+        message: "Back-off pulling image \"zookeeper:9.9.9\"".to_string(),
+    }]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(diff.contains("pods that are not ready"), "{diff}");
+    assert!(diff.contains("ImagePullBackOff"), "{diff}");
+    // The event itself is stale and stays out; the pod carries the same news, currently.
+    assert!(!diff.contains("what the cluster reported"), "{diff}");
+}
+
+#[tokio::test]
+async fn an_event_about_a_pod_already_listed_is_not_repeated() {
+    // Both halves would otherwise print the same image-pull failure back to back, which is the
+    // duplication Lars objected to in the report. The pod's status is the shorter, current telling.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[
+        jig_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "Failed".to_string(),
+            object: "Pod/zookeeper-server-default-0".to_string(),
+            message: "Failed to pull image".to_string(),
+            count: 2,
+            age: Some(Duration::from_secs(3)),
+        },
+        // A different object, so nothing above covers it and it has to survive.
+        jig_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "BuildDiscoveryConfig".to_string(),
+            object: "ZookeeperCluster/test-zk".to_string(),
+            message: "listener has no ingress addresses".to_string(),
+            count: 1,
+            age: Some(Duration::from_secs(5)),
+        },
+    ]);
+    reactor.set_unready_pods(&[jig_core::reactor::PodTrouble {
+        pod: "zookeeper-server-default-0".to_string(),
+        container: "zookeeper".to_string(),
+        reason: "ImagePullBackOff".to_string(),
+        message: "Back-off pulling image".to_string(),
+    }]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(diff.contains("ImagePullBackOff"), "{diff}");
+    assert!(
+        !diff.contains("Failed to pull image"),
+        "the pod is already listed, so its event history is the same news twice: {diff}"
+    );
+    assert!(
+        diff.contains("BuildDiscoveryConfig"),
+        "an operator complaint has no pod to point at and must survive: {diff}"
+    );
+}
+
+#[tokio::test]
+async fn a_healthy_namespace_adds_nothing_to_a_failure() {
+    // The common case, and the one that was broken: the object exists, everything is running, and
+    // a declared field simply does not match. The cluster has no opinion and should offer none.
+    let diff = failure_diagnostics(MockReactor::new()).await;
+    assert!(!diff.contains("pods that are not ready"), "{diff}");
+    assert!(!diff.contains("what the cluster reported"), "{diff}");
+}
+
+#[tokio::test]
+async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
+    // The cost this removes: reporting only the first mismatch means one wrong field per cluster
+    // round-trip, and a file with three typos takes three runs to find them. On a product that
+    // takes 30s to install, that is the dominant cost of writing a test.
+    let reactor = MockReactor::new();
+    for (name, ready) in [("wrong-first", 0), ("correct-middle", 1), ("wrong-last", 0)] {
+        let value: serde_yaml::Value = serde_yaml::from_str(&format!(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: {name}\nstatus:\n  readyReplicas: {ready}"
+        ))
+        .unwrap();
+        reactor.set_resource("apps/v1", "StatefulSet", name, value);
+    }
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(150);
+    opts.poll_interval = Duration::from_millis(30);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("mixed-asserts.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+
+    let failed: Vec<String> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::AssertionFailed { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        failed,
+        vec!["wrong-first", "wrong-last"],
+        "both mistakes have to be reported, in declaration order"
+    );
+
+    // The one in the middle is correct, and has to be evaluated even though the first assertion
+    // already spent the deadline — otherwise "report everything" would just mean "fail everything".
+    assert!(
+        has_event(&events, |e| matches!(
+            e,
+            Event::AssertionMatched { name, .. } if name == "correct-middle"
+        )),
+        "a correct assertion after a failing one must still be seen to match"
+    );
+
+    let error = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    assert!(error.contains("wrong-first") && error.contains("wrong-last"), "{error}");
+}
+
+#[tokio::test]
+async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
+    // Three failures used to mean three identical copies of the namespace's warning events, which
+    // is the same volume problem that made the old diagnostics unreadable.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[jig_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "Failed".to_string(),
+        object: "Pod/somewhere-else".to_string(),
+        message: "a namespace-wide complaint".to_string(),
+        count: 1,
+        age: Some(Duration::from_secs(2)),
+    }]);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(120);
+    opts.poll_interval = Duration::from_millis(30);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "zk".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("three-asserts.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/simple/tests/smoke"), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    let carrying: usize = collect_events(rx)
+        .iter()
+        .filter(|e| matches!(e, Event::AssertionFailed { diff, .. } if diff.contains("a namespace-wide complaint")))
+        .count();
+    assert_eq!(carrying, 1, "the cluster's state is per namespace, not per assertion");
+}
+
+// --- `vars:` and `program:` ---------------------------------------------------------------------
+
+fn var_task(field: &str) -> Task {
+    let mut vars = HashMap::new();
+    vars.insert(
+        "server".to_string(),
+        jig_core::config::VarBinding {
+            api_version: "v1".to_string(),
+            kind: "ConfigMap".to_string(),
+            name: "test-zk".to_string(),
+            field: field.to_string(),
+        },
+    );
+    Task {
+        id: "check".to_string(),
+        needs: vec![],
+        timeout: None,
+        steps: vec![run_step("echo {{ vars.server }}")],
+        if_condition: None,
+        vars,
+    }
+}
+
+async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(150);
+    opts.poll_interval = Duration::from_millis(30);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![task],
+    };
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &opts, &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+    (result.passed, collect_events(rx))
+}
+
+#[tokio::test]
+async fn a_bound_var_reaches_the_step_that_uses_it() {
+    let reactor = MockReactor::new();
+    let cm: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: test-zk\ndata:\n  ZOOKEEPER_HOSTS: zk:2181",
+    )
+    .unwrap();
+    reactor.set_resource("v1", "ConfigMap", "test-zk", cm);
+    reactor.set_command_result("echo zk:2181", 0, "zk:2181", "");
+
+    let (passed, events) = run_task(reactor, var_task("data.ZOOKEEPER_HOSTS")).await;
+
+    assert!(passed, "the step's command should have rendered to `echo zk:2181`");
+    // Reported, not silent: a run that behaves differently for a value it never mentioned is the
+    // failure mode cluster facts were built to avoid.
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::VarBound { name, value, .. } if name == "server" && value == "zk:2181"
+    )));
+}
+
+#[tokio::test]
+async fn a_var_that_never_resolves_fails_the_task_without_running_its_steps() {
+    let reactor = MockReactor::new();
+    let cm: serde_yaml::Value = serde_yaml::from_str(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: test-zk\ndata:\n  OTHER: x",
+    )
+    .unwrap();
+    reactor.set_resource("v1", "ConfigMap", "test-zk", cm);
+
+    let (passed, events) = run_task(reactor, var_task("data.ZOOKEEPER_HOSTS")).await;
+
+    assert!(!passed);
+    // Running the steps anyway would mean rendering `{{ vars.server }}` against nothing, and the
+    // error would be about a template rather than about the cluster.
+    assert!(!has_event(&events, |e| matches!(e, Event::RunStarted { .. })));
+
+    let error = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    assert!(error.contains("server"), "{error}");
+    assert!(error.contains("OTHER"), "the keys that are there belong in it: {error}");
+}
+
+#[tokio::test]
+async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![Step::Run(jig_core::config::RunStep {
+                command: jig_core::config::Command::Program(jig_core::config::ProgramSpec {
+                    program: "no_such_program.sh".to_string(),
+                    pod: "some-pod-0".to_string(),
+                    container: None,
+                    args: vec![],
+                }),
+                timeout: None,
+            })],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let error = collect_events(rx)
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task should have failed");
+    // Named so the reader knows the path is case-relative rather than relative to jig's cwd, which
+    // is the thing that would otherwise be guessed at.
+    assert!(error.contains("no_such_program.sh"), "{error}");
+    assert!(error.contains("case directory"), "{error}");
+}
+
+/// A `run:` step is anchored to the case directory, so `./check.sh` in a scenario file means the
+/// script sitting next to it — the same rule `manifests:` and `program:` already follow.
+///
+/// Before this, a shell command inherited jig's own working directory, so every case that touched a
+/// file had to spell out the path from the repo root. Those paths only worked from one directory and
+/// broke outright when a case moved into its operator's repo.
+#[tokio::test]
+async fn a_run_step_is_anchored_to_the_case_directory() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("./check.sh", 0, "", "");
+    reactor.set_command_result("./verify.sh", 0, "", "");
+    let reactor = Arc::new(reactor);
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("./check.sh"), assert_step("./verify.sh")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let case_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    runner
+        .run_scenario("test", &scenario, &empty_config(), case_dir, &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+
+    let dirs = reactor.command_dirs();
+    assert_eq!(dirs.len(), 2, "both steps should have run: {dirs:?}");
+    for dir in dirs {
+        assert_eq!(dir, case_dir);
+    }
+}
+
+fn helm_step(release: &str, chart: &str, repo: Option<&str>, version: Option<&str>) -> Step {
+    Step::Helm(jig_core::config::HelmStep {
+        release: release.to_string(),
+        chart: chart.to_string(),
+        repo: repo.map(str::to_string),
+        version: version.map(str::to_string),
+        values: None,
+        timeout: None,
+    })
+}
+
+/// Always `helm upgrade --install`, which is idempotent and covers the one upstream case that
+/// wanted `upgrade` without a second knob.
+#[test]
+fn a_helm_step_builds_an_idempotent_pinned_install() {
+    let renderer = jig_core::template::TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        Path::new("."),
+    )
+    .unwrap();
+
+    let Step::Helm(step) = helm_step(
+        "vector-aggregator",
+        "vector",
+        Some("https://helm.vector.dev"),
+        Some("0.52.0"),
+    ) else {
+        unreachable!()
+    };
+
+    assert_eq!(
+        jig_core::executor::helm_command(&step, "jig-logging-1234", &renderer).unwrap(),
+        "helm upgrade 'vector-aggregator' 'vector' --install --namespace 'jig-logging-1234' \
+         --repo 'https://helm.vector.dev' --version '0.52.0'"
+    );
+}
+
+/// Values reach helm on stdin, so nothing is written to disk and there is no temp file to leak.
+#[test]
+fn helm_values_are_passed_on_stdin() {
+    let renderer = jig_core::template::TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        Path::new("."),
+    )
+    .unwrap();
+
+    let step = jig_core::config::HelmStep {
+        release: "r".to_string(),
+        chart: "c".to_string(),
+        repo: None,
+        version: None,
+        values: Some("values.yaml".to_string()),
+        timeout: None,
+    };
+
+    let command = jig_core::executor::helm_command(&step, "ns", &renderer).unwrap();
+    assert!(command.ends_with("--values -"), "{command}");
+}
+
+/// A patch reaches the cluster templated, and as a patch rather than an apply.
+///
+/// The body is round-tripped through YAML to render it — the scenario file was parsed before
+/// anything was templated, so `{{ namespace }}` is still a literal when the step is built. That
+/// round trip is the part that can silently stop working.
+#[tokio::test]
+async fn a_patch_step_renders_its_body_and_patches() {
+    let reactor = Arc::new(MockReactor::new());
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let body: serde_yaml::Value = serde_yaml::from_str(
+        r#"
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  name: trino
+spec:
+  clusterOperation:
+    stopped: true
+  namespaceItLandedIn: "{{ namespace }}"
+"#,
+    )
+    .unwrap();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "stop".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![Step::Patch(jig_core::config::PatchStep {
+                body,
+                timeout: None,
+            })],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("."), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await
+        .unwrap();
+    assert!(result.passed);
+
+    let patched = reactor.patched_resources();
+    assert_eq!(patched.len(), 1, "one patch, sent once");
+    assert!(
+        reactor.applied_resources().is_empty(),
+        "a patch is not an apply: server-side apply would claim the object and strip the rest of \
+         its spec"
+    );
+
+    let landed = patched[0]
+        .get("spec")
+        .and_then(|spec| spec.get("namespaceItLandedIn"))
+        .and_then(|value| value.as_str())
+        .expect("the rendered body should still have the field");
+    assert!(
+        landed.starts_with("jig-test-"),
+        "the body should be templated, got {landed}"
+    );
+}
+
+/// A slow assertion says what is currently wrong, while it is still waiting.
+///
+/// The whole point of T17's cheap half: the diff is computed on every attempt anyway, and a
+/// ten-minute wait that reports at second five is the difference between watching and guessing.
+#[tokio::test]
+async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
+    let reactor = MockReactor::new();
+    // Present from the start but not yet ready, so the assertion polls against a real object and
+    // the mismatch is a field rather than an absence — which is the case worth reporting.
+    reactor.set_resource(
+        "apps/v1",
+        "StatefulSet",
+        "slow",
+        serde_yaml::from_str(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: slow\nstatus:\n  readyReplicas: 0",
+        )
+        .unwrap(),
+    );
+    reactor.change_resource_after(
+        "apps/v1",
+        "StatefulSet",
+        "slow",
+        Duration::from_millis(250),
+        serde_yaml::from_str(
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: slow\nstatus:\n  readyReplicas: 1",
+        )
+        .unwrap(),
+    );
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: Default::default(),
+        tasks: vec![Task {
+            id: "wait".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("slow-assert.yaml")],
+            if_condition: None,
+            vars: Default::default(),
+        }],
+    };
+
+    let _ = runner
+        .run_scenario("test", &scenario, &empty_config(), Path::new("tests/fixtures/slow"), &default_opts(), &HashMap::new(), &jig_core::facts::ClusterFacts::detect(&[]), tx)
+        .await;
+
+    let events = collect_events(rx);
+    let reported: Vec<&String> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::AssertionRetrying { detail, .. } => Some(detail),
+            _ => None,
+        })
+        .collect();
+
+    assert!(
+        !reported.is_empty(),
+        "a retried assertion should say why, not wait silently: {events:#?}"
+    );
+    assert!(
+        reported[0].contains("readyReplicas"),
+        "should name the field that does not match, got {:?}",
+        reported[0]
+    );
+}

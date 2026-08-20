@@ -1,0 +1,29 @@
+# Three assertion documents that never match. Used to prove a task's timeout bounds the whole
+# task, not each document: the old code recomputed the deadline per document, so this file could
+# legally take 3 x the task timeout.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: never-ready-a
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 3
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: never-ready-b
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 3
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: never-ready-c
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 3

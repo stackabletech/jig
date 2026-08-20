@@ -14,7 +14,7 @@
 # CA. That is the pair asserted here, and it is what distinguishes internal TLS from server TLS in
 # the rendered config at all.
 #
-# One document where this was three, because a `$bbq/regex` matcher replaces the whole value and a
+# One document where this was three, because a `$jig/regex` matcher replaces the whole value and a
 # value has room for one matcher. The regex it replaces was
 # `(?s).*\ninternal-communication\.https\.keystore\.path=/stackable/internal_tls/keystore\.p12\n.*`.
 #
@@ -29,9 +29,9 @@ metadata:
   name: trino-coordinator-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   config.properties:
-    $bbq/lines:
+    $jig/lines:
       - internal-communication.https.keystore.path=/stackable/internal_tls/keystore.p12
       - internal-communication.https.truststore.path=/stackable/internal_tls/truststore.p12

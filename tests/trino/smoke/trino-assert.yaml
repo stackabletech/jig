@@ -1,6 +1,6 @@
 # Migrated from trino-operator tests/templates/kuttl/smoke, 13-assert plus 11-assert.
 #
-# What the operator built, and the half of it that fails *silently*. The labels are how bbq's own
+# What the operator built, and the half of it that fails *silently*. The labels are how jig's own
 # teardown and everything else finds these objects; the ownerReferences are what make them go when
 # the CR does; a PodDisruptionBudget whose selector matches nothing reports `expectedPods: 0` and
 # protects nothing. All of that leaves a green, running cluster when it is wrong.
@@ -15,7 +15,7 @@ metadata:
   annotations:
     restarter.stackable.tech/ignore-secret.0: trino-users
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -76,7 +76,7 @@ metadata:
   annotations:
     restarter.stackable.tech/ignore-secret.0: trino-users
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -135,7 +135,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-coordinator-default
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -154,7 +154,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-coordinator-default-catalog
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -173,7 +173,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-worker-default
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -192,7 +192,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-worker-default-catalog
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -210,7 +210,7 @@ kind: Secret
 metadata:
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
   name: trino-internal-secret
   ownerReferences:
     - apiVersion: trino.stackable.tech/v1alpha1
@@ -224,7 +224,7 @@ kind: Secret
 metadata:
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
   name: trino-spooling-secret
   ownerReferences:
     - apiVersion: trino.stackable.tech/v1alpha1
@@ -239,7 +239,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-coordinator-default-headless
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -277,7 +277,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -311,7 +311,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-worker-default-headless
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -349,7 +349,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -383,7 +383,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-serviceaccount
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
     app.kubernetes.io/name: trino
@@ -399,7 +399,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-rolebinding
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
     app.kubernetes.io/name: trino
@@ -417,7 +417,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-coordinator
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -445,7 +445,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-worker
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -473,7 +473,7 @@ metadata:
   namespace: "{{ namespace }}"
   name: trino-coordinator
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster

@@ -88,7 +88,7 @@ metadata:
   name: test-zk-server-automatic-log-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 spec:
   template:
     spec:
@@ -133,7 +133,7 @@ metadata:
   name: test-zk-server-custom-log-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 spec:
   template:
     spec:
@@ -167,7 +167,7 @@ status:
 # The config the sidecar actually reads. Asserted as present-and-not-empty rather than byte-exact:
 # it is ~174 lines of generated vector config that changes with every vector and operator release,
 # so declaring it exactly buys a test that breaks on upgrades without catching a bug. Omitting the
-# key is not the alternative — the mapping is under `$bbq/exact`, which makes an undeclared key a
+# key is not the alternative — the mapping is under `$jig/exact`, which makes an undeclared key a
 # mismatch.
 apiVersion: v1
 kind: ConfigMap
@@ -175,6 +175,6 @@ metadata:
   name: test-zk-server-automatic-log-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
-  vector.yaml: {$bbq/notEmpty: true}
+  vector.yaml: {$jig/notEmpty: true}

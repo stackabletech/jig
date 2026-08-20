@@ -25,7 +25,7 @@ tasks:
     timeout: 20m
     steps:
       - manifests: trino.yaml
-      # --timeout=0 means "check once": bbq's assert: owns the retrying and the deadline, so the
+      # --timeout=0 means "check once": jig's assert: owns the retrying and the deadline, so the
       # timeout is not declared twice.
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=available

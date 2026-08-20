@@ -1,5 +1,5 @@
 # The metastore Trino reaches its tables through. Its version is the one fixture dimension the test
-# keeps, because Trino speaks a protocol to it — see bbq.yaml.
+# keeps, because Trino speaks a protocol to it — see jig.yaml.
 apiVersion: hive.stackable.tech/v1alpha1
 kind: HiveCluster
 metadata:
@@ -36,7 +36,7 @@ metadata:
   name: hive-metastore-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 2
   replicas: 2

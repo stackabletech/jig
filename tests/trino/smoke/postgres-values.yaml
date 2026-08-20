@@ -1,4 +1,4 @@
-# helm values, rendered by bbq as a Tera template before being piped to helm.
+# helm values, rendered by jig as a Tera template before being piped to helm.
 #
 # The `bitnamilegacy/*` repositories are load-bearing, not cosmetic: bitnami emptied `bitnami/minio`
 # entirely and pruned the old `bitnami/postgresql` tags, so the chart's own defaults now 404.

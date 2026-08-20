@@ -1,14 +1,14 @@
-# bbq language reference
+# jig language reference
 
-Everything you can write in a bbq test, and every flag you can pass.
+Everything you can write in a jig test, and every flag you can pass.
 
-Why bbq is shaped this way: [DECISIONS.md](../DECISIONS.md). Converting a kuttl+beku suite:
-[migrating-an-operator.md](migrating-an-operator.md). Working on bbq itself:
+Why jig is shaped this way: [DECISIONS.md](../DECISIONS.md). Converting a kuttl+beku suite:
+[migrating-an-operator.md](migrating-an-operator.md). Working on jig itself:
 [AGENTS.md](../AGENTS.md).
 
 - [How a run is put together](#how-a-run-is-put-together)
 - [Layout](#layout)
-- [`bbq.yaml`](#bbqyaml)
+- [`jig.yaml`](#jigyaml)
 - [The scenario file](#the-scenario-file)
 - [Steps](#steps)
 - [Assertions](#assertions)
@@ -31,19 +31,19 @@ test directory          tests/trino/            one operator's tests
                 └── assertion  ConfigMap/x      one labelled document inside a manifests: step
 ```
 
-- A **case** is a directory containing `<dirname>.yaml`. `bbq run --case smoke` runs one.
+- A **case** is a directory containing `<dirname>.yaml`. `jig run --case smoke` runs one.
 - A **dimension** is something the run varies — a product version, a bool. A case declares which
   ones it uses.
 - A **combination** is one set of dimension values. A case using a 3-value and a 2-value dimension
   has six, each in its own namespace, each passing or failing on its own. A case with no dimensions
   has exactly one.
 - A **task** is a node in the case's DAG. It has `needs:`, a timeout, an optional `if:`, and steps.
-  Tasks are what `bbq run` reports as passed, failed or skipped.
+  Tasks are what `jig run` reports as passed, failed or skipped.
 - A **step** is one action inside a task, and runs in order with its siblings.
 - An **assertion** is a labelled document inside a `manifests:` step. One step commonly holds many.
 
 Two of these collapse in the common case, which is why they are easy to confuse. A case with no
-dimensions, or a plain `bbq run` without `--all`, has a single combination — so "the case ran" and
+dimensions, or a plain `jig run` without `--all`, has a single combination — so "the case ran" and
 "the combination ran" are the same sentence. They come apart under `--all`.
 
 The live view shows two of the five at a time. In a plain run the rows are **tasks** and a running
@@ -55,7 +55,7 @@ in.
 
 ```
 tests/                        # --test-directory, defaults to ./tests
-├── bbq.yaml                  # --config, defaults to <test-directory>/bbq.yaml
+├── jig.yaml                  # --config, defaults to <test-directory>/jig.yaml
 └── zk-smoke/                 # one directory per case
     ├── zk-smoke.yaml         # the scenario file, named after the directory
     ├── zookeeper.yaml        # manifests and assertions
@@ -72,28 +72,28 @@ shell command's own paths: `run: ./check.sh` runs the script sitting next to the
 
 ### Sharing a file between cases
 
-A file two cases both need goes in the test directory, next to `bbq.yaml`, and steps reach it as
+A file two cases both need goes in the test directory, next to `jig.yaml`, and steps reach it as
 `{{ test_dir }}`:
 
 ```yaml
 - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 3"
 ```
 
-The path is absolute, so it does not depend on where you started bbq, and it survives the case
+The path is absolute, so it does not depend on where you started jig, and it survives the case
 moving into an operator repo where `tests/trino/` becomes `tests/`. Quote the string: a YAML scalar
 starting with `{` is otherwise read as a flow mapping.
 
 The scope is one operator. Two operators' cases live in directories that become separate repos, so
 a file both want gets copied, not shared.
 
-Each combination gets its own namespace, `bbq-<case>-<random>`, labelled
-`app.kubernetes.io/managed-by=bbq`. Clean up after an interrupted run with:
+Each combination gets its own namespace, `jig-<case>-<random>`, labelled
+`app.kubernetes.io/managed-by=jig`. Clean up after an interrupted run with:
 
 ```bash
-kubectl delete ns -l app.kubernetes.io/managed-by=bbq
+kubectl delete ns -l app.kubernetes.io/managed-by=jig
 ```
 
-## `bbq.yaml`
+## `jig.yaml`
 
 The operator-repo equivalent of `tests/test-definition.yaml`. Four keys, all optional. An unknown
 key is an error.
@@ -193,7 +193,7 @@ Without `default:`, dimensions the preset does not pin expand across all their v
 only expression.
 
 `default_preset:` names one to use when `--preset` is absent. It pins dimensions. It does not turn a
-plain `bbq run` into a matrix run; only `--all` or an explicit `--preset` does that.
+plain `jig run` into a matrix run; only `--all` or an explicit `--preset` does that.
 
 ## The scenario file
 
@@ -221,7 +221,7 @@ Three top-level keys, `dimensions:`, `consts:` and `tasks:`. An unknown key is a
 
 ### `consts:`
 
-Data this case's templates read, in the same `consts.` namespace as `bbq.yaml`'s. Values are any
+Data this case's templates read, in the same `consts.` namespace as `jig.yaml`'s. Values are any
 YAML, so a case can declare a **table** and iterate it:
 
 ```yaml
@@ -239,10 +239,10 @@ kind: ConfigMap
 metadata:
   name: trino-{{ row.name }}
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   jvm.config:
-    $bbq/lines: ["-Xms{{ row.heap }}m", "-Xmx{{ row.heap }}m"]
+    $jig/lines: ["-Xms{{ row.heap }}m", "-Xmx{{ row.heap }}m"]
 {% endfor %}
 ```
 
@@ -255,7 +255,7 @@ script can be handed the same rows rather than keeping its own copy:
     {% for row in consts.rolegroups %}trino-{{ row.name }}-0:{{ row.heap }} {% endfor %}
 ```
 
-A name declared both here and in `bbq.yaml`, or both here and as a dimension, is an error. Neither
+A name declared both here and in `jig.yaml`, or both here and as a dimension, is an error. Neither
 is resolved silently: the first would make a template's meaning depend on a file you are not
 reading, and the second would make every combination render identically and pass.
 
@@ -337,7 +337,7 @@ A task declares what it needs to read. Its steps get it as `{{ vars.<name> }}`.
 | `name:` | required |
 | `field:` | dotted path into the resource |
 
-The field path is the syntax bbq's diffs print: dotted, a quoted segment when it contains a dot,
+The field path is the syntax jig's diffs print: dotted, a quoted segment when it contains a dot,
 `[n]` for an array index. So `data."zoo.cfg"` and `status.ingressAddresses[0].address`. A path
 copied out of a failure pastes straight into a binding.
 
@@ -392,11 +392,11 @@ Both take a shell command as a string, or a mapping to run a program inside a po
 | `container:` | only when the pod has more than one |
 | `args:` | list, default empty |
 
-bbq copies the file in, marks it executable and runs it. The kernel picks between a shebang and an
+jig copies the file in, marks it executable and runs it. The kernel picks between a shebang and an
 ELF header, so a compiled binary works as well as a shell script. Nothing reads the file's contents.
-The only check is that it exists, which `bbq render` makes too.
+The only check is that it exists, which `jig render` makes too.
 
-bbq owns the path inside the pod. `args` is a list, so shell quoting never comes up. The copy happens
+jig owns the path inside the pod. `args` is a list, so shell quoting never comes up. The copy happens
 on every run. A failed copy and a failed program report differently.
 
 Data files alongside the program are not supported. A program needing one has to `kubectl cp` it
@@ -431,7 +431,7 @@ to choose.
 
 **The values file is a template**, rendered exactly like a manifest, so it can read
 `{{ namespace }}`, `{{ dimensions.* }}` and the rest of the context. It is piped to helm on stdin,
-so nothing is written to disk. `bbq render` prints the rendered values, which is the only way to see
+so nothing is written to disk. `jig render` prints the rendered values, which is the only way to see
 what helm will actually be given.
 
 **`version:` is required with `repo:`** because an unpinned chart makes the test irreproducible: the
@@ -503,7 +503,7 @@ operator could have acted. An operator ignoring `reconciliationPaused` entirely 
 ## Assertions
 
 An assertion is a YAML document in a manifest file carrying the label
-`bbq.stackable.tech/assertion`. Everything else in the file is applied to the cluster.
+`jig.stackable.tech/assertion`. Everything else in the file is applied to the cluster.
 
 ```yaml
 # Applied
@@ -522,7 +522,7 @@ metadata:
   name: my-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   key: value
 ```
@@ -535,7 +535,7 @@ data:
 `absent` matches on name only. Declaring fields is an error: ignoring them silently would be a false
 pass.
 
-Any other label under `bbq.stackable.tech/` is rejected. A near-miss would otherwise be
+Any other label under `jig.stackable.tech/` is rejected. A near-miss would otherwise be
 server-side applied against live resources.
 
 ### Subset matching
@@ -543,7 +543,7 @@ server-side applied against live resources.
 Fields the live resource carries but the assertion does not declare are ignored. Declare a field
 when being wrong about it would otherwise go unnoticed, not because it happens to be there.
 
-Lists are matched by identity where Kubernetes declares one. bbq reads `x-kubernetes-list-map-keys`
+Lists are matched by identity where Kubernetes declares one. jig reads `x-kubernetes-list-map-keys`
 from the API schema, so `env` matches by `name`, and `ports` by `containerPort` and `protocol`
 together. Declare one entry and its position doesn't matter. Lists the schema calls atomic
 (`command`, `args`) stay positional, where position is the meaning.
@@ -553,21 +553,21 @@ three. The first failure normally spends the deadline, so the ones after it get 
 
 ## Matchers and directives
 
-`$bbq/` is a reserved prefix, and an unknown directive is an error.
+`$jig/` is a reserved prefix, and an unknown directive is an error.
 
-Each one belongs in one kind of document. `$bbq/exact`, `$bbq/regex` and `$bbq/lines` say what a
+Each one belongs in one kind of document. `$jig/exact`, `$jig/regex` and `$jig/lines` say what a
 value must be, so they belong in an assertion; in a document that would be applied they are an
-error, because they would otherwise be sent to the API server. `$bbq/fromFile` builds a value, so
+error, because they would otherwise be sent to the API server. `$jig/fromFile` builds a value, so
 it is the other way round.
 
-### `$bbq/exact` — make a mapping exact
+### `$jig/exact` — make a mapping exact
 
 A sibling key flagging the mapping it sits in. Keys the resource carries but the assertion does not
 declare become mismatches.
 
 ```yaml
 data:
-  $bbq/exact: true
+  $jig/exact: true
   ZOOKEEPER_HOSTS: "test-zk-server-default:2282"
   ZOOKEEPER_CHROOT: "/znode-a1b2c3"
 ```
@@ -577,13 +577,13 @@ it carries a uid and a resourceVersion nobody wants to declare.
 
 Does not currently apply to arrays.
 
-### `$bbq/regex` — the value must match a pattern
+### `$jig/regex` — the value must match a pattern
 
 For a value only knowable at run time, where the shape is the claim:
 
 ```yaml
 data:
-  ZOOKEEPER_CHROOT: {$bbq/regex: '^/znode-[0-9a-f-]+$'}
+  ZOOKEEPER_CHROOT: {$jig/regex: '^/znode-[0-9a-f-]+$'}
 ```
 
 The pattern must match the whole value. It is compiled as `^(?:<pattern>)$`, so a pattern cannot
@@ -592,10 +592,10 @@ under-constrain by matching a substring. Anchors you write yourself stay harmles
 Single-quote the pattern. `'3\.9\.[0-9]+'` is fine; the double-quoted `"3\.9\.[0-9]+"` is a YAML
 parse error, since `\.` is not a valid escape in a double-quoted scalar.
 
-The braces are plain YAML flow style, not bbq syntax. An indented block mapping is the same
+The braces are plain YAML flow style, not jig syntax. An indented block mapping is the same
 document.
 
-### `$bbq/lines` — the value must contain these lines
+### `$jig/lines` — the value must contain these lines
 
 Each entry has to appear as a complete line of the value. For a generated config file where a
 handful of lines are the claim and the rest moves with the product:
@@ -603,7 +603,7 @@ handful of lines are the claim and the rest moves with the product:
 ```yaml
 data:
   jvm.config:
-    $bbq/lines:
+    $jig/lines:
       - "-Xms3276m"
       - "-Xmx3276m"
 ```
@@ -616,32 +616,32 @@ a line in YAML or XML.
 A failure names the declared line and the nearest line the file actually has, which is usually the
 same key with a different value.
 
-Not a substitute for `$bbq/regex`. A claim about the shape of a value is still a pattern.
+Not a substitute for `$jig/regex`. A claim about the shape of a value is still a pattern.
 
-### `$bbq/notEmpty` — the value is present and has content
+### `$jig/notEmpty` — the value is present and has content
 
 For a value the product generates and changes every release, where the claim is that it was
 generated at all:
 
 ```yaml
 data:
-  vector.yaml: {$bbq/notEmpty: true}
+  vector.yaml: {$jig/notEmpty: true}
 ```
 
 Written in the position the value would occupy, as the mapping's only key.
 
 Asserting the content would be wrong — 174 lines of generated config that move with the product —
-and simply omitting the key is not available under `$bbq/exact`, which makes an undeclared key a
+and simply omitting the key is not available under `$jig/exact`, which makes an undeclared key a
 mismatch. That combination is why this exists.
 
 Empty means: an empty or whitespace-only string, an empty list, an empty mapping, or `null`. A
 number or a bool is never empty, so `0` and `false` pass — wanting a non-zero port is a different
 claim and wants a different matcher.
 
-`true` is the only accepted payload. `$bbq/notEmpty: false` is rejected rather than meaning "assert
+`true` is the only accepted payload. `$jig/notEmpty: false` is rejected rather than meaning "assert
 this is empty", since that claim is already spelled exactly as `key: ""`.
 
-### `$bbq/xml`, `$bbq/yaml`, `$bbq/json` — assert inside an embedded document
+### `$jig/xml`, `$jig/yaml`, `$jig/json` — assert inside an embedded document
 
 A ConfigMap value is often a whole document in another format. These parse it and match the declared
 structure against the result, so the assertion is written against the document rather than its text:
@@ -649,18 +649,18 @@ structure against the result, so the assertion is written against the document r
 ```yaml
 data:
   hive-site.xml:
-    $bbq/xml:
+    $jig/xml:
       configuration:
         property[name=hive.metastore.warehouse.dir]:
           value: /stackable/warehouse/override
 ```
 
-Subset matching, `$bbq/exact` and the other matchers all work inside the parsed document, and a
+Subset matching, `$jig/exact` and the other matchers all work inside the parsed document, and a
 failure is a normal field diff. A value that will not parse is reported as itself — that a generated
 `hive-site.xml` is not valid XML is a finding about the product, not a missing field.
 
 Reach for this when one claim spans more than one line. A properties file puts `connector.name=tpch`
-on one line, so `$bbq/lines` already proves the pairing and is the simpler thing to read. XML does
+on one line, so `$jig/lines` already proves the pairing and is the simpler thing to read. XML does
 not: the claim "the property named `common-var` has the value `group-value`" is about a *pairing*,
 and asserting the two lines exist passes when the values are swapped between properties, because
 both lines still occur. That is the mistake the assertion is there to catch.
@@ -685,7 +685,7 @@ also has attributes or children.
 
 ```yaml
   state-management.xml:
-    $bbq/xml:
+    $jig/xml:
       stateManagement:
         local-provider:
           id: local-provider
@@ -707,22 +707,22 @@ above — no attributes, no text-versus-children, no one-or-many. JSON keeps sca
 is `8443` rather than `"8443"`. Selectors are **XML only**: `[` cannot appear in an XML element name,
 which is what makes `property[@name=x]` unambiguous, while a YAML or JSON key may contain it
 literally. Sequences there match by position, which is what a list of Vector inputs wants. A selector
-written in a `$bbq/yaml` or `$bbq/json` assertion is rejected at parse time rather than read as a key.
+written in a `$jig/yaml` or `$jig/json` assertion is rejected at parse time rather than read as a key.
 
 ### Where a matcher goes
 
-`$bbq/regex`, `$bbq/lines`, `$bbq/notEmpty`, `$bbq/xml`, `$bbq/yaml` and `$bbq/json` are written in
+`$jig/regex`, `$jig/lines`, `$jig/notEmpty`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in
 the position the value would occupy, as the mapping's only key. Sibling keys are rejected at parse
 time, since there would be nothing for them to mean.
-Note the asymmetry with `$bbq/exact`, which is a sibling key flagging the mapping around it.
+Note the asymmetry with `$jig/exact`, which is a sibling key flagging the mapping around it.
 
 All of them are validated when the file is parsed, so a broken pattern, an empty line list or a
-mistyped selector fails at load rather than polling to the task deadline first. `bbq render` catches
+mistyped selector fails at load rather than polling to the task deadline first. `jig render` catches
 them without a cluster.
 
-## `$bbq/fromFile` — take the value from a file
+## `$jig/fromFile` — take the value from a file
 
-In a document that will be applied, `$bbq/fromFile` stands in for a value, as the mapping's only
+In a document that will be applied, `$jig/fromFile` stands in for a value, as the mapping's only
 key. The path is relative to the case directory, like `manifests:` and a helm values file:
 
 ```yaml
@@ -733,7 +733,7 @@ metadata:
   namespace: "{{ namespace }}"
 data:
   prepared-logs.airlift.json:
-    $bbq/fromFile: prepared-logs.airlift.json
+    $jig/fromFile: prepared-logs.airlift.json
 ```
 
 For a fixture too big or too awkward to inline, which is the case that keeps coming up: a file of
@@ -744,7 +744,7 @@ Resolved after the document is parsed, so the contents become the value whatever
 Quotes, backslashes, tabs and lines starting with `-` need no escaping, and indentation is not a
 question that arises.
 
-The file is read at run time, so `bbq render` reports a missing one without needing a cluster. It
+The file is read at run time, so `jig render` reports a missing one without needing a cluster. It
 does not print the contents — they are on disk already, and a two-kilobyte fixture inlined into a
 preview buries the document it belongs to.
 
@@ -758,7 +758,7 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | Variable | |
 | --- | --- |
 | `{{ namespace }}` | this combination's namespace |
-| `{{ consts.<key> }}` | from `bbq.yaml` |
+| `{{ consts.<key> }}` | from `jig.yaml` |
 | `{{ dimensions.<key> }}` | this combination's value; `.version` and `.custom_image` for an image dimension |
 | `{{ facts.cluster.<key> }}` | detected properties of the cluster |
 | `{{ vars.<name> }}` | this task's `vars:` bindings |
@@ -797,14 +797,14 @@ in the startup block.
 `--fact openshift=true` overrides one, which is how the OpenShift path gets exercised without an
 OpenShift cluster. The startup line says which of the two happened. An unknown name is an error, not
 a silently inert flag: `--fact openshfit=true` reports
-`unknown fact 'openshfit' — bbq knows: openshift`.
+`unknown fact 'openshfit' — jig knows: openshift`.
 
 ## Command line
 
-`--config` defaults to `<test-directory>/bbq.yaml` and `--test-directory` to `tests`. In an operator
-repo with one operator, `bbq run --all` needs no flags.
+`--config` defaults to `<test-directory>/jig.yaml` and `--test-directory` to `tests`. In an operator
+repo with one operator, `jig run --all` needs no flags.
 
-### `bbq run`
+### `jig run`
 
 | Flag | Default | |
 | --- | --- | --- |
@@ -827,10 +827,10 @@ repo with one operator, `bbq run --all` needs no flags.
 | `--log-json <path>` | | one JSON object per event (NDJSON), for `jq` and lnav |
 | `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
-| `--config <path>` | `<test-directory>/bbq.yaml` | |
+| `--config <path>` | `<test-directory>/jig.yaml` | |
 | `--test-directory <path>` | `tests` | |
 
-A failing run leaves its namespace behind, since bbq runs against throwaway clusters and a failure is
+A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is
 when you want to look at the pods. See the `kubectl delete ns -l` line under [Layout](#layout).
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
@@ -845,25 +845,25 @@ Ctrl+C tears down what the run created instead of leaking it. A second Ctrl+C ex
 since teardown can hang on the namespace you are trying to escape. SIGTERM does the same, which is
 what a killed CI job sends.
 
-### `bbq render`
+### `jig render`
 
 ```bash
-bbq render --case zk-smoke --test-directory tests/zookeeper
+jig render --case zk-smoke --test-directory tests/zookeeper
 ```
 
 The cluster-free check on a case. It renders the templates, then puts every manifest through the
 same parser `run` uses. That catches a malformed assertion label, an `absent` assertion declaring
-fields, an unknown or broken `$bbq/` directive, and a `program:` that does not exist. It stops at
+fields, an unknown or broken `$jig/` directive, and a `program:` that does not exist. It stops at
 the first bad file rather than collecting every error, since each rerun is instant.
 
 It cannot tell you whether the fields you declared match a live object. That needs a cluster.
 
 Takes `--case` (required), `--set`, `--config`, `--test-directory`.
 
-### `bbq list cases`
+### `jig list cases`
 
 ```bash
-bbq list cases --test-directory tests/trino --expanded
+jig list cases --test-directory tests/trino --expanded
 ```
 
 ```
@@ -879,7 +879,7 @@ tls (6 combinations)
 ```
 
 `--expanded` is how you find out what a case costs before paying for it, and whether a selector or
-a preset narrowed anything. `(default)` marks the combination a plain `bbq run` picks.
+a preset narrowed anything. `(default)` marks the combination a plain `jig run` picks.
 
 Takes `--case`, `--expanded`, `--preset`, `--config`, `--test-directory`.
 
@@ -890,7 +890,7 @@ Takes `--case`, `--expanded`, `--preset`, `--config`, `--test-directory`.
 What the run decided before it started:
 
 ```
-cluster        k3d-bbq (https://0.0.0.0:37967/)
+cluster        k3d-jig (https://0.0.0.0:37967/)
 cluster facts  openshift=false (detected)
 plan           6 cases, 13 combinations
 ```
@@ -905,7 +905,7 @@ makes a run destructive in the wrong place.
 
 ### While an assertion is still waiting
 
-An assertion polls until it matches or its task deadline passes. While it waits, bbq prints what is
+An assertion polls until it matches or its task deadline passes. While it waits, jig prints what is
 currently wrong rather than only what it is waiting for:
 
 ```
@@ -921,7 +921,7 @@ In the live view the same text replaces `waiting for StatefulSet/…` on the ste
 being waited on is already the step's label.
 
 This does not shorten the wait. An assertion that can never pass still runs to its task deadline —
-bbq cannot know a mismatch is final, because an object often sits unchanged for minutes while
+jig cannot know a mismatch is final, because an object often sits unchanged for minutes while
 something converges behind it, a pod pulling an image being the common case.
 
 ### What a failure says about the cluster
@@ -960,7 +960,7 @@ That is the whole point in one picture: the passing combination's task took 39ms
 took 15s, because it polled to its deadline. Failures set the span status to error and propagate
 outward, so filtering a trace for errors finds the assertion, its step, its task and its combination.
 
-**A failed assertion carries its own diff.** `bbq.diff` holds the rendered diff and
+**A failed assertion carries its own diff.** `jig.diff` holds the rendered diff and
 `otel.status_description` says `assertion never matched`, so the trace answers "what was wrong"
 without going back to the terminal.
 
@@ -974,9 +974,9 @@ without going back to the terminal.
 | `cleanup` | the ordered teardown, which is usually the surprise |
 
 Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`,
-`test.case.result.status`, `k8s.namespace.name`, `error.type` — and `bbq.*` for the rest:
-`bbq.dimension.<name>` per dimension, `bbq.task.id`, `bbq.step.index`, `bbq.step.items`,
-`bbq.resource.kind`/`bbq.resource.name`, `bbq.elapsed_ms`, `bbq.diff`.
+`test.case.result.status`, `k8s.namespace.name`, `error.type` — and `jig.*` for the rest:
+`jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.items`,
+`jig.resource.kind`/`jig.resource.name`, `jig.elapsed_ms`, `jig.diff`.
 
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
 `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
@@ -987,8 +987,8 @@ To look at one:
 
 ```bash
 docker run -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:latest
-bbq run --case some-fail --test-directory examples/failing/tests --all --otlp http://localhost:4318
-# then open http://localhost:16686 and pick the service "bbq"
+jig run --case some-fail --test-directory examples/failing/tests --all --otlp http://localhost:4318
+# then open http://localhost:16686 and pick the service "jig"
 ```
 
 `--otlp` with no value uses `OTEL_EXPORTER_OTLP_ENDPOINT`. A bare base URL gets `/v1/traces`
@@ -1002,13 +1002,13 @@ These cases fail on purpose, in 15-30s. They need a cluster but no CRDs, and the
 `tests/` so a normal run never picks them up.
 
 ```bash
-bbq run --case broken      --test-directory examples/failing/tests   # report, skips, output
-bbq run --case exact-drift --test-directory examples/failing/tests   # $bbq/exact, two failures
-bbq run --case regex-drift --test-directory examples/failing/tests   # $bbq/regex diff
-bbq run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
-bbq run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
-bbq run --case nothing-generated --test-directory examples/failing/tests  # $bbq/notEmpty
-bbq run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
-bbq run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always  # 30 combinations
-bbq run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
+jig run --case broken      --test-directory examples/failing/tests   # report, skips, output
+jig run --case exact-drift --test-directory examples/failing/tests   # $jig/exact, two failures
+jig run --case regex-drift --test-directory examples/failing/tests   # $jig/regex diff
+jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
+jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
+jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
+jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
+jig run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always  # 30 combinations
+jig run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 ```

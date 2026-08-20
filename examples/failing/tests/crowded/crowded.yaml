@@ -16,7 +16,7 @@
 # Runs in ~20s per combination and keeps a namespace per failure, so pass `--cleanup always` unless
 # you want thirty of them to look at:
 #
-#   bbq run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always
+#   jig run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always
 #
 # Needs a cluster. Pulls only busybox, and no CRDs.
 dimensions:

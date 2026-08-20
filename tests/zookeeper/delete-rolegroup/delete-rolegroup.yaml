@@ -1,8 +1,8 @@
 # Migrated from zookeeper-operator tests/templates/kuttl/delete-rolegroup.
 #
 # Removing a rolegroup from the CR must remove its StatefulSet. This is the case that needs a
-# negative assertion: kuttl expressed it as a separate 10-errors.yaml file, bbq co-locates it as
-# `bbq.stackable.tech/assertion: absent`.
+# negative assertion: kuttl expressed it as a separate 10-errors.yaml file, jig co-locates it as
+# `jig.stackable.tech/assertion: absent`.
 dimensions:
   - zookeeper_version
 

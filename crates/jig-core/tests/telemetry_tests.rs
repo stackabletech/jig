@@ -1,0 +1,386 @@
+use std::time::Duration;
+
+use jig_core::events::Event;
+use jig_core::telemetry::Telemetry;
+use opentelemetry::trace::Status;
+use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
+
+/// A telemetry sink whose spans can be read back, so the tree is asserted rather than eyeballed in a
+/// collector.
+fn sink(case: &str) -> (Telemetry, InMemorySpanExporter) {
+    let exporter = InMemorySpanExporter::default();
+    let provider = SdkTracerProvider::builder()
+        .with_simple_exporter(exporter.clone())
+        .build();
+    (Telemetry::with_provider(case, provider), exporter)
+}
+
+fn spans(exporter: &InMemorySpanExporter) -> Vec<SpanData> {
+    exporter.get_finished_spans().expect("spans are readable")
+}
+
+fn named<'a>(spans: &'a [SpanData], name: &str) -> &'a SpanData {
+    spans
+        .iter()
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("no span named {name:?}; got {:?}", names(spans)))
+}
+
+fn names(spans: &[SpanData]) -> Vec<String> {
+    spans.iter().map(|s| s.name.to_string()).collect()
+}
+
+fn attribute(span: &SpanData, key: &str) -> Option<String> {
+    span.attributes
+        .iter()
+        .find(|kv| kv.key.as_str() == key)
+        .map(|kv| kv.value.to_string())
+}
+
+/// One passing task, to pin the shape of the tree everything else hangs off.
+#[test]
+fn a_run_nests_step_inside_task_inside_combination_inside_case() {
+    let (telemetry, exporter) = sink("zk-smoke");
+    telemetry.plan(0, vec![("zookeeper_version".into(), "3.9.4".into())]);
+
+    telemetry.record(Some(0), &Event::ScenarioStarted {
+        name: "zk-smoke".into(),
+        namespace: "jig-zk-smoke-1234".into(),
+    });
+    telemetry.record(Some(0), &Event::TaskStarted {
+        task_id: "install".into(),
+    });
+    telemetry.record(Some(0), &Event::StepStarted {
+        task_id: "install".into(),
+        index: 0,
+        label: "manifests zookeeper.yaml".into(),
+    });
+    telemetry.record(Some(0), &Event::StepFinished {
+        task_id: "install".into(),
+        index: 0,
+        failed: false,
+    });
+    telemetry.record(Some(0), &Event::TaskCompleted {
+        task_id: "install".into(),
+    });
+    telemetry.record(Some(0), &Event::ScenarioCompleted {
+        passed: true,
+        elapsed: Duration::from_secs(12),
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let case = named(&spans, "case zk-smoke");
+    let combination = named(&spans, "combination zookeeper_version=3.9.4");
+    let task = named(&spans, "task install");
+    let step = named(&spans, "step manifests zookeeper.yaml");
+
+    assert_eq!(step.parent_span_id, task.span_context.span_id(), "step under task");
+    assert_eq!(
+        task.parent_span_id,
+        combination.span_context.span_id(),
+        "task under combination"
+    );
+    assert_eq!(
+        combination.parent_span_id,
+        case.span_context.span_id(),
+        "combination under case"
+    );
+    // One trace, so a collector shows the run as a single waterfall.
+    assert_eq!(step.span_context.trace_id(), case.span_context.trace_id());
+}
+
+#[test]
+fn a_combination_carries_its_dimensions_and_namespace() {
+    let (telemetry, exporter) = sink("zk-smoke");
+    telemetry.plan(0, vec![
+        ("zookeeper_version".into(), "3.9.5".into()),
+        ("use_server_tls".into(), "true".into()),
+    ]);
+    telemetry.record(Some(0), &Event::ScenarioStarted {
+        name: "zk-smoke".into(),
+        namespace: "jig-zk-smoke-abcd".into(),
+    });
+    telemetry.record(Some(0), &Event::ScenarioCompleted {
+        passed: true,
+        elapsed: Duration::from_secs(1),
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let combination = named(&spans, "combination zookeeper_version=3.9.5, use_server_tls=true");
+    assert_eq!(
+        attribute(combination, "jig.dimension.zookeeper_version").as_deref(),
+        Some("3.9.5")
+    );
+    assert_eq!(
+        attribute(combination, "jig.dimension.use_server_tls").as_deref(),
+        Some("true")
+    );
+    assert_eq!(
+        attribute(combination, "k8s.namespace.name").as_deref(),
+        Some("jig-zk-smoke-abcd")
+    );
+    assert_eq!(
+        attribute(combination, "test.case.result.status").as_deref(),
+        Some("pass")
+    );
+}
+
+/// The question this feature exists to answer: which assertion failed, and what was wrong with it.
+#[test]
+fn a_failed_assertion_is_an_error_span_carrying_its_diff() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(None, &Event::TaskStarted {
+        task_id: "check".into(),
+    });
+    telemetry.record(None, &Event::StepStarted {
+        task_id: "check".into(),
+        index: 0,
+        label: "manifests config.yaml".into(),
+    });
+    telemetry.record(None, &Event::AssertionPolling {
+        task_id: "check".into(),
+        kind: "ConfigMap".into(),
+        name: "demo-config".into(),
+    });
+    telemetry.record(None, &Event::AssertionFailed {
+        task_id: "check".into(),
+        kind: "ConfigMap".into(),
+        name: "demo-config".into(),
+        diff: "data.variant is a, expected b".into(),
+    });
+    telemetry.record(None, &Event::StepFinished {
+        task_id: "check".into(),
+        index: 0,
+        failed: true,
+    });
+    telemetry.record(None, &Event::TaskFailed {
+        task_id: "check".into(),
+        error: "ConfigMap/demo-config never matched".into(),
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let assertion = named(&spans, "assert ConfigMap/demo-config");
+
+    assert!(
+        matches!(assertion.status, Status::Error { .. }),
+        "a failed assertion must be an error span, or a trace cannot be filtered for failures"
+    );
+    assert_eq!(
+        attribute(assertion, "jig.diff").as_deref(),
+        Some("data.variant is a, expected b"),
+        "the diff travels with the span, so the trace answers the question on its own"
+    );
+    assert_eq!(
+        attribute(assertion, "error.type").as_deref(),
+        Some("assertion_failed")
+    );
+
+    // And the failure propagates outward, so a filter on the task or step finds it too.
+    assert!(matches!(
+        named(&spans, "step manifests config.yaml").status,
+        Status::Error { .. }
+    ));
+    assert!(matches!(
+        named(&spans, "task check").status,
+        Status::Error { .. }
+    ));
+}
+
+#[test]
+fn a_passing_assertion_records_how_long_it_waited() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(None, &Event::AssertionPolling {
+        task_id: "install".into(),
+        kind: "StatefulSet".into(),
+        name: "test-zk".into(),
+    });
+    telemetry.record(None, &Event::AssertionMatched {
+        task_id: "install".into(),
+        kind: "StatefulSet".into(),
+        name: "test-zk".into(),
+        elapsed: Duration::from_millis(8500),
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let assertion = named(&spans, "assert StatefulSet/test-zk");
+    assert!(matches!(assertion.status, Status::Unset | Status::Ok));
+    assert_eq!(attribute(assertion, "jig.elapsed_ms").as_deref(), Some("8500"));
+}
+
+#[test]
+fn a_failed_scenario_marks_its_combination() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(Some(1), &Event::ScenarioStarted {
+        name: "smoke".into(),
+        namespace: "ns".into(),
+    });
+    telemetry.record(Some(1), &Event::ScenarioCompleted {
+        passed: false,
+        elapsed: Duration::from_secs(30),
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let combination = named(&spans, "combination");
+    assert!(matches!(combination.status, Status::Error { .. }));
+    assert_eq!(
+        attribute(combination, "test.case.result.status").as_deref(),
+        Some("fail")
+    );
+}
+
+/// Runner actions become span events rather than spans: they are instants, and a span per applied
+/// manifest would bury the ones that have duration.
+#[test]
+fn runner_actions_are_recorded_as_span_events() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(None, &Event::TaskStarted {
+        task_id: "install".into(),
+    });
+    telemetry.record(None, &Event::StepStarted {
+        task_id: "install".into(),
+        index: 0,
+        label: "manifests zk.yaml".into(),
+    });
+    telemetry.record(None, &Event::ManifestApplying {
+        task_id: "install".into(),
+        path: "zk.yaml".into(),
+    });
+    telemetry.record(None, &Event::Patched {
+        task_id: "install".into(),
+        target: "ZookeeperCluster/test-zk".into(),
+    });
+    telemetry.record(None, &Event::VarBound {
+        task_id: "install".into(),
+        name: "chroot".into(),
+        value: "/znode-1".into(),
+    });
+    telemetry.record(None, &Event::StepFinished {
+        task_id: "install".into(),
+        index: 0,
+        failed: false,
+    });
+    telemetry.finish();
+
+    let step = spans(&exporter)
+        .into_iter()
+        .find(|s| s.name == "step manifests zk.yaml")
+        .expect("the step span");
+    let events: Vec<String> = step.events.iter().map(|e| e.name.to_string()).collect();
+    assert!(events.contains(&"manifest.applying".to_string()), "{events:?}");
+    assert!(events.contains(&"patch.applied".to_string()), "{events:?}");
+    assert!(events.contains(&"var.bound".to_string()), "{events:?}");
+}
+
+/// A skipped task has no duration to measure, but it must still be visible: absent from the trace, it
+/// is indistinguishable from a task that never existed.
+#[test]
+fn a_skipped_task_is_visible_on_the_combination() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(None, &Event::TaskSkipped {
+        task_id: "patch-namespace".into(),
+        reason: "condition 'facts.cluster.openshift' is false".into(),
+    });
+    telemetry.finish();
+
+    let combination = spans(&exporter)
+        .into_iter()
+        .find(|s| s.name == "combination")
+        .expect("the combination span");
+    let skipped = combination
+        .events
+        .iter()
+        .find(|e| e.name == "task.skipped")
+        .expect("a skip event");
+    assert!(
+        skipped
+            .attributes
+            .iter()
+            .any(|kv| kv.key.as_str() == "jig.skip.reason")
+    );
+}
+
+#[test]
+fn cleanup_is_its_own_span_under_the_combination() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(None, &Event::CleanupStarted);
+    telemetry.record(None, &Event::CleanupCompleted {
+        elapsed: Duration::from_millis(15200),
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let cleanup = named(&spans, "cleanup");
+    let combination = named(&spans, "combination");
+    assert_eq!(cleanup.parent_span_id, combination.span_context.span_id());
+    assert_eq!(attribute(cleanup, "jig.elapsed_ms").as_deref(), Some("15200"));
+}
+
+/// Interrupt leaves spans open. They have to be closed at shutdown or the trace is missing exactly
+/// the task that was running when the run stopped.
+#[test]
+fn spans_still_open_at_shutdown_are_ended() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(None, &Event::TaskStarted {
+        task_id: "install".into(),
+    });
+    telemetry.record(None, &Event::StepStarted {
+        task_id: "install".into(),
+        index: 0,
+        label: "helm minio".into(),
+    });
+    telemetry.record(None, &Event::AssertionPolling {
+        task_id: "install".into(),
+        kind: "Pod".into(),
+        name: "minio-0".into(),
+    });
+    // No finish events at all, as after Ctrl+C.
+    telemetry.finish();
+
+    let exported = names(&spans(&exporter));
+    for expected in ["case smoke", "combination", "task install", "step helm minio", "assert Pod/minio-0"] {
+        assert!(
+            exported.contains(&expected.to_string()),
+            "{expected} was left open and never exported; got {exported:?}"
+        );
+    }
+}
+
+/// Two combinations interleave on one channel, which is why spans cannot be scope-based. Their
+/// subtrees must not cross.
+#[test]
+fn interleaved_combinations_keep_their_own_subtrees() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.plan(0, vec![("variant".into(), "a".into())]);
+    telemetry.plan(1, vec![("variant".into(), "b".into())]);
+
+    telemetry.record(Some(0), &Event::TaskStarted { task_id: "check".into() });
+    telemetry.record(Some(1), &Event::TaskStarted { task_id: "check".into() });
+    telemetry.record(Some(1), &Event::TaskCompleted { task_id: "check".into() });
+    telemetry.record(Some(0), &Event::TaskFailed {
+        task_id: "check".into(),
+        error: "nope".into(),
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let a = named(&spans, "combination variant=a");
+    let b = named(&spans, "combination variant=b");
+    let tasks: Vec<&SpanData> = spans.iter().filter(|s| s.name == "task check").collect();
+    assert_eq!(tasks.len(), 2, "one task span per combination");
+
+    let failed = tasks
+        .iter()
+        .find(|s| matches!(s.status, Status::Error { .. }))
+        .expect("the failing one");
+    let passed = tasks
+        .iter()
+        .find(|s| !matches!(s.status, Status::Error { .. }))
+        .expect("the passing one");
+    assert_eq!(failed.parent_span_id, a.span_context.span_id());
+    assert_eq!(passed.parent_span_id, b.span_context.span_id());
+}

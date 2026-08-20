@@ -6,7 +6,7 @@
 #
 # Fixture versions are consts rather than dimensions, except Hive. Upstream expands over ZooKeeper's
 # two patch releases as well, which doubles the cost of the most expensive case in the suite for an
-# axis whose only assertion is that the ZooKeeper pod became ready. See bbq.yaml.
+# axis whose only assertion is that the ZooKeeper pod became ready. See jig.yaml.
 dimensions:
   - trino_version
   - hive_version
@@ -25,7 +25,7 @@ tasks:
       - manifests: setup.yaml
 
   # Everything below hangs off `setup`, and the fixtures that do not depend on each other are
-  # independent tasks so the DAG says so. They still run one after another today — bbq does not run
+  # independent tasks so the DAG says so. They still run one after another today — jig does not run
   # tasks in parallel — but the dependencies are the documentation either way.
   - id: install-minio
     needs: [setup]
@@ -84,7 +84,7 @@ tasks:
       - manifests: opa.yaml
       # A shell wait, where every other fixture asserts declaratively. OPA is a DaemonSet, so
       # "ready" means `numberReady == desiredNumberScheduled` — a comparison between two fields,
-      # which bbq cannot express. Hardcoding `numberReady: 1` would pass here and be wrong on any
+      # which jig cannot express. Hardcoding `numberReady: 1` would pass here and be wrong on any
       # cluster with more than one node. See TODO.
       - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
 
@@ -101,7 +101,7 @@ tasks:
     steps:
       - manifests: trino.yaml
       # Seventeen documents in one file rather than seventeen steps, so a mistake in one does not
-      # hide the other sixteen: bbq evaluates them all and names every failure.
+      # hide the other sixteen: jig evaluates them all and names every failure.
       - manifests: trino-assert.yaml
       # The generated config, asserted separately from the object shapes above because it answers a
       # different question: those say the objects exist and are wired up, this says what the

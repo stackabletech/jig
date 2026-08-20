@@ -1,14 +1,14 @@
-# bbq — AI Agent Guide
+# jig — AI Agent Guide
 
 ## Where things are written down
 
 - **`docs/reference.md`** — the language: every config key, step type, directive, template variable
   and CLI flag, written for someone writing a test. **A user-visible feature is not finished until
   it is in there.** This file is the contributor half and does not repeat it.
-  `crates/bbq-cli/tests/reference_tests.rs` enforces it for directives, cluster facts, template
+  `crates/jig-cli/tests/reference_tests.rs` enforces it for directives, cluster facts, template
   variables and CLI flags — each list is read from the code that defines it, so a new one fails the
   build until it is documented. It checks presence, never correctness.
-- **`DECISIONS.md`** — why bbq is shaped the way it is: the greenfield rule, what replaced kuttl
+- **`DECISIONS.md`** — why jig is shaped the way it is: the greenfield rule, what replaced kuttl
   and beku, the poll-until-deadline and teardown designs, defaults, viewer direction. Read this
   before changing anything structural. The reference says what a feature does; this says why it is
   that and not the obvious alternative.
@@ -16,20 +16,20 @@
   cross-session state rather than a team artefact — so anything a teammate needs belongs in this
   repo instead. Completed work is not kept there either; `git log` is the changelog and the commit
   messages carry the why.
-- **`docs/migrating-an-operator.md`** — the repeatable kuttl+beku → bbq procedure, and the mistakes
+- **`docs/migrating-an-operator.md`** — the repeatable kuttl+beku → jig procedure, and the mistakes
   already made once. Read before migrating any operator repo.
 - Commit messages carry the *why* of individual changes, including which tests were verified
   against deliberate breaks.
 
 ## Project Overview
 
-**bbq** ("better better kuttl") is a Rust Kubernetes integration test runner replacing the unmaintained [kuttl](https://kuttl.dev). It uses a DAG of tasks with explicit dependencies, label-based assertions co-located in manifest YAML files, and Tera templating.
+**jig** is a Rust Kubernetes integration test runner replacing the unmaintained [kuttl](https://kuttl.dev). It uses a DAG of tasks with explicit dependencies, label-based assertions co-located in manifest YAML files, and Tera templating.
 
 ## Architecture
 
 Event-driven with channels. Four main components:
 
-1. **Parser/Loader** (`config.rs`) — reads `bbq.yaml` config and scenario files, produces typed models
+1. **Parser/Loader** (`config.rs`) — reads `jig.yaml` config and scenario files, produces typed models
 2. **DAG Executor** (`executor.rs`) — walks dependency graph, emits events, drives task/step execution
 3. **Reactor** (`reactor.rs` trait, `kube_reactor.rs` impl) — abstracts Kubernetes API calls. `MockReactor` for tests.
 4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
@@ -41,10 +41,10 @@ exhaustive match, so it is the only one a new event cannot silently bypass.
 ## Project Structure
 
 ```
-bbq/
+jig/
 ├── Cargo.toml                  # workspace root
 ├── crates/
-│   ├── bbq-core/               # library crate — all logic
+│   ├── jig-core/               # library crate — all logic
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── config.rs       # Config + Scenario parsing, test case discovery
@@ -58,11 +58,11 @@ bbq/
 │   │   │   ├── events.rs       # Event enum
 │   │   │   └── output.rs       # EventFormatter with timestamps
 │   │   └── tests/              # Unit/integration tests
-│   └── bbq-cli/                # binary crate — CLI only
+│   └── jig-cli/                # binary crate — CLI only
 │       └── src/main.rs         # clap CLI: run, list, render
 ├── tests/                      # Real test cases (run against cluster)
 │   └── zookeeper/              # one directory per operator, shaped like that operator's repo
-│       ├── bbq.yaml            # config, where test-definition.yaml sits upstream
+│       ├── jig.yaml            # config, where test-definition.yaml sits upstream
 │       └── zk-smoke/           # ZooKeeper smoke test
 ├── examples/demo/              # Self-contained demo (no CRDs needed)
 ├── examples/failing/           # Cases that fail on purpose, for reading the failure UX
@@ -90,11 +90,11 @@ from the code.
 
 ## The language
 
-It is in **[docs/reference.md](docs/reference.md)** — `bbq.yaml`, the scenario file, steps,
-assertions, `$bbq/` directives, templating, cluster facts and every CLI flag. Not repeated here: two
+It is in **[docs/reference.md](docs/reference.md)** — `jig.yaml`, the scenario file, steps,
+assertions, `$jig/` directives, templating, cluster facts and every CLI flag. Not repeated here: two
 copies of a language reference is how one of them starts lying.
 
-The rest of this file is what you need to *change* bbq.
+The rest of this file is what you need to *change* jig.
 
 ## Code Values
 
@@ -126,7 +126,7 @@ These values guide all code decisions, in priority order:
 
 Never write one blindly, and never port one 1:1. Two things are expected alongside the test itself:
 
-- **Which bbq features this test wanted and did not have.** Judge it on how nice the test is to
+- **Which jig features this test wanted and did not have.** Judge it on how nice the test is to
   *write* and, weighted higher, how nice it is to *read* — a test is read far more often than
   written, usually by someone debugging a failure who did not write it. The reliable signal is
   shell: every `run:` step is either legitimately imperative (exec into a pod, run a
@@ -169,13 +169,13 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 ### Adding a New Assertion Feature
 
 1. Modify `match_fields` / `compare_values` in `assertion.rs`
-2. Add tests in `crates/bbq-core/tests/assertion_tests.rs`. There is no `#[cfg(test)]` module in
+2. Add tests in `crates/jig-core/tests/assertion_tests.rs`. There is no `#[cfg(test)]` module in
    `assertion.rs` — every test in this crate is an integration test against the public API
-3. If it is a `$bbq/` directive, guard it in `manifest.rs::validate_directives` too, and validate
+3. If it is a `$jig/` directive, guard it in `manifest.rs::validate_directives` too, and validate
    anything that can be malformed at *parse* time. A pattern that only fails at match time polls to
    the task deadline before it reports
 4. Update `render_diff` if the diff output needs changes, add a case to
-   `crates/bbq-core/tests/diff_tests.rs`, and add a deliberately-failing example under
+   `crates/jig-core/tests/diff_tests.rs`, and add a deliberately-failing example under
    `examples/failing/tests/` so the failure UX can be read without a cluster round-trip
 5. Document it in `docs/reference.md` under Assertions or Matchers and directives
 
@@ -183,7 +183,7 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 
 1. Add the name to `KNOWN_FACTS` and a detector in `facts.rs`. Detection takes the API group list
    rather than a live client, so it stays a pure function
-2. Add a test in `crates/bbq-core/tests/facts_tests.rs`
+2. Add a test in `crates/jig-core/tests/facts_tests.rs`
 3. Add a row to the fact table in `docs/reference.md`
 
 ### Adding a New Event

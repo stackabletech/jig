@@ -5,7 +5,7 @@
 #
 # Six combinations rather than upstream's eight. `use-authentication` and `use-tls` are one
 # dimension here because authentication does nothing without TLS, so two of upstream's eight are
-# byte-for-byte duplicates of two others; see the comment in bbq.yaml.
+# byte-for-byte duplicates of two others; see the comment in jig.yaml.
 dimensions:
   # Newest only, as upstream's `trino-latest` does: this is about the operator's TLS wiring, which
   # does not vary by Trino version.

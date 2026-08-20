@@ -48,7 +48,7 @@ tasks:
           version: "0.52.0"
           # Rendered like a manifest, so the external-aggregator conditional lives in the values
           # file where it reads as YAML, rather than as four --set flags spliced into a shell
-          # continuation. bbq pipes it to helm on stdin; nothing is written to disk.
+          # continuation. jig pipes it to helm on stdin; nothing is written to disk.
           values: vector-aggregator-values.yaml
       # `helm:` never waits: the assertion below is what waits, so there is one deadline and one
       # error message rather than two that can disagree.

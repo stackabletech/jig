@@ -170,51 +170,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
-name = "bbq-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bbq-core",
- "clap",
- "serde_json",
- "serde_yaml",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "bbq-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "http",
- "k8s-openapi",
- "kube",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry-semantic-conventions",
- "opentelemetry_sdk",
- "petgraph",
- "quick-xml",
- "rand 0.8.5",
- "regex",
- "rstest",
- "serde",
- "serde_json",
- "serde_yaml",
- "similar",
- "snafu",
- "strum",
- "tera",
- "terminal_size",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1149,6 +1104,51 @@ name = "itoa"
 version = "1.0.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92ecc6618181def0457392ccd0ee51198e065e016d1d527a7ac1b6dc7c1f09d2"
+
+[[package]]
+name = "jig-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jig-core",
+ "serde_json",
+ "serde_yaml",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "jig-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "http",
+ "k8s-openapi",
+ "kube",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry-semantic-conventions",
+ "opentelemetry_sdk",
+ "petgraph",
+ "quick-xml",
+ "rand 0.8.5",
+ "regex",
+ "rstest",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "similar",
+ "snafu",
+ "strum",
+ "tera",
+ "terminal_size",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "js-sys"

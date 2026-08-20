@@ -11,7 +11,7 @@ data:
     retries=3
     timeout=30s
   # Not declared by the assertion below. Under a subset match this is invisible; under
-  # `$bbq/exact` it is the whole point.
+  # `$jig/exact` it is the whole point.
   operator.added.this: "a key nobody asserted"
 ---
 # A second ConfigMap, also wrong, and the reason this demo has two: reporting only the first
@@ -31,7 +31,7 @@ metadata:
   name: second-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   replicas: "7"
 ---
@@ -48,9 +48,9 @@ metadata:
   name: drifted-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
-  $bbq/exact: true
+  $jig/exact: true
   app.properties: |
     listen.port=8080
     log.level=DEBUG

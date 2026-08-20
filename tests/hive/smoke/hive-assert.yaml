@@ -14,7 +14,7 @@ metadata:
   name: hive-metastore
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 spec:
   ports:
     - name: hive
@@ -28,7 +28,7 @@ metadata:
   name: hive-metastore-default-headless
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 ---
 apiVersion: v1
 kind: Service
@@ -36,7 +36,7 @@ metadata:
   name: hive-metastore-default-metrics
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -44,7 +44,7 @@ metadata:
   name: hive-metastore-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 spec:
   replicas: 1
   serviceName: hive-metastore-default-headless
@@ -70,7 +70,7 @@ metadata:
   name: hive-serviceaccount
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -78,7 +78,7 @@ metadata:
   name: hive-metastore
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 ---
 # `configOverrides`, upstream's four `yq -p=xml | select(.name == X) | .value | grep -qx` pipelines.
 #
@@ -97,10 +97,10 @@ metadata:
   name: hive-metastore-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   hive-site.xml:
-    $bbq/xml:
+    $jig/xml:
       configuration:
         property[name=hive.metastore.warehouse.dir]:
           value: /stackable/warehouse/override

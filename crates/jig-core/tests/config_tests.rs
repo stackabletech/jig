@@ -1,0 +1,448 @@
+use jig_core::config::{Config, Scenario, Step};
+use std::path::Path;
+use std::time::Duration;
+use std::collections::HashMap;
+
+#[test]
+fn parse_dimensions_bool_type() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_server_tls:
+    type: bool
+  openshift:
+    type: bool
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let dim = &config.dimensions["use_server_tls"];
+    assert_eq!(dim.values, vec![serde_yaml::Value::Bool(true), serde_yaml::Value::Bool(false)]);
+    assert_eq!(dim.default, serde_yaml::Value::Bool(false));
+}
+
+#[test]
+fn parse_scenario_with_dimensions() {
+    let yaml = r#"
+dimensions:
+  - use_server_tls
+  - openshift
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let names: Vec<&str> = scenario.dimensions.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, vec!["use_server_tls", "openshift"]);
+}
+
+#[test]
+fn parse_scenario_without_dimensions() {
+    let yaml = r#"
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    assert!(scenario.dimensions.is_empty());
+}
+
+#[test]
+fn parse_task_with_if_condition() {
+    let yaml = r#"
+tasks:
+  - id: install-certs
+    if: dimensions.use_server_tls
+    steps:
+      - manifests: certs.yaml
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    assert_eq!(scenario.tasks[0].if_condition, Some("dimensions.use_server_tls".to_string()));
+    assert_eq!(scenario.tasks[1].if_condition, None);
+}
+
+#[test]
+fn parse_dimensions_explicit_values() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  zookeeper_version:
+    values: ["3.9.3", "3.9.4"]
+    default: "3.9.4"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let dim = &config.dimensions["zookeeper_version"];
+    assert_eq!(dim.values.len(), 2);
+    assert_eq!(dim.default, serde_yaml::Value::String("3.9.4".into()));
+}
+
+#[test]
+fn parse_global_config() {
+    let config = Config::from_file(Path::new("tests/fixtures/simple/jig.yaml")).unwrap();
+    assert_eq!(config.consts.get("zookeeper_version").unwrap(), "3.9.4");
+    assert_eq!(config.consts.get("hdfs_version").unwrap(), "3.4.2");
+}
+
+#[test]
+fn name_declared_as_both_const_and_dimension_is_an_error() {
+    // The zk-smoke false-pass class: a template reads consts.zookeeper_version while a dimension
+    // of the same name varies, so every combination renders identically and all N runs pass.
+    let err = Config::from_file(Path::new("tests/fixtures/const-dimension-collision.yaml"))
+        .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("zookeeper_version"),
+        "error should name the colliding key: {msg}"
+    );
+}
+
+#[test]
+fn parse_assert_step() {
+    let yaml = r#"
+tasks:
+  - id: verify
+    steps:
+      - assert: kubectl get pods
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    match &scenario.tasks[0].steps[0] {
+        Step::Assert(step) => {
+            assert_eq!(step.command.as_shell(), Some("kubectl get pods"));
+            assert_eq!(step.timeout, None);
+        }
+        other => panic!("expected Assert step, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_step_with_timeout() {
+    let yaml = r#"
+tasks:
+  - id: verify
+    steps:
+      - assert: kubectl get pods
+        timeout: 90s
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    match &scenario.tasks[0].steps[0] {
+        Step::Assert(step) => assert_eq!(step.timeout, Some(Duration::from_secs(90))),
+        other => panic!("expected Assert step, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_key_in_step_is_an_error() {
+    let yaml = r#"
+tasks:
+  - id: verify
+    steps:
+      - run: kubectl get pods
+        retires: 3
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("retires"), "error should name the unknown key: {msg}");
+}
+
+#[test]
+fn step_with_two_step_types_is_an_error() {
+    let yaml = r#"
+tasks:
+  - id: verify
+    steps:
+      - run: kubectl get pods
+        assert: kubectl get sts
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("exactly one"),
+        "error should say a step needs exactly one type: {msg}"
+    );
+}
+
+#[test]
+fn unknown_key_in_config_is_an_error() {
+    let yaml = r#"
+consts: {}
+presetz:
+  dev:
+    set: {}
+"#;
+    let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("presetz"), "error should name the unknown key: {msg}");
+}
+
+#[test]
+fn unknown_key_in_scenario_is_an_error() {
+    let yaml = r#"
+taskz:
+  - id: setup
+tasks: []
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("taskz"), "error should name the unknown key: {msg}");
+}
+
+#[test]
+fn misspelled_task_timeout_is_an_error() {
+    let yaml = r#"
+tasks:
+  - id: setup
+    timeoout: 10m
+    steps:
+      - manifests: setup.yaml
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("timeoout"), "error should name the unknown key: {msg}");
+}
+
+#[test]
+fn parse_global_config_empty_consts() {
+    let yaml = "consts: {}";
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    assert!(config.consts.is_empty());
+}
+
+#[test]
+fn parse_preset_with_set() {
+    let yaml = r#"
+consts: {}
+dimensions:
+  use_server_tls:
+    type: bool
+presets:
+  nightly:
+    set:
+      use_server_tls: "true"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let preset = &config.presets["nightly"];
+    assert_eq!(preset.set["use_server_tls"], "true");
+    assert!(preset.cases.is_none());
+}
+
+#[test]
+fn parse_preset_with_cases() {
+    let yaml = r#"
+consts: {}
+presets:
+  smoke:
+    cases:
+      - zk-smoke
+    set:
+      use_server_tls: "true"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let preset = &config.presets["smoke"];
+    assert_eq!(preset.cases.as_ref().unwrap(), &vec!["zk-smoke".to_string()]);
+}
+
+#[test]
+fn parse_config_without_presets() {
+    let yaml = "consts: {}";
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    assert!(config.presets.is_empty());
+    assert!(config.default_preset.is_none());
+}
+
+#[test]
+fn parse_config_with_default_preset() {
+    let yaml = r#"
+consts: {}
+default_preset: dev
+presets:
+  dev:
+    set:
+      openshift: "false"
+"#;
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    assert_eq!(config.default_preset.as_deref(), Some("dev"));
+}
+
+#[test]
+fn parse_scenario() {
+    let scenario = Scenario::from_file(
+        Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml"),
+    )
+    .unwrap();
+    assert_eq!(scenario.tasks.len(), 4);
+    assert_eq!(scenario.tasks[0].id, "setup");
+    assert!(scenario.tasks[0].needs.is_empty());
+    assert_eq!(scenario.tasks[2].id, "hdfs");
+    assert_eq!(scenario.tasks[2].needs, vec!["zookeeper"]);
+    assert!(scenario.tasks[2].timeout.is_some());
+}
+
+#[test]
+fn parse_scenario_step_types() {
+    let scenario = Scenario::from_file(
+        Path::new("tests/fixtures/simple/tests/smoke/smoke.yaml"),
+    )
+    .unwrap();
+
+    // setup has a manifests step
+    match &scenario.tasks[0].steps[0] {
+        Step::Manifests(step) => assert_eq!(step.path, "setup/rbac.yaml"),
+        _ => panic!("expected Manifests step"),
+    }
+
+    // check has a run step
+    match &scenario.tasks[3].steps[0] {
+        Step::Run(step) => assert!(step.command.as_shell().unwrap().contains("kubectl get pods")),
+        _ => panic!("expected Run step"),
+    }
+}
+
+/// A case's own consts join `jig.yaml`'s, so a table can live beside the tasks that use it.
+#[test]
+fn case_consts_join_the_global_ones() {
+    let mut config = HashMap::new();
+    config.insert("registry".to_string(), serde_yaml::Value::from("oci.example"));
+    let mut scenario = HashMap::new();
+    scenario.insert(
+        "rolegroups".to_string(),
+        serde_yaml::from_str("- {name: a}\n- {name: b}").unwrap(),
+    );
+
+    let merged =
+        jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap();
+
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged["rolegroups"].as_sequence().unwrap().len(), 2);
+}
+
+/// Shadowing is refused rather than resolved. A case quietly overriding a global would make a
+/// template's meaning depend on a file the reader is not looking at.
+#[test]
+fn a_case_const_may_not_shadow_a_global_one() {
+    let mut config = HashMap::new();
+    config.insert("registry".to_string(), serde_yaml::Value::from("oci.example"));
+    let mut scenario = HashMap::new();
+    scenario.insert("registry".to_string(), serde_yaml::Value::from("elsewhere"));
+
+    let err = jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap_err();
+    assert!(format!("{err}").contains("both jig.yaml and this case"), "{err}");
+}
+
+/// Same silent-false-pass the global const/dimension check exists to prevent: templates reading
+/// `consts.x` would ignore the dimension and every combination would render identically.
+#[test]
+fn a_case_const_may_not_shadow_a_dimension() {
+    let mut dimensions = HashMap::new();
+    dimensions.insert(
+        "trino_version".to_string(),
+        serde_yaml::from_str::<jig_core::config::DimensionDef>("values: [\"1\"]\ndefault: \"1\"")
+            .unwrap(),
+    );
+    let mut scenario = HashMap::new();
+    scenario.insert("trino_version".to_string(), serde_yaml::Value::from("2"));
+
+    let err = jig_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions).unwrap_err();
+    assert!(format!("{err}").contains("every combination would be"), "{err}");
+}
+
+/// A step label is one row of a subtree, not the command. `wont-hold`'s `run:` is a 120-character
+/// `setsid bash -c '…'`; printed whole it buried the three steps around it.
+#[test]
+fn a_step_label_is_short_enough_to_be_a_row() {
+    let scenario: Scenario = serde_yaml::from_str(
+        "tasks:\n  - id: t\n    steps:\n      - run: setsid bash -c 'sleep 5; kubectl patch cm drifting -n {{ namespace }} --type=merge -p \"x\"' > /dev/null 2>&1 &\n      - manifests: quiet.yaml\n      - helm: {release: minio, chart: minio}\n",
+    )
+    .unwrap();
+    let labels: Vec<String> = scenario.tasks[0].steps.iter().map(|s| s.label()).collect();
+
+    assert!(labels[0].len() <= 52, "too long to be a row: {:?}", labels[0]);
+    assert!(labels[0].ends_with('…'), "and it should say it was cut: {:?}", labels[0]);
+    assert!(labels[0].starts_with("run setsid bash"), "{:?}", labels[0]);
+    // Short ones are left alone.
+    assert_eq!(labels[1], "manifests quiet.yaml");
+    assert_eq!(labels[2], "helm minio");
+}
+
+/// The patch body is held unrendered, so what comes back out is what went in.
+#[test]
+fn a_patch_step_keeps_its_body_verbatim() {
+    let yaml = r#"
+tasks:
+  - id: stop
+    steps:
+      - patch:
+          apiVersion: trino.stackable.tech/v1alpha1
+          kind: TrinoCluster
+          metadata:
+            name: "{{ namespace }}-trino"
+          spec:
+            clusterOperation:
+              stopped: true
+"#;
+    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let Step::Patch(step) = &scenario.tasks[0].steps[0] else {
+        panic!("expected a patch step");
+    };
+
+    assert_eq!(step.target(), "TrinoCluster/{{ namespace }}-trino");
+    assert_eq!(
+        step.body
+            .get("spec")
+            .and_then(|spec| spec.get("clusterOperation"))
+            .and_then(|op| op.get("stopped"))
+            .and_then(|stopped| stopped.as_bool()),
+        Some(true)
+    );
+}
+
+/// Identity is checked at parse time. A patch missing its `kind` would otherwise fail mid-run,
+/// after every fixture it depends on has been stood up.
+#[test]
+fn a_patch_without_identity_is_a_parse_error() {
+    let cases = [
+        ("kind", "apiVersion: v1\n          metadata:\n            name: x"),
+        ("apiVersion", "kind: ConfigMap\n          metadata:\n            name: x"),
+        ("metadata.name", "apiVersion: v1\n          kind: ConfigMap"),
+    ];
+
+    for (missing, body) in cases {
+        let yaml = format!(
+            "tasks:\n  - id: t\n    steps:\n      - patch:\n          {body}\n          data:\n            a: b\n"
+        );
+        let err = serde_yaml::from_str::<Scenario>(&yaml)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(missing),
+            "error for a patch missing {missing} should say so: {err}"
+        );
+    }
+}
+
+/// `remains:` describes something that has to keep being true. A patch applies once, so a
+/// `remains:` on it would silently do nothing — the vacuous assertion the whole feature exists
+/// to remove.
+#[test]
+fn remains_on_a_patch_is_an_error() {
+    let yaml = r#"
+tasks:
+  - id: t
+    steps:
+      - patch:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: x
+          data:
+            a: b
+        remains: 10s
+"#;
+    let err = serde_yaml::from_str::<Scenario>(yaml)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("remains"), "error should name remains: {err}");
+}

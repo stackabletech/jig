@@ -1,0 +1,3 @@
+# Fixture for the render-validates-manifests test. Deliberately contains a manifest that renders
+# fine and does not parse, which is the exact hole this guards: Tera is happy, jig is not.
+consts: {}

@@ -1,4 +1,4 @@
-# Migrating an operator repo from kuttl + beku to bbq
+# Migrating an operator repo from kuttl + beku to jig
 
 Written after ZooKeeper (5 cases, 2026-08-09). Trino, HDFS, Hive, Kafka, NiFi, Druid and Superset
 still to go, so the mistakes made once are written down here rather than rediscovered.
@@ -7,7 +7,7 @@ Design rationale lives in [DECISIONS.md](../DECISIONS.md); this is the procedure
 
 ## Rule 1: migrate from the operator checkout, never from `dump/`
 
-`bbq/dump/` is a 2026-03-10 snapshot of somebody's *working tree*. Its ZooKeeper
+`jig/dump/` is a 2026-03-10 snapshot of somebody's *working tree*. Its ZooKeeper
 `test-definition.yaml` pins `3.9.4,oci.stackable.tech/sandbox/zookeeper:3.9.4-lars-debug-1`, a
 local debug image that never existed upstream. `zk-smoke` was migrated from it and silently lost
 two assertion files added upstream in May, ~1000 lines. `logging` was migrated from the live repo
@@ -21,7 +21,7 @@ Before starting:
 ```bash
 cd ~/dev/stackable/<operator>-operator
 git fetch origin && git rev-list --count HEAD..origin/main   # must be 0
-diff -rq ~/dev/stackable/bbq/dump/<operator>-tests/ tests/   # expect noise; read it
+diff -rq ~/dev/stackable/jig/dump/<operator>-tests/ tests/   # expect noise; read it
 ```
 
 `dump/` stays useful as reference material for design questions. It is not a migration source.
@@ -59,14 +59,14 @@ the case needs instead.
 A 1:1 port is the *floor*, not the goal. Two things are expected as output of every migration
 alongside the ported files, and both are easiest to see while the tests are fresh in your head:
 
-### A list of bbq features the test wanted and did not have
+### A list of jig features the test wanted and did not have
 
 Judge this on two axes, and weight the second higher: is it nicer to **write**, and is it nicer to
 **read**? A test is read far more often than it is written, usually by someone debugging a failure
 at an unhelpful hour who did not write it.
 
 The reliable signal is shell. **Every `run:` step is either legitimately imperative — exec into a
-pod, run a product-specific script — or a missing bbq feature.** Count them; the ratio is the
+pod, run a product-specific script — or a missing jig feature.** Count them; the ratio is the
 health metric for a migration. Real examples from ZooKeeper:
 
 - `cluster-operation` expresses "stop the cluster" as
@@ -130,11 +130,11 @@ Porting faithfully preserves gaps, and the gaps do not announce themselves. Ask:
   being wrong — the vector sidecar's `VECTOR_AGGREGATOR_ADDRESS` points at a discovery ConfigMap,
   and pointing it at the wrong key gives you a ready container shipping logs to nowhere.
 
-  This matters most right after `bbq snapshot` (once it exists): a generated assertion declares
+  This matters most right after `jig snapshot` (once it exists): a generated assertion declares
   everything the object has, which fails on every release for reasons nobody cares about. This pass
   is what turns that characterisation test into a specification.
 
-Findings here usually belong **upstream** in the operator repo, not only in bbq, or the two copies
+Findings here usually belong **upstream** in the operator repo, not only in jig, or the two copies
 drift and the next migration inherits the same holes. Record them either way.
 
 ## What happens to `tests/`
@@ -143,79 +143,79 @@ Surveyed against `zookeeper-operator/tests/`. Four of seven files go away.
 
 ### Gone
 
-- **`kuttl-test.yaml.jinja2`** — every line is now a bbq flag or default. `testDirs` was generated
-  by beku from the `tests:` list; bbq discovers cases from the test directory. `parallel: 2` is
+- **`kuttl-test.yaml.jinja2`** — every line is now a jig flag or default. `testDirs` was generated
+  by beku from the `tests:` list; jig discovers cases from the test directory. `parallel: 2` is
   `--parallel`. `timeout: 300` is `--timeout` plus per-task and per-step timeouts. `startKIND` and
-  `suppress: ["events"]` have no bbq equivalent and need none.
+  `suppress: ["events"]` have no jig equivalent and need none.
 
   Read its comment before deleting. It explains that namespace deletion can outlast the timeout and
   turn a passing test into a failure: the kuttl-side symptom of `stackabletech/issues#862`, and the
   reason ordered teardown exists.
 
-- **`_work/`** — beku's expansion output, already gitignored. bbq expands the matrix in memory, so
+- **`_work/`** — beku's expansion output, already gitignored. jig expands the matrix in memory, so
   there is no generated tree, which also removes the failure mode where you edit a template and run
   the stale copy.
 
 - **`templates/kuttl/<case>/`** — the two-level nesting exists only because beku copies templates
   into `_work`. Rendering at run time collapses it to `<case>/`.
 
-- **`README-templating.md`** — documents beku's model. Superseded, but diff it against bbq's docs
+- **`README-templating.md`** — documents beku's model. Superseded, but diff it against jig's docs
   first in case it explains something we never wrote down.
 
 ### Transformed
 
-- **`test-definition.yaml` → `bbq.yaml`.** `dimensions` + `tests` + `suites` become `dimensions` +
+- **`test-definition.yaml` → `jig.yaml`.** `dimensions` + `tests` + `suites` become `dimensions` +
   `presets`. Lives in `tests/`, same place, so `--config` finds it with no flag.
 
 ### Stays
 
 - **`release.yaml`** — pins the operators the suite needs at `0.0.0-dev`. Cluster provisioning, not
-  test execution. See the dependency-declaration question in the work list: if bbq grows a way for a case
+  test execution. See the dependency-declaration question in the work list: if jig grows a way for a case
   to declare which operators it needs, this file should be *generated from* those declarations
   rather than maintained alongside them.
 
 - **`interu.yaml`** — CI runner definition (platform, TTL, node groups), orthogonal to the test
   runner. Survives, but its `options:` block carries `beku-parallelism` and `beku-test-suite`,
-  which need bbq equivalents. `beku-test-suite: smoke-latest` maps onto a `smoke_latest` preset.
+  which need jig equivalents. `beku-test-suite: smoke-latest` maps onto a `smoke_latest` preset.
 
 ### Resulting layout
 
 ```
 tests/
-  bbq.yaml          # was test-definition.yaml
+  jig.yaml          # was test-definition.yaml
   release.yaml      # unchanged
   interu.yaml       # two option keys renamed
   smoke/  znode/  logging/  ...
 ```
 
-In the bbq repo itself, where several operators sit side by side, each gets
-`tests/<operator>/bbq.yaml` next to `tests/<operator>/<case>/`.
+In the jig repo itself, where several operators sit side by side, each gets
+`tests/<operator>/jig.yaml` next to `tests/<operator>/<case>/`.
 
 ## Conversions
 
 **Dimension and const names become snake_case.** Operator repos use hyphens (`use-server-tls`,
-`zookeeper-latest`); bbq needs snake_case so Tera dot notation works (`dimensions.use_server_tls`
+`zookeeper-latest`); jig needs snake_case so Tera dot notation works (`dimensions.use_server_tls`
 rather than bracket notation). Mechanical rename per repo, accepted deliberately.
 
 **`<version>,<custom image>` packed strings become `type: image` dimensions.** The kuttl templates
 carry `find(",")` / `split(',')[1]` boilerplate everywhere; `type: image` splits it once and
 manifests read `dimensions.x.version` and `dimensions.x.custom_image`.
 
-**Numbered files become a task DAG.** `00-`, `10-`, `20-` prefixes encode ordering; bbq uses
+**Numbered files become a task DAG.** `00-`, `10-`, `20-` prefixes encode ordering; jig uses
 `needs:`. Files get names instead of numbers.
 
-**`*-errors.yaml` becomes `bbq.stackable.tech/assertion: absent`** on a document co-located in the
+**`*-errors.yaml` becomes `jig.stackable.tech/assertion: absent`** on a document co-located in the
 manifest file.
 
 **`00-patch-ns.yaml.j2`** (the OpenShift privileged-namespace patch) becomes a task with
 `if: dimensions.openshift`.
 
-**`99-teardown.yaml`, if present, is not ported.** bbq owns teardown; see DECISIONS.md.
+**`99-teardown.yaml`, if present, is not ported.** jig owns teardown; see DECISIONS.md.
 
 ## Gotchas found the hard way
 
 **Partial CR patches do not survive server-side apply.** kuttl's `remove-rolegroup` style files
-re-declare a fragment of the CR with `roleGroups: {remove: null}`. bbq applies with SSA under one
+re-declare a fragment of the CR with `roleGroups: {remove: null}`. jig applies with SSA under one
 field manager, so applying a fragment *removes* every field the fragment omits, wiping the image
 and cluster config. Write the full desired state instead, as
 `tests/zookeeper/delete-rolegroup/remove-secondary.yaml` does. This is the better shape anyway, and
@@ -230,13 +230,13 @@ these leak rather than collide, which hides the problem.
 copy-pasted into four other cases during migration, where it forbade Vector's pod (`memory max
 limit to request ratio per Container is 1`). Match the originals case by case.
 
-**`run:` steps execute relative to bbq's working directory, not the case directory.** So
+**`run:` steps execute relative to jig's working directory, not the case directory.** So
 `kubectl cp tests/<operator>/<case>/script.py ...` needs the full path from the repo root. Open
 item in the work list; until it changes, these paths move whenever the case does.
 
 ## Templating gotchas
 
-bbq renders with Tera, which is Jinja-*like* rather than Jinja. Things that cost time once:
+jig renders with Tera, which is Jinja-*like* rather than Jinja. Things that cost time once:
 
 - **No ternary.** `{% set port = 2282 if tls else 2181 %}` is a parse error. Use
   `{% if tls %}{% set port = 2282 %}{% else %}{% set port = 2181 %}{% endif %}`.
@@ -248,7 +248,7 @@ bbq renders with Tera, which is Jinja-*like* rather than Jinja. Things that cost
   file; across files there is currently no way.
 - **Tera tags work inside YAML block scalars**, since rendering happens before YAML parsing. That is
   what makes a templated `zoo.cfg` under `zoo.cfg: |` possible at all.
-- **`bbq render` does not evaluate `if:`** — it renders every task, because conditions depend on
+- **`jig render` does not evaluate `if:`** — it renders every task, because conditions depend on
   run-time state. Use it to check templating, not to predict which tasks will run.
 
 ## Product facts worth not rediscovering

@@ -15,7 +15,7 @@ metrics:
 primary:
   extendedConfiguration: |
     password_encryption=md5
-  # Upstream branches this on its `openshift` dimension. bbq detects OpenShift, so the branch reads
+  # Upstream branches this on its `openshift` dimension. jig detects OpenShift, so the branch reads
   # as the fact it is rather than as a value someone has to remember to pin.
   podSecurityContext:
     enabled: {{ not facts.cluster.openshift }}

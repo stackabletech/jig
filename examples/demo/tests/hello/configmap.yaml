@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: bbq-demo
+  name: jig-demo
   namespace: {{ namespace }}
 data:
   greeting: "{{ consts.greeting }}"
@@ -9,9 +9,9 @@ data:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: bbq-demo
+  name: jig-demo
   namespace: {{ namespace }}
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   greeting: "{{ consts.greeting }}"

@@ -1,8 +1,0 @@
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: slow
-  labels:
-    bbq.stackable.tech/assertion: exists
-status:
-  readyReplicas: 1

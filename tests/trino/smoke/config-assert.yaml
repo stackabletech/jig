@@ -7,7 +7,7 @@
 # eventually blesses a real bug.
 #
 # The port splits by file: byte-exact where a file is deterministic, selective where it is not, and
-# every selective one says why. `$bbq/exact: true` on each `data` mapping keeps the other half of
+# every selective one says why. `$jig/exact: true` on each `data` mapping keeps the other half of
 # the gate — a config file the operator starts emitting is a mismatch rather than a silent addition.
 #
 # Only `jvm.config` ends up selective, so this is closer to upstream's gate than the split suggests.
@@ -18,9 +18,9 @@ metadata:
   name: trino-coordinator-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
-  $bbq/exact: true
+  $jig/exact: true
 
   access-control.properties: |
     access-control.name=opa
@@ -70,7 +70,7 @@ data:
   # agree with mounts declared elsewhere in the same StatefulSet. `--add-modules` is version-dependent
   # behaviour rather than churn, so it is asserted per version rather than dropped.
   jvm.config:
-    $bbq/lines:
+    $jig/lines:
       - "-Xms3276m"
       - "-Xmx3276m"
       - "-Djava.security.properties=/stackable/rwconfig/security.properties"
@@ -104,9 +104,9 @@ metadata:
   name: trino-worker-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
-  $bbq/exact: true
+  $jig/exact: true
 
   access-control.properties: |
     access-control.name=opa
@@ -150,7 +150,7 @@ data:
 
   # Selective for the same reason as the coordinator's, above.
   jvm.config:
-    $bbq/lines:
+    $jig/lines:
       - "-Xms3276m"
       - "-Xmx3276m"
       - "-Djava.security.properties=/stackable/rwconfig/security.properties"
@@ -185,9 +185,9 @@ metadata:
   name: trino-{{ role }}-default-catalog
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
-  $bbq/exact: true
+  $jig/exact: true
 
   hive.properties: |
     connector.name=hive

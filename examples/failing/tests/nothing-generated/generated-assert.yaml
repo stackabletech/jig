@@ -6,8 +6,8 @@ metadata:
   name: generated
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
-  empty.yaml: {$bbq/notEmpty: true}
-  blank.yaml: {$bbq/notEmpty: true}
-  real.yaml: {$bbq/notEmpty: true}
+  empty.yaml: {$jig/notEmpty: true}
+  blank.yaml: {$jig/notEmpty: true}
+  real.yaml: {$jig/notEmpty: true}

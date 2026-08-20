@@ -24,7 +24,7 @@ data:
 # them. They are what makes the `filteredInvalidEvents` counter a claim: the check asserts it
 # stayed at zero, which is only meaningful because invalid events were fed in.
 #
-# `$bbq/fromFile` keeps the file lintable as the thing it is: hand-escaping 1-2KB of malformed
+# `$jig/fromFile` keeps the file lintable as the thing it is: hand-escaping 1-2KB of malformed
 # events into `data:` would lose that, and is why this used to be a `kubectl create configmap`.
 apiVersion: v1
 kind: ConfigMap
@@ -33,4 +33,4 @@ metadata:
   namespace: "{{ namespace }}"
 data:
   prepared-logs.airlift.json:
-    $bbq/fromFile: prepared-logs.airlift.json
+    $jig/fromFile: prepared-logs.airlift.json

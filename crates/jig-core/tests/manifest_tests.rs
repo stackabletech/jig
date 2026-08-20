@@ -1,0 +1,694 @@
+use jig_core::manifest::{parse_manifest_documents, AssertionMode, ManifestDocument};
+
+#[test]
+fn parse_multi_doc_yaml_splits_apply_and_assert() {
+    let content = std::fs::read_to_string(
+        "tests/fixtures/simple/tests/smoke/zookeeper.yaml",
+    )
+    .unwrap();
+    let docs = parse_manifest_documents(&content).unwrap();
+    assert_eq!(docs.len(), 2);
+    assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
+    assert!(matches!(&docs[1], ManifestDocument::Assert(_)));
+}
+
+#[test]
+fn assertion_spec_extracts_metadata() {
+    let content = std::fs::read_to_string(
+        "tests/fixtures/simple/tests/smoke/zookeeper.yaml",
+    )
+    .unwrap();
+    let docs = parse_manifest_documents(&content).unwrap();
+    if let ManifestDocument::Assert(spec) = &docs[1] {
+        assert_eq!(spec.api_version, "apps/v1");
+        assert_eq!(spec.kind, "StatefulSet");
+        assert_eq!(spec.name, "zookeeper-server-default");
+    } else {
+        panic!("expected Assert document");
+    }
+}
+
+#[test]
+fn empty_yaml_produces_no_documents() {
+    let docs = parse_manifest_documents("").unwrap();
+    assert!(docs.is_empty());
+}
+
+#[test]
+fn yaml_without_assertion_label_is_apply() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+data:
+  key: value
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
+}
+
+#[test]
+fn absent_assertion_is_parsed() {
+    let yaml = r#"
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-zk-server-secondary
+  labels:
+    jig.stackable.tech/assertion: absent
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    match &docs[0] {
+        ManifestDocument::Assert(spec) => {
+            assert_eq!(spec.mode, AssertionMode::Absent);
+            assert_eq!(spec.name, "test-zk-server-secondary");
+        }
+        other => panic!("expected an Assert document, got {other:?}"),
+    }
+}
+
+#[test]
+fn exists_is_the_other_assertion_mode() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key: value
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    match &docs[0] {
+        ManifestDocument::Assert(spec) => assert_eq!(spec.mode, AssertionMode::Exists),
+        other => panic!("expected an Assert document, got {other:?}"),
+    }
+}
+
+#[test]
+fn absent_assertion_rejects_field_matching() {
+    // An absent assertion only checks that the named resource is gone. Silently ignoring fields
+    // here would be a false pass: the author clearly expected them to be checked.
+    let yaml = r#"
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-zk-server-secondary
+  labels:
+    jig.stackable.tech/assertion: absent
+status:
+  readyReplicas: 3
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("status"),
+        "error should name the offending field: {msg}"
+    );
+}
+
+#[test]
+fn the_old_boolean_assertion_label_is_rejected() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: "true"
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("exists"),
+        "error should point at the replacement vocabulary: {msg}"
+    );
+}
+
+#[test]
+fn unquoted_true_assertion_label_is_an_error() {
+    // `true` without quotes parses as a YAML bool, not the string "true". Silently treating this
+    // as an apply would send it to the cluster as a server-side apply against a live resource.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: true
+data:
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("jig.stackable.tech/assertion"),
+        "error should name the label: {msg}"
+    );
+}
+
+#[test]
+fn misspelled_assertion_label_key_is_an_error() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertions: "true"
+data:
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("jig.stackable.tech/assertions"),
+        "error should name the offending label: {msg}"
+    );
+}
+
+#[test]
+fn non_jig_labels_are_left_alone() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    app.kubernetes.io/name: zookeeper
+    stackable.tech/vendor: Stackable
+data:
+  key: value
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
+}
+
+// `$jig/exact` is a directive written in the document body rather than in the labels. It gets the
+// same near-miss guard as the reserved label prefix, in both directions.
+
+#[test]
+fn exact_directive_is_accepted_in_an_assertion() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  $jig/exact: true
+  key: value
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert!(matches!(&docs[0], ManifestDocument::Assert(_)));
+}
+
+#[test]
+fn directive_in_an_apply_document_is_rejected() {
+    // The destructive case: unlabelled, so without the guard this whole map is server-side applied
+    // to a live resource with a `$jig/exact` key in it.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+data:
+  $jig/exact: true
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("not labelled as an assertion"),
+        "error should say the document would be applied: {msg}"
+    );
+}
+
+#[test]
+fn misspelled_directive_is_rejected() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  $jig/exsact: true
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("$jig/exsact") && msg.contains("$jig/exact"),
+        "error should name the typo and the suggestion: {msg}"
+    );
+}
+
+#[test]
+fn quoted_true_is_rejected_because_it_is_a_string() {
+    // Same trap as the assertion label: a quoted "true" is a string, so as_bool() is None and the
+    // directive would silently not apply.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  $jig/exact: "true"
+  key: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("must be true or false"),
+        "error should explain the bool requirement: {msg}"
+    );
+}
+
+#[test]
+fn regex_directive_is_accepted_in_an_assertion() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  ZOOKEEPER_CHROOT:
+    $jig/regex: '^/znode-[0-9a-f-]+$'
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert!(matches!(&docs[0], ManifestDocument::Assert(_)));
+}
+
+#[test]
+fn an_invalid_regex_is_rejected_at_parse_time() {
+    // Not at poll time. A bad pattern discovered mid-run polls to the task deadline (10m for
+    // install-zookeeper) and then reports a mismatch, which points nowhere near the typo.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key:
+    $jig/regex: '^/znode-[0-9a-f-+$'
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("$jig/regex") && msg.contains("^/znode-[0-9a-f-+$"),
+        "error should name the directive and quote the pattern: {msg}"
+    );
+}
+
+#[test]
+fn regex_directive_must_be_a_string() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key:
+    $jig/regex: true
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("must be a string"),
+        "error should say the pattern has to be a string: {err:#}"
+    );
+}
+
+#[test]
+fn a_regex_matcher_cannot_have_siblings() {
+    // `{$jig/regex: '...', other: value}` has no meaning, and silently ignoring the sibling is the
+    // failure class this guard exists to close.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key:
+    $jig/regex: '^ok$'
+    stray: value
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("stray"),
+        "error should name the sibling key: {err:#}"
+    );
+}
+
+#[test]
+fn misspelled_directive_names_every_known_directive() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key:
+    $jig/regexp: '^ok$'
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    let msg = format!("{err:#}");
+    // Quoted, because the unquoted form is a substring of the typo and would assert nothing.
+    assert!(
+        msg.contains("'$jig/regexp'") && msg.contains("'$jig/exact'") && msg.contains("'$jig/regex'"),
+        "a typo should list what jig does know: {msg}"
+    );
+}
+
+#[test]
+fn directive_nested_deep_in_an_apply_document_is_still_caught() {
+    let yaml = r#"
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: my-sts
+spec:
+  template:
+    spec:
+      containers:
+        - name: main
+          env:
+            $jig/exact: true
+"#;
+    let err = parse_manifest_documents(yaml).unwrap_err();
+    assert!(format!("{err:#}").contains("not labelled as an assertion"));
+}
+
+// Every one of these is a mistake that would otherwise be a mismatch rediscovered on every poll,
+// so the assertion runs to the task deadline and then reports something far from the typo.
+
+#[test]
+fn an_empty_lines_matcher_is_rejected() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: c
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  conf:
+    $jig/lines: []
+"#;
+    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    assert!(err.contains("asserts nothing"), "{err}");
+}
+
+#[test]
+fn a_lines_entry_containing_a_newline_is_rejected() {
+    // It can never equal a single line, so it would fail forever with a diff that reads as though
+    // the text is simply absent.
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: c
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  conf:
+    $jig/lines: ["alpha\nbeta"]
+"#;
+    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    assert!(err.contains("newline"), "{err}");
+}
+
+#[test]
+fn a_lines_matcher_with_a_sibling_key_is_rejected() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: c
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  conf:
+    $jig/lines: ["alpha"]
+    other: value
+"#;
+    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    assert!(err.contains("only key"), "{err}");
+}
+
+/// The contents become the value, whatever they contain.
+///
+/// Resolution happens after parsing precisely so a fixture full of quotes, braces, tabs and
+/// newlines cannot change the document's shape — `awkward-fixture.txt` is what would break a
+/// templating approach, including a `{{ ... }}` that must survive as literal text.
+#[test]
+fn from_file_takes_the_value_from_disk() {
+    let fixtures = std::path::Path::new("tests/fixtures");
+    let expected = std::fs::read_to_string(fixtures.join("awkward-fixture.txt")).unwrap();
+
+    let mut docs = parse_manifest_documents(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fixture
+data:
+  awkward.txt:
+    $jig/fromFile: awkward-fixture.txt
+"#,
+    )
+    .unwrap();
+
+    let ManifestDocument::Apply(value) = &mut docs[0] else {
+        panic!("expected a document to apply");
+    };
+    jig_core::manifest::resolve_from_file(value, fixtures).unwrap();
+
+    assert_eq!(
+        value
+            .get("data")
+            .and_then(|d| d.get("awkward.txt"))
+            .and_then(|v| v.as_str()),
+        Some(expected.as_str()),
+        "the file's bytes, unaltered"
+    );
+}
+
+/// A missing file names the path and says where paths are resolved from, because getting that
+/// wrong is the mistake this directive exists to remove.
+#[test]
+fn from_file_reports_a_missing_file() {
+    let mut docs = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k:\n    $jig/fromFile: nope.txt\n",
+    )
+    .unwrap();
+
+    let ManifestDocument::Apply(value) = &mut docs[0] else {
+        panic!("expected a document to apply");
+    };
+    let err = format!(
+        "{:#}",
+        jig_core::manifest::resolve_from_file(value, std::path::Path::new("tests/fixtures"))
+            .unwrap_err()
+    );
+    assert!(err.contains("nope.txt"), "should name the path: {err}");
+    assert!(
+        err.contains("case directory"),
+        "should say what the path is relative to: {err}"
+    );
+}
+
+/// Each directive belongs in one kind of document, and the wrong one is a parse error rather than
+/// something discovered against a live cluster.
+#[test]
+fn a_directive_in_the_wrong_kind_of_document_is_rejected() {
+    // `$jig/fromFile` builds a value to apply, so it means nothing in an assertion.
+    let err = parse_manifest_documents(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: x
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  k:
+    $jig/fromFile: some.txt
+"#,
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("$jig/fromFile") && msg.contains("assertion"),
+        "should say it does not belong in an assertion: {msg}"
+    );
+
+    // And the reverse, which is the destructive direction: this would reach the API server.
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k:\n    $jig/regex: '.*'\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("$jig/regex") && msg.contains("applied to the cluster"),
+        "should say it would be applied: {msg}"
+    );
+}
+
+/// A path that escapes the case directory is rejected at parse time.
+#[test]
+fn from_file_rejects_paths_outside_the_case() {
+    for path in ["/etc/passwd", "../../secrets.txt"] {
+        let err = parse_manifest_documents(&format!(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k:\n    $jig/fromFile: {path}\n"
+        ))
+        .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("relative to the case directory"),
+            "{path} should be rejected: {msg}"
+        );
+    }
+}
+
+/// `$jig/fromFile` replaces the value, so a sibling key has nothing to mean.
+#[test]
+fn from_file_rejects_sibling_keys() {
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k:\n    $jig/fromFile: a.txt\n    other: 1\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("only key"), "should say so: {msg}");
+}
+
+/// `$jig/notEmpty: false` would be a matcher whose payload flips its meaning, and "must be empty"
+/// is already spelled exactly as `key: ""`.
+#[test]
+fn not_empty_false_is_rejected() {
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    jig.stackable.tech/assertion: exists\ndata:\n  k: {$jig/notEmpty: false}\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("asserts nothing"), "{msg}");
+}
+
+/// The quoted-string trap `$jig/exact` already guards against.
+#[test]
+fn not_empty_must_be_a_bool() {
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    jig.stackable.tech/assertion: exists\ndata:\n  k: {$jig/notEmpty: \"true\"}\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("must be true"), "{msg}");
+}
+
+/// Everything a parse directive can get wrong is caught at load time. A selector naming an element
+/// no document contains is indistinguishable from a real absence at match time, so it would poll to
+/// the task deadline before saying anything.
+fn assertion_with(data: &str) -> String {
+    format!(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    \
+         jig.stackable.tech/assertion: exists\ndata:\n{data}"
+    )
+}
+
+#[test]
+fn a_selector_missing_its_bracket_is_rejected_at_parse_time() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $jig/xml:\n      configuration:\n        property[name=a: v\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("closing ']'"), "{msg}");
+}
+
+#[test]
+fn a_selector_without_a_field_is_rejected() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $jig/xml:\n      configuration:\n        property[name]: v\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("[field=value]"), "{msg}");
+}
+
+#[test]
+fn selectors_on_one_element_must_agree_on_the_field() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $jig/xml:\n      c:\n        property[@name=a]: 1\n        property[@id=b]: 2\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("identified by one field"), "{msg}");
+}
+
+#[test]
+fn an_element_cannot_be_declared_both_plainly_and_with_a_selector() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $jig/xml:\n      c:\n        property: x\n        property[@name=a]: 1\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("both plainly and with a selector"), "{msg}");
+}
+
+/// A YAML key may contain `[`, so jig cannot tell a selector from a key spelled that way. Rejected
+/// rather than read as a key, which would wait out the deadline on a field that is not there.
+#[test]
+fn a_selector_in_a_yaml_document_is_rejected_with_the_reason() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.yaml:\n    $jig/yaml:\n      sinks[name=out]: x\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("only available for XML"), "{msg}");
+}
+
+#[test]
+fn a_parse_directive_needs_a_structure_to_match() {
+    let err =
+        parse_manifest_documents(&assertion_with("  f.xml:\n    $jig/xml: some text\n")).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("must be a mapping"), "{msg}");
+}
+
+#[test]
+fn a_parse_directive_replaces_the_value_so_it_takes_no_siblings() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $jig/xml:\n      c: {}\n    other: 1\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("only key"), "{msg}");
+}
+
+#[test]
+fn a_well_formed_parse_directive_loads() {
+    parse_manifest_documents(&assertion_with(
+        "  f.xml:\n    $jig/xml:\n      configuration:\n        property[name=a]:\n          value: v\n",
+    ))
+    .expect("this is the shape the ports use");
+}

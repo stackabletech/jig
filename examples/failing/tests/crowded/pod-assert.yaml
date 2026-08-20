@@ -6,7 +6,7 @@ metadata:
   name: worker
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 spec:
   containers:
     - name: main

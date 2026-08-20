@@ -41,7 +41,7 @@ metadata:
   name: hdfs-namenode-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 2
   replicas: 2
@@ -52,7 +52,7 @@ metadata:
   name: hdfs-datanode-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1
@@ -63,7 +63,7 @@ metadata:
   name: hdfs-journalnode-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1

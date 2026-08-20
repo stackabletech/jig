@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Pod
 metadata:
-  name: bbq-demo
+  name: jig-demo
   namespace: {{ namespace }}
 spec:
   containers:
@@ -14,15 +14,15 @@ spec:
   volumes:
     - name: config
       configMap:
-        name: bbq-demo
+        name: jig-demo
   restartPolicy: Never
 ---
 apiVersion: v1
 kind: Pod
 metadata:
-  name: bbq-demo
+  name: jig-demo
   namespace: {{ namespace }}
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   phase: Running

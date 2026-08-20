@@ -159,7 +159,7 @@ metadata:
   name: test-trino-{{ sidecar.role }}-{{ sidecar.group }}
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 spec:
   template:
     spec:
@@ -220,16 +220,16 @@ metadata:
   name: test-trino-coordinator-automatic-log-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   log.properties:
-    $bbq/lines:
+    $jig/lines:
       - "=info"
       - "io.trino=info"
   # The config the sidecar actually reads. Asserted as present-and-not-empty rather than byte-exact:
   # it is generated vector config that changes with every vector and operator release, so declaring
   # it exactly buys a test that breaks on upgrades without catching a bug.
-  vector.yaml: {$bbq/notEmpty: true}
+  vector.yaml: {$jig/notEmpty: true}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -237,10 +237,10 @@ metadata:
   name: test-trino-worker-automatic-log-config
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   log.properties:
-    $bbq/lines:
+    $jig/lines:
       # `ROOT: ERROR` in the CR, and the only line that differs from the coordinator's.
       - "=error"
       - "io.trino=info"

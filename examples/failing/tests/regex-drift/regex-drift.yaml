@@ -1,4 +1,4 @@
-# Shows what a failed `$bbq/regex` looks like, and shows the rule that catches people out: the
+# Shows what a failed `$jig/regex` looks like, and shows the rule that catches people out: the
 # pattern has to match the *whole* value, so a pattern that "looks right" because it appears in the
 # value is a failure, not a pass. See DECISIONS.md for why that is deliberate.
 #

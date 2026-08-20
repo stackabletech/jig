@@ -35,7 +35,7 @@ spec:
     autoTls:
       ca:
         # The CA secret keeps a fixed name deliberately: it lives in `default`, secret-operator
-        # creates it rather than bbq, and nothing tears it down — so a per-combination name would
+        # creates it rather than jig, and nothing tears it down — so a per-combination name would
         # leak one CA per run forever. Sharing is fine, autoGenerate is idempotent.
         secret:
           name: secret-provisioner-trino-tls-ca
@@ -111,7 +111,7 @@ metadata:
   name: trino-coordinator-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1
@@ -122,7 +122,7 @@ metadata:
   name: trino-worker-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1
@@ -136,7 +136,7 @@ metadata:
   name: trino-coordinator
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 spec:
   ports:
 {% if tls %}

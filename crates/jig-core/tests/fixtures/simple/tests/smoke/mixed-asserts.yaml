@@ -1,0 +1,29 @@
+# One assertion that never matches, one that does, one more that never matches. Proves a file
+# reports every mistake in one run rather than the first: the second document has to be evaluated
+# despite the first having already burned the deadline, and the third has to be reported too.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: wrong-first
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 3
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: correct-middle
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: wrong-last
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 3

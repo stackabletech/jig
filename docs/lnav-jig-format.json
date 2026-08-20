@@ -1,0 +1,81 @@
+{
+    "jig_log": {
+        "title": "jig event log",
+        "description": "NDJSON event stream written by jig --log-json",
+        "json": true,
+        "file-pattern": "\\.ndjson$",
+        "timestamp-field": "ts",
+        "level-field": "level",
+        "level": {
+            "error": "error",
+            "warning": "warning",
+            "info": "info"
+        },
+        "line-format": [
+            {
+                "field": "__timestamp__",
+                "timestamp-format": "%H:%M:%S"
+            },
+            " ",
+            {
+                "field": "level",
+                "min-width": 5
+            },
+            " [",
+            {
+                "field": "case"
+            },
+            "] ",
+            {
+                "field": "kind",
+                "min-width": 18
+            },
+            " ",
+            {
+                "field": "task",
+                "default-value": ""
+            },
+            " ",
+            {
+                "field": "resource",
+                "default-value": ""
+            },
+            " ",
+            {
+                "field": "message",
+                "default-value": ""
+            }
+        ],
+        "value": {
+            "case": {
+                "kind": "string",
+                "identifier": true
+            },
+            "combination": {
+                "kind": "integer"
+            },
+            "kind": {
+                "kind": "string",
+                "identifier": true
+            },
+            "task": {
+                "kind": "string",
+                "identifier": true
+            },
+            "resource": {
+                "kind": "string",
+                "identifier": true
+            },
+            "message": {
+                "kind": "string"
+            },
+            "elapsed_ms": {
+                "kind": "integer"
+            },
+            "schema": {
+                "kind": "integer",
+                "hidden": true
+            }
+        }
+    }
+}

@@ -58,7 +58,7 @@ tasks:
     steps:
       - manifests: opa.yaml
       # OPA is a DaemonSet, so "ready" means numberReady == desiredNumberScheduled — a comparison
-      # between two fields bbq cannot express. Hardcoding `numberReady: 1` would pass here and be
+      # between two fields jig cannot express. Hardcoding `numberReady: 1` would pass here and be
       # wrong on any multi-node cluster. Same shell, same reason, as Trino's smoke. See the work list.
       - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
 

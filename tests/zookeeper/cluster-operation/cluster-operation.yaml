@@ -24,7 +24,7 @@ tasks:
     timeout: 10m
     steps:
       - manifests: zookeeper.yaml
-      # --timeout=0 means "check once": bbq's assert: owns the retrying and the deadline, so the
+      # --timeout=0 means "check once": jig's assert: owns the retrying and the deadline, so the
       # timeout is not declared twice.
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=available
@@ -113,7 +113,7 @@ tasks:
     timeout: 5m
     # Read again rather than carried over from write-znode: the pod was destroyed and recreated in
     # between, and a value cached across that would be a claim about a cluster that no longer
-    # exists. bbq copies the program in again for the same reason, without being told to.
+    # exists. jig copies the program in again for the same reason, without being told to.
     vars:
       server: {apiVersion: v1, kind: ConfigMap, name: test-zk, field: data.ZOOKEEPER_HOSTS}
     steps:

@@ -1,5 +1,5 @@
 # ZooKeeper exists only because HDFS needs it. Nothing here is under test, which is why its version
-# is a const rather than a dimension — see bbq.yaml.
+# is a const rather than a dimension — see jig.yaml.
 apiVersion: zookeeper.stackable.tech/v1alpha1
 kind: ZookeeperCluster
 metadata:
@@ -32,7 +32,7 @@ metadata:
   name: zookeeper-server-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1

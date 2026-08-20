@@ -55,7 +55,7 @@ metadata:
   name: test-zk-server-default
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 status:
   readyReplicas: 1
   replicas: 1
@@ -67,7 +67,7 @@ metadata:
   name: test-znode
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -75,4 +75,4 @@ metadata:
   name: test-znode-b
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists

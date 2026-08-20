@@ -1,0 +1,100 @@
+use jig_core::poll::{poll_until, with_deadline};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+const INTERVAL: Duration = Duration::from_millis(5);
+
+#[tokio::test]
+async fn succeeds_on_the_first_attempt_without_waiting() {
+    let attempts = AtomicUsize::new(0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+
+    let result: i32 = poll_until(deadline, INTERVAL, || async {
+        attempts.fetch_add(1, Ordering::SeqCst);
+        Ok(42)
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(result, 42);
+    assert_eq!(attempts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn retries_until_the_attempt_succeeds() {
+    let attempts = AtomicUsize::new(0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+
+    poll_until(deadline, INTERVAL, || async {
+        let n = attempts.fetch_add(1, Ordering::SeqCst) + 1;
+        if n < 3 {
+            anyhow::bail!("not ready yet");
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(attempts.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn reports_the_last_error_when_the_deadline_passes() {
+    let deadline = Instant::now() + Duration::from_millis(30);
+
+    let err = poll_until(deadline, INTERVAL, || async {
+        Err::<(), _>(anyhow::anyhow!("statefulset has 2/3 ready replicas"))
+    })
+    .await
+    .unwrap_err();
+
+    // The caller must be able to say *why* it failed, not just that it timed out.
+    assert!(
+        err.to_string().contains("2/3 ready replicas"),
+        "expected the last attempt's error, got: {err}"
+    );
+}
+
+#[tokio::test]
+async fn makes_one_attempt_even_if_the_deadline_already_passed() {
+    let attempts = AtomicUsize::new(0);
+    let deadline = Instant::now() - Duration::from_secs(1);
+
+    let _ = poll_until(deadline, INTERVAL, || async {
+        attempts.fetch_add(1, Ordering::SeqCst);
+        Err::<(), _>(anyhow::anyhow!("nope"))
+    })
+    .await;
+
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        1,
+        "an already-expired deadline must still attempt once"
+    );
+}
+
+#[tokio::test]
+async fn with_deadline_passes_through_a_prompt_result() {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let value = with_deadline(deadline, "quick thing", async { Ok(7) })
+        .await
+        .unwrap();
+    assert_eq!(value, 7);
+}
+
+#[tokio::test]
+async fn with_deadline_gives_up_on_a_hanging_operation() {
+    let deadline = Instant::now() + Duration::from_millis(20);
+
+    let err = with_deadline(deadline, "kubectl exec", async {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        Ok(())
+    })
+    .await
+    .unwrap_err();
+
+    assert!(
+        err.to_string().contains("kubectl exec"),
+        "error should name the operation: {err}"
+    );
+}

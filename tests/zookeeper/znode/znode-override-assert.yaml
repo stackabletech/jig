@@ -5,6 +5,6 @@ metadata:
   name: test-znode
   namespace: "{{ namespace }}"
   labels:
-    bbq.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: exists
 data:
   ZOOKEEPER_CHROOT: /znode-override
