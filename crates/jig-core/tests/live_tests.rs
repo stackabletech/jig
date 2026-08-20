@@ -729,3 +729,45 @@ fn a_retrying_assertion_replaces_the_waiting_text_with_the_reason() {
         "the reason replaces the restatement rather than joining it: {step}"
     );
 }
+
+/// The block counts the rows it drew so the next redraw can erase exactly that many. A line that
+/// silently occupies two rows makes the count wrong, so the erase leaves debris — and the ticker
+/// repeats it several times a second.
+///
+/// `summarise_diff` is the realistic source: it returns one line per mismatched field, and that
+/// string travels to a row's detail as-is.
+#[test]
+fn no_drawn_line_ever_occupies_more_than_one_row() {
+    let units = vec![
+        unit(
+            "openshift=false",
+            UnitStatus::Running,
+            "install  StatefulSet/zk: 2 fields do not match:\n    status.readyReplicas is 1, \
+             want 2\n    status.replicas is 1, want 2",
+        ),
+        // A value read off the cluster reaches a detail line too, and can move the cursor itself.
+        unit(
+            "openshift=true",
+            UnitStatus::Running,
+            "ConfigMap/generated: greeting is \x1b[?1049hgone",
+        ),
+    ];
+
+    for width in [40usize, 80, 200] {
+        let lines = compose_block(&units, None, width, 100, &Style::plain());
+        for line in &lines {
+            assert!(
+                !line.contains('\n') && !line.contains('\r'),
+                "a drawn line must be one row: {line:?}"
+            );
+            assert!(
+                !line.contains('\x1b'),
+                "a drawn line must not move the cursor itself: {line:?}"
+            );
+            assert!(
+                line.chars().count() <= width,
+                "width {width} exceeded: {line:?}"
+            );
+        }
+    }
+}

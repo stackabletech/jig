@@ -210,7 +210,10 @@ impl MatrixFormatter {
                 // Remember why a combination failed so the summary can name the task, rather than
                 // just reporting that combination 3 of 4 failed somehow.
                 if let Event::TaskFailed { task_id, error } = event {
-                    let first_line = error.lines().next().unwrap_or(error);
+                    // Sanitized on the way in, because the summary prints this again at the end of
+                    // the run — long after the event that carried it went past.
+                    let sanitized = sanitize(error);
+                    let first_line = sanitized.lines().next().unwrap_or(&sanitized).to_string();
                     self.task_failures
                         .insert(*index, format!("task '{task_id}': {first_line}"));
                 }
@@ -325,7 +328,9 @@ impl EventFormatter {
                 format!("{ts} [{task_id}] {}", s.green("Done"))
             }
             Event::TaskFailed { task_id, error } => {
-                format!("{ts} [{task_id}] {}: {error}", s.red("FAILED"))
+                // A failed `run:` step builds this error out of its own stdout and stderr, so it
+                // is command output wearing an error's clothes.
+                format!("{ts} [{task_id}] {}: {}", s.red("FAILED"), sanitize(error))
             }
             Event::TaskSkipped { task_id, reason } => {
                 format!("{ts} [{task_id}] {}: {reason}", s.yellow("Skipped"))
@@ -335,7 +340,11 @@ impl EventFormatter {
                 name,
                 value,
             } => {
-                format!("{ts} [{task_id}] {} {name} = {value}", s.cyan("bound "))
+                format!(
+                    "{ts} [{task_id}] {} {name} = {}",
+                    s.cyan("bound "),
+                    sanitize(value)
+                )
             }
             Event::Holding {
                 task_id,
@@ -482,9 +491,11 @@ impl EventFormatter {
                 stdout,
                 stderr,
             } => format!(
-                "{ts} [{task_id}] assert FAILED after {:.1}s: {}\n  {error}{}",
+                "{ts} [{task_id}] assert FAILED after {:.1}s: {}\n  {}{}",
                 elapsed.as_secs_f64(),
                 command.lines().next().unwrap_or(command),
+                // Carries the cluster's own event messages, which jig did not write either.
+                sanitize(error),
                 render_output(stdout, stderr, *s)
             ),
             Event::TaskConditionMet { task_id, condition } => {

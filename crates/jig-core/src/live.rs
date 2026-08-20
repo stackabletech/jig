@@ -10,8 +10,9 @@
 //!
 //! Two rules keep the redraw from corrupting the terminal:
 //!
-//! * every line is truncated to the terminal width — a wrapped line occupies two rows, which
-//!   makes the cursor-up count wrong and leaves debris on screen,
+//! * every drawn line is exactly one row of known width — `truncate` clips it, flattens any
+//!   newline into a space and strips escape sequences, because all three make the block occupy
+//!   more rows than it counts and so leave the cursor-up erase pointing at the wrong place,
 //! * nothing is drawn at all unless stdout is a terminal.
 
 use std::{
@@ -382,22 +383,47 @@ pub fn compose_record(
     lines
 }
 
+/// One row of known width, whatever was handed in.
+///
+/// Three ways a drawn line can occupy more rows than the block counts, and all of them end the
+/// same way — the next redraw's cursor-up lands in the wrong place and leaves debris that the
+/// ticker then repeats several times a second:
+///
+/// * it is wider than the terminal, so it wraps,
+/// * it contains a newline, so it occupies two rows outright. `summarise_diff` returns one line
+///   per mismatched field and travels to a row's detail as-is, so this is the common case rather
+///   than the exotic one,
+/// * it contains an escape sequence, so it moves the cursor itself. A row's detail is built from
+///   values read off the cluster, which jig did not write.
+///
+/// Callers apply styling to the result, so what arrives here is plain text and stays that way.
 fn truncate(line: &str, width: usize) -> String {
-    if line.chars().count() <= width {
-        return line.to_string();
+    let flattened: String = crate::output::sanitize(line)
+        .chars()
+        .map(|c| {
+            if c.is_whitespace() && c != ' ' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+
+    if flattened.chars().count() <= width {
+        return flattened;
     }
     if width == 0 {
         return String::new();
     }
-    let mut out: String = line.chars().take(width.saturating_sub(1)).collect();
+    let mut out: String = flattened.chars().take(width.saturating_sub(1)).collect();
     out.push('…');
     out
 }
 
 /// Which dimensions actually differ between combinations.
 ///
-/// Pinning  and  leaves them identical on every row, so repeating
-/// them in each row is noise that pushes the part you are comparing off the right-hand side. The
+/// A dimension the run pinned takes the same value on every row, so repeating it in each row is
+/// noise that pushes the part you are comparing off the right-hand side. The
 /// legend at the top still lists everything.
 pub fn varying_dimensions(combinations: &[Vec<(String, String)>]) -> Vec<String> {
     let Some(first) = combinations.first() else {

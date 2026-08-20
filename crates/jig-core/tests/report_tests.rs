@@ -461,7 +461,7 @@ fn an_errored_combination_renders_its_error_under_its_own_verdict() {
     report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
     report.error(
         0,
-        "failed to create namespace jig-zk-smoke-868b0000: already exists".to_string(),
+        "failed to create namespace jig-zk-smoke-868b0000: already exists",
     );
 
     let rendered = report.render(&Style::plain(), false);
@@ -485,4 +485,60 @@ fn a_skipped_combination_is_not_in_the_failure_report() {
     report.skip(0, "fail-fast".to_string());
 
     assert_eq!(report.render(&Style::plain(), false), "");
+}
+
+/// The failure report replays retained output at the very end of the run, which is the worst
+/// moment for it: the process exits straight afterwards, so a surviving alt-screen sequence leaves
+/// the shell looking wiped with nothing left to redraw it.
+#[test]
+fn the_failure_report_cannot_reshape_the_terminal() {
+    const HOSTILE: &str = "\x1b[?1049hgone\x1b[2J";
+
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
+    report.observe(
+        0,
+        &Event::TaskStarted {
+            task_id: "check".to_string(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::RunCompleted {
+            task_id: "check".to_string(),
+            exit_code: 0,
+            stdout: HOSTILE.to_string(),
+            stderr: String::new(),
+        },
+    );
+    // A value read off the cluster reaches the report through the diff.
+    report.observe(
+        0,
+        &Event::AssertionFailed {
+            task_id: "check".to_string(),
+            kind: "ConfigMap".to_string(),
+            name: "generated".to_string(),
+            diff: format!("-   greeting: {HOSTILE}"),
+        },
+    );
+    // A failed `run:` step builds its error out of its own stdout and stderr, and the report
+    // prints that error in full.
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "check".to_string(),
+            error: format!("command failed\nstdout: {HOSTILE}"),
+        },
+    );
+
+    let rendered = report.render(&Style::plain(), false);
+
+    assert!(
+        !rendered.contains('\x1b'),
+        "nothing retained from outside jig may reach the terminal verbatim: {rendered:?}"
+    );
+    assert!(
+        rendered.contains("gone"),
+        "the text itself still has to survive: {rendered}"
+    );
 }

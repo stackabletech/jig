@@ -214,8 +214,11 @@ impl RunReport {
                 }
             }
             Event::TaskFailed { task_id, error } => {
+                // Sanitized where it is stored rather than where it is printed: a failed `run:`
+                // step builds this error out of its own stdout and stderr, and it leaves here for
+                // both the rendered report and the JSON one.
                 if let Some(task) = find_task(entry, task_id) {
-                    task.outcome = TaskOutcome::Failed(error.clone());
+                    task.outcome = TaskOutcome::Failed(crate::output::sanitize(error));
                 }
                 entry.outcome = CombinationOutcome::Failed;
             }
@@ -251,9 +254,9 @@ impl RunReport {
     ///
     /// Without this the entry planted by `plan` stays `Running` for the rest of the run, which is
     /// how `--report-json` came to say `"passed": true` for a run that exited 1.
-    pub fn error(&mut self, index: usize, error: String) {
+    pub fn error(&mut self, index: usize, error: &str) {
         if let Some(entry) = self.combinations.get_mut(&index) {
-            entry.outcome = CombinationOutcome::Errored(error);
+            entry.outcome = CombinationOutcome::Errored(crate::output::sanitize(error));
         }
     }
 
@@ -580,36 +583,48 @@ fn find_task<'a>(entry: &'a mut CombinationReport, task_id: &str) -> Option<&'a 
 }
 
 /// The events worth keeping as failure context. Bookkeeping events are noise in a report.
+/// Everything retained here is replayed to the terminal at the end of the run, and all of it comes
+/// from outside jig — command output, values read off the cluster, a command line a template built.
+/// So every branch sanitizes: an escape sequence that survives to the report leaves the shell
+/// looking wiped once jig exits, which is what `output::sanitize` exists to prevent.
 fn detail_line(event: &Event) -> Option<(Detail, String)> {
     match event {
-        // The rendered diff already names the resource.
-        Event::AssertionFailed { diff, .. } => Some((Detail::Diff, diff.trim_end().to_string())),
-        Event::RunStarted { command, .. } => Some((
-            Detail::Output,
-            format!("$ {}", command.lines().next().unwrap_or(command)),
-        )),
-        Event::RunCompleted { stdout, stderr, .. } | Event::RunFailed { stdout, stderr, .. } => {
-            let mut lines = Vec::new();
-            for (label, stream) in [("out", stdout), ("err", stderr)] {
-                for line in stream.lines().filter(|l| !l.trim().is_empty()) {
-                    lines.push(format!("{label} | {line}"));
-                }
-            }
-            (!lines.is_empty()).then(|| (Detail::Output, lines.join("\n")))
+        // The rendered diff already names the resource. It is plain text — the report colours it by
+        // leading `-`/`+` at print time — so there is no styling of jig's own here to protect.
+        Event::AssertionFailed { diff, .. } => {
+            Some((Detail::Diff, crate::output::sanitize(diff.trim_end())))
         }
-        Event::AssertStarted { command, .. } => Some((
-            Detail::Output,
-            format!("assert: {}", command.lines().next().unwrap_or(command)),
-        )),
-        Event::AssertFailed { stdout, stderr, .. } => {
-            let mut lines = Vec::new();
-            for (label, stream) in [("out", stdout), ("err", stderr)] {
-                for line in stream.lines().filter(|l| !l.trim().is_empty()) {
-                    lines.push(format!("{label} | {line}"));
-                }
-            }
-            (!lines.is_empty()).then(|| (Detail::Output, lines.join("\n")))
+        Event::RunStarted { command, .. } => Some((Detail::Output, first_line("$ ", command))),
+        Event::AssertStarted { command, .. } => {
+            Some((Detail::Output, first_line("assert: ", command)))
+        }
+        Event::RunCompleted { stdout, stderr, .. }
+        | Event::RunFailed { stdout, stderr, .. }
+        | Event::AssertFailed { stdout, stderr, .. } => {
+            let streams = labelled_streams(stdout, stderr);
+            (!streams.is_empty()).then_some((Detail::Output, streams))
         }
         _ => None,
     }
+}
+
+/// A command's first line behind a prefix, since the report has one line to spend on it.
+fn first_line(prefix: &str, command: &str) -> String {
+    let sanitized = crate::output::sanitize(command);
+    let first = sanitized.lines().next().unwrap_or_default();
+    format!("{prefix}{first}")
+}
+
+/// Both streams as `out |` / `err |` lines, blank lines dropped.
+fn labelled_streams(stdout: &str, stderr: &str) -> String {
+    let mut lines = Vec::new();
+    for (label, stream) in [("out", stdout), ("err", stderr)] {
+        for line in crate::output::sanitize(stream)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+        {
+            lines.push(format!("{label} | {line}"));
+        }
+    }
+    lines.join("\n")
 }

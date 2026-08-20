@@ -1,4 +1,9 @@
-use jig_core::{events::Event, output::EventFormatter, style::Style};
+use jig_core::{
+    events::{Event, MatrixEvent},
+    output::{EventFormatter, MatrixFormatter},
+    style::Style,
+};
+use rstest::rstest;
 
 fn run_completed(stdout: &str, stderr: &str) -> Event {
     Event::RunCompleted {
@@ -95,5 +100,80 @@ fn assertion_detail_is_indented_under_its_line() {
     assert!(
         detail.starts_with("      "),
         "detail should sit under its event line, not at column 0: {detail:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The paths `sanitize` did not cover. Every one carries text from outside jig:
+// a failed command's own output, the API server's event messages, a value read
+// off the cluster. All of them reached the terminal verbatim.
+// ---------------------------------------------------------------------------
+
+/// The alt-screen sequence, which is the one that outlives the process: the shell looks wiped
+/// after jig exits and only a fresh terminal recovers it.
+const HOSTILE: &str = "\x1b[?1049hgone\x1b[2J";
+
+#[rstest]
+#[case::task_failed(Event::TaskFailed {
+    task_id: "check".to_string(),
+    // A failed `run:` step builds its error out of its own stdout and stderr.
+    error: format!("command failed\nstdout: {HOSTILE}\nstderr: "),
+})]
+#[case::assert_failed(Event::AssertFailed {
+    task_id: "check".to_string(),
+    command: "kubectl get pods".to_string(),
+    // Carries the cluster's own event messages.
+    error: format!("no pod became ready: {HOSTILE}"),
+    elapsed: std::time::Duration::from_secs(1),
+    stdout: String::new(),
+    stderr: String::new(),
+})]
+#[case::var_bound(Event::VarBound {
+    task_id: "check".to_string(),
+    name: "leader".to_string(),
+    // Read out of command output or off a cluster object.
+    value: HOSTILE.to_string(),
+})]
+fn no_event_carrying_foreign_text_can_reshape_the_terminal(#[case] event: Event) {
+    let formatter = EventFormatter::with_style(Style::plain());
+    let line = formatter.format(&event);
+
+    assert!(
+        !line.contains('\x1b'),
+        "text jig did not produce must not reach the terminal verbatim: {line:?}"
+    );
+    assert!(
+        line.contains("gone"),
+        "the text itself still has to survive: {line:?}"
+    );
+}
+
+/// The matrix summary keeps its own copy of a task's error and prints it at the end of the run,
+/// long after the event that carried it went past.
+#[test]
+fn the_failure_summary_cannot_reshape_the_terminal_either() {
+    let mut formatter = MatrixFormatter::with_style(Style::plain());
+    formatter.format(&MatrixEvent::Planned {
+        total: 1,
+        combinations: vec![vec![("openshift".to_string(), "false".to_string())]],
+        parallel: 1,
+    });
+    formatter.format(&MatrixEvent::Scenario {
+        index: 0,
+        event: Event::TaskFailed {
+            task_id: "check".to_string(),
+            error: format!("command failed: {HOSTILE}"),
+        },
+    });
+    formatter.format(&MatrixEvent::CombinationFinished {
+        index: 0,
+        passed: false,
+        elapsed: std::time::Duration::from_secs(1),
+    });
+
+    let summary = formatter.failure_summary();
+    assert!(
+        !summary.contains('\x1b'),
+        "the summary replays a stored error and must sanitize it too: {summary:?}"
     );
 }

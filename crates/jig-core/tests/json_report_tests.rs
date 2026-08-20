@@ -153,7 +153,7 @@ fn report_with_unfinished_combination() -> RunReport {
 fn a_combination_without_a_verdict_is_not_a_pass(#[case] outcome: &str) {
     let mut report = report_with_unfinished_combination();
     match outcome {
-        "errored" => report.error(1, "namespace jig-zk-smoke-1 already exists".to_string()),
+        "errored" => report.error(1, "namespace jig-zk-smoke-1 already exists"),
         "skipped" => report.skip(1, "fail-fast".to_string()),
         // `running` is the untouched entry `plan` left behind.
         _ => {}
@@ -174,7 +174,7 @@ fn a_combination_without_a_verdict_is_not_a_pass(#[case] outcome: &str) {
 #[test]
 fn an_errored_combination_carries_its_error() {
     let mut report = report_with_unfinished_combination();
-    report.error(1, "namespace jig-zk-smoke-1 already exists".to_string());
+    report.error(1, "namespace jig-zk-smoke-1 already exists");
 
     let summary = RunSummary::from_reports(&[report], true);
     let json = serde_json::to_value(&summary).unwrap();

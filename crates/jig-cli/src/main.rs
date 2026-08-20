@@ -813,7 +813,7 @@ async fn main() -> anyhow::Result<()> {
                                     });
                                 }
                                 MatrixEvent::CombinationErrored { index, error } => {
-                                    report.error(*index, error.clone());
+                                    report.error(*index, error);
                                     // Failed rather than a status of its own: the row is an
                                     // outcome and this one did not pass. What kind of not-passing
                                     // it was is the failure report's job, which prints it as
@@ -1132,7 +1132,7 @@ async fn main() -> anyhow::Result<()> {
                         }
                         Err(error) => {
                             eprintln!("{} {error:#}", style.red("error:"));
-                            report.error(0, format!("{error:#}"));
+                            report.error(0, &format!("{error:#}"));
                             None
                         }
                     };
