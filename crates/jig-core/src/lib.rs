@@ -9,6 +9,7 @@ pub mod eventlog;
 pub mod executor;
 pub mod interrupt;
 pub mod kube_reactor;
+pub mod lint;
 pub mod live;
 pub mod manifest;
 pub mod output;

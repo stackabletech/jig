@@ -1,0 +1,14 @@
+# Every defect `jig lint` reports, one per case, plus two in the config itself.
+dimensions:
+  version:
+    values: ["1.0", "2.0"]
+    default: "1.0"
+  never_used:
+    values: ["a", "b"]
+    default: "a"
+
+presets:
+  broken:
+    cases: [does-not-exist]
+    set:
+      not_a_dimension: "x"

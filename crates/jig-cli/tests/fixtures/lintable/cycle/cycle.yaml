@@ -1,0 +1,9 @@
+tasks:
+  - id: a
+    needs: [b]
+    steps:
+      - run: "true"
+  - id: b
+    needs: [a]
+    steps:
+      - run: "true"

@@ -1,0 +1,9 @@
+tasks:
+  - id: applies-nothing
+    steps:
+      - manifests: not-here.yaml
+  - id: runs-nothing
+    steps:
+      - run:
+          program: also-not-here.py
+          pod: somewhere

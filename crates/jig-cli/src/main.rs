@@ -133,6 +133,23 @@ enum Commands {
         what: ListCommands,
     },
 
+    /// Check every case for problems that need no cluster
+    Lint {
+        #[arg(long, default_value = "tests")]
+        test_directory: PathBuf,
+
+        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        #[arg(long)]
+        config: Option<PathBuf>,
+
+        /// Exit non-zero on warnings too, which is what CI usually wants
+        #[arg(long)]
+        deny_warnings: bool,
+
+        /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
+        #[arg(long, value_enum, default_value = "auto")]
+        color: ColorArg,
+    },
     /// Render templates for a test case (dry-run, no cluster needed)
     Render {
         /// Test case to render
@@ -1243,6 +1260,68 @@ async fn main() -> anyhow::Result<()> {
                 );
             }
         },
+
+        Commands::Lint {
+            test_directory,
+            config,
+            deny_warnings,
+            color,
+        } => {
+            let config_file = config_path(config, &test_directory);
+            let config = Config::from_file(&config_file)?;
+            let cases = discover_test_cases(&test_directory)?;
+            if cases.is_empty() {
+                eprintln!("No test cases found in {}", test_directory.display());
+                std::process::exit(1);
+            }
+
+            let findings = jig_core::lint::lint(&config, &cases);
+            let style = Style::new(color.into());
+
+            let mut current = String::new();
+            for finding in &findings {
+                if finding.location != current {
+                    current = finding.location.clone();
+                    println!("{}", style.bold(&current));
+                }
+                let label = match finding.severity {
+                    jig_core::lint::Severity::Error => style.red("error"),
+                    jig_core::lint::Severity::Warning => style.yellow("warning"),
+                };
+                println!("  {label}  {}", finding.message);
+            }
+
+            let errors = findings
+                .iter()
+                .filter(|f| f.severity == jig_core::lint::Severity::Error)
+                .count();
+            let warnings = findings.len() - errors;
+
+            if findings.is_empty() {
+                println!(
+                    "{} case{} checked, nothing to report",
+                    cases.len(),
+                    if cases.len() == 1 { "" } else { "s" }
+                );
+            } else {
+                println!();
+                println!(
+                    "{} error{}, {} warning{} across {} case{}",
+                    errors,
+                    if errors == 1 { "" } else { "s" },
+                    warnings,
+                    if warnings == 1 { "" } else { "s" },
+                    cases.len(),
+                    if cases.len() == 1 { "" } else { "s" }
+                );
+            }
+
+            // Warnings do not fail by default: a suite that works is not broken because one pattern
+            // is lazy. CI can disagree with `--deny-warnings`.
+            if errors > 0 || (deny_warnings && warnings > 0) {
+                std::process::exit(1);
+            }
+        }
 
         Commands::Render {
             case,

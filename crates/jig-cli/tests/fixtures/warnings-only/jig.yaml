@@ -1,0 +1,5 @@
+# A suite whose only problems are warnings, so `--deny-warnings` has something to disagree about.
+dimensions:
+  unused_here:
+    values: ["a"]
+    default: "a"

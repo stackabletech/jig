@@ -920,6 +920,67 @@ It cannot tell you whether the fields you declared match a live object. That nee
 
 Takes `--case` (required), `--set`, `--config`, `--test-directory`.
 
+### `jig lint`
+
+Everything checkable without a cluster, across every case, reported at once.
+
+```bash
+jig lint --test-directory tests/trino
+```
+
+```
+bad-needs
+  error  task 'second' depends on 'first' which does not exist
+jig.yaml, preset 'broken'
+  error  selects case 'does-not-exist', which does not exist
+missing-file
+  error  task 'applies-nothing' applies 'not-here.yaml', which does not exist
+jig.yaml
+  warning  dimension 'never_used' is declared and used by no case
+lazy-pattern
+  warning  config.yaml, ConfigMap/demo: pattern '.*' matches any value, so the assertion only
+           claims the field exists — declare nothing, or say what it must be
+
+3 errors, 2 warnings across 4 cases
+```
+
+`render` stops at the first problem, which is right for a command whose output you are about to read.
+This collects, because the question is whether the *suite* is sound before anyone spends a cluster
+run. Errors come before warnings.
+
+**Errors** — the suite cannot work:
+
+| |
+| --- |
+| a `needs:` naming a task nothing declares, or a cycle |
+| a `manifests:`, `program:` or helm `values:` file that is not there |
+| a scenario using a dimension `jig.yaml` does not declare |
+| a manifest that does not render, or does not survive the parser |
+| a preset selecting a case that does not exist, or pinning a dimension that is not declared or to a value it does not have |
+| a `default_preset` naming a preset that is not declared |
+
+**Warnings** — it works and says less than it looks like:
+
+| |
+| --- |
+| a dimension declared in `jig.yaml` and used by no case |
+| a `$jig/regex` matching any value, which claims only that the field exists |
+| a `$jig/regex` of `.+`, which `$jig/notEmpty` says directly |
+
+Warnings do not fail: a suite that works is not broken because one pattern is lazy. `--deny-warnings`
+disagrees, which is usually what CI wants.
+
+What it deliberately does **not** do is judge whether an assertion is *meaningful*. The cases worth
+catching are not statically visible — a shell script that greps for a string, an assertion on a field
+that is always present — and proving an assertion can fail wants a mutation against a real cluster,
+which is not lint. The one visible slice is the pattern check above.
+
+One limit worth knowing: with no cluster there are no [cluster facts](#cluster-facts), so a task or a
+namespace label conditioned on one takes its false branch. That bounds what lint can see; it is not a
+claim the branch is dead.
+
+Takes `--deny-warnings`, `--color`, `--config`, `--test-directory`.
+
 ### `jig list cases`
 
 ```bash

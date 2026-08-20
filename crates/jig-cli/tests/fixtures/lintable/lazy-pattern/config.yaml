@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  # Matches every possible value, so it only claims the field exists.
+  anything: {$jig/regex: '.*'}
+  # Matches everything except the empty string, which $jig/notEmpty says directly.
+  something: {$jig/regex: '(?s).+'}
+  # A real claim, so the linter must stay quiet about it.
+  real: {$jig/regex: '^v[0-9]+\.[0-9]+$'}

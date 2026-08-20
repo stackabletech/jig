@@ -66,23 +66,19 @@ fn every_template_variable_is_documented() {
     }
 }
 
-/// Walks `--help` for the binary and each subcommand. Long flags only: the reference documents
+/// Walks `--help` for the binary and every subcommand. Long flags only: the reference documents
 /// those, and a short alias is not a separate feature.
+///
+/// The subcommands are *discovered* rather than listed. A hardcoded list meant `lint` and
+/// `list dimensions` were both added without their flags being documented and the guard said nothing
+/// — the same failure the rest of this file exists to prevent, in the file meant to prevent it.
 #[test]
 fn every_cli_flag_is_documented() {
     let reference = reference();
     let mut missing = Vec::new();
 
-    for args in [
-        vec!["run", "--help"],
-        vec!["render", "--help"],
-        vec!["list", "cases", "--help"],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_jig"))
-            .args(&args)
-            .output()
-            .expect("jig --help must run");
-        let help = String::from_utf8_lossy(&output.stdout);
+    for args in subcommands() {
+        let help = help_for(&args);
 
         for flag in long_flags(&help) {
             // --help is clap's, not jig's, and documenting it would be noise.
@@ -90,7 +86,7 @@ fn every_cli_flag_is_documented() {
                 continue;
             }
             if !reference.contains(&flag) {
-                missing.push(format!("{} {flag}", args[0]));
+                missing.push(format!("{} {flag}", args.join(" ")));
             }
         }
     }
@@ -99,6 +95,51 @@ fn every_cli_flag_is_documented() {
         missing.is_empty(),
         "not in docs/reference.md, add them to the flag table: {missing:?}"
     );
+}
+
+fn help_for(args: &[String]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args(args)
+        .arg("--help")
+        .output()
+        .expect("jig --help must run");
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+/// Every leaf subcommand, found by reading `--help` rather than by being told.
+fn subcommands() -> Vec<Vec<String>> {
+    let mut leaves = Vec::new();
+    for name in listed_commands(&help_for(&[])) {
+        let path = vec![name];
+        let children = listed_commands(&help_for(&path));
+        match children.is_empty() {
+            true => leaves.push(path),
+            false => {
+                for child in children {
+                    let mut nested = path.clone();
+                    nested.push(child);
+                    leaves.push(nested);
+                }
+            }
+        }
+    }
+    assert!(
+        leaves.len() >= 5,
+        "expected to discover the subcommands, found {leaves:?}"
+    );
+    leaves
+}
+
+/// The names under clap's `Commands:` heading, up to the next blank line.
+fn listed_commands(help: &str) -> Vec<String> {
+    help.lines()
+        .skip_while(|line| !line.starts_with("Commands:"))
+        .skip(1)
+        .take_while(|line| !line.trim().is_empty())
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|name| *name != "help")
+        .map(str::to_string)
+        .collect()
 }
 
 fn long_flags(help: &str) -> Vec<String> {

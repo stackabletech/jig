@@ -1,0 +1,111 @@
+//! `jig lint` finds everything at once, which is the whole difference from `render` — render is
+//! right to stop at the first problem, because you are about to read its output.
+
+use std::process::Command;
+
+fn lint(dir: &str, extra: &[&str]) -> (String, bool) {
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .arg("lint")
+        .args(["--test-directory", dir, "--color", "never"])
+        .args(extra)
+        .output()
+        .expect("failed to run jig");
+    (
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        output.status.success(),
+    )
+}
+
+const BROKEN: &str = "tests/fixtures/lintable";
+
+#[test]
+fn a_needs_naming_no_task_is_an_error() {
+    let (out, ok) = lint(BROKEN, &[]);
+    assert!(!ok, "a broken suite must exit non-zero");
+    assert!(
+        out.contains("task 'second' depends on 'first' which does not exist"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_dependency_cycle_is_an_error() {
+    assert!(lint(BROKEN, &[]).0.contains("cycle"), "cycles are reportable");
+}
+
+#[test]
+fn a_missing_manifest_or_program_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(out.contains("applies 'not-here.yaml', which does not exist"), "{out}");
+    assert!(
+        out.contains("runs program 'also-not-here.py', which does not exist"),
+        "a program is copied into a pod at run time, so a stat call knows sooner: {out}"
+    );
+}
+
+#[test]
+fn a_preset_naming_a_missing_case_or_dimension_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(out.contains("selects case 'does-not-exist'"), "{out}");
+    assert!(out.contains("pins dimension 'not_a_dimension'"), "{out}");
+}
+
+/// The one thing lint can say about whether an assertion means anything.
+#[test]
+fn a_pattern_that_matches_anything_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains("pattern '.*' matches any value"),
+        "an anchored `.*` claims only that the field exists: {out}"
+    );
+    assert!(
+        out.contains("only claims the value is not empty"),
+        "`.+` has a better spelling and the message should say which: {out}"
+    );
+}
+
+/// Stripping the lazy patterns must not become "complain about every pattern".
+#[test]
+fn a_real_pattern_is_not_reported() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        !out.contains("[0-9]+"),
+        "a pattern that constrains the value is not a finding: {out}"
+    );
+}
+
+#[test]
+fn a_dimension_no_case_uses_is_a_warning() {
+    assert!(
+        lint(BROKEN, &[]).0.contains("dimension 'never_used' is declared and used by no case"),
+        "the only way to notice one that has gone stale"
+    );
+}
+
+/// A suite that works is not broken because one pattern is lazy, so warnings do not fail by default.
+/// CI usually disagrees, which is what the flag is for.
+#[test]
+fn warnings_alone_do_not_fail_unless_asked() {
+    let (out, ok) = lint("tests/fixtures/warnings-only", &[]);
+    assert!(ok, "warnings alone should exit zero: {out}");
+    assert!(out.contains("warning"), "{out}");
+
+    let (_, ok) = lint("tests/fixtures/warnings-only", &["--deny-warnings"]);
+    assert!(!ok, "--deny-warnings should fail on a warning");
+}
+
+#[test]
+fn a_sound_suite_says_so_and_exits_zero() {
+    let (out, ok) = lint("tests/fixtures/clean", &[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("nothing to report"), "{out}");
+}
+
+/// Errors before warnings: what has to be fixed is what you read first.
+#[test]
+fn errors_are_reported_before_warnings() {
+    let (out, _) = lint(BROKEN, &[]);
+    let first_warning = out.find("warning").expect("a warning");
+    let last_error = out.rfind("error  ").expect("an error");
+    assert!(last_error < first_warning, "{out}");
+}

@@ -1,0 +1,8 @@
+tasks:
+  - id: apply
+    steps:
+      - manifests: configmap.yaml
+  - id: check
+    needs: [apply]
+    steps:
+      - run: "true"

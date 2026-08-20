@@ -1,0 +1,5 @@
+tasks:
+  - id: second
+    needs: [first]
+    steps:
+      - run: "true"
