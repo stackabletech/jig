@@ -2460,3 +2460,66 @@ async fn a_namespace_label_value_can_read_a_dimension() {
     let labels: HashMap<String, String> = reactor.namespace_labels().into_iter().collect();
     assert_eq!(labels.get("tls").map(String::as_str), Some("true"));
 }
+
+/// The last surviving relative of the unbounded `run:` bug.
+///
+/// `hold_for` checks the deadline between attempts, so an attempt that never returns never gets
+/// back to the check: a `kubectl exec` into a wedged pod inside `assert: … remains: 30s` held the
+/// whole run open past the task deadline. The command here succeeds once — which is what gets the
+/// hold entered at all — and hangs from the second call on.
+#[tokio::test]
+async fn the_remains_hold_is_bounded_by_the_deadline() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("check the thing", 0, "", "");
+    reactor.hang_command_after("check the thing", 1);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(300);
+    opts.poll_interval = Duration::from_millis(50);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "holds".to_string(),
+            needs: vec![],
+            timeout: None,
+            // Far longer than the task deadline, so the deadline is what has to stop it.
+            steps: vec![assert_step_remaining(
+                "check the thing",
+                Duration::from_mins(5),
+            )],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    let started = std::time::Instant::now();
+    let result = runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+    drop(rx);
+
+    assert!(
+        !result.passed,
+        "a hung command inside the hold must fail the task, not pass it"
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the hold must end at the task deadline; it ran for {elapsed:?}"
+    );
+}

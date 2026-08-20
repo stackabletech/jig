@@ -78,10 +78,15 @@ where
 /// **This samples; it does not observe.** A regression that persists is caught reliably, and one
 /// shorter than `interval` is caught only by luck. Catching a blip needs a watch rather than a
 /// poll — see the task list.
+///
+/// Each attempt is bounded by `deadline` in its own right. The deadline check below only runs
+/// between attempts, so an attempt that hangs — a `kubectl exec` into a wedged pod, say — would
+/// never return to it, and the hold would outlive the task deadline it was given.
 pub async fn hold_for<F, Fut, T>(
     window: Duration,
     deadline: Instant,
     interval: Duration,
+    what: &str,
     mut attempt: F,
 ) -> Result<()>
 where
@@ -109,7 +114,7 @@ where
             anyhow::bail!("interrupted while holding");
         }
 
-        if let Err(error) = attempt().await {
+        if let Err(error) = with_deadline(deadline, what, attempt()).await {
             return Err(error.context(format!(
                 "held for {:.1?} of {window:.1?}, then stopped matching",
                 start.elapsed()

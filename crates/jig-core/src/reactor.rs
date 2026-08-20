@@ -247,7 +247,8 @@ pub struct MockReactor {
     namespace_deletion_error: Arc<Mutex<Option<String>>>,
     command_failures: Arc<Mutex<HashMap<String, usize>>>,
     command_successes: Arc<Mutex<HashMap<String, usize>>>,
-    hanging_commands: Arc<Mutex<HashSet<String>>>,
+    /// Command to the attempt number from which it stops returning.
+    hanging_commands: Arc<Mutex<HashMap<String, usize>>>,
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
     /// Stdin each command was given, in call order. A `helm:` step's rendered values arrive this
     /// way, so this is how a test reads them back.
@@ -295,7 +296,7 @@ impl MockReactor {
             namespace_deletion_error: Arc::new(Mutex::new(None)),
             command_failures: Arc::new(Mutex::new(HashMap::new())),
             command_successes: Arc::new(Mutex::new(HashMap::new())),
-            hanging_commands: Arc::new(Mutex::new(HashSet::new())),
+            hanging_commands: Arc::new(Mutex::new(HashMap::new())),
             command_attempts: Arc::new(Mutex::new(HashMap::new())),
             command_dirs: Arc::new(Mutex::new(Vec::new())),
             command_stdins: Arc::new(Mutex::new(Vec::new())),
@@ -488,10 +489,18 @@ impl MockReactor {
 
     /// Make `command` never return.
     pub fn hang_command(&self, command: &str) {
+        self.hang_command_after(command, 0);
+    }
+
+    /// Make `command` return normally `attempts` times and then never return again.
+    ///
+    /// What a `remains:` hold needs: the hold is only entered once the assertion has succeeded, so
+    /// a command that hangs from the first call never gets there.
+    pub fn hang_command_after(&self, command: &str, attempts: usize) {
         self.hanging_commands
             .lock()
             .expect("the lock must not be poisoned")
-            .insert(command.to_string());
+            .insert(command.to_string(), attempts + 1);
     }
 
     /// The working directory of each command run, in call order.
@@ -912,12 +921,20 @@ impl Reactor for MockReactor {
             .entry(command.to_string())
             .or_insert(0) += 1;
 
-        if self
+        let attempts = self
+            .command_attempts
+            .lock()
+            .expect("the lock must not be poisoned")
+            .get(command)
+            .copied()
+            .unwrap_or(0);
+        let hangs_from = self
             .hanging_commands
             .lock()
             .expect("the lock must not be poisoned")
-            .contains(command)
-        {
+            .get(command)
+            .copied();
+        if hangs_from.is_some_and(|from| attempts >= from) {
             std::future::pending::<()>().await;
         }
 

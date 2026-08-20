@@ -899,7 +899,7 @@ impl Runner {
             // Which assertion gave way, so the failure can name it the way any other assertion
             // failure does rather than pointing at the file.
             let broke: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
-            let outcome = hold_for(window, deadline, ctx.opts.poll_interval, || async {
+            let outcome = hold_for(window, deadline, ctx.opts.poll_interval, &what, || async {
                 for spec in &held {
                     if let Err(e) = self.check_assertion(spec, ctx).await {
                         *broke.lock().expect("the lock must not be poisoned") =
@@ -1207,7 +1207,8 @@ impl Runner {
                         window,
                     });
 
-                    if let Err(e) = hold_for(window, deadline, interval, || async {
+                    let holding = format!("assert command '{rendered_command}'");
+                    if let Err(e) = hold_for(window, deadline, interval, &holding, || async {
                         let output = self
                             .reactor
                             .run_command(&rendered_command, ctx.case_dir, None)
