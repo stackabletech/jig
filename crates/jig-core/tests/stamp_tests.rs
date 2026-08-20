@@ -101,7 +101,7 @@ fn annotations_carry_what_a_label_cannot() {
     // The flags that get you back to this combination, from an object found by selector.
     assert_eq!(
         annotations["jig.stackable.tech/reproduce"],
-        "--set use_server_tls=true --set zookeeper_version=3.9.4"
+        "--set use_server_tls=true,zookeeper_version=3.9.4"
     );
 }
 

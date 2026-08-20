@@ -342,12 +342,18 @@ impl RunReport {
         }
 
         // Re-running one combination out of N is otherwise a matter of working out which --set
-        // flags reproduce it.
-        let sets = combination
+        // flags reproduce it. One comma-separated value, the same spelling `jig list` prints, so what
+        // you read in a failure is what you paste.
+        let pairs = combination
             .dimensions
             .iter()
-            .map(|(k, v)| format!(" --set {k}={v}"))
-            .collect::<String>();
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let sets = match pairs.is_empty() {
+            true => String::new(),
+            false => format!(" --set {pairs}"),
+        };
 
         // Only when it is not the default. In an operator repo the cases sit in ./tests and the
         // flag is noise; anywhere else — including this repo since cases moved to
@@ -483,12 +489,16 @@ impl RunReport {
     }
 
     fn reproduce_command(&self, c: &CombinationReport) -> String {
-        let sets = c
+        let pairs = c
             .dimensions
             .iter()
-            .map(|(k, v)| format!(" --set {k}={v}"))
-            .collect::<String>();
-        format!("jig run --case {}{sets}", self.case)
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        match pairs.is_empty() {
+            true => format!("jig run --case {}", self.case),
+            false => format!("jig run --case {} --set {pairs}", self.case),
+        }
     }
 }
 

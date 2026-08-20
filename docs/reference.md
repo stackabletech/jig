@@ -871,7 +871,7 @@ repo with one operator, `jig run --all` needs no flags.
 | `--case <name>` | all cases | run one case |
 | `--all` | | run every dimension combination |
 | `--preset <name>` | `default_preset` | pin dimensions and narrow cases; implies `--all` for what it does not pin |
-| `--set <k>=<v>` | | pin one dimension, repeatable; `last` is understood |
+| `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. `last` is understood |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
 | `--parallel <n>` | `1` | combinations of one case to run at once |
 | `--fail-fast` | off | stop on the first failure |
@@ -927,7 +927,7 @@ jig list cases --test-directory tests/trino --expanded
 ```
 
 ```
-To run one combination, put --set before each pair below:
+To run one combination, paste its line after --set:
   jig run --test-directory tests/trino --case logging --set trino_version=481
 
 logging (3 combinations)
@@ -935,7 +935,7 @@ logging (3 combinations)
   trino_version=479
   trino_version=481  (default)
 tls (6 combinations)
-  client_security=none trino_version=481 use_internal_tls=true
+  client_security=none,trino_version=481,use_internal_tls=true
   ...
 
 6 cases, 13 combinations
@@ -944,9 +944,11 @@ tls (6 combinations)
 `--expanded` is how you find out what a case costs before paying for it, and whether a selector or
 a preset narrowed anything. `(default)` marks the combination a plain `jig run` picks.
 
-Each combination is printed as the `name=value` pairs `--set` takes, so getting from a line to a
-command is mechanical — which is what the first two lines say, with a real example rather than a
-placeholder. Without `--expanded` the listing is case names and the same hint, one level simpler.
+Each combination is printed as **exactly one `--set` value**: comma-separated `name=value` pairs, no
+spaces, so a line pastes after `--set` with nothing to transform and no shell quoting. The example in
+the hint is the *default* combination, which is the only place the defaults appear as flags rather
+than as a marker in a list. Without `--expanded` the listing is case names and the same hint, one
+level simpler.
 
 Takes `--case`, `--expanded`, `--preset`, `--config`, `--test-directory`.
 

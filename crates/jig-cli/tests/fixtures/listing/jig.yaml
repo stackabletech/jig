@@ -3,10 +3,12 @@
 dimensions:
   product_version:
     type: image
+    # Deliberately not in default-first order: the hint's example must be the *default* combination,
+    # and a fixture whose default happens to come first cannot tell the difference.
     values:
-      - "1.0.0"
       - version: "2.0.0"
         custom_image: "oci.example.test/product:2.0.0-dev"
+      - "1.0.0"
     default: "1.0.0"
   use_tls:
     type: bool

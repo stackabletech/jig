@@ -27,8 +27,12 @@ pub struct Combination {
 }
 
 impl Combination {
-    /// `trino_version=481 use_internal_tls=false`, or `(no dimensions)` for a case that declares
+    /// `trino_version=481,use_internal_tls=false`, or `(no dimensions)` for a case that declares
     /// none — which is a real and unremarkable case, not an error.
+    ///
+    /// Comma-separated rather than space-separated so the line is exactly what `--set` takes: the
+    /// whole combination pastes after `--set` in one go, with no shell quoting and nothing to
+    /// transform. That is the entire reason a listing is worth reading.
     pub fn label(&self) -> String {
         if self.dimensions.is_empty() {
             return "(no dimensions)".to_string();
@@ -37,7 +41,7 @@ impl Combination {
             .iter()
             .map(|(name, value)| format!("{name}={value}"))
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(",")
     }
 }
 

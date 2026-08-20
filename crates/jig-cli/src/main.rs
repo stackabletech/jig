@@ -104,8 +104,10 @@ enum Commands {
         #[arg(long)]
         no_assertions: bool,
 
-        /// Set dimension values (repeatable, e.g. --set use_server_tls=true)
-        #[arg(long = "set", value_parser = parse_key_value)]
+        /// Set dimension values. Repeatable, and comma-separated so a whole combination from
+        /// `jig list cases --expanded` pastes in one go:
+        /// --set use_server_tls=true,zookeeper_version=3.9.4
+        #[arg(long = "set", value_parser = parse_key_value, value_delimiter = ',')]
         sets: Vec<(String, String)>,
 
         /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
@@ -145,8 +147,10 @@ enum Commands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Set dimension values (repeatable, e.g. --set use_server_tls=true)
-        #[arg(long = "set", value_parser = parse_key_value)]
+        /// Set dimension values. Repeatable, and comma-separated so a whole combination from
+        /// `jig list cases --expanded` pastes in one go:
+        /// --set use_server_tls=true,zookeeper_version=3.9.4
+        #[arg(long = "set", value_parser = parse_key_value, value_delimiter = ',')]
         sets: Vec<(String, String)>,
     },
 }
@@ -250,26 +254,27 @@ fn telemetry_for(otlp: &Option<String>, case: &str) -> anyhow::Result<Option<Arc
 
 /// The line that turns a listed combination into a command you can run.
 ///
-/// Concrete rather than a template: the first case's first combination, so it can be pasted and then
-/// edited, which is what anyone reading a list of thirty is about to do anyway.
+/// Concrete rather than a template: a real combination, so it can be pasted and then edited, which
+/// is what anyone reading a list of thirty is about to do anyway.
+///
+/// The *default* combination, not the first one — it is the one a plain `jig run` picks, so it is the
+/// anchor a reader already has, and spelling it out is the only place the default values appear as
+/// flags rather than as a marker in a list.
 fn run_hint(plan: &jig_core::plan::Plan, test_directory: &std::path::Path) -> String {
     let Some(case) = plan.cases.first() else {
         return String::new();
     };
     let sets: String = case
         .combinations
-        .first()
-        .map(|combination| {
-            combination
-                .dimensions
-                .iter()
-                .map(|(name, value)| format!(" --set {name}={value}"))
-                .collect()
-        })
+        .iter()
+        .find(|combination| combination.is_default)
+        .or_else(|| case.combinations.first())
+        .filter(|combination| !combination.dimensions.is_empty())
+        .map(|combination| format!(" --set {}", combination.label()))
         .unwrap_or_default();
 
     format!(
-        "To run one combination, put --set before each pair below:\n  jig run --test-directory {} \
+        "To run one combination, paste its line after --set:\n  jig run --test-directory {} \
          --case {}{sets}\n\n",
         test_directory.display(),
         case.name

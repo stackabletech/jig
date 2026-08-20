@@ -123,15 +123,18 @@ impl Stamp {
                     .collect::<Vec<_>>()
                     .join(", "),
             ));
-            // The flags that reproduce this combination, so an object found by selector says how to
-            // get back to the run that made it.
+            // The flag that reproduces this combination, so an object found by selector says how to
+            // get back to the run that made it. One `--set`, the same spelling `jig list` prints.
             out.push((
                 format!("{PREFIX}reproduce"),
-                self.dimensions_exact
-                    .iter()
-                    .map(|(name, value)| format!("--set {name}={value}"))
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                format!(
+                    "--set {}",
+                    self.dimensions_exact
+                        .iter()
+                        .map(|(name, value)| format!("{name}={value}"))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
             ));
         }
 

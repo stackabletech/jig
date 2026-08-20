@@ -217,7 +217,7 @@ fn the_report_gives_a_reproduce_command_for_that_combination() {
     let rendered = report.render(&Style::plain(), false);
     // Working out which of N combinations to rerun is the annoying part.
     assert!(
-        rendered.contains("jig run --case zk-smoke --set use_server_tls=true --set openshift=false"),
+        rendered.contains("jig run --case zk-smoke --set use_server_tls=true,openshift=false"),
         "{rendered}"
     );
     assert!(rendered.contains("jig-zk-smoke-abc12345"), "{rendered}");

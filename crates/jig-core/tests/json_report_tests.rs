@@ -98,7 +98,7 @@ fn json_includes_the_task_timeline_and_a_reproduce_command() {
 
     assert_eq!(
         combination["reproduce"],
-        "jig run --case zk-smoke --set use_server_tls=true --set openshift=false"
+        "jig run --case zk-smoke --set use_server_tls=true,openshift=false"
     );
     assert_eq!(combination["namespace_kept"], false);
 }

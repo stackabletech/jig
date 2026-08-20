@@ -82,6 +82,26 @@ fn the_expanded_listing_opens_with_a_command_you_can_run() {
     assert!(!command.contains('<'), "no placeholders: {command}");
 }
 
+/// The example is the *default* combination, which is the anchor a reader already has — and the only
+/// place the default values are spelled out as flags rather than as a marker in a list.
+#[test]
+fn the_example_is_the_default_combination() {
+    let out = list(&["cases", "--expanded"]);
+    let command = out.lines().nth(1).unwrap_or_default().trim();
+
+    // The line the listing marked as the default, as `name=value` pairs.
+    let marked = out
+        .lines()
+        .find(|l| l.trim_end().ends_with("(default)"))
+        .unwrap_or_else(|| panic!("no default marked in {out}"));
+
+    let marked = marked.replace("(default)", "").trim().to_string();
+    assert!(
+        command.contains(&format!("--set {marked}")),
+        "the example should be the default combination, verbatim: {marked} missing from {command}"
+    );
+}
+
 /// Each combination is printed as the pairs `--set` takes. If that ever stops being true the hint
 /// above becomes a lie, so it is worth pinning.
 #[test]
@@ -92,14 +112,11 @@ fn a_combination_is_printed_as_the_pairs_set_takes() {
         .find(|l| l.starts_with("  product_version="))
         .unwrap_or_else(|| panic!("no combination line in {out}"));
 
-    for pair in combination.trim().split_whitespace() {
-        if pair.starts_with('(') {
-            continue; // the "(default)" marker
-        }
-        assert!(
-            pair.contains('=') && !pair.contains(','),
-            "'{pair}' is not something --set accepts"
-        );
+    let value = combination.replace("(default)", "").trim().to_string();
+    // One value --set takes whole: comma-separated pairs, no spaces to quote around.
+    assert!(!value.contains(' '), "a combination must paste as one argument: '{value}'");
+    for pair in value.split(',') {
+        assert!(pair.contains('='), "'{pair}' is not a name=value pair");
     }
 }
 

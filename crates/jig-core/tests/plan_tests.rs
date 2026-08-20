@@ -48,7 +48,7 @@ fn a_set_narrows_the_plan() {
     assert_eq!(planned.combination_count(), 2, "6 combinations pinned down to the two tls ones");
     for combination in &planned.cases[0].combinations {
         assert!(
-            combination.label().contains("client_security=tls "),
+            combination.label().contains("client_security=tls,"),
             "every row should be pinned: {}",
             combination.label()
         );
