@@ -1,9 +1,8 @@
 //! Reading a manifest file: which documents get applied, which are assertions, and whether their
 //! `$jig/` directives make sense.
 //!
-//! Everything that can be wrong is rejected here rather than at match time. A directive that only
-//! fails when it is matched against polls to the task deadline first, and a failure twenty minutes
-//! late reads as a broken product rather than a typo.
+//! Everything that can be wrong is rejected here and not at match time, or a typo polls to the task
+//! deadline first and then reads as a broken product.
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_yaml::Value;
@@ -23,9 +22,6 @@ pub const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
 const JIG_LABEL_PREFIX: &str = "jig.stackable.tech/";
 
 /// Reserved prefix for directives written inside a document body rather than in its labels.
-/// A label value cannot hold a path list (commas are illegal in label values), and packing several
-/// paths into one string is the shape already rejected for `version,image`. Writing the directive
-/// inside the mapping it governs removes the need for either.
 const JIG_DIRECTIVE_PREFIX: &str = "$jig/";
 
 /// What an assertion document claims about its resource.
@@ -88,10 +84,8 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
 
 /// The assertion mode of this document, or `None` if it is a document to apply.
 ///
-/// Getting this wrong is destructive, not only wrong: a document meant as an assertion that isn't
-/// recognised as one is server-side applied against live cluster resources. So a label under the
-/// reserved prefix that jig does not know, or the assertion label with an unrecognised value, is
-/// an error rather than an apply.
+/// An unrecognised label under the reserved prefix is an error, not an apply: a document meant as
+/// an assertion would otherwise be server-side applied against live resources.
 fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
     let Some(labels) = value.get("metadata").and_then(|m| m.get("labels")) else {
         return Ok(None);
@@ -194,9 +188,8 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
 
 /// A `$jig/regex` matcher stands in for one value, so it is the whole mapping or it is a mistake.
 ///
-/// The pattern is compiled here rather than at match time. A pattern that does not compile is
-/// otherwise a mismatch discovered on every poll, so the assertion runs to its task deadline (10m
-/// for `install-zookeeper`) and then reports a value difference a long way from the typo.
+/// The pattern is compiled here, not at match time, or a pattern that cannot compile becomes a
+/// mismatch rediscovered on every poll and reported at the task deadline.
 fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
     let Some(pattern) = val.as_str() else {
         bail!("'{REGEX_KEY}' must be a string, got {val:?}");
@@ -273,9 +266,7 @@ fn validate_embedded(map: &serde_yaml::Mapping, val: &Value, format: Format) -> 
 
 /// A selector in a JSON or YAML document is rejected rather than read as a key.
 ///
-/// `[` is legal in a JSON or YAML key, so jig cannot tell `inputs[name=x]` meant as a selector from a
-/// key spelled that way. Silently treating it as a key is the trap: the assertion then waits out the
-/// deadline on a field the document does not have.
+/// `[` is legal in a JSON or YAML key, so a selector cannot be told from a key spelled that way.
 fn reject_selectors(value: &Value, directive: &str, format: Format) -> Result<()> {
     match value {
         Value::Mapping(map) => {
@@ -336,8 +327,8 @@ fn validate_not_empty(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
 
 /// A `$jig/fromFile` stands in for one value, so it is the whole mapping or it is a mistake.
 ///
-/// The file is not read here: the case directory is not known at parse time. `jig render` resolves
-/// the directive, so a path that does not exist is still caught without a cluster.
+/// The file is not read here, since the case directory is not known at parse time. `jig render`
+/// resolves it, so a missing path is still caught without a cluster.
 fn validate_from_file(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
     let Some(path) = val.as_str() else {
         bail!("'{FROM_FILE_KEY}' must be a path, got {val:?}");

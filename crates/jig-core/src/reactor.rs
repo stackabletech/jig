@@ -1,8 +1,8 @@
 //! The seam between jig's logic and Kubernetes.
 //!
-//! [`Reactor`] is every cluster call jig makes, which is what lets the executor be tested against
-//! [`MockReactor`] rather than a cluster. Keeping it narrow is deliberate: anything that grows here
-//! becomes something the mock has to imitate faithfully or the tests start lying.
+//! [`Reactor`] is every cluster call jig makes, so the executor can be tested against
+//! [`MockReactor`]. Keep it narrow: anything added here is something the mock must imitate
+//! faithfully or the tests start lying.
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -58,10 +58,7 @@ impl std::fmt::Display for ResourceRef {
 
 /// A Kubernetes Event, reduced to what is worth printing when something failed.
 ///
-/// Events are the one general diagnostic in Kubernetes: every controller writes them against the
-/// object it is complaining about, so reporting them needs no per-kind knowledge. They are also the
-/// only record of *why* a namespace never converged, and on a test runner that deletes its namespace
-/// afterwards, anything jig does not capture is gone for good.
+/// Captured before teardown, because deleting the namespace destroys them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterEvent {
     /// `Warning` or `Normal`.
@@ -81,9 +78,8 @@ pub struct ClusterEvent {
 
 /// A pod that is not Ready, and the container status that says why.
 ///
-/// The counterpart to `ClusterEvent` and the reason both exist: an event is *history* and goes
-/// stale, this is *state* and cannot. A pod wedged in ImagePullBackOff for ten minutes stops
-/// producing events once the kubelet's backoff caps out, and still shows up here.
+/// The counterpart to `ClusterEvent`: an event is history and goes stale, this is state and does
+/// not. A pod wedged in ImagePullBackOff stops producing events but still appears here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PodTrouble {
     pub pod: String,
@@ -126,8 +122,7 @@ pub enum DeleteGrace {
 pub trait Reactor: Send + Sync {
     /// Create or update one object, as `kubectl apply` would.
     ///
-    /// The object carries its own kind, so nothing here is compiled in: a test asserts on kinds this
-    /// crate has never heard of.
+    /// The object carries its own kind, so no kind is compiled in.
     async fn apply(&self, namespace: &str, resource: &Value) -> Result<()>;
 
     /// Send `resource` as a JSON merge patch to the object it names. Fails if that object does not
@@ -143,9 +138,8 @@ pub trait Reactor: Send + Sync {
 
     /// Create the test namespace, carrying the labels that identify the run it belongs to.
     ///
-    /// The labels are passed in rather than built here: which run and which combination this is are
-    /// facts the executor holds, and a reactor that invented them could not agree with the ones on
-    /// every other object.
+    /// The labels are passed in, not built here, so they agree with the ones on every other
+    /// object.
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<()>;
     /// Delete the namespace. A namespace that is already gone is success, not an error — teardown
     /// runs after a failure that may have removed it.
@@ -196,9 +190,8 @@ pub trait Reactor: Send + Sync {
     /// Uninstall a helm release. Absent releases are not an error, for the same reason `delete` is
     /// forgiving: teardown races whatever else is removing things.
     ///
-    /// A method rather than a `run_command` in `teardown.rs` because teardown is where *order*
-    /// matters, and a semantic call is what lets the mock record it next to the deletes it has to
-    /// interleave with.
+    /// A method and not a `run_command`, so the mock records it in order beside the deletes it
+    /// interleaves with.
     async fn uninstall_release(&self, namespace: &str, release: &str) -> Result<()>;
 
     /// Delete one object. Absent objects are not an error — teardown races GC by design.
@@ -209,20 +202,19 @@ pub trait Reactor: Send + Sync {
 
     /// Every API group/version the cluster serves, e.g. `apps/v1`, `route.openshift.io/v1`.
     ///
-    /// Raw data on purpose: what those groups *mean* is `facts::ClusterFacts::detect`, which is pure
-    /// and therefore testable without a cluster.
+    /// Raw data. What the groups mean is `facts::ClusterFacts::detect`, which stays pure.
     async fn api_groups(&self) -> Result<Vec<String>>;
 
     /// Which fields identify the elements of each list in this kind, read from the API's own schema.
     ///
-    /// Empty is always a valid answer and means "match every list positionally", so a cluster that
-    /// cannot serve its schema degrades to the old behaviour instead of failing assertions.
+    /// Empty is a valid answer and means "match every list positionally", so a cluster that cannot
+    /// serve its schema does not fail assertions.
     async fn list_keys(&self, api_version: &str, kind: &str) -> Result<crate::assertion::ListKeys>;
 
     /// Warning events in a namespace, newest last.
     ///
-    /// Diagnostic only, so a failure here must never mask the failure being diagnosed — callers
-    /// report what they got and carry on.
+    /// Diagnostic only: callers report what they got and carry on, so this cannot mask the failure
+    /// being diagnosed.
     async fn warning_events(&self, namespace: &str) -> Result<Vec<ClusterEvent>>;
 
     /// Pods in the namespace that are not Ready, and why. Current state rather than history, so
@@ -492,8 +484,8 @@ impl MockReactor {
 
     /// Make `command` return normally `attempts` times and then never return again.
     ///
-    /// What a `remains:` hold needs: the hold is only entered once the assertion has succeeded, so
-    /// a command that hangs from the first call never gets there.
+    /// A `remains:` hold is only entered once the assertion has succeeded, so a command that hangs
+    /// from the first call never reaches one.
     pub fn hang_command_after(&self, command: &str, attempts: usize) {
         self.hanging_commands
             .lock()
@@ -519,9 +511,8 @@ impl MockReactor {
 
     /// Let any command succeed, including one no test registered.
     ///
-    /// The strict default — erroring on an unregistered command — is what catches a test asserting
-    /// on a command jig never ran. It cannot be used when the command jig *builds* contains the
-    /// generated namespace, since the test has no way to know it in advance.
+    /// The strict default catches a test asserting on a command jig never ran, but cannot be used
+    /// when the command jig builds contains the generated namespace.
     pub fn pass_unknown_commands(&self) {
         *self
             .unknown_commands_pass
@@ -531,9 +522,7 @@ impl MockReactor {
 
     /// Every command the run tried, in no particular order.
     ///
-    /// For asserting on a command jig *builds* rather than one a case wrote — where the point is
-    /// the exact string, and the test cannot know it in advance because it contains an absolute
-    /// path.
+    /// For asserting on a command jig builds, whose exact string the test cannot know in advance.
     pub fn commands(&self) -> Vec<String> {
         self.command_attempts
             .lock()

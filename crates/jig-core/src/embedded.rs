@@ -16,9 +16,8 @@ pub const ATTRIBUTE_PREFIX: &str = "@";
 
 /// Where an element's own text goes when it also carries attributes or child elements.
 ///
-/// An element with nothing but text is the string itself — `<id>local-provider</id>` is
-/// `id: local-provider`, not `id: {#text: local-provider}` — since the wrapper would be noise in
-/// every assertion that never sees a mixed element.
+/// An element with nothing but text is the string itself: `<id>local-provider</id>` is
+/// `id: local-provider`, not `id: {#text: local-provider}`.
 pub const TEXT_KEY: &str = "#text";
 
 /// A format jig can parse out of a string value.
@@ -33,9 +32,7 @@ impl Format {
     /// Whether a keyed selector (`property[@name=x]`) may appear in an assertion against this
     /// format.
     ///
-    /// XML only. `[` cannot occur in an XML element name, which is what makes `property[@name=x]`
-    /// unambiguous; a JSON or YAML key may contain it literally, so the same spelling there would be
-    /// a guess about whether a selector was meant.
+    /// XML only: `[` cannot occur in an XML element name, but a JSON or YAML key may contain it.
     pub fn allows_selectors(self) -> bool {
         self == Self::Xml
     }
@@ -61,9 +58,8 @@ impl Format {
 
 /// Parse `text` as `format`.
 ///
-/// The error is the reader-facing half of this feature: a value that is not the document it claims
-/// to be is a real finding about the product, so it says which format failed and where, rather than
-/// reporting a missing field somewhere inside a tree that was never built.
+/// The error names the format and the position, rather than reporting a missing field inside a tree
+/// that was never built.
 pub fn parse(format: Format, text: &str) -> Result<Value> {
     match format {
         Format::Xml => parse_xml(text),
@@ -86,9 +82,8 @@ pub struct Selector<'a> {
 
 /// Read a mapping key as a selector, or `None` if it is an ordinary key.
 ///
-/// A key containing `[` but not shaped like a selector is an error rather than a plain key: `[` is
-/// illegal in an XML element name, so it can only be a mistyped selector, and treating it as a name
-/// would poll to the deadline reporting an element the document cannot contain.
+/// A key containing `[` but not shaped like a selector is an error: `[` is illegal in an XML
+/// element name, so it can only be a mistyped selector.
 pub fn parse_selector(key: &str) -> Result<Option<Selector<'_>>> {
     let Some(open) = key.find('[') else {
         return Ok(None);
@@ -198,8 +193,8 @@ pub fn desugar(
 
 /// The element a selector stands for: its key field, plus whatever the assertion said about it.
 ///
-/// A mapping on the right declares child elements and attributes; anything else — a scalar, or a
-/// matcher like `$jig/regex` — is a claim about the element's own text.
+/// A mapping on the right declares child elements and attributes. Anything else, including a
+/// matcher, is a claim about the element's own text.
 fn selected_element(
     selector: &Selector<'_>,
     declared: &Value,
@@ -396,10 +391,9 @@ fn current(stack: &mut [Frame]) -> &mut Frame {
 
 /// Add a finished child to its parent, turning a repeated name into a sequence.
 ///
-/// A name occurring once is the value itself and occurring twice is a two-element sequence, so the
-/// parsed shape depends on how many siblings happen to share a name. That is XML's ambiguity rather
-/// than a choice made here, and it is why an assertion selects an element (`property[@name=x]`)
-/// instead of writing the sequence out: the selector reads the same whether there is one or four.
+/// A name occurring once is the value itself; occurring twice it is a two-element sequence. So the
+/// parsed shape depends on the number of siblings sharing a name, which is why an assertion selects
+/// an element instead of writing the sequence out.
 fn push_child(parent: &mut Frame, name: String, value: Value) {
     let key = Value::String(name);
     match parent.children.get_mut(&key) {
