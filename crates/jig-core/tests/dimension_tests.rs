@@ -524,11 +524,6 @@ dimensions:
     assert_eq!(combos.len(), 4); // 2 x 2
 }
 
-// ---------------------------------------------------------------------------
-// A run must do what was asked, or say it cannot. Each case below described a
-// green run that tested something other than what the flag or the config said.
-// ---------------------------------------------------------------------------
-
 /// `type: bool` is sugar for two values and a default, so a declared `default:` is the whole
 /// reason a suite writes "assume OpenShift unless told otherwise".
 #[rstest]

@@ -9,7 +9,7 @@
 //! makes `docker buildx` lose the part you needed: it evicts oldest-first across the whole build,
 //! so a long successful step can push out the failure you are looking for. Here:
 //!
-//! * the in-flight task keeps everything — it is the one that might fail next,
+//! * the running task keeps everything, since it is the one that might fail next,
 //! * a task that passes drops its detail (unless `verbose`), because nobody reads it,
 //! * a failed task is frozen and never evicted,
 //! * only a single task's output can grow unbounded, and that is capped head+tail with an
@@ -334,7 +334,7 @@ impl RunReport {
                 if !task.log.is_empty() {
                     let _ = writeln!(out, "\n  {}", style.dim("output before failure:"));
                     for (kind, entry) in task.log.entries() {
-                        // Indent every line, not just the entry's first: one entry is one event's
+                        // Indent every line, not only the entry's first: one entry is one event's
                         // detail, and an assertion diff is many lines.
                         for line in entry.lines() {
                             let rendered = match (kind, line.trim_start().chars().next()) {
@@ -437,7 +437,7 @@ impl RunReport {
 ///
 /// A retry harness has to recover the namespace, the failed test and the failing step to do anything
 /// useful, and against kuttl that meant regex over console prose. jig holds all three structurally,
-/// so it can just say so — which is what makes the scraping unnecessary.
+/// so it can say so, which is what makes the scraping unnecessary.
 #[derive(Debug, Serialize)]
 pub struct RunSummary {
     /// Bumped on any incompatible change, so consumers can be strict about what they parse.

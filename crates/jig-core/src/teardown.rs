@@ -8,7 +8,7 @@
 //!
 //! The fix is to stop everything that can recreate a Pod *before* deleting the namespace. In kuttl
 //! that has to be injected into every test as a step, because kuttl owns the namespace delete and
-//! offers no hook before it. jig owns its cleanup phase, so it is just what cleanup does.
+//! offers no hook before it. jig owns its cleanup phase, so it is what cleanup does.
 
 use std::time::{Duration, Instant};
 
@@ -103,7 +103,7 @@ pub async fn ordered_teardown(
     }
 
     // 1. Stackable CRs. Their StatefulSets are operator-managed, so they must be removed via the
-    //    CR — deleting the StatefulSet directly just gets it recreated.
+    //    CR: deleting the StatefulSet directly gets it recreated.
     //
     // A discovery failure must not pass for "nothing to delete": that would silently skip the
     // whole sweep and still look like a clean teardown.

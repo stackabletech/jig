@@ -88,7 +88,7 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
 
 /// The assertion mode of this document, or `None` if it is a document to apply.
 ///
-/// Getting this wrong is destructive, not just wrong: a document meant as an assertion that isn't
+/// Getting this wrong is destructive, not only wrong: a document meant as an assertion that isn't
 /// recognised as one is server-side applied against live cluster resources. So a label under the
 /// reserved prefix that jig does not know, or the assertion label with an unrecognised value, is
 /// an error rather than an apply.
@@ -238,7 +238,7 @@ fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
 /// round.
 /// Check a parse directive at load time.
 ///
-/// Everything here would otherwise surface as a mismatch that polls to the task deadline first: a
+/// Everything here would otherwise appear as a mismatch that polls to the task deadline first: a
 /// mistyped selector names an element no document contains, so the report reads as a missing field
 /// twenty minutes later rather than as the typo it is.
 fn validate_embedded(map: &serde_yaml::Mapping, val: &Value, format: Format) -> Result<()> {
@@ -400,7 +400,7 @@ fn validate_lines(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
             bail!("'{LINES_KEY}' entries must be strings, got {line:?}");
         };
         // A "line" spanning a newline can never equal one, so it would fail forever with a diff
-        // that looks like the text is simply absent.
+        // that looks like the text is absent.
         if text.contains('\n') {
             bail!(
                 "'{LINES_KEY}' entry {text:?} contains a newline, so it can never match a single \
@@ -482,7 +482,7 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
 
 /// Replace every `$jig/fromFile` mapping with the contents of the file it names.
 ///
-/// Runs on the parsed document, so the contents land as a string node and no amount of quoting,
+/// Runs on the parsed document, so the contents arrive as a string node and no amount of quoting,
 /// indentation or YAML metacharacters in the file can change the document's shape.
 ///
 /// `case_dir` is the base for every path, matching `manifests:` and a helm values file. The old

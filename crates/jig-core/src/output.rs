@@ -19,7 +19,7 @@ fn join_pairs(dims: &[(String, String)]) -> String {
 /// Strip escape sequences and control characters from text jig did not produce.
 ///
 /// A `run:` step can execute anything, including a process inside a container, and whatever it
-/// writes lands in our stdout. Printed verbatim, a sequence like `\x1b[?1049h` switches the
+/// writes arrives in our stdout. Printed verbatim, a sequence like `\x1b[?1049h` switches the
 /// terminal to its alternate screen — so the shell looks wiped once jig exits, and only a fresh
 /// terminal recovers. Newlines and tabs are kept; everything else in C0 and every CSI/OSC
 /// sequence goes.
@@ -208,7 +208,7 @@ impl MatrixFormatter {
             }
             MatrixEvent::Scenario { index, event } => {
                 // Remember why a combination failed so the summary can name the task, rather than
-                // just reporting that combination 3 of 4 failed somehow.
+                // only reporting that combination 3 of 4 failed somehow.
                 if let Event::TaskFailed { task_id, error } = event {
                     // Sanitized on the way in, because the summary prints this again at the end of
                     // the run — long after the event that carried it went past.
@@ -269,10 +269,10 @@ impl MatrixFormatter {
             .map_or("(unknown combination)", String::as_str)
     }
 
-    /// Tag *every* line, not just the first.
+    /// Tag *every* line, not only the first.
     ///
     /// Command output and assertion diffs are multi-line. Tagging only the first line means the
-    /// continuation lines of one combination land unattributed among another's, which is what made
+    /// continuation lines of one combination appear unattributed among another's, which is what made
     /// a parallel kuttl run unreadable.
     fn tag_every_line(&self, index: usize, body: &str) -> String {
         let tag = self.tag(index);

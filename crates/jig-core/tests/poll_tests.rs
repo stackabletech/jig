@@ -51,7 +51,7 @@ async fn reports_the_last_error_when_the_deadline_passes() {
     .await
     .unwrap_err();
 
-    // The caller must be able to say *why* it failed, not just that it timed out.
+    // The caller must be able to say *why* it failed, not only that it timed out.
     assert!(
         err.to_string().contains("2/3 ready replicas"),
         "expected the last attempt's error, got: {err}"

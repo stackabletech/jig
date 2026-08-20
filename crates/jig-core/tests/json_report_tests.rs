@@ -132,11 +132,6 @@ fn a_passing_run_serialises_as_passed() {
     assert!(json["cases"][0]["combinations"][0]["failed_task"].is_null());
 }
 
-// ---------------------------------------------------------------------------
-// A combination that never reached a verdict. Every one of these read as
-// `"passed": true` while the run itself exited 1.
-// ---------------------------------------------------------------------------
-
 /// A combination planned and then abandoned or broken, with no task ever failing.
 fn report_with_unfinished_combination() -> RunReport {
     let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);

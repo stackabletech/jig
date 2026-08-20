@@ -778,7 +778,7 @@ async fn assert_step_fails_when_the_deadline_passes() {
 
     assert!(!result.passed);
     let events = collect_events(rx);
-    // The failure must say why the command failed, not just that it timed out. The command's own
+    // The failure must say why the command failed, not only that it timed out. The command's own
     // output is now carried structurally rather than stringified into the error.
     assert!(has_event(&events, |e| matches!(
         e,

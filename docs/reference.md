@@ -41,7 +41,7 @@ test directory          tests/trino/            one operator's tests
 - A **step** is one action inside a task, and runs in order with its siblings.
 - An **assertion** is a labelled document inside a `manifests:` step. One step commonly holds many.
 
-Two of these collapse in the common case, which is why they are easy to confuse. A case with no
+Two of these collapse in the common case, which is why they get confused. A case with no
 dimensions, or a plain `jig run` without `--all`, has a single combination — so "the case ran" and
 "the combination ran" are the same sentence. They come apart under `--all`.
 
@@ -179,7 +179,7 @@ What the run varies.
 | --- | --- | --- |
 | `type: bool` | a flag | `true`, `false`; default `false`, or whatever `default:` declares |
 | `type: image` | a product version | from `values:`; `default:` required |
-| just `values:` | anything else | from `values:`; `default:` required |
+| `values:` alone | anything else | from `values:`; `default:` required |
 
 A value is a string or `true`/`false`. A number is refused, because YAML has already reshaped it
 by the time jig sees it — unquoted `3.10` is the number `3.1`, and the dimension would test a
@@ -656,7 +656,7 @@ data:
 Not inherited. A nested mapping opts in with its own sentinel. That keeps `metadata` usable, since
 it carries a uid and a resourceVersion nobody wants to declare.
 
-Does not currently apply to arrays.
+Does not apply to arrays.
 
 ### `$jig/regex` — the value must match a pattern
 
@@ -712,7 +712,7 @@ data:
 Written in the position the value would occupy, as the mapping's only key.
 
 Asserting the content would be wrong — 174 lines of generated config that move with the product —
-and simply omitting the key is not available under `$jig/exact`, which makes an undeclared key a
+and omitting the key is not available under `$jig/exact`, which makes an undeclared key a
 mismatch. That combination is why this exists.
 
 Empty means: an empty or whitespace-only string, an empty list, an empty mapping, or `null`. A
@@ -1174,7 +1174,7 @@ jig run --case some-fail --test-directory examples/failing/tests --all --otlp ht
 `--otlp` with no value uses `OTEL_EXPORTER_OTLP_ENDPOINT`. A bare base URL gets `/v1/traces`
 appended; a URL with a path of its own is used as given. Spans left open by an interrupted run are
 closed on the way out, so Ctrl+C still produces a usable trace. Export problems are reported through
-`tracing`, so `RUST_LOG=warn` surfaces a collector that is not listening.
+`tracing`, so `RUST_LOG=warn` reports a collector that is not listening.
 
 ### Seeing the failure output without breaking something
 

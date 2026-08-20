@@ -266,7 +266,7 @@ fn render_command(
 /// `--otlp` with no value means "use OTEL_EXPORTER_OTLP_ENDPOINT", which is the variable every other
 /// OpenTelemetry tool reads. A build failure is fatal rather than a warning: a run told to export and
 /// silently not exporting is the one outcome worth failing over, and an unreachable collector is not
-/// detectable here — that surfaces later, from the exporter thread.
+/// detectable here: that appears later, from the exporter thread.
 fn telemetry_for(otlp: Option<&String>, case: &str) -> anyhow::Result<Option<Arc<Telemetry>>> {
     let Some(endpoint) = otlp else {
         return Ok(None);
@@ -561,7 +561,6 @@ async fn main() -> anyhow::Result<()> {
                     .presets
                     .get(preset_name)
                     .ok_or_else(|| anyhow::anyhow!("preset '{preset_name}' not found in config"))?;
-                // TODO: revisit whether --case should override preset's cases
                 if p.cases.is_some() && case.is_some() {
                     anyhow::bail!(
                         "cannot use --case with a preset that has cases:. \
@@ -1447,7 +1446,7 @@ async fn main() -> anyhow::Result<()> {
                                     println!("{manifest}");
 
                                     // Render is the only check that costs no cluster, so it
-                                    // validates rather than just templating: Tera accepting a file
+                                    // validates rather than only templating: Tera accepting a file
                                     // says nothing about whether jig will. Printed first on
                                     // purpose — the rendered document is what you need to see to
                                     // understand the error, and it goes to stdout while the error

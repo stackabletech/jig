@@ -68,7 +68,7 @@ mod attr {
 
 /// Which span an event belongs on: the innermost one open for its combination.
 ///
-/// A combination with no task in flight still has a combination span, so there is always somewhere
+/// A combination with no running task still has a combination span, so there is always somewhere
 /// to put an event and nothing is silently dropped.
 #[derive(Default)]
 struct Open {
@@ -81,7 +81,7 @@ struct Open {
     /// One per asserted object, opened by `AssertionPolling` and closed when it matches or fails.
     assertions: HashMap<String, Context>,
     cleanup: Option<Context>,
-    /// The task whose step subtree is currently open, so a step event with no index still lands in
+    /// The task whose step subtree is open, so a step event with no index still attaches to
     /// the right place.
     current_task: Option<String>,
 }

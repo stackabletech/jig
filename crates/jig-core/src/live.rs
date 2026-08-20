@@ -151,7 +151,7 @@ pub fn window(len: usize, budget: usize, focus: usize) -> (std::ops::Range<usize
         return (0..len, false, false);
     }
 
-    // How many markers are needed depends on where the window lands, and where it lands depends on
+    // How many markers are needed depends on where the window sits, and where it sits depends on
     // how many rows the markers leave. Rather than solve that, try the widest window first and step
     // down until one fits with the markers it turns out to need.
     //
@@ -224,7 +224,7 @@ pub fn compose_block(
         lines.push(style.bold(&truncate(summary, width)));
     }
 
-    // The rows themselves are windowed, not just the subtrees. Emitting every unit regardless of
+    // The rows themselves are windowed, not only the subtrees. Emitting every unit regardless of
     // height and trimming the overrun at the end silently drops the last combinations of a matrix
     // taller than the terminal — which, on a long run, is where the one you are watching sits.
     let focus = units
@@ -254,7 +254,7 @@ pub fn compose_block(
         };
 
         // A finished unit stops reporting what it was doing; that detail is stale and the row is
-        // now just an outcome. A skipped one is the exception: it never did anything, so its detail
+        // now only an outcome. A skipped one is the exception: it never did anything, so its detail
         // *is* the outcome, and without it the row cannot say why it was skipped.
         let detail = if unit.status.is_finished() && unit.status != UnitStatus::Skipped {
             ""
@@ -292,7 +292,7 @@ pub fn compose_block(
             UnitStatus::Running => truncated,
         });
 
-        // Only a running unit expands: a finished one is just an outcome, and its rows are more
+        // Only a running unit expands: a finished one is only an outcome, and its rows are more
         // use to whatever is still going.
         //
         // The steps are shown in declaration order with the same glyphs as the rows above, so the
@@ -386,7 +386,7 @@ pub fn compose_record(
 /// One row of known width, whatever was handed in.
 ///
 /// Three ways a drawn line can occupy more rows than the block counts, and all of them end the
-/// same way — the next redraw's cursor-up lands in the wrong place and leaves debris that the
+/// same way: the next redraw's cursor-up points at the wrong row and leaves debris that the
 /// ticker then repeats several times a second:
 ///
 /// * it is wider than the terminal, so it wraps,
@@ -500,7 +500,7 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
                 }
             }
         }
-        // Everything below describes what the *running* step is doing, so it lands on whichever
+        // Everything below describes what the *running* step is doing, so it applies to whichever
         // step is running rather than needing an index of its own.
         Event::AssertionPolling { kind, name, .. } => {
             running_step(unit, |step| {
@@ -687,7 +687,7 @@ pub struct LiveDisplay {
 
 impl LiveDisplay {
     /// `enabled` is the caller's choice (`--progress`); a non-terminal stdout always wins, since
-    /// cursor movement in a pipe is just garbage in the log.
+    /// cursor movement in a pipe is garbage in the log.
     pub fn new(enabled: bool, style: Style) -> Self {
         Self {
             enabled: enabled && std::io::stdout().is_terminal(),
@@ -842,7 +842,7 @@ impl LiveDisplay {
         // Back to the top of the block, then clear everything from there down.
         //
         // Clearing line by line on the way up would only blank each row's *content*: the rows
-        // themselves stay, so whatever prints next lands at the top and leaves the rest as a run of
+        // themselves stay, so whatever prints next starts at the top and leaves the rest as a run of
         // empty lines. `\x1b[0J` removes them. Safe because the block is always the last thing on
         // the screen.
         //

@@ -1,7 +1,7 @@
 //! What happens when someone presses Ctrl+C.
 //!
 //! Without this, SIGINT kills the process outright: the namespaces created so far are left
-//! behind, and a matrix run leaks one per combination in flight. That is the worst possible time
+//! behind, and a matrix run leaks one per running combination. That is the worst possible time
 //! for it: you interrupt a run when something is hanging, which is also when a namespace is most
 //! at risk of wedging.
 //!

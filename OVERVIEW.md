@@ -11,12 +11,12 @@ at a directory of test cases; each case is a DAG of tasks that apply manifests t
 poll for expected state, and run shell commands — and jig tells you, readably, what passed, what
 failed, and why.
 
-It is a from-scratch replacement for [kuttl](https://kuttl.dev), the tool Stackable currently uses
+It is a from-scratch replacement for [kuttl](https://kuttl.dev), the tool Stackable uses
 to test the Stackable Data Platform operators. kuttl is unmaintained and has a long list of
 papercuts (below) that we can no longer work around.
 
 A second goal: jig is meant to also *run* our user-facing **demos**. Demos set up infrastructure
-and execute scripts just like tests do — the only difference is that "installing a demo" is just
+and execute scripts the way tests do. The only difference is that "installing a demo" is
 "running a test with the assertions ignored" (`--no-assertions`). One syntax, two uses.
 
 ## Why a new tool instead of fixing kuttl
@@ -31,7 +31,7 @@ collected requests (`dump/reference/Testing Tool Improvement requests - Kuttl.md
 - **No per-step retries**, no setup/teardown phases, no way to share a cluster across tests — so we
   spend almost all wall-clock time spinning stacklets up and tearing them down.
 - **No manifest reuse.** Common artifacts get copy-pasted across test cases.
-- **Weak assertions.** Can't compare partial arrays (ports, env vars); anything non-trivial becomes
+- **Weak assertions.** Can't compare partial arrays (ports, env vars); anything beyond that becomes
   a shell script.
 - **Namespace-deletion races.** Slow namespace teardown can break the test timeout and fail a
   passing test. Namespaces aren't labelled, so you can't bulk-delete with `-l`.
@@ -60,7 +60,7 @@ output, a real matrix model, Kubernetes-aware behaviour, demo reuse, and a testa
 - **Conditional tasks.** `if: dimensions.openshift` skips a task when the condition is falsy (e.g.
   the OpenShift-only namespace patch).
 - **Cleanup modes** (`always` / `on-success` / `never`) and `--fail-fast`.
-- **Demo mode.** `--no-assertions` runs the same scenario but skips polling — i.e. just installs.
+- **Demo mode.** `--no-assertions` runs the same scenario but skips polling, so it only installs.
 - **Testable by design.** The `Reactor` trait abstracts all Kubernetes calls; `MockReactor` lets
   the entire executor be unit-tested with no cluster.
 
@@ -85,7 +85,7 @@ doesn't "replace" Helm — the tool jig replaces is kuttl.
 The closest Helm feature is `helm test`: it runs a Pod annotated as a test hook and passes or fails
 on the Pod's exit code. That's all it does. jig goes well beyond that:
 
-- **Asserts on live cluster state**, not just a single pod exit code — it polls arbitrary
+- **Asserts on live cluster state** and not only a single pod exit code: it polls arbitrary
   resources and field values until they match or time out.
 - **Orchestrates a dependency graph** of setup/apply/verify steps with timeouts, not one hook pod.
 - **Expands a test matrix** across product versions and feature flags.
@@ -110,4 +110,4 @@ orchestration.
 
 Rust, readability and maintainability over cleverness, MVP-first with capabilities added over time,
 and an architecture (the `Reactor` trait, pure-functions-at-the-core) that keeps the tool itself
-easy to unit-test. snake_case everywhere so Tera dot-notation works (`consts.zookeeper_version`).
+unit-testable. snake_case everywhere so Tera dot-notation works (`consts.zookeeper_version`).

@@ -590,7 +590,7 @@ impl Runner {
         // path would be resolved against itself. Existence was just checked, so canonicalising
         // cannot fail for a reason the message above has not already covered.
         let host_path = host_path.canonicalize().unwrap_or(host_path);
-        // Every interpolation is quoted, not just the `args` a case supplies: the host path is
+        // Every interpolation is quoted, not only the `args` a case supplies: the host path is
         // wherever the repository happens to be checked out, and a directory with a space in it
         // would otherwise split into two arguments and fail the copy for a reason naming neither.
         let copy = format!(
@@ -1043,7 +1043,7 @@ impl Runner {
             .await?;
         if output.exit_code != 0 {
             // The child has its own process group, so a signal it did not ask for is unusual — but
-            // if one lands mid-install, saying "cancelled" beats a failure report for a test that
+            // if one arrives mid-install, saying "cancelled" beats a failure report for a test that
             // was never given the chance to fail.
             if crate::interrupt::is_interrupted() {
                 anyhow::bail!("cancelled while installing helm release '{release}'");
@@ -1149,7 +1149,7 @@ impl Runner {
         });
 
         // Remembers the last attempt so a failure can report what the command actually said,
-        // not just that it kept exiting non-zero.
+        // not only that it kept exiting non-zero.
         let last_attempt: std::sync::Mutex<Option<CommandOutput>> = std::sync::Mutex::new(None);
 
         let mut last_reported: Option<String> = None;

@@ -336,7 +336,7 @@ impl MockReactor {
             .expect("the lock must not be poisoned") = keys;
     }
 
-    /// What the cluster would report as going wrong, for tests that check diagnostics are surfaced.
+    /// What the cluster would report as going wrong, for tests that check diagnostics are reported.
     pub fn set_warning_events(&self, events: &[ClusterEvent]) {
         *self
             .warning_events
@@ -592,7 +592,7 @@ impl MockReactor {
             .clone()
     }
 
-    /// Kept apart from `applied_resources`: a patch is a partial object and asserting it landed in
+    /// Kept apart from `applied_resources`: a patch is a partial object and asserting it applied in
     /// the same list as a whole one would not distinguish "patched the cluster" from "replaced it".
     pub fn patched_resources(&self) -> Vec<Value> {
         self.patched

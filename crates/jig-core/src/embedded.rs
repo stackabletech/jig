@@ -253,7 +253,7 @@ fn child(prefix: &str, name: &str) -> String {
 /// - Comments, processing instructions and the XML declaration are dropped, as is whitespace-only
 ///   text between elements. Every one of those is formatting rather than content — logback's
 ///   ten-line comment about `checkIncrement` is the clearest case, and a byte-exact assertion
-///   currently freezes it.
+///   freezes it.
 ///
 /// Namespaces are kept as written: `<ns:foo>` is the key `ns:foo` and `xmlns:ns` is an ordinary
 /// `@xmlns:ns` attribute. Resolving prefixes to URIs would make the assertion depend on a

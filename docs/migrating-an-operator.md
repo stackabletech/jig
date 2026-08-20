@@ -41,7 +41,7 @@ No FileSystem for scheme "s3"
 ```
 
 which reads like a broken port. It is not. `fix: Register the s3:// scheme when an S3 connection is
-configured (#736)` landed 2026-08-07, after 26.7.0, and 26.7.0 is what the cluster runs.
+configured (#736)` merged 2026-08-07, after 26.7.0, and 26.7.0 is what the cluster runs.
 
 Before blaming the port:
 
@@ -247,7 +247,7 @@ jig renders with Tera, which is Jinja-*like* rather than Jinja. Things that cost
   loop works, which is what makes the two-rolegroup ConfigMap assertion in `zk-smoke` readable.
 - **No `{% include %}` or `{% extends %}`.** `template.rs` uses `Tera::one_off`, so there is no
   template loader. A `{% for %}` over a literal list is the way to avoid duplication *within* one
-  file; across files there is currently no way.
+  file; across files there is no way.
 - **Tera tags work inside YAML block scalars**, since rendering happens before YAML parsing. That is
   what makes a templated `zoo.cfg` under `zoo.cfg: |` possible at all.
 - **`jig render` does not evaluate `if:`** — it renders every task, because conditions depend on
@@ -255,7 +255,7 @@ jig renders with Tera, which is Jinja-*like* rather than Jinja. Things that cost
 
 ## Product facts worth not rediscovering
 
-Verified against k3d + SDP 26.7 while migrating ZooKeeper. These come from shared operators, so
+Verified against k3d and Stackable Data Platform (SDP) 26.7 while migrating ZooKeeper. These come from shared operators, so
 they apply to the next migration too.
 
 - **secret-operator generates PKCS12 keystores with an empty password.** There is no
@@ -273,7 +273,7 @@ they apply to the next migration too.
 
 A green run proves less than it looks. From the ZooKeeper migration:
 
-1. **Diff against upstream when done**, not just at the start. Confirm every upstream assertion has
+1. **Diff against upstream when done**, not only at the start. Confirm every upstream assertion has
    a counterpart, and that nothing was dropped because it was awkward.
 2. **Break each new assertion deliberately** and confirm it goes red. Assertions after the first
    failing document are not evaluated, so a break near the end proves everything before it runs.

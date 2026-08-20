@@ -1024,7 +1024,7 @@ fn is_not_empty_matcher(expected: &Value) -> bool {
 
 /// Present, and with something in it.
 ///
-/// What "empty" means per kind, and why each is not just an omission:
+/// What "empty" means per kind, and why each is not only an omission:
 ///
 /// - a string of only whitespace, so a generated config of three newlines fails rather than passing
 ///   the way `{$jig/regex: '(?s).+'}` did

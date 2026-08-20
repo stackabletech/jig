@@ -103,12 +103,6 @@ fn assertion_detail_is_indented_under_its_line() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The paths `sanitize` did not cover. Every one carries text from outside jig:
-// a failed command's own output, the API server's event messages, a value read
-// off the cluster. All of them reached the terminal verbatim.
-// ---------------------------------------------------------------------------
-
 /// The alt-screen sequence, which is the one that outlives the process: the shell looks wiped
 /// after jig exits and only a fresh terminal recovers it.
 const HOSTILE: &str = "\x1b[?1049hgone\x1b[2J";
