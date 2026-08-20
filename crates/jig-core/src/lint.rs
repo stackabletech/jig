@@ -110,7 +110,7 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
         }
 
         for (dimension, value) in &preset.set {
-            if config.dimensions.get(dimension).is_none() {
+            if !config.dimensions.contains_key(dimension) {
                 findings.push(Finding::error(
                     &at,
                     format!("pins dimension '{dimension}', which is not declared"),

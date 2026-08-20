@@ -22,7 +22,7 @@ Why jig is shaped this way: [DECISIONS.md](../DECISIONS.md). Converting a kuttl+
 
 Five words, nested. Everything else in this reference is about one of them.
 
-```
+```text
 test directory          tests/trino/            one operator's tests
 └── case                smoke                   a directory with a scenario file; what you run
     └── combination     trino_version=481       one set of dimension values, one namespace
@@ -53,7 +53,7 @@ in.
 
 ## Layout
 
-```
+```text
 tests/                        # --test-directory, defaults to ./tests
 ├── jig.yaml                  # --config, defaults to <test-directory>/jig.yaml
 └── zk-smoke/                 # one directory per case
@@ -928,7 +928,7 @@ Everything checkable without a cluster, across every case, reported at once.
 jig lint --test-directory tests/trino
 ```
 
-```
+```text
 bad-needs
   error  task 'second' depends on 'first' which does not exist
 jig.yaml, preset 'broken'
@@ -987,7 +987,7 @@ Takes `--deny-warnings`, `--color`, `--config`, `--test-directory`.
 jig list cases --test-directory tests/trino --expanded
 ```
 
-```
+```text
 To run one combination, paste its line after --set:
   jig run --test-directory tests/trino --case logging --set trino_version=481
 
@@ -1021,7 +1021,7 @@ What the suite varies, before you go looking for a case that varies it.
 jig list dimensions --test-directory tests/zookeeper
 ```
 
-```
+```text
 use_server_tls
     true
     false  (default)
@@ -1046,7 +1046,7 @@ Takes `--config`, `--test-directory`.
 
 What the run decided before it started:
 
-```
+```text
 cluster        k3d-jig (https://0.0.0.0:37967/)
 cluster facts  openshift=false (detected)
 plan           6 cases, 13 combinations
@@ -1065,7 +1065,7 @@ makes a run destructive in the wrong place.
 An assertion polls until it matches or its task deadline passes. While it waits, jig prints what is
 currently wrong rather than only what it is waiting for:
 
-```
+```text
 [   0.0s] [never-ready] assert StatefulSet/doomed
 [   0.0s] [never-ready]   not yet: StatefulSet/doomed: status.readyReplicas is <missing>, expected 1
 ```
@@ -1105,7 +1105,7 @@ assertion.
 `--otlp` exports the run as OpenTelemetry spans, so a failure can be read as a waterfall instead of
 scrollback. Nested the way the run is:
 
-```
+```text
 case some-fail                              15132ms
 └── combination variant=a                    15132ms   ERROR
     └── task check                           15027ms   ERROR

@@ -33,6 +33,11 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "clap constructs this once per process from argv; boxing a variant would trade a \
+              readable subcommand definition for an allocation nobody measures"
+)]
 enum Commands {
     /// Run test cases
     Run {
@@ -389,7 +394,7 @@ fn write_json_report(
         return Ok(());
     };
 
-    let summary = RunSummary::from_reports(&reports, !matches!(opts.cleanup, CleanupMode::Always));
+    let summary = RunSummary::from_reports(reports, !matches!(opts.cleanup, CleanupMode::Always));
     let json = serde_json::to_string_pretty(&summary)?;
     std::fs::write(
         path,
@@ -834,21 +839,19 @@ async fn main() -> anyhow::Result<()> {
                                 telemetry.record(Some(*index), inner);
                             }
 
+                            // A new task starts with a clean pane: the previous task's lines are
+                            // history, and history is what made the pane useless while a long
+                            // assertion polled in silence.
                             if let MatrixEvent::Scenario {
                                 index,
-                                event: inner,
+                                event: Event::TaskStarted { task_id },
                             } = &event
                             {
-                                // A new task starts with a clean pane: the previous task's lines
-                                // are history, and history is what made the pane useless while a
-                                // long assertion polled in silence.
-                                if let Event::TaskStarted { task_id } = inner {
-                                    let position = task_ids.iter().position(|t| t == task_id);
-                                    let total = task_ids.len();
-                                    live.update(*index, |u| {
-                                        u.progress = position.map(|p| (p + 1, total));
-                                    });
-                                }
+                                let position = task_ids.iter().position(|t| t == task_id);
+                                let total = task_ids.len();
+                                live.update(*index, |u| {
+                                    u.progress = position.map(|p| (p + 1, total));
+                                });
                             }
 
                             let worth_printing = !live.is_enabled()

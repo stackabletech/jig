@@ -35,8 +35,10 @@ the deployed operator does not have yet.
 Hive `smoke` 2026-08-17: `test_metastore.py` creates a table at an `s3://` location and the port
 failed with
 
-    MetaException: Got exception: org.apache.hadoop.fs.UnsupportedFileSystemException
-    No FileSystem for scheme "s3"
+```text
+MetaException: Got exception: org.apache.hadoop.fs.UnsupportedFileSystemException
+No FileSystem for scheme "s3"
+```
 
 which reads like a broken port. It is not. `fix: Register the s3:// scheme when an S3 connection is
 configured (#736)` landed 2026-08-07, after 26.7.0, and 26.7.0 is what the cluster runs.
@@ -180,7 +182,7 @@ Surveyed against `zookeeper-operator/tests/`. Four of seven files go away.
 
 ### Resulting layout
 
-```
+```text
 tests/
   jig.yaml          # was test-definition.yaml
   release.yaml      # unchanged

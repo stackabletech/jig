@@ -40,7 +40,7 @@ exhaustive match, so it is the only one a new event cannot silently bypass.
 
 ## Project Structure
 
-```
+```text
 jig/
 ├── Cargo.toml                  # workspace root
 ├── crates/

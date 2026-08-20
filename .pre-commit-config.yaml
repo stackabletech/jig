@@ -6,8 +6,14 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: cef0300fd0fc4d2a87a85fa2093c6b283ea36f4b # 5.0.0
     hooks:
+      # `awkward-fixture.txt` exists to carry exactly what these two hooks remove: trailing spaces,
+      # tabs and a missing final newline. It is the fixture `$jig/fromFile` is tested against, to
+      # prove the file's bytes arrive verbatim. Tidying it leaves the test passing and no longer
+      # testing anything.
       - id: trailing-whitespace
+        exclude: '^crates/jig-core/tests/fixtures/awkward-fixture\.txt$'
       - id: end-of-file-fixer
+        exclude: '^crates/jig-core/tests/fixtures/awkward-fixture\.txt$'
       - id: detect-aws-credentials
         args: ["--allow-missing-credentials"]
       - id: detect-private-key
@@ -16,6 +22,11 @@ repos:
     rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7 # 1.37.1
     hooks:
       - id: yamllint
+        # A test case's manifests are Tera templates that happen to be named .yaml, for the editor
+        # support. 95 of 104 carry `{{ ... }}` and 28 carry `{% ... %}`, which is not YAML at all —
+        # yamllint hard-errors on the `%`. `jig lint` and `jig render` are what check these: they
+        # render first and then parse, which is the only order in which the question makes sense.
+        exclude: '^(tests|examples|crates/[^/]+/tests/fixtures)/'
 
   - repo: https://github.com/igorshubovych/markdownlint-cli
     rev: 192ad822316c3a22fb3d3cc8aa6eafa0b8488360 # 0.45.0

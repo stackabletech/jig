@@ -453,15 +453,6 @@ fn the_block_never_exceeds_its_height_budget() {
     }
 }
 
-/// An assertion contributes one pane line, not two.
-///
-/// The pane is a handful of rows. A "started" line costs one to say what the completion line says
-/// with an outcome and a duration attached, and the row header is already showing whichever
-/// assertion is in flight — so four rows were spending two on one assertion and a third repeating
-
-/// A helm install is the longest single thing a fixture-heavy case does, and it shipped invisible:
-/// the row ran for twenty seconds with nothing under it, because the events were formatted for
-
 /// In a matrix run the unit is a *combination*, so every task inside it restarts step numbering at
 /// zero. The list belongs to whichever task is running now, or the second task's first step would
 /// land on top of the first task's and the subtree would show a mix of both.
