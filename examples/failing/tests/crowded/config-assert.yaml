@@ -1,0 +1,154 @@
+# Ten assertions against one object, most of them failing, each failing in a different shape. The
+# point is not any one of them — it is what the report looks like when this happens thirty times over.
+#
+# Several claims read a dimension, so combinations do not all fail identically: the question "are
+# these thirty failures the same failure?" is a real one here, which is the question that is hard to
+# answer at this scale.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  # 1. Six disagreements inside a forty-line file. Only the changed lines are shown, which is what
+  #    makes a whole-file diff readable at all — and the cap at twenty lines per side is visible here.
+  node.properties: |
+    node.environment=production
+    node.id=node-0
+    node.data-dir=/stackable/data
+    http-server.http.port=8080
+    http-server.https.enabled={{ dimensions.use_tls }}
+    http-server.threads.max=500
+    http-server.log.enabled=true
+    http-server.log.path=/stackable/log/http-request.log
+    discovery.uri=http://coordinator:8080
+    query.max-memory=8GB
+    query.max-memory-per-node=2GB
+    query.max-total-memory=6GB
+    query.low-memory-killer.policy=total-reservation
+    query.client.timeout=5m
+    query.max-history=100
+    query.min-expire-age=15m
+    memory.heap-headroom-per-node=1GB
+    exchange.client-threads=25
+    exchange.concurrent-request-multiplier=3
+    exchange.max-buffer-size=32MB
+    task.concurrency=32
+    task.max-worker-threads=8
+    task.writer-count=1
+    optimizer.join-reordering-strategy=AUTOMATIC
+    optimizer.use-mark-distinct=true
+    scheduler.include-coordinator=false
+    spill-enabled=true
+    spiller-spill-path=/stackable/spill
+    spiller-max-used-space-threshold=0.9
+    join-distribution-type=AUTOMATIC
+    redistribute-writes=true
+    sink.max-buffer-size=32MB
+    shutdown.grace-period=30s
+    internal-communication.shared-secret=generated-at-install
+    web-ui.enabled=true
+    web-ui.authentication.type=FORM
+    log.max-history=30
+    log.max-size=100MB
+    jmx.rmiregistry.port=9080
+    jmx.rmiserver.port=9081
+
+  # 2. A pattern that cannot match, reported as a pattern rather than as a value.
+  environment:
+    $bbq/regex: '^(staging|development)$'
+
+  # 3. Three lines declared, none of which the file has.
+  long.properties:
+    $bbq/lines:
+      - "coordinator.discovery.uri=http://coordinator.staging.svc.cluster.local:8080/v1/announcement"
+      - "internal-communication.shared-secret=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      - "node.internal-address=worker-0.workers"
+
+  # 4. Empty, which is what a generator writes when it runs and does nothing.
+  vector.yaml:
+    $bbq/notEmpty: true
+
+  # 5. Three properties wrong inside a parsed XML document, and one right.
+  hive-site.xml:
+    $bbq/xml:
+      configuration:
+        property[name=hive.metastore.warehouse.dir]:
+          value: /stackable/warehouse/override
+        property[name=hive.metastore.uris]:
+          value: thrift://hive.{{ namespace }}.svc.cluster.local:9083
+        property[name=hive.metastore.schema.verification]:
+          value: "true"
+        property[name=datanucleus.schema.autoCreateAll]:
+          value: "true"
+
+  # 6. A parsed JSON document, where a number and a bool are the claim.
+  telemetry.json:
+    $bbq/json:
+      endpoint: http://collector:4318
+      sample_rate: 1.0
+      enabled: true
+      service: coordinator
+
+  # 7. A key no live object has.
+  authorizer.xml: "<authorizers/>"
+
+  # 8. Reads a dimension, so 24 of the 30 combinations disagree here and 6 do not.
+  replicas: "{{ dimensions.replica_count }}"
+
+  # 9. Correct, so the report is not uniformly red and "which ones actually failed" stays a question
+  #    worth being able to answer.
+  jvm.config: |
+    -Xmx2G
+    -XX:+UseG1GC
+---
+# 10. The same object again, asserted exactly. Under `$bbq/exact` every key the live object carries
+#     and this document does not is its own mismatch, so this one assertion produces a dozen lines.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  $bbq/exact: true
+  replicas: "{{ dimensions.replica_count }}"
+  environment: "staging"
+  region: "eu-central-1"
+  zone: "eu-central-1b"
+  tier: "platinum"
+  owner: "data-platform"
+  cost-centre: "4711"
+  managed-by: "an-operator"
+  generation: "8"
+  telemetry: "enabled"
+  drain-timeout: "600s"
+  restart-policy: "always"
+---
+# 11. An object that was never created at all, which reads differently from one whose fields are
+#     wrong and is worth being able to tell apart at a glance.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: worker-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  role: "worker"
+---
+# 12. A second object that does exist, with one wrong field, so the report has to attribute failures
+#     to the right object.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coordinator-config
+  namespace: "{{ namespace }}"
+  labels:
+    bbq.stackable.tech/assertion: exists
+data:
+  role: "coordinator"
+  discovery: "https://coordinator.{{ namespace }}.svc.cluster.local:8443"

@@ -1,0 +1,39 @@
+# Twelve failing assertions across four objects, times thirty combinations. Artificial on purpose:
+# nothing here converges, so the run is entirely about whether the report is readable at the scale a
+# real operator suite reaches.
+#
+# The thing it is built to expose is not any single failure. It is the questions that get hard when a
+# suite has thirty combinations:
+#
+#   - are these thirty failures the same failure, or thirty different ones?
+#   - which combination should I reproduce first?
+#   - how much of this output is one failure repeated?
+#
+# Several claims read a dimension, so the combinations genuinely differ: `replicas` disagrees in 24
+# of 30, `http-server.https.enabled` in 15, the container image in 24, and one assertion always
+# passes.
+#
+# Runs in ~20s per combination and keeps a namespace per failure, so pass `--cleanup always` unless
+# you want thirty of them to look at:
+#
+#   bbq run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always
+#
+# Needs a cluster. Pulls only busybox, and no CRDs.
+dimensions:
+  - product_version
+  - use_tls
+  - replica_count
+
+tasks:
+  # Two independent tasks rather than one, so the report has to attribute failures to a task as well
+  # as to an object — and so a second failing task is visible at all.
+  - id: check-config
+    timeout: 10s
+    steps:
+      - manifests: generated.yaml
+      - manifests: config-assert.yaml
+
+  - id: check-pod
+    timeout: 10s
+    steps:
+      - manifests: pod-assert.yaml

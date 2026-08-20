@@ -1,0 +1,142 @@
+# What the "operator" rendered. Static on purpose: nothing here will ever converge, so every
+# assertion below polls to its task deadline and the run is about reading the report, not waiting.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-config
+  namespace: "{{ namespace }}"
+data:
+  # A generated properties file. Forty lines, six of which the assertion disagrees with — the shape
+  # a real config drift takes, rather than a one-line toy.
+  node.properties: |
+    node.environment=production
+    node.id=node-0
+    node.data-dir=/stackable/data
+    http-server.http.port=8080
+    http-server.https.enabled=false
+    http-server.threads.max=200
+    http-server.log.enabled=true
+    http-server.log.path=/stackable/log/http-request.log
+    discovery.uri=http://coordinator:8080
+    query.max-memory=4GB
+    query.max-memory-per-node=1GB
+    query.max-total-memory=6GB
+    query.low-memory-killer.policy=total-reservation
+    query.client.timeout=5m
+    query.max-history=100
+    query.min-expire-age=15m
+    memory.heap-headroom-per-node=1GB
+    exchange.client-threads=25
+    exchange.concurrent-request-multiplier=3
+    exchange.max-buffer-size=32MB
+    task.concurrency=16
+    task.max-worker-threads=4
+    task.writer-count=1
+    optimizer.join-reordering-strategy=AUTOMATIC
+    optimizer.use-mark-distinct=true
+    scheduler.include-coordinator=false
+    spill-enabled=true
+    spiller-spill-path=/stackable/spill
+    spiller-max-used-space-threshold=0.9
+    join-distribution-type=AUTOMATIC
+    redistribute-writes=true
+    sink.max-buffer-size=32MB
+    shutdown.grace-period=30s
+    internal-communication.shared-secret=generated-at-install
+    web-ui.enabled=true
+    web-ui.authentication.type=FORM
+    log.max-history=30
+    log.max-size=100MB
+    jmx.rmiregistry.port=9080
+    jmx.rmiserver.port=9081
+
+  # A map asserted exactly, so undeclared keys are mismatches too.
+  replicas: "1"
+  environment: "production"
+  region: "eu-central-1"
+  zone: "eu-central-1a"
+  tier: "gold"
+  owner: "data-platform"
+  cost-centre: "4711"
+  managed-by: "an-operator"
+  reconciled-at: "2026-08-20T09:00:00Z"
+  generation: "7"
+  checksum: "d41d8cd98f00b204e9800998ecf8427e"
+  feature-gates: "alpha,beta"
+  telemetry: "enabled"
+  drain-timeout: "300s"
+  restart-policy: "always"
+
+  # An embedded XML document with three properties the assertion disagrees with.
+  hive-site.xml: |
+    <configuration>
+      <property>
+        <name>hive.metastore.warehouse.dir</name>
+        <value>/stackable/warehouse</value>
+      </property>
+      <property>
+        <name>hive.metastore.uris</name>
+        <value>thrift://hive:9083</value>
+      </property>
+      <property>
+        <name>hive.metastore.schema.verification</name>
+        <value>false</value>
+      </property>
+      <property>
+        <name>datanucleus.schema.autoCreateAll</name>
+        <value>true</value>
+      </property>
+      <property>
+        <name>hive.metastore.event.db.notification.api.auth</name>
+        <value>true</value>
+      </property>
+    </configuration>
+
+  # An embedded JSON document.
+  telemetry.json: |
+    {"endpoint": "http://collector:4318", "sample_rate": 0.1, "enabled": true, "service": "worker"}
+
+  # Two values that agree for the first forty characters and differ after, which is where quoting a
+  # clipped line in a summary would claim a difference and show none.
+  long.properties: |
+    internal-communication.shared-secret=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    coordinator.discovery.uri=http://coordinator.production.svc.cluster.local:8080/v1/announcement
+  # What a generator writes when it runs and produces nothing.
+  vector.yaml: ""
+  # Present and correct, so the report is not uniformly red.
+  jvm.config: |
+    -Xmx2G
+    -XX:+UseG1GC
+---
+# A second object, so the report has to say which one each failure belongs to.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coordinator-config
+  namespace: "{{ namespace }}"
+data:
+  role: "coordinator"
+  discovery: "http://coordinator:8080"
+---
+# A Pod, for the one diff shape a ConfigMap cannot produce: an array matched by a key field rather
+# than by position. Never asserted on its status, so nothing waits for it to start.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: worker
+  namespace: "{{ namespace }}"
+spec:
+  restartPolicy: Never
+  containers:
+    - name: main
+      image: busybox:latest
+      command: ["sh", "-c", "sleep 3600"]
+      env:
+        - name: LOG_LEVEL
+          value: "INFO"
+        - name: NODE_ID
+          value: "node-0"
+        - name: SHARED_SECRET
+          value: "generated"
+        - name: JAVA_OPTS
+          value: "-Xmx2G"

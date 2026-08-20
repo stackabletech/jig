@@ -1009,5 +1009,6 @@ bbq run --case stuck-pod   --test-directory examples/failing/tests   # cluster d
 bbq run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 bbq run --case nothing-generated --test-directory examples/failing/tests  # $bbq/notEmpty
 bbq run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
+bbq run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always  # 30 combinations
 bbq run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 ```
