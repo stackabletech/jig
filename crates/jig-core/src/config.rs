@@ -1,3 +1,8 @@
+//! Reading `jig.yaml` and a case's scenario file, and resolving what one run of a case means.
+//!
+//! Dimension resolution is the substantial part: a value comes from a `--set`, else the case's own
+//! selector, else the dimension's default, and an `image` dimension is two fields rather than one
+//! packed string.
 use std::{collections::HashMap, path::Path, time::Duration};
 
 use anyhow::{Context, Result};
@@ -6,16 +11,26 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    #[serde(default)]
     /// Data the templates read. `Value` rather than `String` because a const is as likely to be a
     /// table as a scalar — see `Scenario::consts`, which shares this namespace.
+    #[serde(default)]
     pub consts: HashMap<String, serde_yaml::Value>,
+
+    /// What the suite varies. A case declares which of these it uses; one it does not name does not
+    /// expand it.
     #[serde(default)]
     pub dimensions: HashMap<String, DimensionDef>,
+
+    /// Named ways to run the suite, each pinning dimensions and optionally narrowing to some cases.
     #[serde(default)]
     pub presets: HashMap<String, Preset>,
+
+    /// The preset to use when `--preset` is absent. Pins dimensions; does not turn a plain run into a
+    /// matrix run.
     #[serde(default)]
     pub default_preset: Option<String>,
+
+    /// What goes on the namespace jig generates, beyond its own provenance labels.
     #[serde(default)]
     pub namespace: NamespaceConfig,
 }
@@ -29,6 +44,7 @@ pub struct Config {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamespaceConfig {
+    /// Applied in declaration order, before any task runs.
     #[serde(default)]
     pub labels: Vec<NamespaceLabel>,
 }
@@ -36,6 +52,8 @@ pub struct NamespaceConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamespaceLabel {
+    /// The label key, used as written. jig does not validate it; a key the API server rejects is the
+    /// API server's error to report.
     pub name: String,
     /// Rendered like every other string in a jig config, so a label can read a dimension. A label
     /// that silently was not templated would be the surprise.
@@ -49,8 +67,12 @@ pub struct NamespaceLabel {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Preset {
+    /// Dimensions pinned to a value, or to `last`. What this does not name expands across all its
+    /// values unless `default` says otherwise.
     #[serde(default)]
     pub set: HashMap<String, String>,
+
+    /// Only these cases run. `None` means every case in the directory.
     pub cases: Option<Vec<String>>,
     /// Expression applied to every dimension a case uses that `set:` does not name — `last`, or a
     /// literal value. Without it, unnamed dimensions expand across all their values.
@@ -59,7 +81,12 @@ pub struct Preset {
 
 #[derive(Debug, Clone)]
 pub struct DimensionDef {
+    /// Every value this dimension can take, in the order declared — which is what `last` selects
+    /// from, positionally rather than by comparing versions.
     pub values: Vec<serde_yaml::Value>,
+
+    /// The value a plain run uses. Normalised to the same shape as an entry in `values`, so the two
+    /// can be compared.
     pub default: serde_yaml::Value,
 }
 
@@ -550,7 +577,10 @@ impl<'de> Deserialize<'de> for ScenarioDimension {
             ));
         }
 
-        let (name, selector) = mapping.iter().next().expect("length checked above");
+        let (name, selector) = mapping
+            .iter()
+            .next()
+            .expect("the length must be in range, as checked above");
         let name = name
             .as_str()
             .ok_or_else(|| serde::de::Error::custom("a dimension name must be a string"))?;
@@ -925,7 +955,9 @@ impl<'de> Deserialize<'de> for Step {
             return Ok(Self::Patch(PatchStep { body, timeout }));
         }
 
-        let value = raw.helm.expect("exactly one kind, checked above");
+        let value = raw
+            .helm
+            .expect("exactly one kind must be present, as checked above");
         if remains.is_some() {
             return Err(serde::de::Error::custom(
                 "'remains' is not valid on a 'helm' step, which installs once — assert what the \

@@ -1,3 +1,6 @@
+//! The task graph a case declares through `needs:`, and which task is runnable next.
+//!
+//! Rejects a dependency on a task nothing declares, and a cycle, before anything runs.
 use std::collections::HashMap;
 
 use anyhow::{Result, bail};

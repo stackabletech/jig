@@ -1,3 +1,8 @@
+//! Rendering a manifest, a command or a condition with Tera.
+//!
+//! What a template can read is fixed and small — the namespace, the case's consts, its dimension
+//! values, the cluster facts and `test_dir` — because a test that reads something undeclared is a
+//! test whose behaviour cannot be predicted from its own file.
 use std::{collections::HashMap, path::Path};
 
 use anyhow::{Context, Result};

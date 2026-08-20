@@ -3,7 +3,7 @@ use rstest::rstest;
 use serde_yaml::Value;
 
 fn yaml(s: &str) -> Value {
-    serde_yaml::from_str(s).expect("the fixture is valid")
+    serde_yaml::from_str(s).expect("the fixture must be valid")
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn jvm_config() -> serde_yaml::Value {
     serde_yaml::from_str(
         "data:\n  jvm.config: |\n    -server\n    # Heap settings\n    -Xms3276m\n    -Xmx3276m\n    -XX:+UseG1GC\n",
     )
-    .expect("the fixture is valid")
+    .expect("the fixture must be valid")
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn resource() -> serde_yaml::Value {
     serde_yaml::from_str(
         "data:\n  ZOOKEEPER_HOSTS: zk:2181\n  zoo.cfg: |\n    tickTime=2000\nstatus:\n  ingressAddresses:\n    - address: 10.0.0.1\n      ports:\n        https: 30629\n",
     )
-    .expect("the fixture is valid")
+    .expect("the fixture must be valid")
 }
 
 #[test]

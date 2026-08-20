@@ -11,7 +11,7 @@ fn list(args: &[&str]) -> String {
         .args(args)
         .args(["--test-directory", FIXTURE])
         .output()
-        .expect("failed to run jig");
+        .expect("jig must be runnable");
     assert!(
         output.status.success(),
         "exit {:?}: {}",

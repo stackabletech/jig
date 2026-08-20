@@ -26,19 +26,22 @@ fn registry() -> &'static Mutex<BTreeSet<String>> {
 pub fn register_namespace(namespace: &str) {
     registry()
         .lock()
-        .expect("lock poisoned")
+        .expect("the lock must not be poisoned")
         .insert(namespace.to_string());
 }
 
 pub fn deregister_namespace(namespace: &str) {
-    registry().lock().expect("lock poisoned").remove(namespace);
+    registry()
+        .lock()
+        .expect("the lock must not be poisoned")
+        .remove(namespace);
 }
 
 /// Namespaces this process created and has not torn down.
 pub fn outstanding_namespaces() -> Vec<String> {
     registry()
         .lock()
-        .expect("lock poisoned")
+        .expect("the lock must not be poisoned")
         .iter()
         .cloned()
         .collect()

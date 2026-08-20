@@ -1,3 +1,9 @@
+//! Reading a manifest file: which documents get applied, which are assertions, and whether their
+//! `$jig/` directives make sense.
+//!
+//! Everything that can be wrong is rejected here rather than at match time. A directive that only
+//! fails when it is matched against polls to the task deadline first, and a failure twenty minutes
+//! late reads as a broken product rather than a typo.
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_yaml::Value;

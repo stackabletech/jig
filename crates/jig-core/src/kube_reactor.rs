@@ -1,3 +1,8 @@
+//! The [`crate::reactor::Reactor`] that talks to a real cluster.
+//!
+//! Dynamic throughout: a test asserts on kinds this crate has never heard of, so objects are
+//! `DynamicObject` and the kind is resolved against the cluster's own discovery rather than a
+//! compiled-in list.
 use std::process::Stdio;
 
 use anyhow::{Context, Result};
@@ -237,7 +242,10 @@ impl Reactor for KubeReactor {
                 use tokio::io::AsyncWriteExt;
                 let mut child = builder.spawn().context("failed to execute command")?;
                 // Dropped after writing so the child sees EOF; helm's `-f -` blocks until it does.
-                let mut pipe = child.stdin.take().expect("stdin was piped above");
+                let mut pipe = child
+                    .stdin
+                    .take()
+                    .expect("stdin must be piped, as set above");
                 pipe.write_all(input.as_bytes())
                     .await
                     .context("failed to write stdin to command")?;
@@ -416,7 +424,7 @@ impl Reactor for KubeReactor {
         if let Some(cached) = self
             .schema_cache
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .get(api_version)
         {
             return Ok(keys_for_kind(cached, api_version, kind));
@@ -438,7 +446,7 @@ impl Reactor for KubeReactor {
 
         self.schema_cache
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .insert(api_version.to_string(), document.clone());
         Ok(keys_for_kind(&document, api_version, kind))
     }
@@ -532,11 +540,17 @@ impl Reactor for KubeReactor {
                 let state = container.state.as_ref();
                 let (reason, message) = match state {
                     Some(s) if s.waiting.is_some() => {
-                        let w = s.waiting.as_ref().expect("checked");
+                        let w = s
+                            .waiting
+                            .as_ref()
+                            .expect("the value must have been checked");
                         (w.reason.clone(), w.message.clone())
                     }
                     Some(s) if s.terminated.is_some() => {
-                        let t = s.terminated.as_ref().expect("checked");
+                        let t = s
+                            .terminated
+                            .as_ref()
+                            .expect("the value must have been checked");
                         (t.reason.clone(), t.message.clone())
                     }
                     _ => continue,

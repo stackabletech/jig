@@ -1,3 +1,9 @@
+//! Everything a run says about itself, as it happens.
+//!
+//! Four things consume this stream and each is a separate path: [`crate::output`] for a plain run,
+//! [`crate::live`] for the live view, [`crate::eventlog`] for NDJSON and [`crate::telemetry`] for
+//! spans. Adding a variant means visiting all four — only the last will fail to compile if you
+//! forget.
 use std::time::Duration;
 
 #[derive(Debug, Clone)]

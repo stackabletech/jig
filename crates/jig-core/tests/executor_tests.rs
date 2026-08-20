@@ -1137,7 +1137,9 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
                 .map(String::from)
         })
         .collect();
-    let first_applied = applied_order.first().expect("something was applied");
+    let first_applied = applied_order
+        .first()
+        .expect("something must have been applied");
 
     assert!(
         deletes
@@ -1492,7 +1494,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
             Event::TaskFailed { error, .. } => Some(error.clone()),
             _ => None,
         })
-        .expect("the task should have failed");
+        .expect("the task must have failed");
     assert!(
         failure.contains("stopped matching"),
         "the failure has to say the claim went wrong rather than never arrived: {failure}"
@@ -1562,7 +1564,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
             Event::TaskFailed { error, .. } => Some(error.clone()),
             _ => None,
         })
-        .expect("the task should have failed");
+        .expect("the task must have failed");
     assert!(
         failure.contains("deadline"),
         "the failure should point at the task timeout, not at the claim: {failure}"
@@ -1623,7 +1625,7 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
 /// arrives at the deadline the way a real one does.
 async fn failure_diagnostics(reactor: MockReactor) -> String {
     let wrong: serde_yaml::Value =
-        serde_yaml::from_str("status:\n  readyReplicas: 0").expect("the fixture is valid");
+        serde_yaml::from_str("status:\n  readyReplicas: 0").expect("the fixture must be valid");
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -1658,7 +1660,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
             tx,
         )
         .await
-        .expect("the fixture is valid");
+        .expect("the fixture must be valid");
 
     collect_events(rx)
         .iter()
@@ -1666,7 +1668,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
             Event::AssertionFailed { diff, .. } => Some(diff.clone()),
             _ => None,
         })
-        .expect("the assertion should have failed")
+        .expect("the assertion must have failed")
 }
 
 #[tokio::test]
@@ -1879,7 +1881,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
             Event::TaskFailed { error, .. } => Some(error.clone()),
             _ => None,
         })
-        .expect("the task should have failed");
+        .expect("the task must have failed");
     assert!(
         error.contains("wrong-first") && error.contains("wrong-last"),
         "{error}"
@@ -1991,7 +1993,7 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
             tx,
         )
         .await
-        .expect("the fixture is valid");
+        .expect("the fixture must be valid");
     (result.passed, collect_events(rx))
 }
 
@@ -2044,7 +2046,7 @@ async fn a_var_that_never_resolves_fails_the_task_without_running_its_steps() {
             Event::TaskFailed { error, .. } => Some(error.clone()),
             _ => None,
         })
-        .expect("the task should have failed");
+        .expect("the task must have failed");
     assert!(error.contains("server"), "{error}");
     assert!(
         error.contains("OTHER"),
@@ -2100,7 +2102,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
             Event::TaskFailed { error, .. } => Some(error.clone()),
             _ => None,
         })
-        .expect("the task should have failed");
+        .expect("the task must have failed");
     // Named so the reader knows the path is case-relative rather than relative to jig's cwd, which
     // is the thing that would otherwise be guessed at.
     assert!(error.contains("no_such_program.sh"), "{error}");
@@ -2290,7 +2292,7 @@ spec:
         .get("spec")
         .and_then(|spec| spec.get("namespaceItLandedIn"))
         .and_then(|value| value.as_str())
-        .expect("the rendered body should still have the field");
+        .expect("the rendered body must still have the field");
     assert!(
         landed.starts_with("jig-test-"),
         "the body should be templated, got {landed}"

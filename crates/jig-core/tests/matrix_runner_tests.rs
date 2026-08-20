@@ -99,7 +99,7 @@ tasks:
         }
     }
 
-    let delay = first_scenario_event.expect("a scenario event should have been emitted");
+    let delay = first_scenario_event.expect("a scenario event must have been emitted");
     assert!(
         delay < Duration::from_millis(200),
         "first scenario event arrived after {delay:?}; the combination takes ~400ms, so this was \

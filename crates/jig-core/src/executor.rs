@@ -1,3 +1,8 @@
+//! Walks a case's DAG, runs each task's steps, and polls assertions until they hold or the deadline
+//! passes.
+//!
+//! One scenario at a time. Everything fixed for its duration lives in `RunContext` rather than being
+//! threaded through every step function.
 use std::{
     collections::HashMap,
     fmt::Write,
@@ -104,7 +109,11 @@ impl Runner {
     /// the channel from the caller — and bundling them would be an abstraction invented for the
     /// lint rather than for a reader. Contrast `RunContext`, which exists because those five
     /// really were one thing threaded through every step function.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "these come from genuinely different places and bundling them would be an abstraction \
+              invented for the lint"
+    )]
     pub async fn run_scenario(
         &self,
         name: &str,
@@ -391,6 +400,7 @@ impl Runner {
     /// recovered history above the one line that mattered.
     async fn cluster_complaints(&self, namespace: &str) -> String {
         const MAX_EVENTS: usize = 10;
+
         /// Twelve default poll intervals. A complaint that has not recurred in this long is
         /// describing a moment the cluster has already moved on from; anything still genuinely
         /// broken is either still emitting or is sitting in the unready list above.
@@ -760,7 +770,7 @@ impl Runner {
                     // the run, combination and task that made it. Declared labels win, and
                     // assertions strip jig's own before matching.
                     let mut stamped = value.clone();
-                    ctx.stamp.stamp(&mut stamped, task_id, path);
+                    ctx.stamp.apply_to(&mut stamped, task_id, path);
                     self.reactor.apply(ctx.namespace, &stamped).await?;
                     ctx.applied.record(&stamped);
                 }
@@ -892,7 +902,7 @@ impl Runner {
             let outcome = hold_for(window, deadline, ctx.opts.poll_interval, || async {
                 for spec in &held {
                     if let Err(e) = self.check_assertion(spec, ctx).await {
-                        *broke.lock().expect("lock poisoned") =
+                        *broke.lock().expect("the lock must not be poisoned") =
                             Some((spec.kind.clone(), spec.name.clone()));
                         return Err(e);
                     }
@@ -912,7 +922,7 @@ impl Runner {
                 Err(e) => {
                     let (kind, name) = broke
                         .lock()
-                        .expect("lock poisoned")
+                        .expect("the lock must not be poisoned")
                         .clone()
                         .unwrap_or_else(|| ("remains".to_string(), path.to_string()));
                     let _ = ctx.event_tx.send(Event::AssertionFailed {
@@ -1143,7 +1153,7 @@ impl Runner {
                 )
                 .await?;
 
-                *last_attempt.lock().expect("lock poisoned") = Some(output.clone());
+                *last_attempt.lock().expect("the lock must not be poisoned") = Some(output.clone());
 
                 if output.exit_code == 0 {
                     Ok(output)
@@ -1156,7 +1166,7 @@ impl Runner {
                 // line of stderr comes with it — that is where a script says what went wrong.
                 let last_line = last_attempt
                     .lock()
-                    .expect("lock poisoned")
+                    .expect("the lock must not be poisoned")
                     .as_ref()
                     .and_then(|output| {
                         crate::output::sanitize(&output.stderr)
@@ -1183,7 +1193,7 @@ impl Runner {
 
         let (stdout, stderr) = last_attempt
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .clone()
             .map(|output| (output.stdout, output.stderr))
             .unwrap_or_default();
@@ -1274,7 +1284,7 @@ impl AppliedLog {
     fn record_release(&self, release: &str) {
         self.0
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(Applied::Release(release.to_string()));
     }
 
@@ -1293,7 +1303,7 @@ impl AppliedLog {
 
         self.0
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(Applied::Resource(ResourceRef {
                 kind: KindRef::new(api_version, kind),
                 name: name.to_string(),
@@ -1301,7 +1311,10 @@ impl AppliedLog {
     }
 
     fn in_apply_order(&self) -> Vec<Applied> {
-        self.0.lock().expect("lock poisoned").clone()
+        self.0
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
     }
 }
 

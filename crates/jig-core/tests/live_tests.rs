@@ -354,8 +354,8 @@ fn the_phase_precedes_the_counts_so_truncation_cannot_eat_it() {
         0,
         Duration::from_secs(48),
     );
-    let phase_at = line.find("cleaning up").expect("phase missing");
-    let count_at = line.find("7/7").expect("counts missing");
+    let phase_at = line.find("cleaning up").expect("the phase must be set");
+    let count_at = line.find("7/7").expect("the counts must be set");
     assert!(
         phase_at < count_at,
         "the phase has to sit left of the counts or a narrow terminal drops it: {line:?}"

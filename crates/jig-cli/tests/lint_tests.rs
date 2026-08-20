@@ -9,7 +9,7 @@ fn lint(dir: &str, extra: &[&str]) -> (String, bool) {
         .args(["--test-directory", dir, "--color", "never"])
         .args(extra)
         .output()
-        .expect("failed to run jig");
+        .expect("jig must be runnable");
     (
         String::from_utf8_lossy(&output.stdout).to_string(),
         output.status.success(),
@@ -113,7 +113,11 @@ fn a_sound_suite_says_so_and_exits_zero() {
 #[test]
 fn errors_are_reported_before_warnings() {
     let (out, _) = lint(BROKEN, &[]);
-    let first_warning = out.find("warning").expect("a warning");
-    let last_error = out.rfind("error  ").expect("an error");
+    let first_warning = out
+        .find("warning")
+        .expect("a warning must have been reported");
+    let last_error = out
+        .rfind("error  ")
+        .expect("an error must have been reported");
     assert!(last_error < first_warning, "{out}");
 }

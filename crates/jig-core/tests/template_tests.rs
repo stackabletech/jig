@@ -49,10 +49,10 @@ const IMAGE_BLOCK: &str = r#"  image:
 
 fn image_dimension(config_yaml: &str) -> HashMap<String, serde_yaml::Value> {
     let config: jig_core::config::Config =
-        serde_yaml::from_str(config_yaml).expect("the fixture is valid");
+        serde_yaml::from_str(config_yaml).expect("the fixture must be valid");
     let dims = vec!["zookeeper_version".into()];
     jig_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new())
-        .expect("the fixture is valid")
+        .expect("the fixture must be valid")
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn test_dir_is_the_case_directorys_parent() {
 
     let path = renderer
         .render_string("{{ test_dir }}/shared.sh")
-        .expect("the template renders");
+        .expect("the template must render");
 
     let expected = std::fs::canonicalize(case_dir.parent().unwrap()).unwrap();
     assert_eq!(path, format!("{}/shared.sh", expected.display()));

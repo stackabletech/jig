@@ -2,7 +2,7 @@ use jig_core::embedded::{Format, parse};
 use serde_yaml::Value;
 
 fn xml(text: &str) -> Value {
-    parse(Format::Xml, text).expect("valid XML")
+    parse(Format::Xml, text).expect("the fixture must be valid XML")
 }
 
 /// Trimmed from nifi's `state-management.xml`, the document that decided the tree model.
@@ -31,7 +31,7 @@ fn an_attribute_becomes_an_at_prefixed_key() {
     let tree = xml(STATE_MANAGEMENT);
     let properties = tree["stateManagement"]["local-provider"]["property"]
         .as_sequence()
-        .expect("three properties are a sequence");
+        .expect("the three properties must be a sequence");
     assert_eq!(properties[0]["@name"], Value::String("Directory".into()));
 }
 

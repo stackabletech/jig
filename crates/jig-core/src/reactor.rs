@@ -1,3 +1,8 @@
+//! The seam between jig's logic and Kubernetes.
+//!
+//! [`Reactor`] is every cluster call jig makes, which is what lets the executor be tested against
+//! [`MockReactor`] rather than a cluster. Keeping it narrow is deliberate: anything that grows here
+//! becomes something the mock has to imitate faithfully or the tests start lying.
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -119,7 +124,12 @@ pub enum DeleteGrace {
 
 #[async_trait]
 pub trait Reactor: Send + Sync {
+    /// Create or update one object, as `kubectl apply` would.
+    ///
+    /// The object carries its own kind, so nothing here is compiled in: a test asserts on kinds this
+    /// crate has never heard of.
     async fn apply(&self, namespace: &str, resource: &Value) -> Result<()>;
+
     /// Send `resource` as a JSON merge patch to the object it names. Fails if that object does not
     /// exist — a patch changes something, and creating it instead would hide a typo in the name.
     async fn patch(&self, namespace: &str, resource: &Value) -> Result<()>;
@@ -130,13 +140,17 @@ pub trait Reactor: Send + Sync {
         kind: &str,
         name: &str,
     ) -> Result<Value>;
+
     /// Create the test namespace, carrying the labels that identify the run it belongs to.
     ///
     /// The labels are passed in rather than built here: which run and which combination this is are
     /// facts the executor holds, and a reactor that invented them could not agree with the ones on
     /// every other object.
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<()>;
+    /// Delete the namespace. A namespace that is already gone is success, not an error — teardown
+    /// runs after a failure that may have removed it.
     async fn delete_namespace(&self, name: &str) -> Result<()>;
+
     /// Run a shell command with `cwd` as its working directory.
     ///
     /// The directory is a parameter rather than inherited from jig's own process, so a `run:` step
@@ -194,6 +208,7 @@ pub trait Reactor: Send + Sync {
     /// Delete one object. Absent objects are not an error — teardown races GC by design.
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()>;
 
+    /// Whether the namespace is still there, which is how teardown knows it has finished.
     async fn namespace_exists(&self, name: &str) -> Result<bool>;
 
     /// Every API group/version the cluster serves, e.g. `apps/v1`, `route.openshift.io/v1`.
@@ -301,7 +316,10 @@ impl MockReactor {
 
     /// What the cluster claims to serve, for tests of fact detection.
     pub fn set_api_groups(&self, groups: &[&str]) {
-        *self.api_groups.lock().expect("lock poisoned") = groups
+        *self
+            .api_groups
+            .lock()
+            .expect("the lock must not be poisoned") = groups
             .iter()
             .map(std::string::ToString::to_string)
             .collect();
@@ -309,26 +327,41 @@ impl MockReactor {
 
     /// Which lists this mock claims are identified by key, for tests of by-key matching.
     pub fn set_list_keys(&self, keys: crate::assertion::ListKeys) {
-        *self.list_keys.lock().expect("lock poisoned") = keys;
+        *self
+            .list_keys
+            .lock()
+            .expect("the lock must not be poisoned") = keys;
     }
 
     /// What the cluster would report as going wrong, for tests that check diagnostics are surfaced.
     pub fn set_warning_events(&self, events: &[ClusterEvent]) {
-        *self.warning_events.lock().expect("lock poisoned") = events.to_vec();
+        *self
+            .warning_events
+            .lock()
+            .expect("the lock must not be poisoned") = events.to_vec();
     }
 
     pub fn set_unready_pods(&self, pods: &[PodTrouble]) {
-        *self.unready_pods.lock().expect("lock poisoned") = pods.to_vec();
+        *self
+            .unready_pods
+            .lock()
+            .expect("the lock must not be poisoned") = pods.to_vec();
     }
 
     /// Objects of these kinds survive deletion, like a pod wedged on a CSI mount.
     pub fn set_undeletable_kinds(&self, kinds: &[KindRef]) {
-        *self.undeletable_kinds.lock().expect("lock poisoned") = kinds.iter().cloned().collect();
+        *self
+            .undeletable_kinds
+            .lock()
+            .expect("the lock must not be poisoned") = kinds.iter().cloned().collect();
     }
 
     /// The namespace accepts the delete but never actually goes away.
     pub fn keep_namespace_terminating(&self) {
-        *self.namespace_stuck.lock().expect("lock poisoned") = true;
+        *self
+            .namespace_stuck
+            .lock()
+            .expect("the lock must not be poisoned") = true;
     }
 
     /// Add a live object that teardown can find and delete.
@@ -362,7 +395,7 @@ impl MockReactor {
     ) {
         self.objects
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .entry(kind.clone())
             .or_default()
             .push(MockObject {
@@ -377,13 +410,16 @@ impl MockReactor {
 
     /// Kinds returned by `discover_kinds` for a matching group suffix.
     pub fn set_discoverable_kinds(&self, kinds: &[KindRef]) {
-        *self.discoverable_kinds.lock().expect("lock poisoned") = kinds.to_vec();
+        *self
+            .discoverable_kinds
+            .lock()
+            .expect("the lock must not be poisoned") = kinds.to_vec();
     }
 
     pub fn live_objects(&self, kind: &KindRef) -> Vec<String> {
         self.objects
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .get(kind)
             .map(|objects| objects.iter().map(|o| o.name.clone()).collect())
             .unwrap_or_default()
@@ -391,7 +427,10 @@ impl MockReactor {
 
     /// Ordered record of the teardown operations performed, for asserting sequence.
     pub fn teardown_log(&self) -> Vec<String> {
-        self.teardown_log.lock().expect("lock poisoned").clone()
+        self.teardown_log
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
     }
 
     /// Make a resource appear only after `delay`, modelling something that takes time to become
@@ -407,7 +446,7 @@ impl MockReactor {
         let key = format!("{api_version}/{kind}/{name}");
         self.delayed_resources
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .insert(key, (Instant::now() + delay, value));
     }
 
@@ -424,7 +463,7 @@ impl MockReactor {
         let key = format!("{api_version}/{kind}/{name}");
         self.changing_resources
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .insert(key, (Instant::now() + delay, value));
     }
 
@@ -434,7 +473,7 @@ impl MockReactor {
     pub fn fail_command_after(&self, command: &str, successes: usize) {
         self.command_successes
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .insert(command.to_string(), successes);
     }
 
@@ -443,7 +482,7 @@ impl MockReactor {
     pub fn fail_command_times(&self, command: &str, times: usize) {
         self.command_failures
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .insert(command.to_string(), times);
     }
 
@@ -451,79 +490,100 @@ impl MockReactor {
     pub fn hang_command(&self, command: &str) {
         self.hanging_commands
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .insert(command.to_string());
     }
 
     /// The working directory of each command run, in call order.
     pub fn command_dirs(&self) -> Vec<std::path::PathBuf> {
-        self.command_dirs.lock().expect("lock poisoned").clone()
+        self.command_dirs
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
     }
 
     /// The stdin of each command run, in call order.
     pub fn command_stdins(&self) -> Vec<Option<String>> {
-        self.command_stdins.lock().expect("lock poisoned").clone()
+        self.command_stdins
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
     }
 
     pub fn command_attempts(&self, command: &str) -> usize {
         self.command_attempts
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .get(command)
             .copied()
             .unwrap_or(0)
     }
 
     pub fn fail_namespace_deletion(&self, error: &str) {
-        *self.namespace_deletion_error.lock().expect("lock poisoned") = Some(error.to_string());
+        *self
+            .namespace_deletion_error
+            .lock()
+            .expect("the lock must not be poisoned") = Some(error.to_string());
     }
 
     pub fn set_resource(&self, api_version: &str, kind: &str, name: &str, value: Value) {
         let key = format!("{api_version}/{kind}/{name}");
         self.resources
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .insert(key, value);
     }
 
     pub fn set_command_result(&self, command: &str, exit_code: i32, stdout: &str, stderr: &str) {
-        self.command_results.lock().expect("lock poisoned").insert(
-            command.to_string(),
-            CommandOutput {
-                exit_code,
-                stdout: stdout.to_string(),
-                stderr: stderr.to_string(),
-            },
-        );
+        self.command_results
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(
+                command.to_string(),
+                CommandOutput {
+                    exit_code,
+                    stdout: stdout.to_string(),
+                    stderr: stderr.to_string(),
+                },
+            );
     }
 
     pub fn applied_resources(&self) -> Vec<Value> {
-        self.applied.lock().expect("lock poisoned").clone()
+        self.applied
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
     }
 
     /// Kept apart from `applied_resources`: a patch is a partial object and asserting it landed in
     /// the same list as a whole one would not distinguish "patched the cluster" from "replaced it".
     pub fn patched_resources(&self) -> Vec<Value> {
-        self.patched.lock().expect("lock poisoned").clone()
+        self.patched
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
     }
 
     pub fn created_namespaces(&self) -> Vec<String> {
         self.namespaces_created
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .clone()
     }
 
     /// The labels the namespace was created with, so a test can assert on the run's identity rather
     /// than only that a namespace happened.
     pub fn namespace_labels(&self) -> Vec<(String, String)> {
-        self.namespace_labels.lock().expect("lock poisoned").clone()
+        self.namespace_labels
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
     }
 
     pub fn deleted_namespaces(&self) -> Vec<String> {
         self.namespaces_deleted
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .clone()
     }
 }
@@ -577,7 +637,7 @@ impl Reactor for MockReactor {
     async fn apply(&self, _namespace: &str, resource: &Value) -> Result<()> {
         self.applied
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(resource.clone());
         Ok(())
     }
@@ -585,7 +645,7 @@ impl Reactor for MockReactor {
     async fn patch(&self, _namespace: &str, resource: &Value) -> Result<()> {
         self.patched
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(resource.clone());
         Ok(())
     }
@@ -602,7 +662,7 @@ impl Reactor for MockReactor {
         if let Some((ready_at, value)) = self
             .delayed_resources
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .get(&key)
         {
             return if Instant::now() >= *ready_at {
@@ -615,7 +675,7 @@ impl Reactor for MockReactor {
         if let Some((changes_at, value)) = self
             .changing_resources
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .get(&key)
             && Instant::now() >= *changes_at
         {
@@ -624,7 +684,7 @@ impl Reactor for MockReactor {
 
         self.resources
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .get(&key)
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("resource not found: {key}"))
@@ -633,11 +693,11 @@ impl Reactor for MockReactor {
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<()> {
         self.namespaces_created
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(name.to_string());
         self.namespace_labels
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .extend(labels.iter().cloned());
         Ok(())
     }
@@ -646,21 +706,28 @@ impl Reactor for MockReactor {
         if let Some(error) = self
             .namespace_deletion_error
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .clone()
         {
             return Err(anyhow::anyhow!(error));
         }
         self.namespaces_deleted
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(name.to_string());
         self.teardown_log
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push("delete_namespace".to_string());
-        if !*self.namespace_stuck.lock().expect("lock poisoned") {
-            *self.namespace_live.lock().expect("lock poisoned") = false;
+        if !*self
+            .namespace_stuck
+            .lock()
+            .expect("the lock must not be poisoned")
+        {
+            *self
+                .namespace_live
+                .lock()
+                .expect("the lock must not be poisoned") = false;
         }
         Ok(())
     }
@@ -669,7 +736,7 @@ impl Reactor for MockReactor {
         Ok(self
             .discoverable_kinds
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .iter()
             .filter(|kind| {
                 kind.api_version
@@ -690,7 +757,7 @@ impl Reactor for MockReactor {
         Ok(self
             .objects
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .get(kind)
             .map(|objects| {
                 objects
@@ -705,7 +772,7 @@ impl Reactor for MockReactor {
     async fn uninstall_release(&self, _namespace: &str, release: &str) -> Result<()> {
         self.teardown_log
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(format!("uninstall_release {release}"));
         Ok(())
     }
@@ -719,7 +786,7 @@ impl Reactor for MockReactor {
     ) -> Result<()> {
         self.teardown_log
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(format!(
                 "delete_collection {kind} selector={} grace={grace:?}",
                 label_selector.unwrap_or("-")
@@ -728,13 +795,13 @@ impl Reactor for MockReactor {
         if self
             .undeletable_kinds
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .contains(kind)
         {
             return Ok(());
         }
 
-        let mut objects = self.objects.lock().expect("lock poisoned");
+        let mut objects = self.objects.lock().expect("the lock must not be poisoned");
         let mut removed = Vec::new();
         if let Some(list) = objects.get_mut(kind) {
             list.retain(|o| {
@@ -762,10 +829,10 @@ impl Reactor for MockReactor {
     async fn delete(&self, _namespace: &str, resource: &ResourceRef) -> Result<()> {
         self.teardown_log
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(format!("delete {resource}"));
 
-        let mut objects = self.objects.lock().expect("lock poisoned");
+        let mut objects = self.objects.lock().expect("the lock must not be poisoned");
         let mut removed = Vec::new();
         if let Some(list) = objects.get_mut(&resource.kind) {
             list.retain(|o| {
@@ -781,19 +848,34 @@ impl Reactor for MockReactor {
     }
 
     async fn namespace_exists(&self, _name: &str) -> Result<bool> {
-        Ok(*self.namespace_live.lock().expect("lock poisoned"))
+        Ok(*self
+            .namespace_live
+            .lock()
+            .expect("the lock must not be poisoned"))
     }
 
     async fn unready_pods(&self, _namespace: &str) -> Result<Vec<PodTrouble>> {
-        Ok(self.unready_pods.lock().expect("lock poisoned").clone())
+        Ok(self
+            .unready_pods
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone())
     }
 
     async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {
-        Ok(self.warning_events.lock().expect("lock poisoned").clone())
+        Ok(self
+            .warning_events
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone())
     }
 
     async fn api_groups(&self) -> Result<Vec<String>> {
-        Ok(self.api_groups.lock().expect("lock poisoned").clone())
+        Ok(self
+            .api_groups
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone())
     }
 
     async fn list_keys(
@@ -801,7 +883,11 @@ impl Reactor for MockReactor {
         _api_version: &str,
         _kind: &str,
     ) -> Result<crate::assertion::ListKeys> {
-        Ok(self.list_keys.lock().expect("lock poisoned").clone())
+        Ok(self
+            .list_keys
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone())
     }
 
     /// The mock spawns nothing, so `cwd` and `stdin` are recorded rather than applied.
@@ -813,30 +899,33 @@ impl Reactor for MockReactor {
     ) -> Result<CommandOutput> {
         self.command_stdins
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(stdin.map(str::to_string));
         self.command_dirs
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .push(cwd.to_path_buf());
         *self
             .command_attempts
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .entry(command.to_string())
             .or_insert(0) += 1;
 
         if self
             .hanging_commands
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .contains(command)
         {
             std::future::pending::<()>().await;
         }
 
         let remaining_failures = {
-            let mut failures = self.command_failures.lock().expect("lock poisoned");
+            let mut failures = self
+                .command_failures
+                .lock()
+                .expect("the lock must not be poisoned");
             match failures.get_mut(command) {
                 Some(count) if *count > 0 => {
                     *count -= 1;
@@ -847,7 +936,10 @@ impl Reactor for MockReactor {
         };
 
         let exhausted_successes = {
-            let mut successes = self.command_successes.lock().expect("lock poisoned");
+            let mut successes = self
+                .command_successes
+                .lock()
+                .expect("the lock must not be poisoned");
             match successes.get_mut(command) {
                 Some(0) => true,
                 Some(count) => {
@@ -876,7 +968,7 @@ impl Reactor for MockReactor {
 
         self.command_results
             .lock()
-            .expect("lock poisoned")
+            .expect("the lock must not be poisoned")
             .get(command)
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("no mock result for command: {command}"))

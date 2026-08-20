@@ -149,7 +149,7 @@ impl Stamp {
     ///
     /// Declared entries win: a test that sets a label jig would also set keeps its own, because the
     /// document is the specification and jig is only adding provenance to it.
-    pub fn stamp(&self, object: &mut Value, task: &str, manifest: &str) {
+    pub fn apply_to(&self, object: &mut Value, task: &str, manifest: &str) {
         merge_into(object, "labels", self.labels(Some(task)));
         merge_into(object, "annotations", self.annotations(Some(manifest)));
     }

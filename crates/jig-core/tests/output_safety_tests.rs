@@ -43,7 +43,7 @@ fn stderr_lines_are_highlighted_so_they_stand_out_in_bulk() {
     let err_line = line
         .lines()
         .find(|l| l.contains("something went wrong"))
-        .expect("stderr rendered");
+        .expect("stderr must have rendered");
     assert!(
         err_line.contains("\x1b[33m") || err_line.contains("\x1b[31m"),
         "stderr should be highlighted among hundreds of stdout lines: {err_line:?}"
@@ -91,7 +91,7 @@ fn assertion_detail_is_indented_under_its_line() {
     let detail = rendered
         .lines()
         .find(|l| l.contains("not found"))
-        .expect("detail rendered");
+        .expect("the detail must have rendered");
     assert!(
         detail.starts_with("      "),
         "detail should sit under its event line, not at column 0: {detail:?}"

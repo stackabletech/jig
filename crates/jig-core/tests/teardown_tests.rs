@@ -76,11 +76,11 @@ async fn deletes_recorded_resources_in_reverse_apply_order() {
     let hdfs_delete = log
         .iter()
         .position(|e| e.contains("test-hdfs"))
-        .expect("HdfsCluster should have been deleted");
+        .expect("the HdfsCluster must have been deleted");
     let zk_delete = log
         .iter()
         .position(|e| e.contains("test-zk"))
-        .expect("ZookeeperCluster should have been deleted");
+        .expect("the ZookeeperCluster must have been deleted");
 
     // Reverse apply order is reverse dependency order: the dependent dies before what it needs,
     // so HDFS is not left talking to a ZooKeeper that is already going away.
@@ -116,11 +116,11 @@ async fn deletes_the_namespace_only_after_the_statefulsets_are_gone() {
     let namespace_delete = log
         .iter()
         .position(|entry| entry == "delete_namespace")
-        .expect("namespace should have been deleted");
+        .expect("the namespace must have been deleted");
     let pod_force_delete = log
         .iter()
         .position(|entry| entry.contains("Pod") && entry.contains("Force"))
-        .expect("pods should have been force-deleted");
+        .expect("the pods must have been force-deleted");
 
     assert!(
         pod_force_delete < namespace_delete,

@@ -16,8 +16,12 @@ use kube::{
 // buffer service, which spawns.
 fn offline_client() -> Client {
     // Never contacted — only the URL it would build is under test.
-    let config = Config::new("http://127.0.0.1:1".parse().expect("the fixture is valid"));
-    Client::try_from(config).expect("failed to build an offline client")
+    let config = Config::new(
+        "http://127.0.0.1:1"
+            .parse()
+            .expect("the fixture must be valid"),
+    );
+    Client::try_from(config).expect("an offline client must be buildable")
 }
 
 fn caps(scope: Scope) -> ApiCapabilities {

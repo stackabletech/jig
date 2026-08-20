@@ -5,7 +5,7 @@ use rstest::rstest;
 use serde_yaml::Value;
 
 fn yaml(s: &str) -> Value {
-    serde_yaml::from_str(s).expect("the fixture is valid")
+    serde_yaml::from_str(s).expect("the fixture must be valid")
 }
 
 #[test]

@@ -692,5 +692,5 @@ fn a_well_formed_parse_directive_loads() {
     parse_manifest_documents(&assertion_with(
         "  f.xml:\n    $jig/xml:\n      configuration:\n        property[name=a]:\n          value: v\n",
     ))
-    .expect("this is the shape the ports use");
+    .expect("this must be the shape the ports use");
 }

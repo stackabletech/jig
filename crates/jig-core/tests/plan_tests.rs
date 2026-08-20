@@ -8,12 +8,12 @@ use jig_core::{
 };
 
 fn trino_config() -> Config {
-    Config::from_file(Path::new("../../tests/trino/jig.yaml")).expect("the fixture is valid")
+    Config::from_file(Path::new("../../tests/trino/jig.yaml")).expect("the fixture must be valid")
 }
 
 fn trino_case(name: &str) -> Vec<jig_core::config::TestCase> {
     discover_test_cases(Path::new("../../tests/trino"))
-        .expect("the fixture is valid")
+        .expect("the fixture must be valid")
         .into_iter()
         .filter(|case| case.name == name)
         .collect()

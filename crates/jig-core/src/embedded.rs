@@ -334,9 +334,7 @@ fn parse_xml(text: &str) -> Result<Value> {
             current(&mut stack).name
         );
     }
-    let root = stack
-        .pop()
-        .expect("the root frame is never popped in the loop");
+    let root = stack.pop().expect("the root frame must outlive the loop");
     if root.children.is_empty() {
         bail!("not valid XML: no elements");
     }
@@ -398,7 +396,7 @@ fn frame_for(start: &quick_xml::events::BytesStart) -> Result<Frame> {
 fn current(stack: &mut [Frame]) -> &mut Frame {
     stack
         .last_mut()
-        .expect("the root frame is popped only after the loop ends")
+        .expect("the root frame must outlive the loop")
 }
 
 /// Add a finished child to its parent, turning a repeated name into a sequence.

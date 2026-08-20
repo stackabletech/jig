@@ -15,7 +15,9 @@ fn sink(case: &str) -> (Telemetry, InMemorySpanExporter) {
 }
 
 fn spans(exporter: &InMemorySpanExporter) -> Vec<SpanData> {
-    exporter.get_finished_spans().expect("spans are readable")
+    exporter
+        .get_finished_spans()
+        .expect("the exporter must be readable")
 }
 
 #[expect(
@@ -357,7 +359,7 @@ fn runner_actions_are_recorded_as_span_events() {
     let step = spans(&exporter)
         .into_iter()
         .find(|s| s.name == "step manifests zk.yaml")
-        .expect("the step span");
+        .expect("the step span must have been exported");
     let events: Vec<String> = step.events.iter().map(|e| e.name.to_string()).collect();
     assert!(
         events.contains(&"manifest.applying".to_string()),
@@ -384,12 +386,12 @@ fn a_skipped_task_is_visible_on_the_combination() {
     let combination = spans(&exporter)
         .into_iter()
         .find(|s| s.name == "combination")
-        .expect("the combination span");
+        .expect("the combination span must have been exported");
     let skipped = combination
         .events
         .iter()
         .find(|e| e.name == "task.skipped")
-        .expect("a skip event");
+        .expect("a skip event must have been emitted");
     assert!(
         skipped
             .attributes
@@ -509,11 +511,11 @@ fn interleaved_combinations_keep_their_own_subtrees() {
     let failed = tasks
         .iter()
         .find(|s| matches!(s.status, Status::Error { .. }))
-        .expect("the failing one");
+        .expect("one task must have failed");
     let passed = tasks
         .iter()
         .find(|s| !matches!(s.status, Status::Error { .. }))
-        .expect("the passing one");
+        .expect("one task must have passed");
     assert_eq!(failed.parent_span_id, a.span_context.span_id());
     assert_eq!(passed.parent_span_id, b.span_context.span_id());
 }

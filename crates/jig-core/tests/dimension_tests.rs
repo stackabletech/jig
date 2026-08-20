@@ -18,7 +18,7 @@ dimensions:
   openshift:
     type: bool
 "#;
-    serde_yaml::from_str(yaml).expect("the fixture is valid")
+    serde_yaml::from_str(yaml).expect("the fixture must be valid")
 }
 
 fn scenario_dims() -> Vec<jig_core::config::ScenarioDimension> {
@@ -41,14 +41,14 @@ dimensions:
         custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
     default: "3.9.4"
 "#;
-    serde_yaml::from_str(yaml).expect("the fixture is valid")
+    serde_yaml::from_str(yaml).expect("the fixture must be valid")
 }
 
 fn version_of(value: &serde_yaml::Value) -> &str {
     value
         .get("version")
         .and_then(|v| v.as_str())
-        .expect("the fixture is valid")
+        .expect("the fixture must be valid")
 }
 
 // A case says which slice of a dimension it wants, rather than the config declaring a second

@@ -1,3 +1,8 @@
+//! Matching a declared subset of an object against the live one, and rendering what differs.
+//!
+//! Subset by default, because `metadata` carries a uid and a resourceVersion nobody wants to
+//! declare. `$jig/exact` opts one mapping into "these are all the keys", and the matchers stand in
+//! for a value that is only knowable at run time.
 use std::fmt::Write;
 
 use serde_yaml::Value;
@@ -181,6 +186,8 @@ fn regex_pattern(expected: &Value) -> Option<&str> {
 
 #[derive(Debug, Clone)]
 pub struct FieldDiff {
+    /// Every field that disagreed, in the order the assertion declared them — so a file with three
+    /// wrong values reports all three rather than costing three cluster round-trips.
     pub mismatches: Vec<Mismatch>,
 }
 
@@ -189,7 +196,11 @@ pub struct Mismatch {
     /// Path segments, not a joined string: Kubernetes keys contain dots (`zoo.cfg`,
     /// `logback.xml`), so a joined path cannot be split back apart.
     pub segments: Vec<String>,
+    /// What the assertion declared, rendered for display — a matcher shows its claim rather than a
+    /// value, so this is not always something the live object could have held.
     pub expected: String,
+
+    /// What the live object has, or `<missing>` when it has nothing at that path.
     pub actual: String,
 }
 
@@ -640,7 +651,7 @@ fn compare_values(
                 Some(key_fields) => {
                     for exp_item in exp_seq {
                         let wanted = key_of(exp_item, key_fields)
-                            .expect("filtered above: every element carries the key fields");
+                            .expect("every element must carry the key fields, as filtered above");
                         path.push(format!(
                             "[{}]",
                             key_fields

@@ -60,7 +60,7 @@ fn a_passing_tasks_output_is_dropped() {
         .tasks
         .iter()
         .find(|t| t.id == "setup")
-        .expect("setup recorded");
+        .expect("setup must have been recorded");
     assert!(
         setup.log.is_empty(),
         "a passing task's output should not be retained"
@@ -96,7 +96,7 @@ fn verbose_keeps_a_passing_tasks_output() {
         .tasks
         .iter()
         .find(|t| t.id == "setup")
-        .expect("setup recorded");
+        .expect("setup must have been recorded");
     assert!(!setup.log.is_empty(), "verbose should keep passing detail");
 }
 
@@ -350,7 +350,7 @@ fn diff_lines_are_coloured_in_the_report_but_command_output_is_not() {
     let out_line = rendered
         .lines()
         .find(|l| l.contains("not a diff"))
-        .expect("command output should be present");
+        .expect("the command output must be present");
     assert!(
         !out_line.contains(red),
         "shell output starting with a dash must stay uncoloured: {out_line:?}"

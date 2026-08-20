@@ -22,7 +22,7 @@ fn stamp() -> Stamp {
 fn labels_of(object: &Value) -> HashMap<String, String> {
     object["metadata"]["labels"]
         .as_mapping()
-        .expect("labels")
+        .expect("the object must have labels")
         .iter()
         .map(|(k, v)| {
             (
@@ -36,7 +36,7 @@ fn labels_of(object: &Value) -> HashMap<String, String> {
 fn annotations_of(object: &Value) -> HashMap<String, String> {
     object["metadata"]["annotations"]
         .as_mapping()
-        .expect("annotations")
+        .expect("the object must have annotations")
         .iter()
         .map(|(k, v)| {
             (
@@ -49,13 +49,13 @@ fn annotations_of(object: &Value) -> HashMap<String, String> {
 
 fn configmap() -> Value {
     serde_yaml::from_str("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\ndata:\n  a: b")
-        .expect("the fixture is valid")
+        .expect("the fixture must be valid")
 }
 
 #[test]
 fn an_applied_object_carries_the_run_the_combination_and_the_task() {
     let mut object = configmap();
-    stamp().stamp(&mut object, "install-zookeeper", "zookeeper.yaml");
+    stamp().apply_to(&mut object, "install-zookeeper", "zookeeper.yaml");
     let labels = labels_of(&object);
 
     assert_eq!(labels["app.kubernetes.io/managed-by"], "jig");
@@ -69,7 +69,7 @@ fn an_applied_object_carries_the_run_the_combination_and_the_task() {
 #[test]
 fn the_combination_label_is_the_namespace() {
     let mut object = configmap();
-    stamp().stamp(&mut object, "t", "f.yaml");
+    stamp().apply_to(&mut object, "t", "f.yaml");
     assert_eq!(
         labels_of(&object)["jig.stackable.tech/combination"],
         "jig-zk-smoke-9f8e7d6c"
@@ -81,7 +81,7 @@ fn the_combination_label_is_the_namespace() {
 #[test]
 fn each_dimension_gets_its_own_label() {
     let mut object = configmap();
-    stamp().stamp(&mut object, "t", "f.yaml");
+    stamp().apply_to(&mut object, "t", "f.yaml");
     let labels = labels_of(&object);
     assert_eq!(labels["jig.stackable.tech/dim-zookeeper_version"], "3.9.4");
     assert_eq!(labels["jig.stackable.tech/dim-use_server_tls"], "true");
@@ -90,7 +90,7 @@ fn each_dimension_gets_its_own_label() {
 #[test]
 fn annotations_carry_what_a_label_cannot() {
     let mut object = configmap();
-    stamp().stamp(&mut object, "t", "zookeeper.yaml");
+    stamp().apply_to(&mut object, "t", "zookeeper.yaml");
     let annotations = annotations_of(&object);
 
     assert_eq!(annotations["jig.stackable.tech/manifest"], "zookeeper.yaml");
@@ -119,7 +119,7 @@ fn an_image_dimension_contributes_its_version_not_its_reference() {
         .unwrap(),
     );
     let mut object = configmap();
-    Stamp::new("smoke", "run1", "jig-smoke-1", &dimensions).stamp(&mut object, "t", "f.yaml");
+    Stamp::new("smoke", "run1", "jig-smoke-1", &dimensions).apply_to(&mut object, "t", "f.yaml");
 
     assert_eq!(
         labels_of(&object)["jig.stackable.tech/dim-zookeeper_version"],
@@ -157,7 +157,7 @@ fn a_dimension_whose_value_cannot_be_a_label_still_reaches_the_annotation() {
         "jig-smoke-1",
         &dims(&[("registry", "oci.stackable.tech/sdp")]),
     )
-    .stamp(&mut object, "t", "f.yaml");
+    .apply_to(&mut object, "t", "f.yaml");
 
     assert!(
         !labels_of(&object).contains_key("jig.stackable.tech/dim-registry"),
@@ -177,7 +177,7 @@ fn a_declared_label_is_not_overwritten() {
          app.kubernetes.io/managed-by: an-operator",
     )
     .unwrap();
-    stamp().stamp(&mut object, "t", "f.yaml");
+    stamp().apply_to(&mut object, "t", "f.yaml");
     assert_eq!(
         labels_of(&object)["app.kubernetes.io/managed-by"],
         "an-operator"
@@ -187,7 +187,7 @@ fn a_declared_label_is_not_overwritten() {
 #[test]
 fn an_object_without_metadata_gains_it() {
     let mut object: Value = serde_yaml::from_str("apiVersion: v1\nkind: ConfigMap").unwrap();
-    stamp().stamp(&mut object, "t", "f.yaml");
+    stamp().apply_to(&mut object, "t", "f.yaml");
     assert_eq!(labels_of(&object)["jig.stackable.tech/case"], "zk-smoke");
 }
 

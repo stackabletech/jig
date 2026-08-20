@@ -50,7 +50,11 @@ pub struct Finding {
 }
 
 impl Finding {
-    fn error(location: impl Into<String>, message: impl Into<String>) -> Self {
+    fn error<L, M>(location: L, message: M) -> Self
+    where
+        L: Into<String>,
+        M: Into<String>,
+    {
         Self {
             severity: Severity::Error,
             location: location.into(),
@@ -58,7 +62,11 @@ impl Finding {
         }
     }
 
-    fn warning(location: impl Into<String>, message: impl Into<String>) -> Self {
+    fn warning<L, M>(location: L, message: M) -> Self
+    where
+        L: Into<String>,
+        M: Into<String>,
+    {
         Self {
             severity: Severity::Warning,
             location: location.into(),
@@ -270,7 +278,7 @@ fn check_step(
                 Ok(documents) => {
                     for document in documents {
                         if let ManifestDocument::Assert(spec) = document {
-                            findings.extend(check_patterns(
+                            findings.extend(check_vacuous_patterns(
                                 at,
                                 &format!("{}, {}/{}", manifests.path, spec.kind, spec.name),
                                 &spec.expected_fields,
@@ -283,21 +291,21 @@ fn check_step(
         // A `program:` is copied into a pod and run, so a missing one fails the task at run time —
         // after a cluster, a namespace and whatever the task depended on. It is a stat call to know
         // sooner.
-        Step::Run(run) => findings.extend(missing_file(
+        Step::Run(run) => findings.extend(check_file_exists(
             at,
             task,
             program_of(&run.command),
             "runs program",
             case_dir,
         )),
-        Step::Assert(assert) => findings.extend(missing_file(
+        Step::Assert(assert) => findings.extend(check_file_exists(
             at,
             task,
             program_of(&assert.command),
             "asserts with program",
             case_dir,
         )),
-        Step::Helm(helm) => findings.extend(missing_file(
+        Step::Helm(helm) => findings.extend(check_file_exists(
             at,
             task,
             helm.values.as_deref(),
@@ -320,7 +328,7 @@ fn program_of(command: &crate::config::Command) -> Option<&str> {
     }
 }
 
-fn missing_file(
+fn check_file_exists(
     at: &str,
     task: &str,
     path: Option<&str>,
@@ -341,7 +349,7 @@ fn missing_file(
 /// The whole of what lint can say about whether an assertion is meaningful. `compile_pattern`
 /// anchors both ends, so a pattern of `.*` matches every possible value — the assertion is then only
 /// claiming the field exists, which `$jig/notEmpty` or declaring nothing says honestly.
-fn check_patterns(at: &str, where_: &str, expected: &Value) -> Vec<Finding> {
+fn check_vacuous_patterns(at: &str, where_: &str, expected: &Value) -> Vec<Finding> {
     let mut findings = Vec::new();
     walk_patterns(expected, &mut |pattern| match classify_pattern(pattern) {
         Vacuity::Anything => findings.push(Finding::warning(

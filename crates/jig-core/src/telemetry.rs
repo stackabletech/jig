@@ -46,6 +46,7 @@ mod attr {
     pub const TASK: &str = "jig.task.id";
     pub const STEP_INDEX: &str = "jig.step.index";
     pub const STEP_LABEL: &str = "jig.step.label";
+
     /// How many assertions a `manifests:` step turned out to hold.
     pub const STEP_ITEMS: &str = "jig.step.items";
     pub const RESOURCE_KIND: &str = "jig.resource.kind";

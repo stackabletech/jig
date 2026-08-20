@@ -10,7 +10,7 @@ fn render(args: &[&str]) -> std::process::Output {
         .arg("render")
         .args(args)
         .output()
-        .expect("failed to run jig")
+        .expect("jig must be runnable")
 }
 
 #[test]

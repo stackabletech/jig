@@ -1,3 +1,6 @@
+//! The line-per-event view: what a non-TTY run prints, which means what CI records.
+//!
+//! An event with nothing useful to say here returns an empty string rather than a blank line.
 use std::{fmt::Write, time::Instant};
 
 use crate::{
