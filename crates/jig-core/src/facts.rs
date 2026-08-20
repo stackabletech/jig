@@ -75,7 +75,7 @@ impl ClusterFacts {
             match name.as_str() {
                 "openshift" => self.openshift = parsed,
                 // KNOWN_FACTS is checked above, so this is unreachable rather than defensive.
-                other => bail!("fact '{other}' is known but not wired up"),
+                other => bail!("fact '{other}' is known but has no detector"),
             }
             self.sources.insert(name.clone(), Source::Overridden);
         }
