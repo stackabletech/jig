@@ -383,7 +383,7 @@ fn a_case_const_may_not_shadow_a_dimension() {
 
     let err = jig_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions).unwrap_err();
     assert!(
-        format!("{err}").contains("every combination would be"),
+        format!("{err}").contains("every combination would be identical"),
         "{err}"
     );
 }

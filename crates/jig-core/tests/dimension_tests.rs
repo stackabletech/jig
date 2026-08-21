@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
 use jig_core::config::{
-    Config, apply_preset_default, expand_matrix, expand_matrix_with_pins, resolve_dimensions,
-    resolve_overrides,
+    Config, apply_preset_default, expand_matrix_with_pins, resolve_dimensions, resolve_overrides,
 };
 use rstest::rstest;
 
@@ -394,7 +393,8 @@ dimensions:
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_tls".into(), "openshift".into()];
 
-    let combos = expand_matrix(&config.dimensions, &scenario_dims).unwrap();
+    let combos =
+        expand_matrix_with_pins(&config.dimensions, &scenario_dims, &HashMap::new()).unwrap();
     assert_eq!(combos.len(), 4); // 2 x 2
 }
 
@@ -412,7 +412,8 @@ dimensions:
     let config: Config = serde_yaml::from_str(yaml).unwrap();
     let scenario_dims = vec!["version".into(), "use_tls".into()];
 
-    let combos = expand_matrix(&config.dimensions, &scenario_dims).unwrap();
+    let combos =
+        expand_matrix_with_pins(&config.dimensions, &scenario_dims, &HashMap::new()).unwrap();
     assert_eq!(combos.len(), 4); // 2 x 2
 }
 

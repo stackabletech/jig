@@ -185,3 +185,66 @@ fn the_flag_walker_actually_finds_flags() {
         assert!(flags.contains(&expected.to_string()), "missing {expected}");
     }
 }
+
+/// A dropped `\` continuation leaves a run of spaces inside a string literal, and the message ships
+/// with a gap in the middle of a sentence.
+///
+/// Two user-facing `bail!` messages shipped that way. Neither was caught, because the test covering
+/// them asserted a substring ending exactly where the gap began. Matched as word, gap, word, so the
+/// aligned columns in the startup block and the indentation inside a format string do not count.
+#[test]
+fn no_string_literal_has_a_dropped_line_continuation() {
+    /// A run of six or more spaces between two words, which no aligned column produces.
+    fn has_gap(line: &str) -> bool {
+        let bytes: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == ' ' {
+                let start = i;
+                while i < bytes.len() && bytes[i] == ' ' {
+                    i += 1;
+                }
+                let long_enough = i - start >= 6;
+                let after_word = start > 0
+                    && (bytes[start - 1].is_alphanumeric()
+                        || matches!(bytes[start - 1], ',' | '.'));
+                let before_word = i < bytes.len() && bytes[i].is_alphabetic();
+                if long_enough && after_word && before_word {
+                    return true;
+                }
+            } else {
+                i += 1;
+            }
+        }
+        false
+    }
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found = Vec::new();
+
+    for crate_dir in ["crates/jig-core/src", "crates/jig-cli/src"] {
+        let dir = root.join(crate_dir).canonicalize().expect("src must exist");
+        for entry in std::fs::read_dir(&dir).expect("src must be readable") {
+            let path = entry.expect("a readable entry").path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("a readable source file");
+            for (number, line) in source.lines().enumerate() {
+                let Some(open) = line.find('"') else { continue };
+                if has_gap(&line[open..]) {
+                    found.push(format!(
+                        "{}:{}",
+                        path.file_name().unwrap_or_default().to_string_lossy(),
+                        number + 1
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(
+        found.is_empty(),
+        "string literals with a word-gap-word run, which is a dropped continuation: {found:?}"
+    );
+}

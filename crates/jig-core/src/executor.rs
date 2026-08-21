@@ -118,7 +118,6 @@ impl Runner {
     ) -> Result<RunResult> {
         let start = Instant::now();
 
-        // Generate namespace
         let namespace = format!("jig-{name}-{}", &random_suffix());
 
         let _ = event_tx.send(Event::ScenarioStarted {
@@ -128,7 +127,6 @@ impl Runner {
 
         let stamp = crate::stamp::Stamp::new(name, &opts.run_id, &namespace, dimensions);
 
-        // Build template renderer
         // The case's own consts join jig.yaml's, so a table declared beside the tasks that use it
         // is visible to every manifest, assertion and `run:` step in the case.
         //
@@ -308,7 +306,6 @@ impl Runner {
         let (passed, failed, skipped) = dag.summary();
         let elapsed = start.elapsed();
 
-        // Cleanup
         let should_cleanup = match opts.cleanup {
             CleanupMode::Always => true,
             CleanupMode::OnSuccess => !any_failed,
@@ -842,7 +839,7 @@ impl Runner {
                     }
                 }
                 ManifestDocument::Assert(_) => {
-                    // Assertions disabled (demo mode), skip
+                    // --no-assertions: the manifests still apply.
                 }
             }
         }
@@ -875,7 +872,7 @@ impl Runner {
 
         // Every assertion in the file is now true. If the step asked for it, keep all of them under
         // observation together — one window covering the file, not one window each.
-        if let (Some(window), false) = (remains, held.is_empty()) {
+        if let Some(window) = remains.filter(|_| !held.is_empty()) {
             let what = format!("{} assertion(s) in {path}", held.len());
             let _ = ctx.event_tx.send(Event::Holding {
                 task_id: task_id.to_string(),
@@ -1434,7 +1431,7 @@ mod tests {
         assert_eq!(
             suffixes.len(),
             threads,
-            "{} concurrent runs produced only {} distinct ctx.namespace suffixes",
+            "{} concurrent runs produced only {} distinct namespace suffixes",
             threads,
             suffixes.len()
         );
