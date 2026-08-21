@@ -601,6 +601,42 @@ async fn main() -> anyhow::Result<()> {
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
+            // Before any namespace is created: a cluster-scoped object with a fixed name is shared by
+            // every combination that applies it, so the first to finish deletes it out from under the
+            // rest. Caught here rather than after the run has half-applied it.
+            let preflight = jig_core::preflight::check_cluster_scoped_names(
+                &config,
+                &filtered,
+                &overrides,
+                preset_default.as_deref(),
+                &facts,
+                reactor.as_ref(),
+            )
+            .await?;
+            for warning in &preflight.warnings {
+                eprintln!("{} {warning}", style.yellow("warning:"));
+            }
+            if !preflight.is_empty() {
+                eprintln!(
+                    "{}",
+                    style.red(
+                        "cluster-scoped objects with a name that does not vary per combination:"
+                    )
+                );
+                for v in &preflight.violations {
+                    eprintln!(
+                        "  {}/{} in {} (case {}, task {})",
+                        v.kind, v.name, v.path, v.case, v.task
+                    );
+                }
+                eprintln!(
+                    "Every combination would create and delete the same object, so one finishing \
+                     deletes it under the others. Put {{{{ namespace }}}} in the name, or list it \
+                     under cluster_scoped.allow if it is owned elsewhere."
+                );
+                std::process::exit(1);
+            }
+
             let is_matrix = is_matrix_run(all, preset.as_deref());
 
             // Everything the run decided before it started, in one block with a blank line under

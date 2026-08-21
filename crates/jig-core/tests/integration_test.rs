@@ -153,6 +153,7 @@ async fn end_to_end_assertion_failure_skips_dependents() {
         presets: HashMap::new(),
         default_preset: None,
         namespace: jig_core::config::NamespaceConfig::default(),
+        cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
     };
 
     let scenario: Scenario = yaml_serde::from_str(
@@ -226,6 +227,7 @@ async fn end_to_end_demo_mode_skips_assertions() {
         presets: HashMap::new(),
         default_preset: None,
         namespace: jig_core::config::NamespaceConfig::default(),
+        cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
     };
 
     let scenario: Scenario = yaml_serde::from_str(

@@ -20,6 +20,7 @@ pub mod matrix_runner;
 pub mod output;
 pub mod plan;
 pub mod poll;
+pub mod preflight;
 pub mod reactor;
 pub mod report;
 pub mod stamp;

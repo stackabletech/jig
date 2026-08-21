@@ -271,6 +271,46 @@ only expression.
 `default_preset:` names one to use when `--preset` is absent. It pins dimensions. It does not turn a
 plain `jig run` into a matrix run; only `--all` or an explicit `--preset` does that.
 
+### `cluster_scoped:`
+
+Objects exempt from the two safeguards jig applies to cluster-scoped resources. You rarely need this.
+
+A namespaced object is isolated by the namespace jig generates per combination. A cluster-scoped one
+is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the
+*same* object, so the first combination to finish deletes it out from under the others still using
+it. That is the failure this exists to prevent, and jig guards against it two ways:
+
+- **At startup**, before any namespace is created, jig fails the run if a cluster-scoped object it
+  would apply has a name that does not carry `{{ namespace }}`. Give every cluster-scoped object a
+  per-combination name — `name: nifi-users-{{ namespace }}` — so no two combinations collide. Whether
+  a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and
+  does not run under `jig lint`. A kind the cluster cannot resolve yet — a CRD a task installs later —
+  is reported as a warning and not checked.
+- **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped
+  object it creates. Deleting the namespace then collects the object, including the manual deletion
+  you do later after a kept-failed namespace or `--cleanup never`.
+
+A listed object gets neither: jig treats it as owned elsewhere, leaves its name alone, and attaches no
+owner. The two exemptions are one decision — owning a deliberately-shared object would delete it when
+the first combination's namespace goes, which is the failure the name check exists to prevent.
+
+```yaml
+cluster_scoped:
+  allow:
+    - kind: AuthenticationClass
+      name: shared-ldap        # optional; omit to exempt every object of this kind
+      apiVersion: authentication.stackable.tech/v1alpha1   # optional; omit to match any
+```
+
+| Key | |
+| --- | --- |
+| `kind:` | required |
+| `name:` | optional; an absent one exempts every object of this kind |
+| `apiVersion:` | optional; an absent one matches any group and version |
+
+Objects created by a `helm:` step are rendered by the chart and never seen by jig, so neither
+safeguard covers them.
+
 ## The scenario file
 
 ```yaml
