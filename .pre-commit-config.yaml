@@ -33,6 +33,16 @@ repos:
     hooks:
       - id: markdownlint
 
+  - repo: https://github.com/crate-ci/typos
+    rev: 8a48f81b6c64dcfea44b3633223084c4be58ac5f # v1.49.0
+    hooks:
+      # Configured by `typos.toml`.
+      - id: typos
+        # Not the hook's default `--write-changes`: a spell checker that rewrites identifiers can
+        # change what the code means. `--force-exclude` applies `typos.toml`'s exclusions to files
+        # prek passes explicitly.
+        args: ["--force-exclude"]
+
   - repo: https://github.com/koalaman/shellcheck-precommit
     rev: 2491238703a5d3415bb2b7ff11388bf775372f29 # 0.10.0
     hooks:
