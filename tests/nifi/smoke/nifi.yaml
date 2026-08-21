@@ -172,8 +172,9 @@ data:
 # and `listener_class` change the topology while every combination asserts the same things, so a
 # regression in either path passes.
 #
-# Upstream has both, buried in the 302-line and 454-line snapshots. These are the two lines out of
-# 750 that distinguish a dimension value, which is what "selective rather than exact" is for.
+# Upstream has all of them, buried in the 302-line and 454-line snapshots: four conditional blocks
+# for use_zookeeper_manager and one for listener_class. Pulling them out is what "selective rather
+# than exact" is for.
 apiVersion: v1
 kind: ConfigMap
 metadata:

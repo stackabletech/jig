@@ -4,8 +4,10 @@
 consts: {}
 
 dimensions:
-  # type: image splits "<version>[,<custom image>]" into .version / .custom_image, so manifests
-  # do not have to do string surgery. Same value syntax as test-definition.yaml.
+  # type: image gives a dimension two fields, `.version` and `.custom_image`, so a manifest reads
+  # them separately rather than splitting a string. Not the same value syntax as
+  # test-definition.yaml: kuttl's packed "<version>,<image>" is rejected, so a value list carrying
+  # one is converted rather than copied.
   # One dimension, not upstream's `zookeeper` plus `zookeeper-latest`. A case that only needs the
   # newest version says so itself: `- zookeeper_version: last`, as `znode` and `cluster-operation`
   # do. Keep this list in version order, since `last` is positional rather than a semver comparison.

@@ -4,9 +4,10 @@
 consts: {}
 
 dimensions:
-  # type: image splits "<version>[,<custom image>]" into .version / .custom_image, so manifests do
-  # not have to do string surgery. Upstream does that surgery inline, twice per manifest:
-  # `{% if ...find(",") > 0 %}custom: {{ ...split(',')[1] }}`.
+  # type: image gives a dimension two fields, `.version` and `.custom_image`, so a manifest reads
+  # them separately. Upstream packs both into one string and splits it inline, twice per manifest:
+  # `{% if ...find(",") > 0 %}custom: {{ ...split(',')[1] }}`. jig rejects that packed form rather
+  # than parsing it, so a value list is converted here rather than copied — see the reference.
   #
   # One dimension, not upstream's `nifi` plus `nifi-latest` plus `nifi_old` plus `nifi_new` plus
   # `nifi-iceberg-hive` plus `nifi-iceberg-rest`. Those are six names for one product version, and a
