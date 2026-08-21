@@ -143,6 +143,10 @@ impl Runner {
         let mut namespace_labels = stamp.labels(None);
         namespace_labels.extend(declared_namespace_labels(&config.namespace, &renderer)?);
 
+        // Before the namespace, like the renderer above: a scenario whose DAG cannot be built fails
+        // without orphaning one.
+        let mut dag = TaskDag::build(&scenario.tasks)?;
+
         // No context added here: the reactor's own says the same thing and names the namespace,
         // and both together read as "failed to create namespace: failed to create namespace: ...".
         self.reactor
@@ -151,10 +155,6 @@ impl Runner {
         // So an interrupt knows what is outstanding and can tear it down.
         crate::interrupt::register_namespace(&namespace);
 
-        // Build DAG
-        let mut dag = TaskDag::build(&scenario.tasks)?;
-
-        // Execute DAG
         let applied = AppliedLog::default();
         let ctx = RunContext {
             case_dir,

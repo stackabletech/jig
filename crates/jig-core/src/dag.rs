@@ -47,6 +47,12 @@ impl TaskDag {
         let mut declared = HashMap::new();
 
         for (position, task) in tasks.iter().enumerate() {
+            // A duplicate id cannot be represented: the maps below are keyed by it, so the second
+            // task would collapse into the first's bookkeeping and never run, and the run would
+            // report a pass for it.
+            if node_indices.contains_key(&task.id) {
+                bail!("two tasks share the id '{}'", task.id);
+            }
             let idx = graph.add_node(task.id.clone());
             node_indices.insert(task.id.clone(), idx);
             states.insert(task.id.clone(), TaskState::Pending);
