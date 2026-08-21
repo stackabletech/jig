@@ -875,3 +875,37 @@ fn a_genuinely_undeclared_label_is_still_reported() {
         "{diff}"
     );
 }
+
+/// An operator sets `app.kubernetes.io/managed-by` to its own controller name, and a test has to be
+/// able to assert that value.
+///
+/// jig stamps the same key on what it applies, and stripped it from every live object before
+/// matching — so the assertion read `<missing>` whatever the cluster held, and no value could pass.
+/// Ten documents in the ZooKeeper smoke test assert it.
+#[test]
+fn an_assertion_can_read_the_managed_by_label_the_product_set() {
+    let expected = yaml(
+        "metadata:\n  labels:\n    app.kubernetes.io/managed-by: \
+         zookeeper.stackable.tech_zookeepercluster",
+    );
+    let actual = yaml(
+        "metadata:\n  labels:\n    app.kubernetes.io/managed-by: \
+         zookeeper.stackable.tech_zookeepercluster\n    jig.stackable.tech/case: zk-smoke",
+    );
+
+    match_fields(&expected, &actual).expect("the declared managed-by value must be compared");
+}
+
+/// jig's own bookkeeping stays invisible to an assertion that does not ask about it, which is what
+/// lets `$jig/exact` on `metadata.labels` hold for an object jig applied and stamped.
+#[test]
+fn jigs_own_labels_stay_invisible_when_the_assertion_ignores_them() {
+    let expected =
+        yaml("metadata:\n  labels:\n    $jig/exact:\n      app.kubernetes.io/name: zookeeper");
+    let actual = yaml(
+        "metadata:\n  labels:\n    app.kubernetes.io/name: zookeeper\n    \
+         app.kubernetes.io/managed-by: jig\n    jig.stackable.tech/case: zk-smoke",
+    );
+
+    match_fields(&expected, &actual).expect("jig's stamp must not break an exact match");
+}
