@@ -69,6 +69,9 @@ struct Open {
     /// The task whose step subtree is open, so a step event with no index still attaches to
     /// the right place.
     current_task: Option<String>,
+    /// Known from `ScenarioStarted`, which arrives before any task span, and repeated onto every
+    /// span below it — see `standing_attributes`.
+    namespace: Option<String>,
 }
 
 pub struct Telemetry {
@@ -84,6 +87,8 @@ struct State {
     tracer: SdkTracer,
     /// The root span, parent of every combination.
     case: Context,
+    /// The case name, so `standing_attributes` can stamp it without every caller passing it.
+    case_name: String,
     combinations: HashMap<usize, Open>,
     /// Dimension values per combination, from `plan`.
     dimensions: HashMap<usize, Vec<(String, String)>>,
@@ -155,6 +160,7 @@ impl Telemetry {
             state: Mutex::new(State {
                 tracer,
                 case: Context::new().with_span(span),
+                case_name: case.to_string(),
                 combinations: HashMap::new(),
                 dimensions: HashMap::new(),
             }),
@@ -242,10 +248,7 @@ impl State {
         };
 
         let tracer = self.tracer.clone();
-        let mut attributes = vec![KeyValue::new(
-            attr::COMBINATION,
-            i64::try_from(index).unwrap_or(i64::MAX),
-        )];
+        let mut attributes = self.standing_attributes(index);
         for (key, value) in &dimensions {
             attributes.push(KeyValue::new(
                 format!("{}.{key}", attr::DIMENSION),
@@ -285,9 +288,37 @@ impl State {
         parent
     }
 
+    /// The attributes every span in a combination carries, whatever its depth.
+    ///
+    /// OpenTelemetry does not inherit attributes, and a child span is exported as soon as it ends
+    /// while its ancestors stay open until the run finishes. A task or step span without these
+    /// cannot be grouped by case, by combination or by namespace until the whole run is over, which
+    /// is exactly when nobody needs to any more.
+    fn standing_attributes(&self, index: usize) -> Vec<KeyValue> {
+        let mut attributes = vec![
+            KeyValue::new(attr::CASE, self.case_name.clone()),
+            KeyValue::new(semconv::TEST_CASE_NAME, self.case_name.clone()),
+            KeyValue::new(attr::COMBINATION, i64::try_from(index).unwrap_or(i64::MAX)),
+        ];
+        // The namespace is what connects a span to `kubectl`, so it is worth repeating once it is
+        // known. Absent only for spans opened before `ScenarioStarted`.
+        if let Some(namespace) = self
+            .combinations
+            .get(&index)
+            .and_then(|o| o.namespace.as_ref())
+        {
+            attributes.push(KeyValue::new(
+                semconv::K8S_NAMESPACE_NAME,
+                namespace.clone(),
+            ));
+        }
+        attributes
+    }
+
     fn observe(&mut self, index: usize, event: &Event, case: &str) {
         match event {
             Event::ScenarioStarted { namespace, .. } => {
+                self.combinations.entry(index).or_default().namespace = Some(namespace.clone());
                 let cx = self.combination(index);
                 cx.span().set_attributes([
                     KeyValue::new(semconv::K8S_NAMESPACE_NAME, namespace.clone()),
@@ -311,10 +342,12 @@ impl State {
 
             Event::TaskStarted { task_id } => {
                 let parent = self.combination(index);
+                let mut attributes = self.standing_attributes(index);
+                attributes.push(KeyValue::new(attr::TASK, task_id.clone()));
                 let tracer = self.tracer.clone();
                 let span = tracer
                     .span_builder(format!("task {task_id}"))
-                    .with_attributes([KeyValue::new(attr::TASK, task_id.clone())])
+                    .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
                 let open = self.combinations.entry(index).or_default();
@@ -358,14 +391,16 @@ impl State {
                     .get(&index)
                     .and_then(|open| open.tasks.get(task_id).cloned())
                     .unwrap_or_else(|| self.combination(index));
+                let mut attributes = self.standing_attributes(index);
+                attributes.extend([
+                    KeyValue::new(attr::STEP_INDEX, i64::try_from(*step).unwrap_or(i64::MAX)),
+                    KeyValue::new(attr::STEP_LABEL, label.clone()),
+                    KeyValue::new(attr::TASK, task_id.clone()),
+                ]);
                 let tracer = self.tracer.clone();
                 let span = tracer
                     .span_builder(format!("step {label}"))
-                    .with_attributes([
-                        KeyValue::new(attr::STEP_INDEX, i64::try_from(*step).unwrap_or(i64::MAX)),
-                        KeyValue::new(attr::STEP_LABEL, label.clone()),
-                        KeyValue::new(attr::TASK, task_id.clone()),
-                    ])
+                    .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
                 self.combinations
@@ -411,13 +446,15 @@ impl State {
             // to reach a declared shape, and its duration is the number people ask about.
             Event::AssertionPolling { kind, name, .. } => {
                 let parent = self.innermost(index);
+                let mut attributes = self.standing_attributes(index);
+                attributes.extend([
+                    KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
+                    KeyValue::new(attr::RESOURCE_NAME, name.clone()),
+                ]);
                 let tracer = self.tracer.clone();
                 let span = tracer
                     .span_builder(format!("assert {kind}/{name}"))
-                    .with_attributes([
-                        KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
-                        KeyValue::new(attr::RESOURCE_NAME, name.clone()),
-                    ])
+                    .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
                 self.combinations
@@ -597,9 +634,11 @@ impl State {
             // with its duration, so it gets a span rather than a pair of events.
             Event::CleanupStarted => {
                 let parent = self.combination(index);
+                let attributes = self.standing_attributes(index);
                 let tracer = self.tracer.clone();
                 let span = tracer
                     .span_builder("cleanup")
+                    .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 self.combinations.entry(index).or_default().cleanup = Some(parent.with_span(span));
             }
