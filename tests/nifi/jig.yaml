@@ -1,0 +1,61 @@
+# Convention: use snake_case for all keys (consts, dimensions).
+# This allows dot notation in Tera templates: {{ consts.nifi_version }}
+# Hyphenated names force bracket notation: {{ consts['nifi-version'] }}
+consts: {}
+
+dimensions:
+  # type: image splits "<version>[,<custom image>]" into .version / .custom_image, so manifests do
+  # not have to do string surgery. Upstream does that surgery inline, twice per manifest:
+  # `{% if ...find(",") > 0 %}custom: {{ ...split(',')[1] }}`.
+  #
+  # One dimension, not upstream's `nifi` plus `nifi-latest` plus `nifi_old` plus `nifi_new` plus
+  # `nifi-iceberg-hive` plus `nifi-iceberg-rest`. Those are six names for one product version, and a
+  # case that needs only the newest says so itself with `- nifi_version: last`. `upgrade` is the one
+  # case that genuinely needs two at once, and it declares two values rather than two dimensions.
+  # Keep the list in version order: `last` is positional, not a semver comparison.
+  nifi_version:
+    type: image
+    values: ["2.6.0", "2.7.2", "2.9.0"]
+    default: "2.6.0"
+
+  # Also collapsed from upstream's `zookeeper` plus `zookeeper-latest`.
+  zookeeper_version:
+    type: image
+    values: ["3.9.4", "3.9.5"]
+    default: "3.9.4"
+
+  # Which state manager NiFi uses. `false` is the Kubernetes manager, and no ZooKeeper is installed
+  # at all — so this dimension changes the topology of the case, not a field in it.
+  use_zookeeper_manager:
+    type: bool
+
+  listener_class:
+    values: ["cluster-internal", "external-unstable"]
+    default: "cluster-internal"
+
+# Upstream's `openshift` dimension is deliberately absent: jig detects it as a cluster fact, so a
+# local run does not expand over a property of the cluster it is pointed at. Use
+# `--fact openshift=true` to exercise the OpenShift path without an OpenShift cluster.
+
+presets:
+  # Upstream's `nightly` also pins ldap-use-tls and oidc-use-tls, which belong to the `ldap` and
+  # `oidc-opa` cases. They are not declared here because no ported case uses them yet; add them with
+  # the case, so `jig lint` never reports a dimension nothing uses.
+  nightly:
+    set:
+      nifi_version: last
+      zookeeper_version: last
+
+  # Mirrors upstream's smoke-latest: one case, everything pinned to last.
+  smoke_latest:
+    cases:
+      - smoke
+    default: last
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`,
+# a conditional `kubectl patch namespace` that opens every case in every operator repository.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
