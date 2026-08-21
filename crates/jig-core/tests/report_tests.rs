@@ -542,3 +542,33 @@ fn the_failure_report_cannot_reshape_the_terminal() {
         "the text itself still has to survive: {rendered}"
     );
 }
+
+/// Both failed tasks get their own block in the report, not only the first one found.
+///
+/// The detailed block resolved the task with `.find()`, so a combination with two failures printed
+/// one of them. Together with the summary naming the other, neither view showed both.
+#[test]
+fn the_report_shows_every_failed_task_not_only_the_first() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, dims());
+
+    for task in ["check-config", "check-pod"] {
+        report.observe(0, &started(task));
+        report.observe(
+            0,
+            &Event::TaskFailed {
+                task_id: task.to_string(),
+                error: format!("{task}: the detail that explains {task}"),
+            },
+        );
+    }
+    report.finish(0, false, Duration::from_secs(5));
+
+    let rendered = report.render(&Style::plain(), false);
+    for task in ["check-config", "check-pod"] {
+        assert!(
+            rendered.contains(&format!("the detail that explains {task}")),
+            "every failed task needs its own block, {task} is missing:\n{rendered}"
+        );
+    }
+}

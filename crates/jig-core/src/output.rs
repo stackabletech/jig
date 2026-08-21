@@ -122,6 +122,20 @@ fn render_detail(detail: &str, style: Style) -> String {
     out
 }
 
+/// The one line of a failure that belongs in an end-of-run recap.
+///
+/// `summarise_diff` puts its count on the first line and the fields under it, so that line ends in
+/// a colon. Keeping the first line alone leaves a sentence promising a list that was dropped; the
+/// colon goes with the list.
+fn headline(error: &str) -> &str {
+    error
+        .lines()
+        .next()
+        .unwrap_or(error)
+        .trim_end()
+        .trim_end_matches(':')
+}
+
 /// Renders matrix events as they arrive.
 ///
 /// Combinations interleave, so every line is prefixed with `[i/n]`.
@@ -130,8 +144,8 @@ pub struct MatrixFormatter {
     style: Style,
     total: usize,
     labels: Vec<String>,
-    failures: Vec<(usize, String)>,
-    task_failures: std::collections::HashMap<usize, String>,
+    failures: Vec<(usize, Vec<String>)>,
+    task_failures: std::collections::HashMap<usize, Vec<String>>,
 }
 
 impl MatrixFormatter {
@@ -150,11 +164,15 @@ impl MatrixFormatter {
         }
     }
 
-    fn last_failure_reason(&self, index: usize) -> String {
+    /// Why a combination failed, one entry per failed task.
+    ///
+    /// Empty is impossible to distinguish from "no reason recorded", so a combination that failed
+    /// without a `TaskFailed` still gets a line rather than a blank.
+    fn failure_reasons(&self, index: usize) -> Vec<String> {
         self.task_failures
             .get(&index)
             .cloned()
-            .unwrap_or_else(|| "failed".to_string())
+            .unwrap_or_else(|| vec!["failed".to_string()])
     }
 
     /// Which combinations failed, by dimension values.
@@ -172,10 +190,12 @@ impl MatrixFormatter {
             self.total
         ));
         let mut out = format!("\n{heading}\n");
-        for (index, reason) in &self.failures {
+        for (index, reasons) in &self.failures {
             let label = self.label(*index);
             let _ = writeln!(out, "  {} {}", self.style.bold(&self.tag(*index)), label);
-            let _ = writeln!(out, "        {}", self.style.dim(reason));
+            for reason in reasons {
+                let _ = writeln!(out, "        {}", self.style.dim(reason));
+            }
         }
         out
     }
@@ -212,9 +232,10 @@ impl MatrixFormatter {
                     // Sanitized on the way in, because the summary prints this again at the end of
                     // the run — long after the event that carried it went past.
                     let sanitized = sanitize(error);
-                    let first_line = sanitized.lines().next().unwrap_or(&sanitized).to_string();
                     self.task_failures
-                        .insert(*index, format!("task '{task_id}': {first_line}"));
+                        .entry(*index)
+                        .or_default()
+                        .push(format!("task '{task_id}': {}", headline(&sanitized)));
                 }
                 self.tag_every_line(*index, &self.events.format(event))
             }
@@ -224,8 +245,7 @@ impl MatrixFormatter {
                 elapsed,
             } => {
                 if !*passed {
-                    self.failures
-                        .push((*index, self.last_failure_reason(*index)));
+                    self.failures.push((*index, self.failure_reasons(*index)));
                 }
                 format!(
                     "{} {} ({:.1}s): {}",
@@ -240,7 +260,7 @@ impl MatrixFormatter {
                 )
             }
             MatrixEvent::CombinationErrored { index, error } => {
-                self.failures.push((*index, error.clone()));
+                self.failures.push((*index, vec![error.clone()]));
                 format!(
                     "{} ERROR: {error}\n{} in {}",
                     self.tag(*index),

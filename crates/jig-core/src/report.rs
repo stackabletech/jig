@@ -139,9 +139,17 @@ impl CombinationReport {
     }
 
     pub fn failed_task(&self) -> Option<&TaskRecord> {
+        self.failed_tasks().next()
+    }
+
+    /// Every failed task, not only the first.
+    ///
+    /// A DAG fans out, so two tasks with no dependency between them can both fail in one
+    /// combination. Reporting one of them presents the other's absence as "it did not fail".
+    pub fn failed_tasks(&self) -> impl Iterator<Item = &TaskRecord> {
         self.tasks
             .iter()
-            .find(|task| matches!(task.outcome, TaskOutcome::Failed(_)))
+            .filter(|task| matches!(task.outcome, TaskOutcome::Failed(_)))
     }
 }
 
@@ -316,7 +324,7 @@ impl RunReport {
                 }
             }
 
-            if let Some(task) = combination.failed_task() {
+            for task in combination.failed_tasks() {
                 if let TaskOutcome::Failed(error) = &task.outcome {
                     let _ = write!(out, "\n  {}\n", style.bold(&format!("{}:", task.id)));
                     for line in error.lines() {
