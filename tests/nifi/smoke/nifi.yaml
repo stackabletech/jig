@@ -182,12 +182,35 @@ metadata:
   labels:
     jig.stackable.tech/assertion: exists
 data:
+  # `$jig/lines` needs the lines in the order the file has them, and the operator renders
+  # nifi.properties alphabetically, so leader.election comes before state.management before
+  # zookeeper.
   nifi.properties:
     $jig/lines:
 {%- if dimensions.use_zookeeper_manager %}
+      - "nifi.cluster.leader.election.implementation=CuratorLeaderElectionManager"
       - "nifi.state.management.provider.cluster=zk-provider"
+      # NiFi resolves ${env:...} at startup, so the ConfigMap holds the placeholder verbatim.
+      - "nifi.zookeeper.connect.string=${env:ZOOKEEPER_HOSTS}"
+      - "nifi.zookeeper.root.node=${env:ZOOKEEPER_CHROOT}"
 {%- else %}
+      - "nifi.cluster.leader.election.implementation=KubernetesLeaderElectionManager"
+      - "nifi.cluster.leader.election.kubernetes.lease.prefix=${env:STACKLET_NAME}"
       - "nifi.state.management.provider.cluster=kubernetes-provider"
+{%- endif %}
+
+  # The same split again, one level down: state-management.xml names the provider class that
+  # actually implements it. Parsed as XML, so the indentation the operator emits does not matter.
+  state-management.xml:
+    $jig/xml:
+      stateManagement:
+        cluster-provider:
+{%- if dimensions.use_zookeeper_manager %}
+          id: zk-provider
+          class: org.apache.nifi.controller.state.providers.zookeeper.ZooKeeperStateProvider
+{%- else %}
+          id: kubernetes-provider
+          class: org.apache.nifi.kubernetes.state.provider.KubernetesConfigMapStateProvider
 {%- endif %}
 ---
 # The Service is owned by the Listener, which the operator creates from the role's listenerClass.
