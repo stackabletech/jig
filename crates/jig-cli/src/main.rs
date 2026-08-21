@@ -386,12 +386,8 @@ fn write_json_report(
 
     let summary = RunSummary::from_reports(reports, !matches!(opts.cleanup, CleanupMode::Always));
     let json = serde_json::to_string_pretty(&summary)?;
-    std::fs::write(
-        path,
-        json + "
-",
-    )
-    .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
+    std::fs::write(path, json + "\n")
+        .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
     println!("\n  results written to {}", path.display());
     Ok(())
 }

@@ -258,3 +258,73 @@ fn no_string_literal_has_a_dropped_line_continuation() {
         "string literals with a word-gap-word run, which is a dropped continuation: {found:?}"
     );
 }
+
+/// A `\n` typed as an actual line break leaves the literal spanning two source lines.
+///
+/// It compiles, and it prints the same bytes, so nothing complains — but the newline is invisible
+/// at the point it happens, and every whitespace-trimming hook in the repo is one edit away from
+/// eating it. Quote counting carries across lines, because a trailing `\` continuation is the one
+/// legitimate way a literal spans a line break here.
+#[test]
+fn no_string_literal_runs_past_the_end_of_its_line() {
+    /// Where the scan is at the end of a line: inside a literal, or not.
+    fn scan_line(line: &str, mut in_string: bool) -> bool {
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            match chars[i] {
+                // A comment ends the line, but only outside a literal.
+                '/' if !in_string && chars.get(i + 1) == Some(&'/') => return false,
+                '\\' if in_string => i += 1,
+                // `'"'` is a char literal, not an opening quote.
+                '\'' if !in_string
+                    && chars.get(i + 1) == Some(&'"')
+                    && chars.get(i + 2) == Some(&'\'') =>
+                {
+                    i += 2;
+                }
+                '"' => in_string = !in_string,
+                _ => {}
+            }
+            i += 1;
+        }
+        in_string
+    }
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found = Vec::new();
+
+    for crate_dir in ["crates/jig-core/src", "crates/jig-cli/src"] {
+        let dir = root.join(crate_dir).canonicalize().expect("src must exist");
+        for entry in std::fs::read_dir(&dir).expect("src must be readable") {
+            let path = entry.expect("a readable entry").path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("a readable source file");
+            let mut in_string = false;
+            for (number, line) in source.lines().enumerate() {
+                let open_at_end = scan_line(line, in_string);
+                if open_at_end && line.trim_end().ends_with('\\') {
+                    in_string = true;
+                    continue;
+                }
+                if open_at_end {
+                    found.push(format!(
+                        "{}:{}",
+                        path.file_name().unwrap_or_default().to_string_lossy(),
+                        number + 1
+                    ));
+                }
+                // Reset either way, so one finding does not cascade down the rest of the file.
+                in_string = false;
+            }
+        }
+    }
+
+    assert!(
+        found.is_empty(),
+        "a string literal runs past the end of its line, so a newline was typed where `\\n` was \
+         meant: {found:?}"
+    );
+}
