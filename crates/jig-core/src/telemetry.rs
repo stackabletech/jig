@@ -22,8 +22,10 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 
 use crate::events::Event;
 
-/// Attribute names jig owns. Anything with an OpenTelemetry convention uses that instead — see
-/// `semconv` for `test.suite.name`, `k8s.namespace.name` and friends.
+/// Attribute names jig owns, which is only what OpenTelemetry has no convention for. Check
+/// `semconv` before adding one here: `test.case.name`, `k8s.namespace.name`, `process.command_line`
+/// and `file.path` all come from there, and a `jig.*` duplicate of a convention is a name nobody
+/// else can query.
 mod attr {
     pub const CASE: &str = "jig.case";
     pub const COMBINATION: &str = "jig.combination.index";
@@ -36,9 +38,6 @@ mod attr {
     pub const STEP_ITEMS: &str = "jig.step.items";
     pub const RESOURCE_KIND: &str = "jig.resource.kind";
     pub const RESOURCE_NAME: &str = "jig.resource.name";
-    pub const MANIFEST_PATH: &str = "jig.manifest.path";
-    pub const COMMAND: &str = "jig.command";
-    pub const EXIT_CODE: &str = "jig.exit_code";
     pub const HELM_RELEASE: &str = "jig.helm.release";
     pub const HELM_CHART: &str = "jig.helm.chart";
     pub const SKIP_REASON: &str = "jig.skip.reason";
@@ -76,7 +75,6 @@ struct Open {
 
 pub struct Telemetry {
     provider: SdkTracerProvider,
-    case: String,
     state: Mutex<State>,
 }
 
@@ -87,7 +85,6 @@ struct State {
     tracer: SdkTracer,
     /// The root span, parent of every combination.
     case: Context,
-    /// The case name, so `standing_attributes` can stamp it without every caller passing it.
     case_name: String,
     combinations: HashMap<usize, Open>,
     /// Dimension values per combination, from `plan`.
@@ -156,7 +153,6 @@ impl Telemetry {
 
         Self {
             provider,
-            case: case.to_string(),
             state: Mutex::new(State {
                 tracer,
                 case: Context::new().with_span(span),
@@ -183,7 +179,7 @@ impl Telemetry {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        state.observe(index, event, &self.case);
+        state.observe(index, event);
     }
 
     /// End every span still open, then flush and tear the exporter down.
@@ -315,15 +311,13 @@ impl State {
         attributes
     }
 
-    fn observe(&mut self, index: usize, event: &Event, case: &str) {
+    fn observe(&mut self, index: usize, event: &Event) {
         match event {
             Event::ScenarioStarted { namespace, .. } => {
+                // Recorded before the span opens, or `standing_attributes` has nothing to put on it.
                 self.combinations.entry(index).or_default().namespace = Some(namespace.clone());
-                let cx = self.combination(index);
-                cx.span().set_attributes([
-                    KeyValue::new(semconv::K8S_NAMESPACE_NAME, namespace.clone()),
-                    KeyValue::new(semconv::TEST_CASE_NAME, case.to_string()),
-                ]);
+                // Opened here rather than at the first task, so the span spans the whole scenario.
+                self.combination(index);
             }
             Event::ScenarioCompleted { passed, elapsed } => {
                 let cx = self.combination(index);
@@ -513,14 +507,14 @@ impl State {
                 self.event(
                     index,
                     "manifest.applying",
-                    vec![KeyValue::new(attr::MANIFEST_PATH, path.clone())],
+                    vec![KeyValue::new(semconv::FILE_PATH, path.clone())],
                 );
             }
             Event::ManifestApplied { path, .. } => {
                 self.event(
                     index,
                     "manifest.applied",
-                    vec![KeyValue::new(attr::MANIFEST_PATH, path.clone())],
+                    vec![KeyValue::new(semconv::FILE_PATH, path.clone())],
                 );
             }
             Event::Patched { target, .. } => {
@@ -588,14 +582,20 @@ impl State {
                 self.event(
                     index,
                     "command.started",
-                    vec![KeyValue::new(attr::COMMAND, command.clone())],
+                    vec![KeyValue::new(
+                        semconv::PROCESS_COMMAND_LINE,
+                        command.clone(),
+                    )],
                 );
             }
             Event::RunCompleted { exit_code, .. } => {
                 self.event(
                     index,
                     "command.completed",
-                    vec![KeyValue::new(attr::EXIT_CODE, i64::from(*exit_code))],
+                    vec![KeyValue::new(
+                        semconv::PROCESS_EXIT_CODE,
+                        i64::from(*exit_code),
+                    )],
                 );
             }
             Event::RunFailed { error, .. } => {
@@ -608,7 +608,7 @@ impl State {
                     index,
                     "assert.passed",
                     vec![
-                        KeyValue::new(attr::COMMAND, command.clone()),
+                        KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),
                         KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
                     ],
                 );
@@ -624,7 +624,7 @@ impl State {
                     "assert.failed",
                     error.clone(),
                     vec![
-                        KeyValue::new(attr::COMMAND, command.clone()),
+                        KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),
                         KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
                     ],
                 );

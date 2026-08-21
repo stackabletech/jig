@@ -1161,9 +1161,16 @@ without going back to the terminal.
 | `cleanup` | the ordered teardown, which is usually the surprise |
 
 Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`,
-`test.case.result.status`, `k8s.namespace.name`, `error.type` — and `jig.*` for the rest:
+`test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`,
+`file.path`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`,
 `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.items`,
 `jig.resource.kind`/`jig.resource.name`, `jig.elapsed_ms`, `jig.diff`.
+
+**Every span below the case root names its case, its combination and its namespace.** Filtering on
+`k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run
+is still going, which matters because a span reaches the collector when it ends and its parents stay
+open until the run finishes. The case root carries neither: it is the parent of every combination, so
+it belongs to no single one.
 
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
 `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,

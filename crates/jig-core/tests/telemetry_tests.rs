@@ -520,12 +520,8 @@ fn interleaved_combinations_keep_their_own_subtrees() {
     assert_eq!(passed.parent_span_id, b.span_context.span_id());
 }
 
-/// Every span names the case, the combination and the namespace, whatever its depth.
-///
-/// Attributes are not inherited, and a child span is exported the moment it ends while its
-/// ancestors stay open until the run finishes. Without these on the span itself, a task or step
-/// arriving at the collector cannot be grouped by case until the run is over — which is exactly
-/// when nobody needs to any more.
+/// A span that names none of these cannot be grouped until the run ends — see
+/// `standing_attributes` for why the attributes are repeated rather than inherited.
 #[test]
 fn every_span_carries_the_case_the_combination_and_the_namespace() {
     let (telemetry, exporter) = sink("zk-smoke");
@@ -593,10 +589,18 @@ fn every_span_carries_the_case_the_combination_and_the_namespace() {
     telemetry.finish();
 
     let spans = spans(&exporter);
-    assert!(
-        spans.len() >= 5,
-        "expected the whole subtree, got {:?}",
-        names(&spans)
+    let mut found = names(&spans);
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "assert StatefulSet/zk-server",
+            "case zk-smoke",
+            "cleanup",
+            "combination zookeeper_version=3.9.4",
+            "step manifests zookeeper.yaml",
+            "task install",
+        ]
     );
     for span in &spans {
         let name = span.name.clone();
