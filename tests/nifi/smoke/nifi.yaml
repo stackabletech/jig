@@ -142,9 +142,8 @@ metadata:
     jig.stackable.tech/assertion: exists
 data:
   nifi.properties:
-    # Four claims in one place, three of them the configOverrides upstream greps for and one the
-    # hostHeaderCheck. `$jig/lines` ignores the several hundred lines between them, so a property
-    # added upstream does not fail this.
+    # The three configOverrides upstream greps for, in one place. `$jig/lines` ignores the several
+    # hundred lines between them, so a property added upstream does not fail this.
     $jig/lines:
       - "nifi.diagnostics.on.shutdown.enabled=false"
       - "nifi.diagnostics.on.shutdown.verbose=false"
