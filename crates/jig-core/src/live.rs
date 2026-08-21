@@ -4,8 +4,12 @@
 //! block at the bottom is redrawn in place. Erasing it at the end leaves what the plain renderer
 //! would have produced.
 //!
-//! Two rules keep the redraw from corrupting the terminal. Every drawn line must be one row of
+//! Three rules keep the redraw from corrupting the terminal. Every drawn line must be one row of
 //! known width, which `truncate` enforces. Nothing is drawn at all unless stdout is a terminal.
+//! And `last_frame` must be exactly what is on screen, because the erase walks up that many rows.
+//!
+//! A frame's erase and rows go out in one write wrapped in synchronized output, and only when the
+//! frame differs from the one before it. See `write_frame` and `redraw`.
 
 use std::{
     io::{IsTerminal, Write},
@@ -645,7 +649,12 @@ pub struct LiveDisplay {
     enabled: bool,
     style: Style,
     units: Vec<UnitState>,
-    drawn_rows: usize,
+    /// The rows on screen, which is also what the erase counts rows against.
+    ///
+    /// Held so a tick that composes the same thing writes nothing. The refresh ticker runs many
+    /// times a second while `format_duration` renders whole seconds, so most frames are identical
+    /// to the one before and repainting them is flicker bought with no information.
+    last_frame: Vec<String>,
     context: Option<(String, std::time::Instant)>,
     phase: Option<Phase>,
 }
@@ -658,7 +667,7 @@ impl LiveDisplay {
             enabled: enabled && std::io::stdout().is_terminal(),
             style,
             units: Vec::new(),
-            drawn_rows: 0,
+            last_frame: Vec::new(),
             context: None,
             phase: None,
         }
@@ -742,9 +751,8 @@ impl LiveDisplay {
             println!("{line}");
             return;
         }
-        self.erase();
-        println!("{line}");
-        self.draw();
+        let lines = self.compose();
+        self.present(Some(line), lines);
     }
 
     pub fn refresh(&mut self) {
@@ -756,8 +764,7 @@ impl LiveDisplay {
             return;
         }
         if self.enabled {
-            self.erase();
-            self.draw();
+            self.redraw();
         }
     }
 
@@ -797,46 +804,84 @@ impl LiveDisplay {
         )
     }
 
-    fn erase(&mut self) {
-        if self.drawn_rows == 0 {
+    /// The sequence that removes the current block, or empty when nothing is drawn.
+    ///
+    /// Clearing line by line on the way up would only blank each row's *content*: the rows
+    /// themselves stay, so whatever prints next starts at the top and leaves the rest as a run of
+    /// empty lines. `\x1b[0J` removes them. Safe because the block is always the last thing on
+    /// the screen.
+    ///
+    /// Never walks past the top of the viewport. Shrinking the terminal pushes the top of the last
+    /// frame into scrollback before we are asked to erase it, and `\x1b[1A` at row 1 does nothing,
+    /// so those rows stay there as a stale fragment. That is unrecoverable — nothing pulls
+    /// scrollback back into the viewport — and clamping only stops us emitting the remainder as
+    /// no-ops.
+    fn erase_sequence(&self) -> String {
+        if self.last_frame.is_empty() {
+            return String::new();
+        }
+        let (_, height) = Self::size();
+        let reachable = self.last_frame.len().min(height.saturating_sub(1));
+        if reachable == 0 {
+            return "\r\x1b[0J".to_string();
+        }
+        format!("\x1b[{reachable}A\r\x1b[0J")
+    }
+
+    /// The erase and every row in one write, wrapped in synchronized output so the terminal
+    /// presents the frame whole.
+    ///
+    /// Erasing and drawing in separate writes hands the terminal a frame with the block missing,
+    /// and `Stdout` is a `LineWriter`, so a row-at-a-time draw flushes at every newline and a tall
+    /// block becomes twenty chances to present a half-built frame. DEC mode 2026 closes the window
+    /// where the terminal reads a whole frame in pieces; a terminal that does not know the mode
+    /// ignores both sequences.
+    fn write_frame(body: &str) {
+        if body.is_empty() {
             return;
         }
         let mut stdout = std::io::stdout();
-
-        // Back to the top of the block, then clear everything from there down.
-        //
-        // Clearing line by line on the way up would only blank each row's *content*: the rows
-        // themselves stay, so whatever prints next starts at the top and leaves the rest as a run of
-        // empty lines. `\x1b[0J` removes them. Safe because the block is always the last thing on
-        // the screen.
-        //
-        // Never walk past the top of the viewport. Shrinking the terminal pushes the top of the
-        // last frame into scrollback before we are asked to erase it, and `\x1b[1A` at row 1 does
-        // nothing, so those rows stay there as a stale fragment. That is unrecoverable — nothing
-        // pulls scrollback back into the viewport — and clamping only stops us emitting the
-        // remainder as no-ops.
-        let (_, height) = Self::size();
-        let reachable = self.drawn_rows.min(height.saturating_sub(1));
-        if reachable > 0 {
-            let _ = write!(stdout, "\x1b[{reachable}A");
-        }
-        let _ = write!(stdout, "\r\x1b[0J");
+        let _ = write!(stdout, "\x1b[?2026h{body}\x1b[?2026l");
         let _ = stdout.flush();
-        self.drawn_rows = 0;
     }
 
-    fn draw(&mut self) {
+    /// The rows this frame would have, given the terminal's current size.
+    fn compose(&self) -> Vec<String> {
         let (width, height) = Self::size();
         // Leave the terminal room to scroll; filling it exactly leaves nowhere for the next
         // log line to appear.
         let budget = height.saturating_sub(2).max(1);
         let summary = self.summary();
-        let lines = compose_block(&self.units, summary.as_deref(), width, budget, &self.style);
-        let mut stdout = std::io::stdout();
-        for line in &lines {
-            let _ = writeln!(stdout, "{line}");
+        compose_block(&self.units, summary.as_deref(), width, budget, &self.style)
+    }
+
+    /// Erase what is on screen, leave `log_line` behind in scrollback if given, then draw `lines`.
+    ///
+    /// The only place `last_frame` is assigned, so it cannot fall out of step with the screen.
+    fn present(&mut self, log_line: Option<&str>, lines: Vec<String>) {
+        let mut body = self.erase_sequence();
+        if let Some(line) = log_line {
+            body.push_str(line);
+            body.push('\n');
         }
-        let _ = stdout.flush();
-        self.drawn_rows = lines.len();
+        for row in &lines {
+            body.push_str(row);
+            body.push('\n');
+        }
+        Self::write_frame(&body);
+        self.last_frame = lines;
+    }
+
+    fn erase(&mut self) {
+        self.present(None, Vec::new());
+    }
+
+    /// Redraw only when the frame differs from the one on screen.
+    fn redraw(&mut self) {
+        let lines = self.compose();
+        if lines == self.last_frame {
+            return;
+        }
+        self.present(None, lines);
     }
 }
