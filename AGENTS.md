@@ -247,7 +247,9 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 
 1. Modify `match_fields` / `compare_values` in `assertion.rs`
 2. Add tests in `crates/jig-core/tests/assertion_tests.rs`. There is no `#[cfg(test)]` module in
-   `assertion.rs` — every test in this crate is an integration test against the public API
+   `assertion.rs`. Tests live in `tests/` and go through the public API. The two `#[cfg(test)]`
+   modules that remain cover a private function each — `random_suffix` and the CLI's
+   `is_matrix_run` — which an integration test cannot reach; anything reachable belongs in `tests/`
 3. If it is a `$jig/` directive, guard it in `manifest.rs::validate_directives` too, and validate
    anything that can be malformed at *parse* time. A pattern that only fails at match time polls to
    the task deadline before it reports

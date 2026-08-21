@@ -536,22 +536,14 @@ impl Reactor for KubeReactor {
                 .chain(status.container_statuses.iter().flatten());
             for container in containers {
                 let state = container.state.as_ref();
-                let (reason, message) = match state {
-                    Some(s) if s.waiting.is_some() => {
-                        let w = s
-                            .waiting
-                            .as_ref()
-                            .expect("the value must have been checked");
-                        (w.reason.clone(), w.message.clone())
-                    }
-                    Some(s) if s.terminated.is_some() => {
-                        let t = s
-                            .terminated
-                            .as_ref()
-                            .expect("the value must have been checked");
-                        (t.reason.clone(), t.message.clone())
-                    }
-                    _ => continue,
+                let waiting = state.and_then(|state| state.waiting.as_ref());
+                let terminated = state.and_then(|state| state.terminated.as_ref());
+                let (reason, message) = if let Some(waiting) = waiting {
+                    (waiting.reason.clone(), waiting.message.clone())
+                } else if let Some(terminated) = terminated {
+                    (terminated.reason.clone(), terminated.message.clone())
+                } else {
+                    continue;
                 };
                 // A container merely starting up says `ContainerCreating` or `PodInitializing`, and
                 // reporting those on a failure would be the same noise this whole method replaces.

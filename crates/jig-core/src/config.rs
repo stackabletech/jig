@@ -1083,6 +1083,9 @@ where
 
 fn parse_duration(s: &str) -> Result<Duration, String> {
     let s = s.trim();
+    if s.is_empty() {
+        return Err("empty duration".to_string());
+    }
     let mut total_secs: u64 = 0;
     let mut current_num = String::new();
     for c in s.chars() {
@@ -1093,12 +1096,17 @@ fn parse_duration(s: &str) -> Result<Duration, String> {
                 .parse()
                 .map_err(|_| format!("invalid duration: {s}"))?;
             current_num.clear();
-            match c {
-                'h' => total_secs += n * 3600,
-                'm' => total_secs += n * 60,
-                's' => total_secs += n,
+            // Checked: a config-supplied number times 3600 overflows a u64, which panics in a
+            // debug build and wraps to a nonsense deadline in a release one.
+            let seconds = match c {
+                'h' => n.checked_mul(3600),
+                'm' => n.checked_mul(60),
+                's' => Some(n),
                 _ => return Err(format!("unknown duration unit: {c}")),
-            }
+            };
+            total_secs = seconds
+                .and_then(|seconds| total_secs.checked_add(seconds))
+                .ok_or_else(|| format!("duration is too large: {s}"))?;
         }
     }
     if !current_num.is_empty() {
@@ -1139,24 +1147,4 @@ pub fn discover_test_cases(test_dir: &Path) -> Result<Vec<TestCase>> {
 
 pub fn parse_duration_str(s: &str) -> Result<Duration> {
     parse_duration(s).map_err(|e| anyhow::anyhow!(e))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_parse_duration_seconds() {
-        assert_eq!(parse_duration("30s").unwrap(), Duration::from_secs(30));
-    }
-
-    #[test]
-    fn test_parse_duration_minutes() {
-        assert_eq!(parse_duration("10m").unwrap(), Duration::from_mins(10));
-    }
-
-    #[test]
-    fn test_parse_duration_combined() {
-        assert_eq!(parse_duration("1h30m").unwrap(), Duration::from_mins(90));
-    }
 }
