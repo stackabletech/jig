@@ -35,9 +35,9 @@ pub struct Violation {
     pub name: String,
 }
 
-/// What the check found. `warnings` names kinds whose scope the cluster could not resolve — a CRD a
-/// task installs later, say — so the check could not judge them. Surfaced rather than dropped: a
-/// silent skip reads as "checked and fine".
+/// What the check found. `warnings` names what the check could not judge: a kind whose scope the
+/// cluster could not resolve — a CRD a task installs later, say — or a file that only renders once
+/// its task runs. Surfaced rather than dropped: a silent skip reads as "checked and fine".
 #[derive(Debug, Default)]
 pub struct Report {
     pub violations: Vec<Violation>,
@@ -53,8 +53,12 @@ impl Report {
 /// Check every cluster-scoped object the filtered cases would apply, across every combination.
 ///
 /// Every combination, not just the default: a manifest can gate a document behind a dimension, so a
-/// fixed-named object may appear only under one value. Rendering or reading errors are left to the
-/// run, which reports them where they happen and applies nothing from a file it cannot render.
+/// fixed-named object may appear only under one value. `if:` conditions are not evaluated, so a
+/// task this cluster would skip is still checked — the collision it would cause is real wherever
+/// the condition holds. Reading and parsing errors are left to the
+/// run, which hits the same error and reports it where it happens. A render error is a warning
+/// instead, not a silent skip: a file reading `{{ vars.* }}` renders only once its task has read
+/// the values from the live cluster, so the run may apply what this check could not see.
 pub async fn check_cluster_scoped_names(
     config: &Config,
     cases: &[TestCase],
@@ -91,6 +95,17 @@ pub async fn check_cluster_scoped_names(
                         continue;
                     };
                     let Ok(yaml) = renderer.render_string(&raw) else {
+                        let key = format!("{}:{}", case.name, manifests.path);
+                        if warned.insert(key) {
+                            report.warnings.push(format!(
+                                "{} in case {} did not render outside a run — {{{{ vars.* }}}} \
+                                 is only known once its task runs — so its objects were not \
+                                 checked. A cluster-scoped object in it must carry \
+                                 {{{{ namespace }}}} in its name or be listed under \
+                                 cluster_scoped.allow.",
+                                manifests.path, case.name
+                            ));
+                        }
                         continue;
                     };
                     let Ok(docs) = parse_manifest_documents(&yaml) else {

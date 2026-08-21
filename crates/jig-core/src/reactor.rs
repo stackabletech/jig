@@ -288,6 +288,8 @@ pub struct MockReactor {
     /// Kinds `scope_of` reports as cluster-scoped. Everything else is namespaced, which is the common
     /// case a test does not have to set up.
     cluster_scoped_kinds: Arc<Mutex<HashSet<String>>>,
+    /// Kinds `scope_of` fails to resolve, as discovery does for a CRD the cluster does not serve.
+    scope_unresolvable_kinds: Arc<Mutex<HashSet<String>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -329,12 +331,21 @@ impl MockReactor {
             list_keys: Arc::new(Mutex::new(HashMap::default())),
             api_groups: Arc::new(Mutex::new(Vec::new())),
             cluster_scoped_kinds: Arc::new(Mutex::new(HashSet::new())),
+            scope_unresolvable_kinds: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
     /// Make `scope_of` report `kind` as cluster-scoped, for tests of the cluster-scoped safeguards.
     pub fn mark_cluster_scoped(&self, kind: &str) {
         self.cluster_scoped_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(kind.to_string());
+    }
+
+    /// Make `scope_of` fail for `kind`, as discovery does for a CRD the cluster does not serve.
+    pub fn mark_scope_unresolvable(&self, kind: &str) {
+        self.scope_unresolvable_kinds
             .lock()
             .expect("the lock must not be poisoned")
             .insert(kind.to_string());
@@ -747,7 +758,15 @@ impl Reactor for MockReactor {
             .ok_or_else(|| anyhow::anyhow!("resource not found: {key}"))
     }
 
-    async fn scope_of(&self, _api_version: &str, kind: &str) -> Result<ResourceScope> {
+    async fn scope_of(&self, api_version: &str, kind: &str) -> Result<ResourceScope> {
+        if self
+            .scope_unresolvable_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .contains(kind)
+        {
+            anyhow::bail!("failed to discover API resource for {api_version}/{kind}");
+        }
         if self
             .cluster_scoped_kinds
             .lock()

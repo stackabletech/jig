@@ -1,0 +1,10 @@
+# Reads {{ vars.server }}, which only exists once the task has read it from the live cluster, so
+# the preflight cannot render this file and must warn instead of silently passing the fixed name.
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: nifi-users
+spec:
+  provider:
+    ldap:
+      hostname: "{{ vars.server }}"

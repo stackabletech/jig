@@ -1,0 +1,13 @@
+# The fixed-named object exists only when the gate dimension is on, and the gate's default is off.
+# A check that rendered only the default combination would never see it.
+{% if dimensions.gate == "on" %}
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: nifi-users
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: nifi-users
+{% endif %}

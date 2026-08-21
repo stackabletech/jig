@@ -78,6 +78,67 @@ async fn a_namespaced_object_is_not_checked() {
 }
 
 #[tokio::test]
+async fn an_unresolvable_kind_is_a_warning_not_a_silent_pass() {
+    // The kind's fixed name would be a violation, but the cluster cannot say whether it is
+    // cluster-scoped — a CRD a task installs later. That must surface, not pass unchecked.
+    let reactor = MockReactor::new();
+    reactor.mark_scope_unresolvable("AuthenticationClass");
+
+    let report = run(&config(), "scenario-bad.yaml", &reactor).await.unwrap();
+
+    assert!(report.violations.is_empty(), "{:?}", report.violations);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AuthenticationClass"),
+        "the warning must name the kind: {}",
+        report.warnings[0]
+    );
+}
+
+#[tokio::test]
+async fn a_document_gated_behind_a_dimension_is_still_checked() {
+    // The fixed-named object renders only under gate=on, and the default is off. Finding it
+    // proves the check walks every combination rather than the default one.
+    let reactor = MockReactor::new();
+    reactor.mark_cluster_scoped("AuthenticationClass");
+
+    let config: Config = yaml_serde::from_str(
+        r#"
+dimensions:
+  gate:
+    values: ["on", "off"]
+    default: "off"
+"#,
+    )
+    .unwrap();
+
+    let report = run(&config, "scenario-gated.yaml", &reactor).await.unwrap();
+
+    assert_eq!(report.violations.len(), 1, "{:?}", report.violations);
+    assert_eq!(report.violations[0].name, "nifi-users");
+}
+
+#[tokio::test]
+async fn a_file_reading_vars_is_a_warning_not_a_silent_pass() {
+    // The manifest's fixed name would be a violation, but the file reads {{ vars.server }} and so
+    // cannot render before its task runs. That must surface as a warning, not pass unchecked.
+    let reactor = MockReactor::new();
+    reactor.mark_cluster_scoped("AuthenticationClass");
+
+    let report = run(&config(), "scenario-vars.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert!(report.violations.is_empty(), "{:?}", report.violations);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("vars-name.yaml"),
+        "the warning must name the file: {}",
+        report.warnings[0]
+    );
+}
+
+#[tokio::test]
 async fn a_whitelisted_object_is_exempt() {
     let reactor = MockReactor::new();
     reactor.mark_cluster_scoped("AuthenticationClass");
