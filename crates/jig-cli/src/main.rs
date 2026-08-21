@@ -55,7 +55,7 @@ enum Commands {
         #[arg(long)]
         fail_fast: bool,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
 
@@ -147,7 +147,7 @@ enum Commands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
 
@@ -165,7 +165,7 @@ enum Commands {
         #[arg(long)]
         case: String,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
 
@@ -188,7 +188,7 @@ enum ListCommands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
 
@@ -209,7 +209,7 @@ enum ListCommands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
     },
