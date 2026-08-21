@@ -1,7 +1,7 @@
 ---
 # Suite-wide configuration. Every key is optional; an unknown key is an error rather than ignored.
 #
-# In an operator repository this file sits where `test-definition.yaml` used to.
+# In an operator repository this file replaces `tests/test-definition.yaml`.
 
 consts:
   greeting: "Hello from jig"
