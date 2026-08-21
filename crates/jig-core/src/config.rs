@@ -33,6 +33,47 @@ pub struct Config {
     /// What goes on the namespace jig generates, beyond its own provenance labels.
     #[serde(default)]
     pub namespace: NamespaceConfig,
+
+    /// Objects exempt from the cluster-scoped safeguards. See [`ClusterScopedConfig`].
+    #[serde(default)]
+    pub cluster_scoped: ClusterScopedConfig,
+}
+
+/// Objects the run may share cluster-wide, exempt from both cluster-scoped safeguards.
+///
+/// jig otherwise requires every cluster-scoped object it applies to carry `{{ namespace }}` in its
+/// name so combinations cannot collide, and owns each one with an ownerReference to its namespace so
+/// it is collected on teardown. A listed object gets neither: jig treats it as owned elsewhere, so it
+/// leaves the name alone and attaches no owner. The two exemptions are one decision — owning a
+/// deliberately-shared object would delete it when the first combination's namespace goes, which is
+/// the failure the name check exists to prevent.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClusterScopedConfig {
+    #[serde(default)]
+    pub allow: Vec<AllowEntry>,
+}
+
+/// One exemption. `kind` is required; `api_version` and `name` narrow it when present, and an absent
+/// one matches any.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AllowEntry {
+    pub kind: String,
+    #[serde(rename = "apiVersion")]
+    pub api_version: Option<String>,
+    pub name: Option<String>,
+}
+
+impl AllowEntry {
+    pub fn matches(&self, api_version: &str, kind: &str, name: &str) -> bool {
+        self.kind == kind
+            && self
+                .api_version
+                .as_deref()
+                .is_none_or(|want| want == api_version)
+            && self.name.as_deref().is_none_or(|want| want == name)
+    }
 }
 
 /// What jig puts on the namespace it generates, beyond its own provenance labels.

@@ -1,0 +1,18 @@
+# A cluster-scoped object and a namespaced one applied together, for the ownerReference test. The
+# name carries {{ namespace }} so the preflight would pass; the test is about what apply receives.
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: auth-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: users
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config
+data:
+  key: value

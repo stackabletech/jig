@@ -125,6 +125,14 @@ pub enum DeleteGrace {
     Force,
 }
 
+/// Whether a kind lives in a namespace or cluster-wide. jig's own view, so the mock can answer it
+/// without a `kube::discovery::Scope` in the tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceScope {
+    Namespaced,
+    Cluster,
+}
+
 #[async_trait]
 pub trait Reactor: Send + Sync {
     /// Create or update one object, as `kubectl apply` would.
@@ -143,11 +151,19 @@ pub trait Reactor: Send + Sync {
         name: &str,
     ) -> Result<Value>;
 
-    /// Create the test namespace, carrying the labels that identify the run it belongs to.
+    /// Whether a kind is namespaced or cluster-scoped, from the cluster's own discovery.
+    ///
+    /// The one fact the executor cannot derive statically, and what both the ownerReference on a
+    /// cluster-scoped object and the startup name check turn on.
+    async fn scope_of(&self, api_version: &str, kind: &str) -> Result<ResourceScope>;
+
+    /// Create the test namespace, carrying the labels that identify the run it belongs to, and
+    /// return its UID.
     ///
     /// The labels are passed in, not built here, so they agree with the ones on every other
-    /// object.
-    async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<()>;
+    /// object. The UID is what a cluster-scoped object's ownerReference points back to, so the
+    /// object is collected when the namespace is deleted.
+    async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<String>;
     /// Delete the namespace. A namespace that is already gone is success, not an error — teardown
     /// runs after a failure that may have removed it.
     async fn delete_namespace(&self, name: &str) -> Result<()>;
@@ -269,6 +285,9 @@ pub struct MockReactor {
     unready_pods: Arc<Mutex<Vec<PodTrouble>>>,
     list_keys: Arc<Mutex<crate::assertion::ListKeys>>,
     api_groups: Arc<Mutex<Vec<String>>>,
+    /// Kinds `scope_of` reports as cluster-scoped. Everything else is namespaced, which is the common
+    /// case a test does not have to set up.
+    cluster_scoped_kinds: Arc<Mutex<HashSet<String>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -309,7 +328,16 @@ impl MockReactor {
             unready_pods: Arc::new(Mutex::new(Vec::new())),
             list_keys: Arc::new(Mutex::new(HashMap::default())),
             api_groups: Arc::new(Mutex::new(Vec::new())),
+            cluster_scoped_kinds: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    /// Make `scope_of` report `kind` as cluster-scoped, for tests of the cluster-scoped safeguards.
+    pub fn mark_cluster_scoped(&self, kind: &str) {
+        self.cluster_scoped_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(kind.to_string());
     }
 
     /// What the cluster claims to serve, for tests of fact detection.
@@ -719,7 +747,20 @@ impl Reactor for MockReactor {
             .ok_or_else(|| anyhow::anyhow!("resource not found: {key}"))
     }
 
-    async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<()> {
+    async fn scope_of(&self, _api_version: &str, kind: &str) -> Result<ResourceScope> {
+        if self
+            .cluster_scoped_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .contains(kind)
+        {
+            Ok(ResourceScope::Cluster)
+        } else {
+            Ok(ResourceScope::Namespaced)
+        }
+    }
+
+    async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<String> {
         self.namespaces_created
             .lock()
             .expect("the lock must not be poisoned")
@@ -728,7 +769,8 @@ impl Reactor for MockReactor {
             .lock()
             .expect("the lock must not be poisoned")
             .extend(labels.iter().cloned());
-        Ok(())
+        // Stable per name, so a test asserting on the ownerReference knows what to expect.
+        Ok(format!("uid-{name}"))
     }
 
     async fn delete_namespace(&self, name: &str) -> Result<()> {

@@ -572,3 +572,69 @@ fn a_duration_parses_or_is_refused(#[case] input: &str, #[case] expected: Option
         None => assert!(parsed.is_err(), "{input:?} must be refused"),
     }
 }
+
+#[test]
+fn parse_cluster_scoped_allow() {
+    let yaml = r"
+cluster_scoped:
+  allow:
+    - kind: AuthenticationClass
+      name: nifi-users
+    - kind: ClusterRole
+      apiVersion: rbac.authorization.k8s.io/v1
+";
+    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let allow = &config.cluster_scoped.allow;
+    assert_eq!(allow.len(), 2);
+    assert_eq!(allow[0].kind, "AuthenticationClass");
+    assert_eq!(allow[0].name.as_deref(), Some("nifi-users"));
+    assert_eq!(allow[0].api_version, None);
+    assert_eq!(
+        allow[1].api_version.as_deref(),
+        Some("rbac.authorization.k8s.io/v1")
+    );
+    assert_eq!(allow[1].name, None);
+}
+
+#[test]
+fn cluster_scoped_allow_defaults_to_empty() {
+    let config: Config = serde_yaml::from_str("consts: {}").unwrap();
+    assert!(config.cluster_scoped.allow.is_empty());
+}
+
+/// `kind` is required; an absent `apiVersion` or `name` matches any, a present one must equal.
+#[test]
+fn allow_entry_matches_on_kind_and_optional_fields() {
+    let kind_only = jig_core::config::AllowEntry {
+        kind: "AuthenticationClass".to_string(),
+        api_version: None,
+        name: None,
+    };
+    assert!(kind_only.matches(
+        "authentication.stackable.tech/v1alpha1",
+        "AuthenticationClass",
+        "anything"
+    ));
+    assert!(!kind_only.matches("v1", "ConfigMap", "anything"));
+
+    let named = jig_core::config::AllowEntry {
+        kind: "AuthenticationClass".to_string(),
+        api_version: Some("authentication.stackable.tech/v1alpha1".to_string()),
+        name: Some("nifi-users".to_string()),
+    };
+    assert!(named.matches(
+        "authentication.stackable.tech/v1alpha1",
+        "AuthenticationClass",
+        "nifi-users"
+    ));
+    assert!(!named.matches(
+        "authentication.stackable.tech/v1alpha1",
+        "AuthenticationClass",
+        "other"
+    ));
+    assert!(!named.matches(
+        "authentication.stackable.tech/v1beta1",
+        "AuthenticationClass",
+        "nifi-users"
+    ));
+}

@@ -67,6 +67,7 @@ fn empty_config() -> Config {
         presets: HashMap::new(),
         default_preset: None,
         namespace: jig_core::config::NamespaceConfig::default(),
+        cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
     }
 }
 
@@ -2599,5 +2600,125 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
     assert!(
         invocation.contains("'my pod'") && invocation.contains("'/tmp/jig-check script.sh'"),
         "the invocation quotes what it interpolates too: {invocation}"
+    );
+}
+
+fn single_manifest_scenario(path: &str) -> Scenario {
+    Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "apply".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step(path)],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    }
+}
+
+fn applied_of<'a>(applied: &'a [serde_yaml::Value], kind: &str) -> Option<&'a serde_yaml::Value> {
+    applied
+        .iter()
+        .find(|o| o.get("kind").and_then(serde_yaml::Value::as_str) == Some(kind))
+}
+
+fn owner_references(object: &serde_yaml::Value) -> Option<&serde_yaml::Sequence> {
+    object
+        .get("metadata")?
+        .get("ownerReferences")?
+        .as_sequence()
+}
+
+#[tokio::test]
+async fn a_cluster_scoped_object_is_owned_by_the_namespace() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_cluster_scoped("AuthenticationClass");
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("owner-ref.yaml"),
+            &empty_config(),
+            Path::new("tests/fixtures"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let namespace = reactor.created_namespaces()[0].clone();
+    let applied = reactor.applied_resources();
+
+    let auth =
+        applied_of(&applied, "AuthenticationClass").expect("AuthenticationClass was applied");
+    let owners = owner_references(auth)
+        .expect("a cluster-scoped object must carry an ownerReference to its namespace");
+    assert_eq!(owners.len(), 1);
+    let owner = &owners[0];
+    assert_eq!(
+        owner.get("kind").and_then(serde_yaml::Value::as_str),
+        Some("Namespace")
+    );
+    assert_eq!(
+        owner.get("apiVersion").and_then(serde_yaml::Value::as_str),
+        Some("v1")
+    );
+    assert_eq!(
+        owner.get("name").and_then(serde_yaml::Value::as_str),
+        Some(namespace.as_str())
+    );
+    assert_eq!(
+        owner.get("uid").and_then(serde_yaml::Value::as_str),
+        Some(format!("uid-{namespace}").as_str())
+    );
+
+    // The namespaced object needs no owner reference: the namespace already owns it.
+    let config = applied_of(&applied, "ConfigMap").expect("ConfigMap was applied");
+    assert!(owner_references(config).is_none());
+}
+
+#[tokio::test]
+async fn a_whitelisted_cluster_scoped_object_is_left_unowned() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_cluster_scoped("AuthenticationClass");
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let mut config = empty_config();
+    config
+        .cluster_scoped
+        .allow
+        .push(jig_core::config::AllowEntry {
+            kind: "AuthenticationClass".to_string(),
+            api_version: None,
+            name: None,
+        });
+
+    runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("owner-ref.yaml"),
+            &config,
+            Path::new("tests/fixtures"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let applied = reactor.applied_resources();
+    let auth =
+        applied_of(&applied, "AuthenticationClass").expect("AuthenticationClass was applied");
+    assert!(
+        owner_references(auth).is_none(),
+        "a whitelisted object is owned elsewhere, so jig must not attach an owner reference"
     );
 }

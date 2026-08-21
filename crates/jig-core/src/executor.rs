@@ -24,7 +24,7 @@ use crate::{
     events::Event,
     manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
     poll::{hold_for, poll_until, poll_until_reporting, with_deadline},
-    reactor::{CommandOutput, KindRef, Reactor, ResourceRef},
+    reactor::{CommandOutput, KindRef, Reactor, ResourceRef, ResourceScope},
     teardown::{Applied, ordered_teardown},
     template::TemplateRenderer,
 };
@@ -43,6 +43,10 @@ struct RunContext<'a> {
     stamp: &'a crate::stamp::Stamp,
     renderer: &'a TemplateRenderer,
     namespace: &'a str,
+    /// The namespace's UID, for the ownerReference put on every cluster-scoped object jig applies.
+    namespace_uid: &'a str,
+    /// Objects exempt from the ownerReference — jig does not own these. See `ClusterScopedConfig`.
+    cluster_scoped_allow: &'a [crate::config::AllowEntry],
     opts: &'a RunOptions,
     applied: &'a AppliedLog,
     event_tx: &'a mpsc::UnboundedSender<Event>,
@@ -147,7 +151,8 @@ impl Runner {
 
         // No context added here: the reactor's own says the same thing and names the namespace,
         // and both together read as "failed to create namespace: failed to create namespace: ...".
-        self.reactor
+        let namespace_uid = self
+            .reactor
             .create_namespace(&namespace, &namespace_labels)
             .await?;
         // So an interrupt knows what is outstanding and can tear it down.
@@ -159,6 +164,8 @@ impl Runner {
             stamp: &stamp,
             renderer: &renderer,
             namespace: &namespace,
+            namespace_uid: &namespace_uid,
+            cluster_scoped_allow: &config.cluster_scoped.allow,
             opts,
             applied: &applied,
             event_tx: &event_tx,
@@ -700,6 +707,50 @@ impl Runner {
         }
     }
 
+    /// Give a cluster-scoped object an ownerReference to the run's namespace, so deleting the
+    /// namespace — including the manual deletion after a kept-failed or `--cleanup never` run —
+    /// collects it. Namespaced objects need nothing; the namespace already owns them. Whitelisted
+    /// objects are owned elsewhere and left alone.
+    async fn own_if_cluster_scoped(
+        &self,
+        object: &mut serde_yaml::Value,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let (Some(api_version), Some(kind), Some(name)) = (
+            object
+                .get("apiVersion")
+                .and_then(serde_yaml::Value::as_str)
+                .map(str::to_string),
+            object
+                .get("kind")
+                .and_then(serde_yaml::Value::as_str)
+                .map(str::to_string),
+            object
+                .get("metadata")
+                .and_then(|m| m.get("name"))
+                .and_then(serde_yaml::Value::as_str)
+                .map(str::to_string),
+        ) else {
+            // A missing field is the apply's error to report, with the message it already has.
+            return Ok(());
+        };
+
+        if ctx
+            .cluster_scoped_allow
+            .iter()
+            .any(|entry| entry.matches(&api_version, &kind, &name))
+        {
+            return Ok(());
+        }
+
+        if self.reactor.scope_of(&api_version, &kind).await? != ResourceScope::Cluster {
+            return Ok(());
+        }
+
+        append_owner_reference(object, ctx.namespace, ctx.namespace_uid);
+        Ok(())
+    }
+
     async fn execute_manifests_step(
         &self,
         task_id: &str,
@@ -755,6 +806,7 @@ impl Runner {
                     // assertions strip jig's own before matching.
                     let mut stamped = value.clone();
                     ctx.stamp.apply_to(&mut stamped, task_id, path);
+                    self.own_if_cluster_scoped(&mut stamped, ctx).await?;
                     self.reactor.apply(ctx.namespace, &stamped).await?;
                     ctx.applied.record(&stamped);
                 }
@@ -1389,6 +1441,41 @@ fn declared_namespace_labels(
         out.push((label.name.clone(), value));
     }
     Ok(out)
+}
+
+/// Append an ownerReference to the run's namespace under `metadata.ownerReferences`.
+///
+/// Appended, not set: an object that declares its own owner keeps it. `controller` and
+/// `blockOwnerDeletion` are false — a true `blockOwnerDeletion` would need permission on the
+/// namespace's finalizers, which a test's own RBAC has no reason to hold. A Namespace is itself
+/// cluster-scoped, so it is a valid owner for a cluster-scoped object.
+fn append_owner_reference(object: &mut serde_yaml::Value, namespace: &str, uid: &str) {
+    use serde_yaml::Value;
+
+    let Value::Mapping(root) = object else {
+        return;
+    };
+    let metadata = root
+        .entry(Value::String("metadata".to_string()))
+        .or_insert_with(|| Value::Mapping(serde_yaml::Mapping::default()));
+    let Value::Mapping(metadata) = metadata else {
+        return;
+    };
+    let references = metadata
+        .entry(Value::String("ownerReferences".to_string()))
+        .or_insert_with(|| Value::Sequence(Vec::new()));
+    let Value::Sequence(references) = references else {
+        return;
+    };
+
+    let mut owner = serde_yaml::Mapping::new();
+    owner.insert(Value::from("apiVersion"), Value::from("v1"));
+    owner.insert(Value::from("kind"), Value::from("Namespace"));
+    owner.insert(Value::from("name"), Value::from(namespace));
+    owner.insert(Value::from("uid"), Value::from(uid));
+    owner.insert(Value::from("controller"), Value::from(false));
+    owner.insert(Value::from("blockOwnerDeletion"), Value::from(false));
+    references.push(Value::Mapping(owner));
 }
 
 /// Suffix for the generated test namespace.

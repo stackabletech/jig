@@ -42,6 +42,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
         presets: HashMap::new(),
         default_preset: None,
         namespace: jig_core::config::NamespaceConfig::default(),
+        cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
     };
 
     let opts = RunOptions {
