@@ -8,8 +8,8 @@
 //! known width, which `truncate` enforces. Nothing is drawn at all unless stdout is a terminal.
 //! And `last_frame` must be exactly what is on screen, because the erase walks up that many rows.
 //!
-//! A frame goes out as one write wrapped in synchronized output, and only when it differs from the
-//! one before it. See `write_frame` and `redraw`.
+//! A frame's erase and rows go out in one write wrapped in synchronized output, and only when the
+//! frame differs from the one before it. See `write_frame` and `redraw`.
 
 use std::{
     io::{IsTerminal, Write},
@@ -651,9 +651,9 @@ pub struct LiveDisplay {
     units: Vec<UnitState>,
     /// The rows on screen, which is also what the erase counts rows against.
     ///
-    /// Held so a tick that composes the same thing writes nothing. The ticker runs at 8Hz and
-    /// `format_duration` renders whole seconds, so most frames are identical to the one before and
-    /// repainting them is flicker bought with no information.
+    /// Held so a tick that composes the same thing writes nothing. The refresh ticker runs many
+    /// times a second while `format_duration` renders whole seconds, so most frames are identical
+    /// to the one before and repainting them is flicker bought with no information.
     last_frame: Vec<String>,
     context: Option<(String, std::time::Instant)>,
     phase: Option<Phase>,
@@ -828,13 +828,14 @@ impl LiveDisplay {
         format!("\x1b[{reachable}A\r\x1b[0J")
     }
 
-    /// One write per frame, wrapped in synchronized output so the terminal presents it whole.
+    /// The erase and every row in one write, wrapped in synchronized output so the terminal
+    /// presents the frame whole.
     ///
-    /// Both halves matter. Erasing and drawing in separate writes hands the terminal a frame with
-    /// the block missing, and `Stdout` is a `LineWriter`, so a row-at-a-time draw flushes at every
-    /// newline and a tall block becomes twenty chances to present a half-built frame. DEC mode 2026
-    /// closes the remaining window; a terminal that does not know the mode ignores both sequences,
-    /// so it costs nothing to send.
+    /// Erasing and drawing in separate writes hands the terminal a frame with the block missing,
+    /// and `Stdout` is a `LineWriter`, so a row-at-a-time draw flushes at every newline and a tall
+    /// block becomes twenty chances to present a half-built frame. DEC mode 2026 closes the window
+    /// where the terminal reads a whole frame in pieces; a terminal that does not know the mode
+    /// ignores both sequences.
     fn write_frame(body: &str) {
         if body.is_empty() {
             return;
@@ -871,7 +872,6 @@ impl LiveDisplay {
         self.last_frame = lines;
     }
 
-    /// Remove the block, leaving nothing in its place.
     fn erase(&mut self) {
         self.present(None, Vec::new());
     }
