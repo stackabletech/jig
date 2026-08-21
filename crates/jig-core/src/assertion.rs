@@ -222,7 +222,7 @@ pub fn match_fields_with_keys(
     keys: &ListKeys,
 ) -> Result<(), FieldDiff> {
     let cleaned = strip_assertion_labels(expected);
-    let actual = strip_jig_metadata(actual);
+    let actual = strip_jig_metadata(actual, &declared_metadata_keys(&cleaned));
     let mut mismatches = Vec::new();
     compare_values(&cleaned, &actual, &mut Vec::new(), &mut mismatches, keys);
     if mismatches.is_empty() {
@@ -251,10 +251,47 @@ fn key_of(element: &Value, key_fields: &[String]) -> Option<Vec<Value>> {
         .collect()
 }
 
-/// Remove jig's own labels and annotations from a live object before matching.
+/// The label and annotation keys an assertion names, so a key the test asks about survives the
+/// strip below.
 ///
-/// Without this, `$jig/exact` on `metadata.labels` fails on jig's own provenance keys.
-fn strip_jig_metadata(value: &Value) -> Value {
+/// Walks the subtree rather than one level, because a directive wraps the declared map:
+/// `metadata.labels.$jig/exact` holds the keys, not `metadata.labels`.
+fn declared_metadata_keys(expected: &Value) -> std::collections::HashSet<String> {
+    fn collect(value: &Value, out: &mut std::collections::HashSet<String>) {
+        if let Value::Mapping(map) = value {
+            for (key, nested) in map {
+                if let Some(key) = key.as_str() {
+                    out.insert(key.to_string());
+                }
+                collect(nested, out);
+            }
+        }
+    }
+
+    let mut keys = std::collections::HashSet::new();
+    if let Some(metadata) = expected.get("metadata") {
+        for field in ["labels", "annotations"] {
+            if let Some(node) = metadata.get(field) {
+                collect(node, &mut keys);
+            }
+        }
+    }
+    keys
+}
+
+/// Remove jig's own labels and annotations from a live object before matching, except any the
+/// assertion declares.
+///
+/// Without the removal, `$jig/exact` on `metadata.labels` fails on jig's own provenance keys.
+/// Without the exception, no assertion can read `app.kubernetes.io/managed-by`: jig stamps that key
+/// too, and every SDP operator sets it to its own controller name, so a test declaring the
+/// product's value saw `<missing>` and could not pass whatever the cluster held.
+fn strip_jig_metadata(value: &Value, declared: &std::collections::HashSet<String>) -> Value {
+    let is_ours = |key: &str| {
+        (key.starts_with(crate::stamp::PREFIX) || key == crate::stamp::MANAGED_BY_KEY)
+            && !declared.contains(key)
+    };
+
     let Some(metadata) = value.get("metadata") else {
         return value.clone();
     };
@@ -262,11 +299,7 @@ fn strip_jig_metadata(value: &Value) -> Value {
         metadata
             .get(field)
             .and_then(|m| m.as_mapping())
-            .is_some_and(|map| {
-                map.keys().filter_map(|k| k.as_str()).any(|k| {
-                    k.starts_with(crate::stamp::PREFIX) || k == crate::stamp::MANAGED_BY_KEY
-                })
-            })
+            .is_some_and(|map| map.keys().filter_map(|k| k.as_str()).any(is_ours))
     });
     // Cloning a live object is not free and most of them carry nothing of ours — a namespaced object
     // asserted before any stamping, or any object in a test that predates this.
@@ -282,11 +315,7 @@ fn strip_jig_metadata(value: &Value) -> Value {
         let key = Value::String(field.to_string());
         let emptied = match metadata.get_mut(&key) {
             Some(Value::Mapping(map)) => {
-                map.retain(|k, _| {
-                    k.as_str().is_none_or(|k| {
-                        !k.starts_with(crate::stamp::PREFIX) && k != crate::stamp::MANAGED_BY_KEY
-                    })
-                });
+                map.retain(|k, _| k.as_str().is_none_or(|k| !is_ours(k)));
                 map.is_empty()
             }
             _ => false,

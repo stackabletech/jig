@@ -121,9 +121,13 @@ That is also why an `image` dimension contributes its *version*: the custom imag
 reference with `/` and `:` in it, which no label value may contain.
 
 **A declared label wins.** A test that sets `app.kubernetes.io/managed-by` itself keeps its own value
-— the document is the specification and jig is only adding provenance. And assertions never see any
-of this: `jig.stackable.tech/` labels and annotations are stripped from the live object before
-matching, so `$jig/exact` on `metadata.labels` does not fail on jig's own bookkeeping.
+— the document is the specification and jig is only adding provenance.
+
+**An assertion does not see jig's bookkeeping unless it asks for it.** `jig.stackable.tech/` labels
+and annotations, and `app.kubernetes.io/managed-by`, are stripped from the live object before
+matching, so `$jig/exact` on `metadata.labels` does not fail on the keys jig added.
+A key the assertion declares is exempt and compared normally, which is what lets a test assert the
+`app.kubernetes.io/managed-by` value its operator sets.
 
 ## `jig.yaml`
 
