@@ -26,7 +26,7 @@ use jig_core::{
 };
 
 #[derive(Parser)]
-#[command(name = "jig", about = "Kubernetes integration test runner")]
+#[command(name = "jig", version, about = "Kubernetes integration test runner")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
