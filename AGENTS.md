@@ -129,10 +129,72 @@ In priority order, so you know which one yields when two of them conflict.
 - Don't write "smart" code that saves lines and costs clarity
 - Don't abstract something used once
 - Don't handle errors that cannot happen
-- Don't comment what the code says; comment why it says it
 - Don't add annotations, docs or comments to code you did not change
 - Don't refactor the surroundings while fixing a bug
 - Don't reach for a visitor pattern when a `match` will do
+
+## Writing that outlives the session
+
+Comments, docs and commit messages each have a reader holding only that artefact: no conversation,
+no diff in progress, no memory of why. Two rules cover all three.
+
+**Write the constraint, not the narration.** If the text says what the code or change *is*, cut it —
+the code and the diff already say it. Keep what says what breaks, what is not allowed, or what a
+reader would otherwise get wrong.
+
+**Delete anything that will be false in six months.** "New", "currently", "recently", "for now",
+"the next step is". Nobody comes back to fix these.
+
+### Comments
+
+Default to none, and match the density around you. A comment earns its place for one of four things:
+a constraint the code cannot express (an invariant, an ordering requirement, a unit, ownership); a
+workaround with its cause named; a deliberate omission, so the next reader does not "fix" it; a
+toolchain annotation.
+
+Never restate the next line or the function name. Never explain why the change is correct — that is
+addressed to a reviewer and becomes noise on merge. Never write call-site facts ("used by X", "added
+for the Y flow"): they rot as the code moves. No TODO without an owner and a ticket. No section
+banners. One short line is the ceiling for an inline comment.
+
+A doc comment is a **contract**, not a description: write one where the signature leaves a question
+the caller must answer — units, failure modes, what panics, what it takes ownership of. A doc
+comment restating the function name is worse than none, because it looks maintained.
+
+**The argument for a design lives in the commit that made it, not in the code.** That is settled for
+this repo, and it is why `git log` is the design record.
+
+### Docs
+
+The reader arrived with a task: lead with what they do, then what it is. No "simply", "just", "easy",
+"straightforward" — they blame the reader when it goes wrong. Document the constraint, not the field:
+allowed values, interactions and what breaks earn words; a table row restating a field name does not.
+One concept per section, and link rather than repeat.
+
+Use the full name Stackable Data Platform (SDP) once in anything external, then SDP. Bundled Apache
+components get their Apache names in formal prose — check first, because Trino is not one. Never
+invent a version number, a roadmap item or a behaviour; say the question is open.
+
+### Commit messages
+
+Subject imperative and under ~72 characters, naming what changes. Body says *why*, since the diff
+already shows what; if the why is in the subject, there is no body. Do not enumerate the diff as
+bullets. No session references — "as discussed", "we decided", or a person's name and what they
+asked: the reader was not there. Reference issues by number. Never a private tracker ID.
+
+### Words to avoid
+
+load-bearing, belt and braces, wired up, in flight, orbit, land and surface as verbs, non-trivial,
+meaningfully, fundamentally, robust, seamless, leverage, delve.
+
+Also: "not X, but Y" where Y alone was the point; stacked hedges ("may potentially"); and a
+three-item list where one item carries the meaning. Keep connective tissue — "because", "so",
+"unless", "which means" carry cause and condition, and cutting them makes the text worse.
+
+### The test
+
+Read it as someone arriving in a year with only that file open. If a sentence needs context they do
+not have, rewrite it or cut it.
 
 ## Conventions
 
@@ -185,7 +247,9 @@ Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrati
 
 1. Modify `match_fields` / `compare_values` in `assertion.rs`
 2. Add tests in `crates/jig-core/tests/assertion_tests.rs`. There is no `#[cfg(test)]` module in
-   `assertion.rs` — every test in this crate is an integration test against the public API
+   `assertion.rs`. Tests live in `tests/` and go through the public API. The two `#[cfg(test)]`
+   modules that remain cover a private function each — `random_suffix` and the CLI's
+   `is_matrix_run` — which an integration test cannot reach; anything reachable belongs in `tests/`
 3. If it is a `$jig/` directive, guard it in `manifest.rs::validate_directives` too, and validate
    anything that can be malformed at *parse* time. A pattern that only fails at match time polls to
    the task deadline before it reports

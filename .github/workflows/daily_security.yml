@@ -6,11 +6,18 @@ on:
     - cron: "15 4 * * *"
   workflow_dispatch:
 
+# Jobs grant `contents: read`: `permissions: {}` alone cannot clone a private repo.
+# Revisit if jig goes public — the shared template omits the grant.
 permissions: {}
 
 jobs:
   audit:
     runs-on: ubuntu-latest
+    # audit-check reports via a check run and an issue, so it needs write on both.
+    permissions:
+      contents: read
+      checks: write
+      issues: write
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:

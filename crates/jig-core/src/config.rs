@@ -512,38 +512,6 @@ pub(crate) fn parse_dimension_value(
     }
 }
 
-pub fn expand_matrix(
-    definitions: &HashMap<String, DimensionDef>,
-    scenario_dims: &[String],
-) -> Result<Vec<HashMap<String, serde_yaml::Value>>> {
-    if scenario_dims.is_empty() {
-        return Ok(vec![HashMap::new()]);
-    }
-
-    let mut axes: Vec<(&str, &Vec<serde_yaml::Value>)> = Vec::new();
-    for name in scenario_dims {
-        let def = definitions.get(name).ok_or_else(|| {
-            anyhow::anyhow!("scenario references dimension '{name}' which is not defined in config")
-        })?;
-        axes.push((name, &def.values));
-    }
-
-    let mut combos = vec![HashMap::new()];
-    for (name, values) in axes {
-        let mut new_combos = Vec::new();
-        for combo in &combos {
-            for value in values {
-                let mut new_combo = combo.clone();
-                new_combo.insert(name.to_string(), value.clone());
-                new_combos.push(new_combo);
-            }
-        }
-        combos = new_combos;
-    }
-
-    Ok(combos)
-}
-
 /// Expand the matrix, but pin certain dimensions to specific values.
 /// Pinned dimensions are validated: the value must exist in the dimension's values list.
 /// Unpinned dimensions expand to all their values.
@@ -613,12 +581,15 @@ pub fn merge_consts(
     for (name, value) in scenario {
         if config.contains_key(name) {
             anyhow::bail!(
-                "'{name}' is declared as a const in both jig.yaml and this case — remove one,                  rather than leaving which wins to the reader"
+                "'{name}' is declared as a const in both jig.yaml and this case. Remove one, \
+                 rather than leaving which wins to the reader"
             );
         }
         if dimensions.contains_key(name) {
             anyhow::bail!(
-                "'{name}' is declared as both a case const and a dimension — templates reading                  consts.{name} would ignore the dimension and every combination would be                  identical. Remove it from one of the two."
+                "'{name}' is declared as both a case const and a dimension. Templates reading \
+                 consts.{name} would ignore the dimension, so every combination would be \
+                 identical. Remove it from one of the two."
             );
         }
         merged.insert(name.clone(), value.clone());
@@ -1112,6 +1083,9 @@ where
 
 fn parse_duration(s: &str) -> Result<Duration, String> {
     let s = s.trim();
+    if s.is_empty() {
+        return Err("empty duration".to_string());
+    }
     let mut total_secs: u64 = 0;
     let mut current_num = String::new();
     for c in s.chars() {
@@ -1122,12 +1096,17 @@ fn parse_duration(s: &str) -> Result<Duration, String> {
                 .parse()
                 .map_err(|_| format!("invalid duration: {s}"))?;
             current_num.clear();
-            match c {
-                'h' => total_secs += n * 3600,
-                'm' => total_secs += n * 60,
-                's' => total_secs += n,
+            // Checked: a config-supplied number times 3600 overflows a u64, which panics in a
+            // debug build and wraps to a nonsense deadline in a release one.
+            let seconds = match c {
+                'h' => n.checked_mul(3600),
+                'm' => n.checked_mul(60),
+                's' => Some(n),
                 _ => return Err(format!("unknown duration unit: {c}")),
-            }
+            };
+            total_secs = seconds
+                .and_then(|seconds| total_secs.checked_add(seconds))
+                .ok_or_else(|| format!("duration is too large: {s}"))?;
         }
     }
     if !current_num.is_empty() {
@@ -1168,24 +1147,4 @@ pub fn discover_test_cases(test_dir: &Path) -> Result<Vec<TestCase>> {
 
 pub fn parse_duration_str(s: &str) -> Result<Duration> {
     parse_duration(s).map_err(|e| anyhow::anyhow!(e))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_parse_duration_seconds() {
-        assert_eq!(parse_duration("30s").unwrap(), Duration::from_secs(30));
-    }
-
-    #[test]
-    fn test_parse_duration_minutes() {
-        assert_eq!(parse_duration("10m").unwrap(), Duration::from_mins(10));
-    }
-
-    #[test]
-    fn test_parse_duration_combined() {
-        assert_eq!(parse_duration("1h30m").unwrap(), Duration::from_mins(90));
-    }
 }

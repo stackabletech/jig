@@ -260,8 +260,7 @@ impl Reactor for KubeReactor {
     async fn uninstall_release(&self, namespace: &str, release: &str) -> Result<()> {
         // `--ignore-not-found` so a release that never installed, or that went with something else,
         // is not reported as a teardown failure.
-        let command =
-            format!("helm uninstall {release} --namespace {namespace} --ignore-not-found");
+        let command = helm_uninstall_command(release, namespace);
         let output = self
             .run_command(&command, std::path::Path::new("."), None)
             .await?;
@@ -537,22 +536,14 @@ impl Reactor for KubeReactor {
                 .chain(status.container_statuses.iter().flatten());
             for container in containers {
                 let state = container.state.as_ref();
-                let (reason, message) = match state {
-                    Some(s) if s.waiting.is_some() => {
-                        let w = s
-                            .waiting
-                            .as_ref()
-                            .expect("the value must have been checked");
-                        (w.reason.clone(), w.message.clone())
-                    }
-                    Some(s) if s.terminated.is_some() => {
-                        let t = s
-                            .terminated
-                            .as_ref()
-                            .expect("the value must have been checked");
-                        (t.reason.clone(), t.message.clone())
-                    }
-                    _ => continue,
+                let waiting = state.and_then(|state| state.waiting.as_ref());
+                let terminated = state.and_then(|state| state.terminated.as_ref());
+                let (reason, message) = if let Some(waiting) = waiting {
+                    (waiting.reason.clone(), waiting.message.clone())
+                } else if let Some(terminated) = terminated {
+                    (terminated.reason.clone(), terminated.message.clone())
+                } else {
+                    continue;
                 };
                 // A container merely starting up says `ContainerCreating` or `PodInitializing`, and
                 // reporting those on a failure would be the same noise this whole method replaces.
@@ -595,6 +586,18 @@ impl Reactor for KubeReactor {
             Err(e) => Err(e).with_context(|| format!("failed to check namespace: {name}")),
         }
     }
+}
+
+/// The `helm uninstall` line for a release.
+///
+/// Public so the quoting can be tested without a cluster. Every field is quoted, as
+/// `executor::helm_command` does for the install side: both lines go to a shell.
+pub fn helm_uninstall_command(release: &str, namespace: &str) -> String {
+    format!(
+        "helm uninstall {} --namespace {} --ignore-not-found",
+        crate::reactor::shell_quote(release),
+        crate::reactor::shell_quote(namespace)
+    )
 }
 
 /// The right `Api` for a resource, namespaced or not, decided by discovery rather than by the caller.

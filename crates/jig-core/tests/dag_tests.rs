@@ -132,3 +132,19 @@ fn declaration_order_survives_dependencies_completing() {
     dag.mark_completed("gate");
     assert_eq!(dag.ready_tasks(), vec!["zebra", "apple"]);
 }
+
+/// Two tasks with one id is a copy-paste error the DAG cannot represent: `states` and `declared`
+/// are keyed by id, so the second collapses into the first's bookkeeping while `graph` keeps two
+/// nodes. The executor then resolves the id with `.find()`, runs the first task, marks the single
+/// state entry done, and reports a pass for a task that never ran.
+#[test]
+fn two_tasks_with_the_same_id_are_rejected() {
+    let tasks = vec![task("install", &[], vec![]), task("install", &[], vec![])];
+
+    let error = TaskDag::build(&tasks).expect_err("a duplicate id must be rejected");
+    let message = error.to_string();
+    assert!(
+        message.contains("install"),
+        "the error must name the duplicated id: {message}"
+    );
+}

@@ -59,6 +59,13 @@ impl std::fmt::Display for ResourceRef {
 /// A Kubernetes Event, reduced to what is worth printing when something failed.
 ///
 /// Captured before teardown, because deleting the namespace destroys them.
+/// Wraps an argument so a space or a quote in a value cannot become shell syntax.
+///
+/// Every interpolation into a `run_command` line must go through here.
+pub(crate) fn shell_quote(arg: &str) -> String {
+    format!("'{}'", arg.replace('\'', r"'\''"))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterEvent {
     /// `Warning` or `Normal`.

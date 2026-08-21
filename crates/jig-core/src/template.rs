@@ -19,8 +19,7 @@ pub struct TemplateRenderer {
 }
 
 impl TemplateRenderer {
-    /// `case_dir` is the directory of the case being rendered. It supplies `{{ test_dir }}`, which
-    /// is its parent — see [`test_dir_of`].
+    /// `case_dir` supplies `{{ test_dir }}`, which is its parent.
     pub fn new(
         namespace: &str,
         consts: &HashMap<String, serde_yaml::Value>,

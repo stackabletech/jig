@@ -118,7 +118,6 @@ impl Runner {
     ) -> Result<RunResult> {
         let start = Instant::now();
 
-        // Generate namespace
         let namespace = format!("jig-{name}-{}", &random_suffix());
 
         let _ = event_tx.send(Event::ScenarioStarted {
@@ -128,7 +127,6 @@ impl Runner {
 
         let stamp = crate::stamp::Stamp::new(name, &opts.run_id, &namespace, dimensions);
 
-        // Build template renderer
         // The case's own consts join jig.yaml's, so a table declared beside the tasks that use it
         // is visible to every manifest, assertion and `run:` step in the case.
         //
@@ -143,6 +141,10 @@ impl Runner {
         let mut namespace_labels = stamp.labels(None);
         namespace_labels.extend(declared_namespace_labels(&config.namespace, &renderer)?);
 
+        // Before the namespace, like the renderer above: a scenario whose DAG cannot be built fails
+        // without orphaning one.
+        let mut dag = TaskDag::build(&scenario.tasks)?;
+
         // No context added here: the reactor's own says the same thing and names the namespace,
         // and both together read as "failed to create namespace: failed to create namespace: ...".
         self.reactor
@@ -151,10 +153,6 @@ impl Runner {
         // So an interrupt knows what is outstanding and can tear it down.
         crate::interrupt::register_namespace(&namespace);
 
-        // Build DAG
-        let mut dag = TaskDag::build(&scenario.tasks)?;
-
-        // Execute DAG
         let applied = AppliedLog::default();
         let ctx = RunContext {
             case_dir,
@@ -308,7 +306,6 @@ impl Runner {
         let (passed, failed, skipped) = dag.summary();
         let elapsed = start.elapsed();
 
-        // Cleanup
         let should_cleanup = match opts.cleanup {
             CleanupMode::Always => true,
             CleanupMode::OnSuccess => !any_failed,
@@ -545,13 +542,15 @@ impl Runner {
         let container = match &spec.container {
             Some(name) => format!(
                 " --container={}",
-                shell_quote(&ctx.renderer.render_string(name)?)
+                crate::reactor::shell_quote(&ctx.renderer.render_string(name)?)
             ),
             None => String::new(),
         };
         let mut args = Vec::new();
         for arg in &spec.args {
-            args.push(shell_quote(&ctx.renderer.render_string(arg)?));
+            args.push(crate::reactor::shell_quote(
+                &ctx.renderer.render_string(arg)?,
+            ));
         }
 
         // jig owns the path inside the pod, so no test has to invent a convention for it.
@@ -573,10 +572,10 @@ impl Runner {
             "kubectl cp -n {ns} {host} {target}{container} && \
              kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
             ns = ctx.namespace,
-            host = shell_quote(&host_path.display().to_string()),
-            target = shell_quote(&format!("{pod}:{remote}")),
-            pod = shell_quote(&pod),
-            remote = shell_quote(&remote),
+            host = crate::reactor::shell_quote(&host_path.display().to_string()),
+            target = crate::reactor::shell_quote(&format!("{pod}:{remote}")),
+            pod = crate::reactor::shell_quote(&pod),
+            remote = crate::reactor::shell_quote(&remote),
         );
         let output = self.reactor.run_command(&copy, ctx.case_dir, None).await?;
         if output.exit_code != 0 {
@@ -589,8 +588,8 @@ impl Runner {
         let invocation = format!(
             "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
             ns = ctx.namespace,
-            pod = shell_quote(&pod),
-            remote = shell_quote(&remote),
+            pod = crate::reactor::shell_quote(&pod),
+            remote = crate::reactor::shell_quote(&remote),
             args = if args.is_empty() {
                 String::new()
             } else {
@@ -840,7 +839,7 @@ impl Runner {
                     }
                 }
                 ManifestDocument::Assert(_) => {
-                    // Assertions disabled (demo mode), skip
+                    // --no-assertions: the manifests still apply.
                 }
             }
         }
@@ -873,7 +872,7 @@ impl Runner {
 
         // Every assertion in the file is now true. If the step asked for it, keep all of them under
         // observation together — one window covering the file, not one window each.
-        if let (Some(window), false) = (remains, held.is_empty()) {
+        if let Some(window) = remains.filter(|_| !held.is_empty()) {
             let what = format!("{} assertion(s) in {path}", held.len());
             let _ = ctx.event_tx.send(Event::Holding {
                 task_id: task_id.to_string(),
@@ -1314,20 +1313,22 @@ pub fn helm_command(
     let mut parts = vec![
         "helm".to_string(),
         "upgrade".to_string(),
-        shell_quote(&renderer.render_string(&step.release)?),
-        shell_quote(&renderer.render_string(&step.chart)?),
+        crate::reactor::shell_quote(&renderer.render_string(&step.release)?),
+        crate::reactor::shell_quote(&renderer.render_string(&step.chart)?),
         "--install".to_string(),
         "--namespace".to_string(),
-        shell_quote(namespace),
+        crate::reactor::shell_quote(namespace),
     ];
 
     if let Some(repo) = &step.repo {
         parts.push("--repo".to_string());
-        parts.push(shell_quote(&renderer.render_string(repo)?));
+        parts.push(crate::reactor::shell_quote(&renderer.render_string(repo)?));
     }
     if let Some(version) = &step.version {
         parts.push("--version".to_string());
-        parts.push(shell_quote(&renderer.render_string(version)?));
+        parts.push(crate::reactor::shell_quote(
+            &renderer.render_string(version)?,
+        ));
     }
     if step.values.is_some() {
         parts.push("--values".to_string());
@@ -1335,11 +1336,6 @@ pub fn helm_command(
     }
 
     Ok(parts.join(" "))
-}
-
-/// Wraps an argument so a space or a quote in a value cannot become shell syntax.
-fn shell_quote(arg: &str) -> String {
-    format!("'{}'", arg.replace('\'', r"'\''"))
 }
 
 /// A bound value reaches a template as text, so a port number and a hostname read the same way.
@@ -1435,7 +1431,7 @@ mod tests {
         assert_eq!(
             suffixes.len(),
             threads,
-            "{} concurrent runs produced only {} distinct ctx.namespace suffixes",
+            "{} concurrent runs produced only {} distinct namespace suffixes",
             threads,
             suffixes.len()
         );

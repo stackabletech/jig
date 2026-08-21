@@ -122,6 +122,18 @@ const HOSTILE: &str = "\x1b[?1049hgone\x1b[2J";
     stdout: String::new(),
     stderr: String::new(),
 })]
+#[case::run_failed(Event::RunFailed {
+    task_id: "check".to_string(),
+    // `cluster_complaints` quotes container status and event text.
+    error: format!("command exited with code 1\n{HOSTILE}"),
+    stdout: String::new(),
+    stderr: String::new(),
+})]
+#[case::assertion_retrying(Event::AssertionRetrying {
+    task_id: "check".to_string(),
+    // On the `manifests:` path this is `summarise_diff` over live field values.
+    detail: format!("ConfigMap/generated: data.greeting is {HOSTILE}"),
+})]
 #[case::var_bound(Event::VarBound {
     task_id: "check".to_string(),
     name: "leader".to_string(),

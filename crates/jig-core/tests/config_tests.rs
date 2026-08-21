@@ -1,6 +1,7 @@
 use std::{collections::HashMap, path::Path, time::Duration};
 
 use jig_core::config::{Config, Scenario, Step};
+use rstest::rstest;
 
 #[test]
 fn parse_dimensions_bool_type() {
@@ -383,7 +384,7 @@ fn a_case_const_may_not_shadow_a_dimension() {
 
     let err = jig_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions).unwrap_err();
     assert!(
-        format!("{err}").contains("every combination would be"),
+        format!("{err}").contains("every combination would be identical"),
         "{err}"
     );
 }
@@ -548,4 +549,26 @@ fn a_namespace_label_needs_a_name_and_a_value() {
     assert!(
         serde_yaml::from_str::<Config>("namespace:\n  labels:\n    - name: only-a-name\n").is_err()
     );
+}
+
+/// `timeout: ""` gave a task a deadline already in the past, so every step failed on its first
+/// attempt. A large one overflowed `u64` seconds: a panic in a debug build, a nonsense deadline in
+/// a release one. Neither was covered, because the only duration tests were three happy paths.
+#[rstest]
+#[case::seconds("30s", Some(Duration::from_secs(30)))]
+#[case::minutes("10m", Some(Duration::from_mins(10)))]
+#[case::combined("1h30m", Some(Duration::from_mins(90)))]
+#[case::spaces_trimmed("  45s  ", Some(Duration::from_secs(45)))]
+#[case::empty("", None)]
+#[case::whitespace_only("   ", None)]
+#[case::no_unit("30", None)]
+#[case::unknown_unit("30d", None)]
+#[case::overflows_u64_seconds("18446744073709551h", None)]
+#[case::overflows_on_the_sum("18446744073709551615s1s", None)]
+fn a_duration_parses_or_is_refused(#[case] input: &str, #[case] expected: Option<Duration>) {
+    let parsed = jig_core::config::parse_duration_str(input);
+    match expected {
+        Some(duration) => assert_eq!(parsed.expect("must parse"), duration),
+        None => assert!(parsed.is_err(), "{input:?} must be refused"),
+    }
 }

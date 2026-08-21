@@ -55,7 +55,7 @@ enum Commands {
         #[arg(long)]
         fail_fast: bool,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
 
@@ -147,7 +147,7 @@ enum Commands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
 
@@ -165,7 +165,7 @@ enum Commands {
         #[arg(long)]
         case: String,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
 
@@ -188,7 +188,7 @@ enum ListCommands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
 
@@ -209,7 +209,7 @@ enum ListCommands {
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Path to jig.yaml config (default: <test-directory>/jig.yaml)
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
         config: Option<PathBuf>,
     },
@@ -482,7 +482,7 @@ fn parse_key_value(s: &str) -> Result<(String, String), String> {
 /// Whether to expand the dimension matrix.
 ///
 /// `default_preset` is deliberately not consulted. Only `--all` or an explicit `--preset` expands.
-fn is_matrix_run(all: bool, explicit_preset: Option<&str>, _default_preset: Option<&str>) -> bool {
+fn is_matrix_run(all: bool, explicit_preset: Option<&str>) -> bool {
     all || explicit_preset.is_some()
 }
 
@@ -557,10 +557,8 @@ async fn main() -> anyhow::Result<()> {
                 (None, cli_overrides)
             };
 
-            // Resolve "last" values
             let overrides = resolve_overrides(&config.dimensions, &raw_overrides)?;
 
-            // Discover and filter cases
             let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
                 eprintln!("No test cases found in {}", test_directory.display());
@@ -607,6 +605,8 @@ async fn main() -> anyhow::Result<()> {
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
+            let is_matrix = is_matrix_run(all, preset.as_deref());
+
             // Everything the run decided before it started, in one block with a blank line under
             // it: the alternative is a few unlabelled lines that read like the first test's output.
             // Cluster identity first because it is the one that makes a run destructive in the
@@ -621,7 +621,7 @@ async fn main() -> anyhow::Result<()> {
                 &filtered,
                 &overrides,
                 preset_default.as_deref(),
-                is_matrix_run(all, preset.as_deref(), config.default_preset.as_deref()),
+                is_matrix,
             )?;
 
             println!("cluster        {}", reactor.cluster());
@@ -639,8 +639,6 @@ async fn main() -> anyhow::Result<()> {
             println!();
 
             tokio::spawn(handle_interrupt(reactor.clone(), opts.clone(), style));
-
-            let is_matrix = is_matrix_run(all, preset.as_deref(), config.default_preset.as_deref());
 
             if is_matrix {
                 let matrix_opts = MatrixOptions { parallel };
@@ -911,7 +909,6 @@ async fn main() -> anyhow::Result<()> {
                     std::process::exit(1);
                 }
             } else {
-                // Single-combination run (existing behavior)
                 let runner = Runner::new(reactor);
                 let mut all_passed = true;
                 let mut reports = Vec::new();
@@ -1181,7 +1178,6 @@ async fn main() -> anyhow::Result<()> {
                             (HashMap::new(), None, None)
                         };
 
-                    // Filter cases by preset if applicable
                     let cases_to_show: Vec<_> = if let Some(ref pc) = preset_cases {
                         filtered
                             .into_iter()
@@ -1518,21 +1514,21 @@ mod tests {
     fn a_default_preset_alone_is_not_a_matrix_run() {
         // A plain local `jig run` should be one run with readable streaming output, even though
         // jig.yaml sets default_preset — not N buffered combinations.
-        assert!(!is_matrix_run(false, None, Some("dev")));
+        assert!(!is_matrix_run(false, None));
     }
 
     #[test]
     fn an_explicit_preset_is_a_matrix_run() {
-        assert!(is_matrix_run(false, Some("nightly"), Some("dev")));
+        assert!(is_matrix_run(false, Some("nightly")));
     }
 
     #[test]
     fn all_is_a_matrix_run() {
-        assert!(is_matrix_run(true, None, None));
+        assert!(is_matrix_run(true, None));
     }
 
     #[test]
     fn no_preset_and_no_all_is_not_a_matrix_run() {
-        assert!(!is_matrix_run(false, None, None));
+        assert!(!is_matrix_run(false, None));
     }
 }
