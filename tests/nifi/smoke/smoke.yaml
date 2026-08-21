@@ -1,0 +1,91 @@
+dimensions:
+  - nifi_version
+  - zookeeper_version
+  - use_zookeeper_manager
+  - listener_class
+
+consts:
+  # Written once here rather than quoted into a shell argument. The scenario is the only place that
+  # has to know it, and `args:` entries are quoted by jig.
+  admin_password: 'passwordWithSpecialCharacter\@<&>"'''
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup/limit-range.yaml
+
+  # Only exists when NiFi is told to use the ZooKeeper state manager. With `use_zookeeper_manager`
+  # false NiFi uses the Kubernetes manager, and this whole task is skipped rather than installing a
+  # ZooKeeper nothing talks to.
+  - id: install-zookeeper
+    needs: [setup]
+    if: dimensions.use_zookeeper_manager
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-nifi
+    needs: [setup, install-zookeeper]
+    timeout: 20m
+    steps:
+      # Upstream splits this across five files: the install, a readiness assert, a proxy-host grep,
+      # six yq pipelines for the overrides, and the PodDisruptionBudget. All of it is declarative
+      # and polled together here, so a failure names the field rather than exiting 1.
+      - manifests: nifi.yaml
+
+  # The one thing here that genuinely needs a shell: reading a file out of a running container.
+  - id: check-containerdebug
+    needs: [install-nifi]
+    timeout: 2m
+    steps:
+      # The pod writes this at startup, so it is legitimately absent for the first few seconds.
+      - assert: |
+          kubectl exec -n {{ namespace }} --container nifi nifi-node-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  - id: scale-up
+    needs: [install-nifi]
+    timeout: 20m
+    steps:
+      # Upstream shells out to `kubectl patch --type=merge`. The same merge patch, declared.
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: nifi
+          spec:
+            nodes:
+              roleGroups:
+                default:
+                  replicas: 3
+      - manifests: scaled-up.yaml
+
+  - id: test-helper
+    needs: [install-nifi]
+    timeout: 10m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: run-tests
+    # After scale-up, because test_nifi.py is told how many nodes to expect.
+    needs: [test-helper, scale-up]
+    timeout: 10m
+    steps:
+      # Upstream copies three files into the pod with `kubectl cp` and then execs the scripts.
+      # `program:` does the copy, the chmod and the exec, so the test says what it runs and where.
+      - assert:
+          program: test_nifi.py
+          pod: test-nifi-0
+          args:
+            - "-u"
+            - "admin"
+            - "-p"
+            - "{{ consts.admin_password }}"
+            - "-n"
+            - "{{ namespace }}"
+            - "-c"
+            - "3"
+
+      - assert:
+          program: test_nifi_metrics.py
+          pod: test-nifi-0
+          args: ["-n", "{{ namespace }}"]
