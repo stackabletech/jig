@@ -888,7 +888,6 @@ repo with one operator, `jig run --all` needs no flags.
 
 `jig --version` takes no subcommand and prints the version a bug report needs.
 
-
 ### `jig run`
 
 | Flag | Default | |
