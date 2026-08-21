@@ -886,6 +886,9 @@ a silently inert flag: `--fact openshfit=true` reports
 `--config` defaults to `<test-directory>/jig.yaml` and `--test-directory` to `tests`. In an operator
 repo with one operator, `jig run --all` needs no flags.
 
+`jig --version` takes no subcommand and prints the version a bug report needs.
+
+
 ### `jig run`
 
 | Flag | Default | |

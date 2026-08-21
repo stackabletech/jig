@@ -65,8 +65,8 @@ fn every_template_variable_is_documented() {
     }
 }
 
-/// Walks `--help` for the binary and every subcommand. Long flags only: the reference documents
-/// those, and a short alias is not a separate feature.
+/// Walks `--help` for the bare binary and every subcommand. Long flags only: the reference
+/// documents those, and a short alias is not a separate feature.
 ///
 /// The subcommands are *discovered* rather than listed. A hardcoded list meant `lint` and
 /// `list dimensions` were both added without their flags being documented and the guard said nothing
@@ -76,8 +76,9 @@ fn every_cli_flag_is_documented() {
     let reference = reference();
     let mut missing = Vec::new();
 
-    for args in subcommands() {
+    for args in command_paths() {
         let help = help_for(&args);
+        let command = format!("jig {}", args.join(" ")).trim_end().to_string();
 
         for flag in long_flags(&help) {
             // --help is clap's, not jig's, and documenting it would be noise.
@@ -85,7 +86,7 @@ fn every_cli_flag_is_documented() {
                 continue;
             }
             if !reference.contains(&flag) {
-                missing.push(format!("{} {flag}", args.join(" ")));
+                missing.push(format!("{command} {flag}"));
             }
         }
     }
@@ -105,9 +106,10 @@ fn help_for(args: &[String]) -> String {
     String::from_utf8_lossy(&output.stdout).to_string()
 }
 
-/// Every leaf subcommand, found by reading `--help` rather than by being told.
-fn subcommands() -> Vec<Vec<String>> {
-    let mut leaves = Vec::new();
+/// The bare binary and every leaf subcommand, found by reading `--help` rather than by being told.
+fn command_paths() -> Vec<Vec<String>> {
+    // The empty path is the binary itself, whose flags belong to no subcommand.
+    let mut leaves = vec![Vec::new()];
     for name in listed_commands(&help_for(&[])) {
         let path = vec![name];
         let children = listed_commands(&help_for(&path));
@@ -122,8 +124,8 @@ fn subcommands() -> Vec<Vec<String>> {
         }
     }
     assert!(
-        leaves.len() >= 5,
-        "expected to discover the subcommands, found {leaves:?}"
+        leaves.len() >= 6,
+        "expected the binary and its subcommands, found {leaves:?}"
     );
     leaves
 }
