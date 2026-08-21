@@ -4,13 +4,14 @@
 //! block at the bottom is redrawn in place. Erasing it at the end leaves what the plain renderer
 //! would have produced.
 //!
-//! Two rules keep the redraw from corrupting the terminal. Every drawn line must be one row of
+//! Three rules keep the redraw from corrupting the terminal. Every drawn line must be one row of
 //! known width, which `truncate` enforces. Nothing is drawn at all unless stdout is a terminal.
+//! And `last_frame` must be exactly what is on screen, because the erase walks up that many rows.
+//!
+//! A frame goes out as one write wrapped in synchronized output, and only when it differs from the
+//! one before it. See `write_frame` and `redraw`.
 
 use std::{
-    // Both `Write` traits: `String` takes the `fmt` one and `Stdout` the `io` one, and a frame is
-    // built with the first before being handed to the second.
-    fmt::Write as _,
     io::{IsTerminal, Write},
     time::Duration,
 };
@@ -648,11 +649,11 @@ pub struct LiveDisplay {
     enabled: bool,
     style: Style,
     units: Vec<UnitState>,
-    drawn_rows: usize,
-    /// The rows of the last frame written, so a tick that composes the same thing writes nothing.
+    /// The rows on screen, which is also what the erase counts rows against.
     ///
-    /// The ticker runs at 8Hz and `format_duration` renders whole seconds, so most frames are
-    /// identical to the one before and repainting them is flicker bought with no information.
+    /// Held so a tick that composes the same thing writes nothing. The ticker runs at 8Hz and
+    /// `format_duration` renders whole seconds, so most frames are identical to the one before and
+    /// repainting them is flicker bought with no information.
     last_frame: Vec<String>,
     context: Option<(String, std::time::Instant)>,
     phase: Option<Phase>,
@@ -666,7 +667,6 @@ impl LiveDisplay {
             enabled: enabled && std::io::stdout().is_terminal(),
             style,
             units: Vec::new(),
-            drawn_rows: 0,
             last_frame: Vec::new(),
             context: None,
             phase: None,
@@ -752,16 +752,7 @@ impl LiveDisplay {
             return;
         }
         let lines = self.compose();
-        let mut body = self.erase_sequence();
-        body.push_str(line);
-        body.push('\n');
-        for row in &lines {
-            body.push_str(row);
-            body.push('\n');
-        }
-        Self::write_frame(&body);
-        self.drawn_rows = lines.len();
-        self.last_frame = lines;
+        self.present(Some(line), lines);
     }
 
     pub fn refresh(&mut self) {
@@ -826,17 +817,15 @@ impl LiveDisplay {
     /// scrollback back into the viewport — and clamping only stops us emitting the remainder as
     /// no-ops.
     fn erase_sequence(&self) -> String {
-        if self.drawn_rows == 0 {
+        if self.last_frame.is_empty() {
             return String::new();
         }
         let (_, height) = Self::size();
-        let reachable = self.drawn_rows.min(height.saturating_sub(1));
-        let mut out = String::new();
-        if reachable > 0 {
-            let _ = write!(out, "\x1b[{reachable}A");
+        let reachable = self.last_frame.len().min(height.saturating_sub(1));
+        if reachable == 0 {
+            return "\r\x1b[0J".to_string();
         }
-        out.push_str("\r\x1b[0J");
-        out
+        format!("\x1b[{reachable}A\r\x1b[0J")
     }
 
     /// One write per frame, wrapped in synchronized output so the terminal presents it whole.
@@ -865,26 +854,34 @@ impl LiveDisplay {
         compose_block(&self.units, summary.as_deref(), width, budget, &self.style)
     }
 
-    fn erase(&mut self) {
-        let body = self.erase_sequence();
+    /// Erase what is on screen, leave `log_line` behind in scrollback if given, then draw `lines`.
+    ///
+    /// The only place `last_frame` is assigned, so it cannot fall out of step with the screen.
+    fn present(&mut self, log_line: Option<&str>, lines: Vec<String>) {
+        let mut body = self.erase_sequence();
+        if let Some(line) = log_line {
+            body.push_str(line);
+            body.push('\n');
+        }
+        for row in &lines {
+            body.push_str(row);
+            body.push('\n');
+        }
         Self::write_frame(&body);
-        self.drawn_rows = 0;
-        self.last_frame.clear();
+        self.last_frame = lines;
+    }
+
+    /// Remove the block, leaving nothing in its place.
+    fn erase(&mut self) {
+        self.present(None, Vec::new());
     }
 
     /// Redraw only when the frame differs from the one on screen.
     fn redraw(&mut self) {
         let lines = self.compose();
-        if lines == self.last_frame && self.drawn_rows > 0 {
+        if lines == self.last_frame {
             return;
         }
-        let mut body = self.erase_sequence();
-        for line in &lines {
-            body.push_str(line);
-            body.push('\n');
-        }
-        Self::write_frame(&body);
-        self.drawn_rows = lines.len();
-        self.last_frame = lines;
+        self.present(None, lines);
     }
 }
