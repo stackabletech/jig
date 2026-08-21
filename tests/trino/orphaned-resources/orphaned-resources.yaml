@@ -25,5 +25,5 @@ tasks:
       # Upstream applies a *partial* CR here — `roleGroups: {remove: null}` — which server-side apply
       # cannot express: to jig an apply is the desired state, so a partial document would leave the
       # rolegroups exactly where they are. This is the full CR without them, which is what actually
-      # says "these are gone". See docs/migrating-an-operator.md.
+      # says "these are gone".
       - manifests: trino-without-remove.yaml

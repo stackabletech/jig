@@ -8,8 +8,6 @@
   `crates/jig-cli/tests/reference_tests.rs` enforces the documentation for directives, cluster
   facts, template variables and CLI flags. It reads each list from the code that defines it, so a
   new entry fails the build until it is documented. It checks presence, never correctness.
-- **`docs/migrating-an-operator.md`** — the repeatable kuttl+beku → jig procedure, and the mistakes
-  already made once. Read before migrating any operator repo.
 - **`git log` is the design record.** The reference says what a feature does. A commit message says
   why it works that way and not the obvious alternative, which option it rejected, and which tests
   were verified against a deliberate break. Read a file's history before changing how it works.
@@ -75,8 +73,7 @@ jig/
 │       └── zk-smoke/           # ZooKeeper smoke test
 ├── examples/demo/              # Self-contained demo (no CRDs needed)
 ├── examples/failing/           # Cases that fail on purpose, for reading the failure UX
-├── docs/reference.md           # The language reference
-└── dump/                       # Reference materials (gitignored)
+└── docs/reference.md           # The language reference
 ```
 
 ## Build & Test
@@ -218,8 +215,6 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
 - **Whether the test is any good.** Does it check behaviour or only object shape? What would still
   pass if the product were badly broken? For each dimension, which assertion actually distinguishes
   its values? These findings usually belong upstream in the operator repo, not only here.
-
-Full procedure and worked examples: [docs/migrating-an-operator.md](docs/migrating-an-operator.md).
 
 ### Rust
 
