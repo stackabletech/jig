@@ -8,6 +8,12 @@ extend-exclude = [
 
 
 [default.extend-identifiers]
+# A deliberate misspelling. `dimension_tests.rs` proves that a `--set` key naming no declared
+# dimension is refused, so the test needs a plausible typo of a real dimension name.
+# Scoped to the exact identifier, so a bare `zookeper` elsewhere is still caught.
+# typos has no inline directive and ignores a nested config, so this is the only place it can go.
+zookeper_version = "zookeper_version"
+
 # "ANDed" is standard Kubernetes label selector terminology.
 # Must be in extend-identifiers (not extend-words) because typos splits on
 # case boundaries -- ANDed becomes AN+Ded before word-level matching.

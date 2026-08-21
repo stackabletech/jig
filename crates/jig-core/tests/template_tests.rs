@@ -258,7 +258,7 @@ fn conditional_on_present_env_var() {
 /// `{{ test_dir }}` is the case directory's parent, absolute, so a `run:` step reaching a helper
 /// script shared with a sibling case does not depend on where jig was started.
 #[test]
-fn test_dir_is_the_case_directorys_parent() {
+fn test_dir_is_the_parent_of_the_case_directory() {
     let case_dir = std::path::Path::new("tests/fixtures/simple/tests/smoke");
     let renderer = TemplateRenderer::new(
         "ns",
