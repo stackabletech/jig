@@ -271,26 +271,23 @@ plain `jig run` into a matrix run; only `--all` or an explicit `--preset` does t
 
 ### `cluster_scoped:`
 
-Objects exempt from the two safeguards jig applies to cluster-scoped resources. You rarely need this.
+Objects exempt from the two safeguards jig applies to cluster-scoped resources.
+You rarely need this.
 
-A namespaced object is isolated by the namespace jig generates per combination. A cluster-scoped one
-is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the
-*same* object, so the first combination to finish deletes it out from under the others still using
-it. That is the failure this exists to prevent, and jig guards against it two ways:
+A namespaced object is isolated by the namespace jig generates per combination.
+A cluster-scoped one is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the *same* object, so the first combination to finish deletes it out from under the others still using it.
+That is the failure this exists to prevent, and jig guards against it two ways:
 
-- **At startup**, before any namespace is created, jig fails the run if a cluster-scoped object it
-  would apply has a name that does not carry `{{ namespace }}`. Give every cluster-scoped object a
-  per-combination name — `name: nifi-users-{{ namespace }}` — so no two combinations collide. Whether
-  a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and
-  does not run under `jig lint`. A kind the cluster cannot resolve yet — a CRD a task installs later —
-  is reported as a warning and not checked.
-- **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped
-  object it creates. Deleting the namespace then collects the object, including the manual deletion
-  you do later after a kept-failed namespace or `--cleanup never`.
+- **At startup**, before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
+  Give every cluster-scoped object a per-combination name — `name: nifi-users-{{ namespace }}` — so no two combinations collide.
+  Whether a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and does not run under `jig lint`.
+  A kind the cluster cannot resolve yet — a CRD a task installs later — is reported as a warning and not checked.
+  The check walks every combination the run would and ignores `if:` conditions, so a task gated off on this cluster is still checked.
+- **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped object it creates.
+  Deleting the namespace then collects the object, including the manual deletion you do later after a kept-failed namespace or `--cleanup never`.
 
-A listed object gets neither: jig treats it as owned elsewhere, leaves its name alone, and attaches no
-owner. The two exemptions are one decision — owning a deliberately-shared object would delete it when
-the first combination's namespace goes, which is the failure the name check exists to prevent.
+A listed object gets neither: jig treats it as owned elsewhere, leaves its name alone, and attaches no owner.
+The two exemptions are one decision — owning a deliberately-shared object would delete it when the first combination's namespace goes, which is the failure the name check exists to prevent.
 
 ```yaml
 cluster_scoped:
@@ -306,8 +303,11 @@ cluster_scoped:
 | `name:` | optional; an absent one exempts every object of this kind |
 | `apiVersion:` | optional; an absent one matches any group and version |
 
-Objects created by a `helm:` step are rendered by the chart and never seen by jig, so neither
-safeguard covers them.
+Objects created by a `helm:` step are rendered by the chart and never seen by jig, so neither safeguard covers them.
+
+A manifest file that reads `{{ vars.* }}` cannot be rendered before its task runs, because the values come from the live cluster.
+The startup check reports such a file as a warning and does not check it.
+The ownerReference is still set at apply time, but the name check is on you: carry `{{ namespace }}` in the name of any cluster-scoped object in such a file.
 
 ## The scenario file
 
@@ -1223,8 +1223,8 @@ closed on the way out, so Ctrl+C still produces a usable trace. Export problems 
 
 ### Seeing the failure output without breaking something
 
-These cases fail on purpose, in 15-30s. They need a cluster but no CRDs, and they live outside
-`tests/` so a normal run never picks them up.
+These cases fail on purpose, in 15-30s — except `shared-name`, which is refused at startup before anything runs.
+They need a cluster but no CRDs, and they live outside `tests/` so a normal run never picks them up.
 
 ```bash
 jig run --case broken      --test-directory examples/failing/tests   # report, skips, output
@@ -1234,6 +1234,7 @@ jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster d
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
+jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check
 jig run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always  # 30 combinations
 jig run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 ```

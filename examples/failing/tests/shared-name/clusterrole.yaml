@@ -1,0 +1,10 @@
+# ClusterRole because it is cluster-scoped and served by every cluster, so the check fires without
+# any CRDs installed. The fix the error message asks for would be `name: viewer-{{ namespace }}`.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: viewer
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]

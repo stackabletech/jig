@@ -2722,3 +2722,45 @@ async fn a_whitelisted_cluster_scoped_object_is_left_unowned() {
         "a whitelisted object is owned elsewhere, so jig must not attach an owner reference"
     );
 }
+
+#[tokio::test]
+async fn an_object_declaring_its_own_owner_keeps_it() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_cluster_scoped("AuthenticationClass");
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("declared-owner.yaml"),
+            &empty_config(),
+            Path::new("tests/fixtures"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let applied = reactor.applied_resources();
+    let auth =
+        applied_of(&applied, "AuthenticationClass").expect("AuthenticationClass was applied");
+    let owners = owner_references(auth)
+        .expect("the object must still carry owner references after the append");
+    assert_eq!(
+        owners.len(),
+        2,
+        "the declared owner and the namespace: {owners:?}"
+    );
+    assert_eq!(
+        owners[0].get("name").and_then(serde_yaml::Value::as_str),
+        Some("existing-owner"),
+        "the owner the manifest declared must survive"
+    );
+    assert_eq!(
+        owners[1].get("kind").and_then(serde_yaml::Value::as_str),
+        Some("Namespace")
+    );
+}
