@@ -1,0 +1,30 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: embedded
+  namespace: "{{ namespace }}"
+data:
+  hbase-site.xml: |
+    <?xml version="1.0"?>
+    <configuration>
+      <property>
+        <name>hbase.cluster.distributed</name>
+        <value>true</value>
+      </property>
+      <property>
+        <name>hbase.rootdir</name>
+        <value>/hbase</value>
+      </property>
+    </configuration>
+
+  application.yaml: |
+    server:
+      port: 8080
+      tls:
+        enabled: false
+    logging:
+      level: INFO
+
+  discovery.json: |
+    {"endpoints": [{"name": "http", "port": 8080}], "version": "1.0.0"}

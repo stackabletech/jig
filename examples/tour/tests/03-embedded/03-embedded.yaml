@@ -1,0 +1,14 @@
+---
+# A product's configuration usually arrives as one string inside a ConfigMap: an XML file, a YAML
+# document, a JSON blob. Comparing that as text fails on formatting nobody cares about — attribute
+# order, indentation, a comment. These directives parse the string and match against the structure.
+
+tasks:
+  - id: apply
+    steps:
+      - manifests: config.yaml
+
+  - id: check
+    needs: [apply]
+    steps:
+      - manifests: assertions.yaml

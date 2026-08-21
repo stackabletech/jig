@@ -1,0 +1,5 @@
+---
+apiVersion: v2
+name: tour-chart
+description: A chart with nothing in it but a ConfigMap, so the tour needs no chart repository.
+version: 0.1.0

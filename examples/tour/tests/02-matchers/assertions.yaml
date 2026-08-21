@@ -1,0 +1,50 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: matchers
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  # Matches the value against a regular expression. The pattern must describe the *whole* value:
+  # jig compiles it as `^(?:...)$`, so a prefix cannot under-constrain by accident. Single-quote
+  # it — in double quotes YAML rejects `\.` as an invalid escape. A pattern that cannot compile
+  # is an error at parse time rather than a mismatch discovered when the deadline passes.
+  session:
+    $jig/regex: '^sess-[0-9a-f]{8}-[0-9]{4}$'
+
+  # Every listed line must be present, in order, ignoring the lines between them. Use it instead of
+  # matching a whole config file, so an unrelated line added upstream does not fail the test.
+  server.properties:
+    $jig/lines:
+      - "port=8080"
+      - "log.level=INFO"
+
+  # Asserts a value exists and is not empty, without saying what it is. For something generated
+  # whose shape is not worth pinning.
+  licence:
+    $jig/notEmpty: true
+
+  # Matching is subset by default: a key the live object has and this document does not name is
+  # ignored. So this passes without mentioning `exact-me` at all.
+---
+# A second assertion in the same file. One `manifests:` step commonly holds several.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: matchers
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  # `$jig/exact` is a sibling key flagging the mapping it sits in, not a wrapper around it. With it,
+  # a key the object carries and this document does not declare becomes a mismatch — which is what
+  # catches a key appearing that nobody intended.
+  $jig/exact: true
+  session:
+    $jig/regex: 'sess-[0-9a-f]{8}-[0-9]{4}'
+  server.properties:
+    $jig/lines: ["port=8080"]
+  licence: "Apache-2.0\n"
+  exact-me: "unchanged"

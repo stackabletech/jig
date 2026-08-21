@@ -1,0 +1,13 @@
+---
+# Matchers, for values a test cannot know in advance: a generated name, a timestamp, a port the
+# cluster chose. Every one is a mapping whose only key is the directive.
+
+tasks:
+  - id: apply
+    steps:
+      - manifests: config.yaml
+
+  - id: check
+    needs: [apply]
+    steps:
+      - manifests: assertions.yaml

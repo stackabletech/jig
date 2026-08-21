@@ -119,6 +119,8 @@ We did not find anything else out that matched what we need.
 
 ## Documentation
 
+- **[examples/tour](examples/tour)** — six test cases in order, covering every feature, runnable
+  against any cluster. Start here.
 - **[docs/reference.md](docs/reference.md)** — the language. Every config key, step type, directive,
   template variable and CLI flag.
 - **[AGENTS.md](AGENTS.md)** — working on jig itself.

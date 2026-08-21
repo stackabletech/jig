@@ -1,0 +1,85 @@
+---
+# Every step type, in one case. A task's steps run in order; the tasks themselves are ordered only
+# by `needs:`.
+
+tasks:
+  - id: apply-and-wait
+    steps:
+      # `manifests:` applies a file and polls the assertions in it.
+      - manifests: pod.yaml
+
+      # `remains:` holds every assertion in the file for a duration after it first matches. For a
+      # claim that something stays true — a pod that must not restart, a value that must not flap.
+      - manifests: still-running.yaml
+        remains: 5s
+
+  - id: patch
+    needs: [apply-and-wait]
+    steps:
+      # `patch:` changes fields on an object that already exists. The document is both the target
+      # and the change: apiVersion, kind and metadata.name say what to patch, the rest is what to
+      # set. Merge-patch semantics, so a null deletes a field and an array is replaced whole.
+      - patch:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: steps
+          data:
+            patched: "yes"
+
+      - manifests: after-patch.yaml
+
+  - id: read-from-cluster
+    needs: [patch]
+    # `vars:` reads fields out of the live cluster before this task's steps run, and the steps read
+    # them as `{{ vars.<name> }}`. Re-read each time, never cached: a value kept across a restart
+    # would describe a cluster that no longer exists.
+    vars:
+      pod_ip:
+        apiVersion: v1
+        kind: Pod
+        name: steps
+        # A dotted path, in the syntax jig's diffs already print. Quote a segment containing a dot,
+        # index an array with [n].
+        field: status.podIP
+      greeting:
+        apiVersion: v1
+        kind: ConfigMap
+        name: steps
+        field: data.greeting
+    steps:
+      # `run:` executes once. Exit 0 passes, anything else fails the task.
+      - run: |
+          echo "the pod came up on {{ vars.pod_ip }}"
+          test "{{ vars.greeting }}" = "{{ consts.greeting }}"
+
+  - id: install-a-chart
+    needs: [apply-and-wait]
+    steps:
+      # `helm:` is always `upgrade --install`, into the test namespace. A chart on disk needs no
+      # `repo:`; one from a repository needs `repo:` and `version:` together, because an unpinned
+      # chart makes the test irreproducible.
+      - helm:
+          release: tour
+          chart: chart
+          # A path, relative to this directory, not inline YAML. Its contents are rendered as a
+          # template and piped to helm on stdin.
+          values: helm-values.yaml
+
+      - manifests: from-helm.yaml
+
+  - id: wait-for-something
+    needs: [install-a-chart]
+    steps:
+      # `assert:` runs a command until it exits 0 or the deadline passes. Use it for a claim that
+      # becomes true; use `run:` for one that is true now.
+      - assert: kubectl get configmap from-helm -n {{ namespace }} -o name
+        # A step deadline, capped by the task's. Stops one slow step consuming the whole task.
+        timeout: 30s
+
+      # A `program:` runs a file from this directory inside a pod, instead of a shell command on
+      # the host. jig copies it in and executes it, so the test reads as "run this script there".
+      - run:
+          program: script.sh
+          pod: steps
+          container: greeter

@@ -1,0 +1,12 @@
+---
+# Held for the step's `remains:` window. A pod that starts and then crashes satisfies "became
+# Running" and fails "stayed Running", and only the second claim catches it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: steps
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  phase: Running

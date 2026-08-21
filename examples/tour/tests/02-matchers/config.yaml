@@ -1,0 +1,22 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: matchers
+  namespace: "{{ namespace }}"
+data:
+  # A value no test could predict.
+  session: "sess-4f2a91c8-2026"
+
+  # Several lines, which `$jig/lines` checks without the whitespace of the whole blob.
+  server.properties: |
+    port=8080
+    host=0.0.0.0
+    log.level=INFO
+
+  # `$jig/fromFile` is the one directive for a document being *applied* rather than asserted: it
+  # reads the file's bytes verbatim, so a fixture stays a file instead of being pasted in here.
+  licence:
+    $jig/fromFile: licence.txt
+
+  exact-me: "unchanged"

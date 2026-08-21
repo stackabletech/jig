@@ -131,7 +131,7 @@ A key the assertion declares is exempt and compared normally, which is what lets
 
 ## `jig.yaml`
 
-The operator-repo equivalent of `tests/test-definition.yaml`. Four keys, all optional. An unknown
+The operator-repo equivalent of `tests/test-definition.yaml`. Five keys, all optional. An unknown
 key is an error.
 
 ```yaml

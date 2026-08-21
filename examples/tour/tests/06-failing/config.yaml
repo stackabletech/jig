@@ -1,0 +1,10 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: failing
+  namespace: "{{ namespace }}"
+data:
+  mode: standalone
+  replicas: "1"
+  endpoint: "http://localhost:8080"

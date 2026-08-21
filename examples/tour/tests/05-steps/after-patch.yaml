@@ -1,0 +1,12 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: steps
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  patched: "yes"
+  # The patch added a key and left the rest alone, which is what a merge patch does.
+  greeting: "{{ consts.greeting }}"

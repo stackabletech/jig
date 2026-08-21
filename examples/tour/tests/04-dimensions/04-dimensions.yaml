@@ -1,0 +1,41 @@
+---
+# A dimension is something the suite varies; a fact is something about the cluster it found. A case
+# expands over the dimensions it declares and no others, so adding a dimension to `jig.yaml` does
+# not multiply every case in the directory.
+
+# Declared here, defined in jig.yaml. Naming one it does not use would leave the case running
+# combinations that differ in nothing.
+dimensions:
+  - colour
+  - strict
+  # A selector narrows a dimension for this case alone. `last` is the only one.
+  - demo_version: last
+
+# A case can add consts of its own, in the same `consts.` namespace as jig.yaml's. A name declared
+# in both is an error rather than a silent shadow.
+consts:
+  purpose: "show how one case becomes several runs"
+
+tasks:
+  - id: apply
+    steps:
+      - manifests: config.yaml
+
+  - id: check
+    needs: [apply]
+    steps:
+      - manifests: assertions.yaml
+
+  # `if:` skips a task rather than failing it, and reads the same values a template does. A skipped
+  # task is reported as skipped, not as passed.
+  - id: only-on-openshift
+    needs: [apply]
+    if: facts.cluster.openshift
+    steps:
+      - run: echo "this runs only against OpenShift"
+
+  - id: only-when-strict
+    needs: [apply]
+    if: dimensions.strict
+    steps:
+      - run: echo "strict is on for this combination"
