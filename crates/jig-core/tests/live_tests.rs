@@ -322,7 +322,7 @@ fn only_failures_interrupt_the_live_view() {
 
 // The summary line is the only row that outlives every task row, so it is the only place a phase
 // after the last task can be shown. A single-case run tears down *after* all task rows have
-// finished, which is how 10-30s of teardown used to render as a display frozen at "7/7 done".
+// finished, so without it the 10-30s of teardown reads as a display frozen at "7/7 done".
 
 #[test]
 fn a_run_that_is_still_cleaning_up_does_not_read_as_finished() {
@@ -414,8 +414,8 @@ fn detail_gets_a_share_of_the_block_before_the_rows_do() {
     assert_eq!(pane_rows(&units, 20, 1), 3);
 }
 
-/// The bug this replaced: detail used to be whatever the rows left over, so ten pending tasks each
-/// reserved a line of intent and the one thing actually happening got nothing.
+/// Detail is budgeted before the rows, not from what they leave over. Ten pending tasks each
+/// reserving a line of intent would otherwise starve the one thing actually happening.
 #[test]
 fn a_long_task_list_does_not_starve_the_running_task() {
     let mut units: Vec<UnitState> = (0..10)
@@ -499,7 +499,7 @@ fn a_new_task_replaces_the_step_list() {
     assert_eq!(u.steps[0].label, "manifests hive.yaml");
 }
 
-/// A step that took 0.6s used to render as `0s`, which reads as unmeasured rather than fast.
+/// A sub-second step keeps a decimal, because `0s` reads as unmeasured rather than fast.
 /// Sub-second is where step durations actually live: applying a file, a chart already installed.
 #[test]
 fn a_sub_second_duration_keeps_a_decimal() {
@@ -538,9 +538,9 @@ fn cleanup_clears_the_step_list() {
 
 /// A combination's children are its *tasks*, listed from the start and staying put.
 ///
-/// The row was previously a shape-shifting summary of a level with no rows: its label and its whole
-/// subtree were replaced every time the task changed, so you read a sliding window instead of a
-/// list. These are the same rows a plain run shows at the top level, one level in.
+/// Not a summary of the level below it. A row whose label and subtree are replaced each time the
+/// task changes is a sliding window rather than a list, and a reader cannot tell what is left.
+/// These are the same rows a plain run shows at the top level, one level in.
 #[test]
 fn a_combination_lists_its_tasks_and_they_stay_put() {
     use jig_core::live::{apply_task_event, task_rows};
@@ -632,8 +632,8 @@ fn windowing_says_how_much_it_cut() {
     }
 }
 
-/// The unit rows are windowed too. They used to be emitted in full and the overrun trimmed at the
-/// end, so a matrix taller than the terminal silently lost its last combinations.
+/// The unit rows are windowed too. Emitting them in full and trimming the overrun at the end
+/// silently loses the last combinations of a matrix taller than the terminal.
 #[test]
 fn too_many_units_for_the_terminal_are_windowed_not_dropped() {
     let mut units: Vec<_> = (0..12)

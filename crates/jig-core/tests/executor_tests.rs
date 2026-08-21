@@ -620,8 +620,9 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
         .unwrap();
     let elapsed = started.elapsed();
 
-    // The deadline used to be recomputed per document, giving each a fresh 250ms — so all three
-    // completed and the task passed despite taking far longer than its timeout allows.
+    // One deadline for the task, not one per document. A deadline recomputed per document gives
+    // each a fresh 250ms, so all three complete and the task passes despite taking far longer than
+    // its timeout allows.
     assert!(
         !result.passed,
         "work needing 450ms must not pass under a {task_timeout:?} task timeout"
@@ -822,7 +823,7 @@ async fn run_step_captures_output_when_it_succeeds() {
         .await
         .unwrap();
 
-    // A passing command's output used to be dropped: only the exit code was reported.
+    // A passing command's stdout and stderr are reported too, not only its exit code.
     let events = collect_events(rx);
     assert!(has_event(&events, |e| matches!(
         e,
@@ -1890,8 +1891,9 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
 
 #[tokio::test]
 async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
-    // Three failures used to mean three identical copies of the namespace's warning events, which
-    // is the same volume problem that made the old diagnostics unreadable.
+    // The namespace's warning events describe the namespace, so three failures must not mean three
+    // identical copies of them. Diagnostics that scale with the failure count stop being readable
+    // at exactly the point they are needed.
     let reactor = MockReactor::new();
     reactor.set_warning_events(&[jig_core::reactor::ClusterEvent {
         event_type: "Warning".to_string(),

@@ -1,7 +1,8 @@
 //! `jig render` is the only check that costs no cluster, so what it accepts is what people trust.
 //!
-//! It used to run Tera and stop, which meant it printed a manifest jig itself would reject and
-//! exited 0 — silent on exactly the files most likely to be wrong, the ones carrying directives.
+//! Rendering alone is not enough: a manifest that templates cleanly can still be one jig rejects,
+//! and exiting 0 on it would be silent about exactly the files most likely to be wrong — the ones
+//! carrying directives. So render parses every document it renders.
 
 use std::process::Command;
 
@@ -39,8 +40,8 @@ fn render_rejects_a_manifest_that_does_not_parse() {
 
 #[test]
 fn render_still_prints_a_manifest_that_does_parse() {
-    // The guard must not cost the command its actual job. This fixture predates the "config lives
-    // inside the test directory" convention, hence the explicit --config.
+    // The guard must not cost the command its actual job. This fixture keeps its config outside
+    // the test directory, which is why --config is passed explicitly.
     let output = render(&[
         "--case",
         "smoke",

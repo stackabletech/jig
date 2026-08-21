@@ -49,8 +49,8 @@ fn a_failed_regex_renders_as_a_pattern_beside_the_value() {
     );
 }
 
-// Kubernetes keys contain dots constantly — zoo.cfg, logback.xml, security.properties — and the
-// renderer used to split the path on '.', turning one key into two levels of nesting.
+// Kubernetes keys contain dots constantly — zoo.cfg, logback.xml, security.properties — so a
+// renderer that treats '.' as a path separator turns one key into two levels of nesting.
 
 #[test]
 fn dotted_keys_are_not_split_into_levels() {
