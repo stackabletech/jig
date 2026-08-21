@@ -7,7 +7,7 @@ use std::process::Stdio;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use k8s_openapi::{
-    api::core::v1::{Event, Namespace, Pod},
+    api::core::v1::{Event, Namespace, Pod, PodStatus},
     apimachinery::pkg::apis::meta::v1 as metav1,
 };
 use kube::{
@@ -29,6 +29,18 @@ pub struct KubeReactor {
     cluster: String,
     /// One OpenAPI document per api_version. ~640KB each, and every assertion would otherwise refetch.
     schema_cache: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
+    /// Discovery per `(api_version, kind)`, because every `get`, `patch`, `delete`,
+    /// `resource_exists`, `list_names` and `delete_collection` needs it. A seventeen-assertion step
+    /// polling every five seconds for ten minutes asks the same question thousands of times.
+    ///
+    /// Successes only. A kind that does not resolve yet may resolve later in the same run — a task
+    /// installs the operator that owns it — so a failure must stay re-askable.
+    discovery_cache: std::sync::Mutex<
+        std::collections::HashMap<
+            (String, String),
+            (kube::api::ApiResource, kube::discovery::ApiCapabilities),
+        >,
+    >,
 }
 
 impl KubeReactor {
@@ -42,6 +54,7 @@ impl KubeReactor {
             client,
             cluster,
             schema_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+            discovery_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
     }
 
@@ -84,7 +97,7 @@ impl Reactor for KubeReactor {
             .and_then(|n| n.as_str())
             .context("resource missing metadata.name")?;
 
-        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         let patch_params = PatchParams::apply("jig").force();
@@ -114,7 +127,7 @@ impl Reactor for KubeReactor {
             .and_then(|n| n.as_str())
             .context("patch missing metadata.name")?;
 
-        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // `Patch::Merge`, not the `Patch::Apply` that `apply` uses. Server-side apply owns every
@@ -144,7 +157,7 @@ impl Reactor for KubeReactor {
         kind: &str,
         name: &str,
     ) -> Result<Value> {
-        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // "Not found" is the normal state while an assertion polls, so it gets a short message.
@@ -300,7 +313,7 @@ impl Reactor for KubeReactor {
         kind: &KindRef,
         label_selector: Option<&str>,
     ) -> Result<Vec<String>> {
-        let (ar, _) = resolve_api_resource(&self.client, &kind.api_version, &kind.kind).await?;
+        let (ar, _) = self.discover(&kind.api_version, &kind.kind).await?;
         let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
 
         let mut params = ListParams::default();
@@ -327,7 +340,7 @@ impl Reactor for KubeReactor {
         label_selector: Option<&str>,
         grace: DeleteGrace,
     ) -> Result<()> {
-        let (ar, _) = resolve_api_resource(&self.client, &kind.api_version, &kind.kind).await?;
+        let (ar, _) = self.discover(&kind.api_version, &kind.kind).await?;
         let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
 
         let delete_params = match grace {
@@ -354,7 +367,7 @@ impl Reactor for KubeReactor {
         kind: &str,
         name: &str,
     ) -> Result<bool> {
-        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // get_opt distinguishes "not found" from a transport or permission failure, which a bare
@@ -366,12 +379,9 @@ impl Reactor for KubeReactor {
     }
 
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
-        let (ar, caps) = resolve_api_resource(
-            &self.client,
-            &resource.kind.api_version,
-            &resource.kind.kind,
-        )
-        .await?;
+        let (ar, caps) = self
+            .discover(&resource.kind.api_version, &resource.kind.kind)
+            .await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // Already gone is the expected case: owner-reference GC runs concurrently with teardown.
@@ -432,7 +442,19 @@ impl Reactor for KubeReactor {
             .context("failed to build the schema request")?;
         let document: serde_json::Value = match self.client.request(request).await {
             Ok(document) => document,
-            Err(_) => serde_json::Value::Null,
+            Err(error) => {
+                // Still cached, so one unserved api_version does not make every assertion on it
+                // refetch. But said out loud: without the schema, keyed lists are unavailable and
+                // every list under this api_version matches *positionally* instead. That changes
+                // which element an assertion compares against, so degrading in silence is the one
+                // thing this must not do.
+                tracing::warn!(
+                    api_version,
+                    %error,
+                    "no OpenAPI schema; lists under this api_version will match by position, not by key"
+                );
+                serde_json::Value::Null
+            }
         };
 
         self.schema_cache
@@ -563,6 +585,20 @@ impl Reactor for KubeReactor {
                 reported = true;
             }
 
+            // Running but not Ready: every container is up, so none carries a waiting or
+            // terminated reason, and the phase says `Running` — which is true and useless. The Ready
+            // condition is the only place the kubelet says *why*, and a failed readiness probe is
+            // the most ordinary way for a test to be stuck.
+            if !reported && let Some((reason, message)) = ready_condition_trouble(&status) {
+                troubled.push(PodTrouble {
+                    pod: name.clone(),
+                    container: "-".to_string(),
+                    reason,
+                    message,
+                });
+                reported = true;
+            }
+
             // No container statuses at all, so fall back to the phase. This is the never-scheduled
             // case — Pending, or a pod evicted before its containers started — where the phase is
             // the whole story. Deliberately not "nothing was reported": a container we chose to
@@ -620,6 +656,33 @@ pub fn api_for(
     }
 }
 
+impl KubeReactor {
+    /// Discovery for one kind, asked of the cluster once per run.
+    async fn discover(
+        &self,
+        api_version: &str,
+        kind: &str,
+    ) -> Result<(kube::api::ApiResource, kube::discovery::ApiCapabilities)> {
+        let key = (api_version.to_string(), kind.to_string());
+        if let Some(hit) = self
+            .discovery_cache
+            .lock()
+            .expect("the lock must not be poisoned")
+            .get(&key)
+            .cloned()
+        {
+            return Ok(hit);
+        }
+
+        let resolved = resolve_api_resource(&self.client, api_version, kind).await?;
+        self.discovery_cache
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(key, resolved.clone());
+        Ok(resolved)
+    }
+}
+
 async fn resolve_api_resource(
     client: &Client,
     api_version: &str,
@@ -639,11 +702,31 @@ async fn resolve_api_resource(
     Ok((ar, caps))
 }
 
+/// Why a pod is not Ready, from the Ready condition itself, or `None` when it says nothing useful.
+///
+/// `PodCompleted` is not trouble: a finished Job's pod is Ready=False for the rest of its life, and
+/// listing it as a problem is what the container-status filtering already exists to avoid.
+pub fn ready_condition_trouble(status: &PodStatus) -> Option<(String, String)> {
+    let condition = status
+        .conditions
+        .iter()
+        .flatten()
+        .find(|c| c.type_ == "Ready" && c.status != "True")?;
+    let reason = condition.reason.clone()?;
+    if reason == "PodCompleted" {
+        return None;
+    }
+    Some((reason, condition.message.clone().unwrap_or_default()))
+}
+
 /// Every keyed list under `kind`, as document paths with array indices removed.
 ///
 /// Kubernetes wraps object properties as `{"description": ..., "allOf": [{"$ref": ...}]}` and not a
 /// bare `$ref`, so a resolver following only `$ref` silently finds nothing.
-fn keys_for_kind(document: &serde_json::Value, api_version: &str, kind: &str) -> ListKeys {
+///
+/// Public for the same reason as `api_for`: it is a pure function over a schema document, and the
+/// only way to know it walks a real one correctly is to hand it one.
+pub fn keys_for_kind(document: &serde_json::Value, api_version: &str, kind: &str) -> ListKeys {
     let Some(schemas) = document.get("components").and_then(|c| c.get("schemas")) else {
         return ListKeys::new();
     };
@@ -729,7 +812,10 @@ fn collect_keys(
         } else {
             format!("{path}.{name}")
         };
-        let (property, _) = resolve(property, schemas);
+        // Keep the schema name from *this* resolve. Resolving again below would be asking an
+        // already-resolved node for a `$ref` it cannot have, which is how the seen-set stayed empty
+        // for every object property — the JSONSchemaProps self-reference included.
+        let (property, property_ref) = resolve(property, schemas);
 
         let (next, reference) = if property.get("type").and_then(|t| t.as_str()) == Some("array") {
             if let Some(map_keys) = property
@@ -752,8 +838,7 @@ fn collect_keys(
                 None => continue,
             }
         } else {
-            let (_, reference) = resolve(property, schemas);
-            (property, reference)
+            (property, property_ref)
         };
 
         if let Some(reference) = &reference {
