@@ -188,9 +188,11 @@ A value is a string or `true`/`false`. A number is refused, because YAML has alr
 by the time jig sees it — unquoted `3.10` is the number `3.1`, and the dimension would test a
 version nobody wrote. Quote it. Mapping values mean an image dimension, so they want `type: image`.
 
-`default:` must be one of `values:`. A default outside them is the one combination a plain run
-tests and `--all` never covers, which makes `jig run` and `jig run --all` disagree about what the
-suite is.
+`default:` must be one of `values:`, written out. A default outside them is the one combination a
+plain run tests and `--all` never covers, which makes `jig run` and `jig run --all` disagree about
+what the suite is. `last` is not accepted here — it is a selector, and the three places that take
+one are a case's own `dimensions:`, a preset's `set:` and a preset's `default:`. That last one is a
+different key with the same name.
 
 An image dimension is read as two fields, not one string:
 

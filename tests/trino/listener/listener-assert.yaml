@@ -1,7 +1,10 @@
-# The Listener object, which upstream does not assert at all — it checks `spec.type: NodePort` on
-# the Service, which is a *consequence* of the listener class rather than the listener-operator's
-# own answer. This is that answer: which class was honoured, and where it says the coordinator can
-# be reached.
+# The Listener object. Upstream's `listener` case does not assert it — it checks `spec.type:
+# NodePort` on the Service, which is a *consequence* of the class rather than the listener
+# operator's own answer.
+#
+# Upstream's `smoke` does assert it, including `spec.className`, but only ever `cluster-internal`.
+# So the new claims here are the other value of the class, and `status.ingressAddresses`, which
+# nothing upstream asserts anywhere.
 apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:
