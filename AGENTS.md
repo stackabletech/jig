@@ -142,6 +142,11 @@ reader would otherwise get wrong.
 **Delete anything that will be false in six months.** "New", "currently", "recently", "for now",
 "the next step is". Nobody comes back to fix these.
 
+**One sentence per line** in Markdown, which is the house style across Stackable. A sentence that
+grows does not reflow its neighbours, so a diff shows the sentence that changed. Long lines are
+expected; `.markdownlint.yaml` sets the limit to 9999 for this reason. Hard-wrapped prose in the
+older documents predates the rule.
+
 ### Comments
 
 Default to none, and match the density around you. A comment earns its place for one of four things:
