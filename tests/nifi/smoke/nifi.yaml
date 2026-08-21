@@ -2,8 +2,10 @@
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
-  name: nifi-users
-  namespace: "{{ namespace }}"
+  # Suffixed with the namespace: AuthenticationClass is cluster-scoped, so two combinations running
+  # concurrently would otherwise share one object and whichever finishes first deletes it out from
+  # under the other. `metadata.namespace` would do nothing here. Upstream uses a fixed name.
+  name: nifi-users-auth-{{ namespace }}
 spec:
   provider:
     static:
@@ -59,7 +61,7 @@ spec:
     zookeeperConfigMapName: nifi-znode
 {%- endif %}
     authentication:
-      - authenticationClass: nifi-users
+      - authenticationClass: nifi-users-auth-{{ namespace }}
     hostHeaderCheck:
       allowAll: false
       additionalAllowedHosts:
