@@ -545,13 +545,15 @@ impl Runner {
         let container = match &spec.container {
             Some(name) => format!(
                 " --container={}",
-                shell_quote(&ctx.renderer.render_string(name)?)
+                crate::reactor::shell_quote(&ctx.renderer.render_string(name)?)
             ),
             None => String::new(),
         };
         let mut args = Vec::new();
         for arg in &spec.args {
-            args.push(shell_quote(&ctx.renderer.render_string(arg)?));
+            args.push(crate::reactor::shell_quote(
+                &ctx.renderer.render_string(arg)?,
+            ));
         }
 
         // jig owns the path inside the pod, so no test has to invent a convention for it.
@@ -573,10 +575,10 @@ impl Runner {
             "kubectl cp -n {ns} {host} {target}{container} && \
              kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
             ns = ctx.namespace,
-            host = shell_quote(&host_path.display().to_string()),
-            target = shell_quote(&format!("{pod}:{remote}")),
-            pod = shell_quote(&pod),
-            remote = shell_quote(&remote),
+            host = crate::reactor::shell_quote(&host_path.display().to_string()),
+            target = crate::reactor::shell_quote(&format!("{pod}:{remote}")),
+            pod = crate::reactor::shell_quote(&pod),
+            remote = crate::reactor::shell_quote(&remote),
         );
         let output = self.reactor.run_command(&copy, ctx.case_dir, None).await?;
         if output.exit_code != 0 {
@@ -589,8 +591,8 @@ impl Runner {
         let invocation = format!(
             "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
             ns = ctx.namespace,
-            pod = shell_quote(&pod),
-            remote = shell_quote(&remote),
+            pod = crate::reactor::shell_quote(&pod),
+            remote = crate::reactor::shell_quote(&remote),
             args = if args.is_empty() {
                 String::new()
             } else {
@@ -1314,20 +1316,22 @@ pub fn helm_command(
     let mut parts = vec![
         "helm".to_string(),
         "upgrade".to_string(),
-        shell_quote(&renderer.render_string(&step.release)?),
-        shell_quote(&renderer.render_string(&step.chart)?),
+        crate::reactor::shell_quote(&renderer.render_string(&step.release)?),
+        crate::reactor::shell_quote(&renderer.render_string(&step.chart)?),
         "--install".to_string(),
         "--namespace".to_string(),
-        shell_quote(namespace),
+        crate::reactor::shell_quote(namespace),
     ];
 
     if let Some(repo) = &step.repo {
         parts.push("--repo".to_string());
-        parts.push(shell_quote(&renderer.render_string(repo)?));
+        parts.push(crate::reactor::shell_quote(&renderer.render_string(repo)?));
     }
     if let Some(version) = &step.version {
         parts.push("--version".to_string());
-        parts.push(shell_quote(&renderer.render_string(version)?));
+        parts.push(crate::reactor::shell_quote(
+            &renderer.render_string(version)?,
+        ));
     }
     if step.values.is_some() {
         parts.push("--values".to_string());
@@ -1335,11 +1339,6 @@ pub fn helm_command(
     }
 
     Ok(parts.join(" "))
-}
-
-/// Wraps an argument so a space or a quote in a value cannot become shell syntax.
-fn shell_quote(arg: &str) -> String {
-    format!("'{}'", arg.replace('\'', r"'\''"))
 }
 
 /// A bound value reaches a template as text, so a port number and a hostname read the same way.

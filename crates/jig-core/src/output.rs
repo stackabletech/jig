@@ -373,7 +373,12 @@ impl EventFormatter {
             // Indented under the `assert` line it belongs to, and deliberately not styled as a
             // failure: nothing has failed yet, this is what is currently untrue.
             Event::AssertionRetrying { task_id, detail } => {
-                format!("{ts} [{task_id}]   {} {detail}", s.dim("not yet:"))
+                // On the `manifests:` path this is `summarise_diff` over live field values.
+                format!(
+                    "{ts} [{task_id}]   {} {}",
+                    s.dim("not yet:"),
+                    sanitize(detail)
+                )
             }
             Event::Patched { task_id, target } => {
                 format!("{ts} [{task_id}] {} {target}", s.cyan("patch "))
@@ -451,9 +456,11 @@ impl EventFormatter {
                 stdout,
                 stderr,
             } => {
+                // The error carries `cluster_complaints`, which quotes container and event text.
                 format!(
-                    "{ts} [{task_id}] Command {}: {error}{}",
+                    "{ts} [{task_id}] Command {}: {}{}",
                     s.red("FAILED"),
+                    sanitize(error),
                     render_output(stdout, stderr, *s)
                 )
             }

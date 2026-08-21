@@ -75,3 +75,14 @@ async fn a_namespaced_resource_is_still_addressed_through_its_namespace() {
     let url = api.resource_url();
     assert!(url.contains("namespaces/jig-zk-smoke-8cdb0000"), "{url}");
 }
+
+/// The install side quotes every field it interpolates; the uninstall side must match, since both
+/// build a line for a shell.
+#[test]
+fn the_uninstall_line_quotes_what_it_interpolates() {
+    let line = jig_core::kube_reactor::helm_uninstall_command("a release", "a namespace");
+    assert_eq!(
+        line,
+        "helm uninstall 'a release' --namespace 'a namespace' --ignore-not-found"
+    );
+}
