@@ -84,6 +84,6 @@ jobs:
       # catches is a new dependency wanting a native library the sandbox does not provide, which
       # `cargo test` above finds on the runner and nix does not.
       #
-      # There is no binary cache, so every dependency compiles from source: around ten minutes.
+      # There is no binary cache, so every dependency compiles from source. Measured at 15 minutes.
       - run: nix flake check
       - run: nix build .#jig --print-build-logs
