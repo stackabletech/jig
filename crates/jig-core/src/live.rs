@@ -8,6 +8,9 @@
 //! known width, which `truncate` enforces. Nothing is drawn at all unless stdout is a terminal.
 
 use std::{
+    // Both `Write` traits: `String` takes the `fmt` one and `Stdout` the `io` one, and a frame is
+    // built with the first before being handed to the second.
+    fmt::Write as _,
     io::{IsTerminal, Write},
     time::Duration,
 };
@@ -646,6 +649,11 @@ pub struct LiveDisplay {
     style: Style,
     units: Vec<UnitState>,
     drawn_rows: usize,
+    /// The rows of the last frame written, so a tick that composes the same thing writes nothing.
+    ///
+    /// The ticker runs at 8Hz and `format_duration` renders whole seconds, so most frames are
+    /// identical to the one before and repainting them is flicker bought with no information.
+    last_frame: Vec<String>,
     context: Option<(String, std::time::Instant)>,
     phase: Option<Phase>,
 }
@@ -659,6 +667,7 @@ impl LiveDisplay {
             style,
             units: Vec::new(),
             drawn_rows: 0,
+            last_frame: Vec::new(),
             context: None,
             phase: None,
         }
@@ -742,9 +751,17 @@ impl LiveDisplay {
             println!("{line}");
             return;
         }
-        self.erase();
-        println!("{line}");
-        self.draw();
+        let lines = self.compose();
+        let mut body = self.erase_sequence();
+        body.push_str(line);
+        body.push('\n');
+        for row in &lines {
+            body.push_str(row);
+            body.push('\n');
+        }
+        Self::write_frame(&body);
+        self.drawn_rows = lines.len();
+        self.last_frame = lines;
     }
 
     pub fn refresh(&mut self) {
@@ -756,8 +773,7 @@ impl LiveDisplay {
             return;
         }
         if self.enabled {
-            self.erase();
-            self.draw();
+            self.redraw();
         }
     }
 
@@ -797,46 +813,78 @@ impl LiveDisplay {
         )
     }
 
-    fn erase(&mut self) {
+    /// The sequence that removes the current block, or empty when nothing is drawn.
+    ///
+    /// Clearing line by line on the way up would only blank each row's *content*: the rows
+    /// themselves stay, so whatever prints next starts at the top and leaves the rest as a run of
+    /// empty lines. `\x1b[0J` removes them. Safe because the block is always the last thing on
+    /// the screen.
+    ///
+    /// Never walks past the top of the viewport. Shrinking the terminal pushes the top of the last
+    /// frame into scrollback before we are asked to erase it, and `\x1b[1A` at row 1 does nothing,
+    /// so those rows stay there as a stale fragment. That is unrecoverable — nothing pulls
+    /// scrollback back into the viewport — and clamping only stops us emitting the remainder as
+    /// no-ops.
+    fn erase_sequence(&self) -> String {
         if self.drawn_rows == 0 {
+            return String::new();
+        }
+        let (_, height) = Self::size();
+        let reachable = self.drawn_rows.min(height.saturating_sub(1));
+        let mut out = String::new();
+        if reachable > 0 {
+            let _ = write!(out, "\x1b[{reachable}A");
+        }
+        out.push_str("\r\x1b[0J");
+        out
+    }
+
+    /// One write per frame, wrapped in synchronized output so the terminal presents it whole.
+    ///
+    /// Both halves matter. Erasing and drawing in separate writes hands the terminal a frame with
+    /// the block missing, and `Stdout` is a `LineWriter`, so a row-at-a-time draw flushes at every
+    /// newline and a tall block becomes twenty chances to present a half-built frame. DEC mode 2026
+    /// closes the remaining window; a terminal that does not know the mode ignores both sequences,
+    /// so it costs nothing to send.
+    fn write_frame(body: &str) {
+        if body.is_empty() {
             return;
         }
         let mut stdout = std::io::stdout();
-
-        // Back to the top of the block, then clear everything from there down.
-        //
-        // Clearing line by line on the way up would only blank each row's *content*: the rows
-        // themselves stay, so whatever prints next starts at the top and leaves the rest as a run of
-        // empty lines. `\x1b[0J` removes them. Safe because the block is always the last thing on
-        // the screen.
-        //
-        // Never walk past the top of the viewport. Shrinking the terminal pushes the top of the
-        // last frame into scrollback before we are asked to erase it, and `\x1b[1A` at row 1 does
-        // nothing, so those rows stay there as a stale fragment. That is unrecoverable — nothing
-        // pulls scrollback back into the viewport — and clamping only stops us emitting the
-        // remainder as no-ops.
-        let (_, height) = Self::size();
-        let reachable = self.drawn_rows.min(height.saturating_sub(1));
-        if reachable > 0 {
-            let _ = write!(stdout, "\x1b[{reachable}A");
-        }
-        let _ = write!(stdout, "\r\x1b[0J");
+        let _ = write!(stdout, "\x1b[?2026h{body}\x1b[?2026l");
         let _ = stdout.flush();
-        self.drawn_rows = 0;
     }
 
-    fn draw(&mut self) {
+    /// The rows this frame would have, given the terminal's current size.
+    fn compose(&self) -> Vec<String> {
         let (width, height) = Self::size();
         // Leave the terminal room to scroll; filling it exactly leaves nowhere for the next
         // log line to appear.
         let budget = height.saturating_sub(2).max(1);
         let summary = self.summary();
-        let lines = compose_block(&self.units, summary.as_deref(), width, budget, &self.style);
-        let mut stdout = std::io::stdout();
-        for line in &lines {
-            let _ = writeln!(stdout, "{line}");
+        compose_block(&self.units, summary.as_deref(), width, budget, &self.style)
+    }
+
+    fn erase(&mut self) {
+        let body = self.erase_sequence();
+        Self::write_frame(&body);
+        self.drawn_rows = 0;
+        self.last_frame.clear();
+    }
+
+    /// Redraw only when the frame differs from the one on screen.
+    fn redraw(&mut self) {
+        let lines = self.compose();
+        if lines == self.last_frame && self.drawn_rows > 0 {
+            return;
         }
-        let _ = stdout.flush();
+        let mut body = self.erase_sequence();
+        for line in &lines {
+            body.push_str(line);
+            body.push('\n');
+        }
+        Self::write_frame(&body);
         self.drawn_rows = lines.len();
+        self.last_frame = lines;
     }
 }
