@@ -41,7 +41,7 @@ data:
 #
 # The interesting part is the output. A subset match would pass this. Printing the whole value
 # would bury the one changed line. And `app.properties` must not render as a nested `app` →
-# `properties`, which is what a path split on '.' used to do.
+# `properties`, which is what a path split on '.' produces.
 apiVersion: v1
 kind: ConfigMap
 metadata:

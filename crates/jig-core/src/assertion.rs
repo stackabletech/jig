@@ -301,8 +301,8 @@ fn strip_jig_metadata(value: &Value, declared: &std::collections::HashSet<String
             .and_then(|m| m.as_mapping())
             .is_some_and(|map| map.keys().filter_map(|k| k.as_str()).any(is_ours))
     });
-    // Cloning a live object is not free and most of them carry nothing of ours — a namespaced object
-    // asserted before any stamping, or any object in a test that predates this.
+    // Cloning a live object is not free and most of them carry nothing of ours — anything asserted
+    // before a stamping step ran, and anything the product created rather than jig.
     if !has_ours {
         return value.clone();
     }

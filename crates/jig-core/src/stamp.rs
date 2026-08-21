@@ -15,7 +15,10 @@ use serde_yaml::{Mapping, Value};
 /// `assertion.rs` strips this prefix from a live object before matching.
 pub const PREFIX: &str = "jig.stackable.tech/";
 
-/// Set on everything, including the namespace. The one label that predates the rest.
+/// Set on everything, including the namespace.
+///
+/// The one stamp key outside `PREFIX`, which is why `assertion.rs` names it separately when it
+/// decides what to strip.
 pub const MANAGED_BY_KEY: &str = "app.kubernetes.io/managed-by";
 pub const MANAGED_BY_VALUE: &str = "jig";
 

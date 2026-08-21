@@ -36,8 +36,9 @@ data:
 # Deliberately malformed events, mounted into one pod's vector container so the agent tails
 # them, which is what makes the invalid-event counter a claim rather than a reading.
 #
-# `$jig/fromFile` keeps the file lintable as the thing it is: hand-escaping 1-2KB of malformed
-# events into `data:` would lose that, and is why this used to be a `kubectl create configmap`.
+# `$jig/fromFile` keeps the file lintable as the thing it is. Hand-escaping 1-2KB of malformed
+# events into `data:` would lose that, which is what forces the alternative of building the
+# ConfigMap with `kubectl create configmap` from a shell step.
 apiVersion: v1
 kind: ConfigMap
 metadata:
