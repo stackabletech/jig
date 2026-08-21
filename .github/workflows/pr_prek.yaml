@@ -13,13 +13,8 @@ env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN_VERSION: "nightly-2026-07-01"
 
-# Each job grants `contents: read` because this repository is **private**: with the
-# workflow-level `permissions: {}` alone, `GITHUB_TOKEN` has no scopes and `actions/checkout`
-# fails with "Repository not found". operator-rs and stackablectl omit the grant and work,
-# because they are public and checkout falls back to cloning anonymously.
-#
-# **Revisit when jig goes public.** The grant stays correct either way, but it is a divergence
-# from the shared template, so a future sync will conflict on it.
+# Jobs grant `contents: read`: `permissions: {}` alone cannot clone a private repo.
+# Revisit if jig goes public — the shared template omits the grant.
 permissions: {}
 
 jobs:
