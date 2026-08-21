@@ -86,3 +86,118 @@ fn the_uninstall_line_quotes_what_it_interpolates() {
         "helm uninstall 'a release' --namespace 'a namespace' --ignore-not-found"
     );
 }
+
+/// The keyed lists a real schema declares, found through the `allOf`-wrapped `$ref` Kubernetes emits.
+#[test]
+fn keyed_lists_are_found_through_the_wrapped_reference() {
+    let document = serde_json::json!({
+        "components": { "schemas": {
+            "io.k8s.api.apps.v1.StatefulSet": {
+                "x-kubernetes-group-version-kind": [
+                    {"group": "apps", "version": "v1", "kind": "StatefulSet"}
+                ],
+                "properties": {
+                    "spec": {
+                        "description": "the spec",
+                        "allOf": [{"$ref": "#/components/schemas/io.k8s.api.apps.v1.StatefulSetSpec"}]
+                    }
+                }
+            },
+            "io.k8s.api.apps.v1.StatefulSetSpec": {
+                "properties": {
+                    "template": {
+                        "allOf": [{"$ref": "#/components/schemas/io.k8s.api.core.v1.PodTemplateSpec"}]
+                    }
+                }
+            },
+            "io.k8s.api.core.v1.PodTemplateSpec": {
+                "properties": {
+                    "spec": {"allOf": [{"$ref": "#/components/schemas/io.k8s.api.core.v1.PodSpec"}]}
+                }
+            },
+            "io.k8s.api.core.v1.PodSpec": {
+                "properties": {
+                    "containers": {
+                        "type": "array",
+                        "x-kubernetes-list-map-keys": ["name"],
+                        "items": {"$ref": "#/components/schemas/io.k8s.api.core.v1.Container"}
+                    }
+                }
+            },
+            "io.k8s.api.core.v1.Container": {
+                "properties": {
+                    "env": {
+                        "type": "array",
+                        "x-kubernetes-list-map-keys": ["name"],
+                        "items": {"$ref": "#/components/schemas/io.k8s.api.core.v1.EnvVar"}
+                    }
+                }
+            },
+            "io.k8s.api.core.v1.EnvVar": { "properties": { "name": {"type": "string"} } }
+        }}
+    });
+
+    let keys = jig_core::kube_reactor::keys_for_kind(&document, "apps/v1", "StatefulSet");
+
+    assert_eq!(
+        keys.get("spec.template.spec.containers").map(Vec::as_slice),
+        Some(["name".to_string()].as_slice()),
+        "containers is keyed by name: {keys:?}"
+    );
+    assert_eq!(
+        keys.get("spec.template.spec.containers.env")
+            .map(Vec::as_slice),
+        Some(["name".to_string()].as_slice()),
+        "env inside a container is keyed too, which is the nesting that matters: {keys:?}"
+    );
+}
+
+/// A schema that refers to itself is entered once, as `JSONSchemaProps` in every CRD does.
+#[test]
+fn a_self_reference_is_entered_once() {
+    let document = serde_json::json!({
+        "components": { "schemas": {
+            "io.k8s.apiextensions.v1.CustomResourceDefinition": {
+                "x-kubernetes-group-version-kind": [
+                    {"group": "apiextensions.k8s.io", "version": "v1", "kind": "CustomResourceDefinition"}
+                ],
+                "properties": {
+                    "schema": {
+                        "allOf": [{"$ref": "#/components/schemas/io.k8s.apiextensions.v1.JSONSchemaProps"}]
+                    }
+                }
+            },
+            "io.k8s.apiextensions.v1.JSONSchemaProps": {
+                "properties": {
+                    // The self-reference, wrapped exactly as Kubernetes wraps it.
+                    "not": {
+                        "allOf": [{"$ref": "#/components/schemas/io.k8s.apiextensions.v1.JSONSchemaProps"}]
+                    },
+                    "ports": {
+                        "type": "array",
+                        "x-kubernetes-list-map-keys": ["port"],
+                        "items": {"type": "object"}
+                    }
+                }
+            }
+        }}
+    });
+
+    let keys = jig_core::kube_reactor::keys_for_kind(
+        &document,
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+    );
+
+    // Terminating at all is the claim. The keyed list one level in proves it walked rather than
+    // bailed out immediately.
+    assert_eq!(
+        keys.get("schema.ports").map(Vec::as_slice),
+        Some(["port".to_string()].as_slice()),
+        "the walk should reach the first level and stop at the cycle: {keys:?}"
+    );
+    assert!(
+        !keys.keys().any(|k| k.matches("not").count() > 1),
+        "the self-reference must be entered once, not repeatedly: {keys:?}"
+    );
+}

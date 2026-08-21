@@ -29,6 +29,16 @@ pub struct KubeReactor {
     cluster: String,
     /// One OpenAPI document per api_version. ~640KB each, and every assertion would otherwise refetch.
     schema_cache: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
+    /// Discovery per `(api_version, kind)`.
+    ///
+    /// Successes only: a kind that does not resolve yet may resolve later in the same run, once a
+    /// task installs the operator that owns it.
+    discovery_cache: std::sync::Mutex<
+        std::collections::HashMap<
+            (String, String),
+            (kube::api::ApiResource, kube::discovery::ApiCapabilities),
+        >,
+    >,
 }
 
 impl KubeReactor {
@@ -42,6 +52,7 @@ impl KubeReactor {
             client,
             cluster,
             schema_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+            discovery_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
     }
 
@@ -84,7 +95,7 @@ impl Reactor for KubeReactor {
             .and_then(|n| n.as_str())
             .context("resource missing metadata.name")?;
 
-        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         let patch_params = PatchParams::apply("jig").force();
@@ -114,7 +125,7 @@ impl Reactor for KubeReactor {
             .and_then(|n| n.as_str())
             .context("patch missing metadata.name")?;
 
-        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // `Patch::Merge`, not the `Patch::Apply` that `apply` uses. Server-side apply owns every
@@ -144,7 +155,7 @@ impl Reactor for KubeReactor {
         kind: &str,
         name: &str,
     ) -> Result<Value> {
-        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // "Not found" is the normal state while an assertion polls, so it gets a short message.
@@ -152,8 +163,13 @@ impl Reactor for KubeReactor {
         // which is unreadable in a failure report.
         let obj: DynamicObject = match api.get(name).await {
             Ok(obj) => obj,
-            Err(kube::Error::Api(e)) if e.code == 404 => {
+            Err(kube::Error::Api(e)) if e.is_not_found() => {
                 anyhow::bail!("{kind}/{name} not found")
+            }
+            Err(kube::Error::Api(e)) if e.code == 404 => {
+                self.rediscover(api_version, kind).await?;
+                return Err(kube::Error::Api(e))
+                    .with_context(|| format!("failed to get {kind}/{name}"));
             }
             Err(e) => return Err(e).with_context(|| format!("failed to get {kind}/{name}")),
         };
@@ -300,7 +316,7 @@ impl Reactor for KubeReactor {
         kind: &KindRef,
         label_selector: Option<&str>,
     ) -> Result<Vec<String>> {
-        let (ar, _) = resolve_api_resource(&self.client, &kind.api_version, &kind.kind).await?;
+        let (ar, _) = self.discover(&kind.api_version, &kind.kind).await?;
         let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
 
         let mut params = ListParams::default();
@@ -327,7 +343,7 @@ impl Reactor for KubeReactor {
         label_selector: Option<&str>,
         grace: DeleteGrace,
     ) -> Result<()> {
-        let (ar, _) = resolve_api_resource(&self.client, &kind.api_version, &kind.kind).await?;
+        let (ar, _) = self.discover(&kind.api_version, &kind.kind).await?;
         let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
 
         let delete_params = match grace {
@@ -354,7 +370,7 @@ impl Reactor for KubeReactor {
         kind: &str,
         name: &str,
     ) -> Result<bool> {
-        let (ar, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
+        let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // get_opt distinguishes "not found" from a transport or permission failure, which a bare
@@ -366,18 +382,20 @@ impl Reactor for KubeReactor {
     }
 
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
-        let (ar, caps) = resolve_api_resource(
-            &self.client,
-            &resource.kind.api_version,
-            &resource.kind.kind,
-        )
-        .await?;
+        let (ar, caps) = self
+            .discover(&resource.kind.api_version, &resource.kind.kind)
+            .await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
 
         // Already gone is the expected case: owner-reference GC runs concurrently with teardown.
         match api.delete(&resource.name, &DeleteParams::default()).await {
             Ok(_) => Ok(()),
-            Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
+            Err(kube::Error::Api(e)) if e.is_not_found() => Ok(()),
+            Err(kube::Error::Api(e)) if e.code == 404 => {
+                self.rediscover(&resource.kind.api_version, &resource.kind.kind)
+                    .await?;
+                Err(kube::Error::Api(e)).with_context(|| format!("failed to delete {resource}"))
+            }
             Err(e) => Err(e).with_context(|| format!("failed to delete {resource}")),
         }
     }
@@ -432,7 +450,17 @@ impl Reactor for KubeReactor {
             .context("failed to build the schema request")?;
         let document: serde_json::Value = match self.client.request(request).await {
             Ok(document) => document,
-            Err(_) => serde_json::Value::Null,
+            Err(error) => {
+                // Cached even so, or every assertion under this api_version refetches. Without a
+                // schema, lists match by position instead of by key, which changes the element an
+                // assertion is compared with.
+                tracing::warn!(
+                    api_version,
+                    %error,
+                    "no OpenAPI schema; lists under this api_version will match by position, not by key"
+                );
+                serde_json::Value::Null
+            }
         };
 
         self.schema_cache
@@ -620,6 +648,47 @@ pub fn api_for(
     }
 }
 
+impl KubeReactor {
+    /// Discovery for one kind, cached for the rest of the run once it succeeds.
+    ///
+    /// Fails when the cluster does not serve the kind, and asks again on the next call.
+    async fn discover(
+        &self,
+        api_version: &str,
+        kind: &str,
+    ) -> Result<(kube::api::ApiResource, kube::discovery::ApiCapabilities)> {
+        let key = (api_version.to_string(), kind.to_string());
+        if let Some(hit) = self
+            .discovery_cache
+            .lock()
+            .expect("the lock must not be poisoned")
+            .get(&key)
+            .cloned()
+        {
+            return Ok(hit);
+        }
+
+        let resolved = resolve_api_resource(&self.client, api_version, kind).await?;
+        self.discovery_cache
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(key, resolved.clone());
+        Ok(resolved)
+    }
+
+    /// Drops the cached discovery for one kind and asks the cluster again.
+    ///
+    /// For a 404 that is not a `NotFound` status: the request path itself is unknown, because the
+    /// cluster stopped serving the kind after it was cached. Fails when that is so.
+    async fn rediscover(&self, api_version: &str, kind: &str) -> Result<()> {
+        self.discovery_cache
+            .lock()
+            .expect("the lock must not be poisoned")
+            .remove(&(api_version.to_string(), kind.to_string()));
+        self.discover(api_version, kind).await.map(|_| ())
+    }
+}
+
 async fn resolve_api_resource(
     client: &Client,
     api_version: &str,
@@ -643,7 +712,9 @@ async fn resolve_api_resource(
 ///
 /// Kubernetes wraps object properties as `{"description": ..., "allOf": [{"$ref": ...}]}` and not a
 /// bare `$ref`, so a resolver following only `$ref` silently finds nothing.
-fn keys_for_kind(document: &serde_json::Value, api_version: &str, kind: &str) -> ListKeys {
+///
+/// Public so the walk can be tested against a real schema document.
+pub fn keys_for_kind(document: &serde_json::Value, api_version: &str, kind: &str) -> ListKeys {
     let Some(schemas) = document.get("components").and_then(|c| c.get("schemas")) else {
         return ListKeys::new();
     };
@@ -729,7 +800,8 @@ fn collect_keys(
         } else {
             format!("{path}.{name}")
         };
-        let (property, _) = resolve(property, schemas);
+        // The resolved node has no `$ref` left, so this is the only chance to keep the name.
+        let (property, property_ref) = resolve(property, schemas);
 
         let (next, reference) = if property.get("type").and_then(|t| t.as_str()) == Some("array") {
             if let Some(map_keys) = property
@@ -752,8 +824,7 @@ fn collect_keys(
                 None => continue,
             }
         } else {
-            let (_, reference) = resolve(property, schemas);
-            (property, reference)
+            (property, property_ref)
         };
 
         if let Some(reference) = &reference {
