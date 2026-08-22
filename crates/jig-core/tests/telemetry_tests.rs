@@ -519,3 +519,111 @@ fn interleaved_combinations_keep_their_own_subtrees() {
     assert_eq!(failed.parent_span_id, a.span_context.span_id());
     assert_eq!(passed.parent_span_id, b.span_context.span_id());
 }
+
+/// A span that names none of these cannot be grouped until the run ends — see
+/// `standing_attributes` for why the attributes are repeated rather than inherited.
+#[test]
+fn every_span_carries_the_case_the_combination_and_the_namespace() {
+    let (telemetry, exporter) = sink("zk-smoke");
+    telemetry.plan(0, vec![("zookeeper_version".into(), "3.9.4".into())]);
+
+    telemetry.record(
+        Some(0),
+        &Event::ScenarioStarted {
+            name: "zk-smoke".into(),
+            namespace: "jig-zk-smoke-1234".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::TaskStarted {
+            task_id: "install".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::StepStarted {
+            task_id: "install".into(),
+            index: 0,
+            label: "manifests zookeeper.yaml".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::AssertionPolling {
+            task_id: "install".into(),
+            kind: "StatefulSet".into(),
+            name: "zk-server".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::AssertionMatched {
+            task_id: "install".into(),
+            kind: "StatefulSet".into(),
+            name: "zk-server".into(),
+            elapsed: Duration::from_secs(3),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::StepFinished {
+            task_id: "install".into(),
+            index: 0,
+            failed: false,
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::TaskCompleted {
+            task_id: "install".into(),
+        },
+    );
+    telemetry.record(Some(0), &Event::CleanupStarted);
+    telemetry.record(
+        Some(0),
+        &Event::CleanupCompleted {
+            elapsed: Duration::from_secs(1),
+        },
+    );
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let mut found = names(&spans);
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "assert StatefulSet/zk-server",
+            "case zk-smoke",
+            "cleanup",
+            "combination zookeeper_version=3.9.4",
+            "step manifests zookeeper.yaml",
+            "task install",
+        ]
+    );
+    for span in &spans {
+        let name = span.name.clone();
+        assert_eq!(
+            attribute(span, "jig.case").as_deref(),
+            Some("zk-smoke"),
+            "span {name} does not name its case"
+        );
+
+        // The case root is the parent of every combination, so it belongs to no single one and has
+        // no namespace of its own. Every span below it has both.
+        if name == "case zk-smoke" {
+            continue;
+        }
+        assert_eq!(
+            attribute(span, "jig.combination.index").as_deref(),
+            Some("0"),
+            "span {name} does not name its combination"
+        );
+        assert_eq!(
+            attribute(span, "k8s.namespace.name").as_deref(),
+            Some("jig-zk-smoke-1234"),
+            "span {name} does not name its namespace"
+        );
+    }
+}

@@ -22,8 +22,10 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 
 use crate::events::Event;
 
-/// Attribute names jig owns. Anything with an OpenTelemetry convention uses that instead — see
-/// `semconv` for `test.suite.name`, `k8s.namespace.name` and friends.
+/// Attribute names jig owns, which is only what OpenTelemetry has no convention for. Check
+/// `semconv` before adding one here: `test.case.name`, `k8s.namespace.name`, `process.command_line`
+/// and `file.path` all come from there.
+/// I introduced `jig.*` only where I couldn't find a good semantic convention thing.
 mod attr {
     pub const CASE: &str = "jig.case";
     pub const COMBINATION: &str = "jig.combination.index";
@@ -36,9 +38,6 @@ mod attr {
     pub const STEP_ITEMS: &str = "jig.step.items";
     pub const RESOURCE_KIND: &str = "jig.resource.kind";
     pub const RESOURCE_NAME: &str = "jig.resource.name";
-    pub const MANIFEST_PATH: &str = "jig.manifest.path";
-    pub const COMMAND: &str = "jig.command";
-    pub const EXIT_CODE: &str = "jig.exit_code";
     pub const HELM_RELEASE: &str = "jig.helm.release";
     pub const HELM_CHART: &str = "jig.helm.chart";
     pub const SKIP_REASON: &str = "jig.skip.reason";
@@ -69,11 +68,13 @@ struct Open {
     /// The task whose step subtree is open, so a step event with no index still attaches to
     /// the right place.
     current_task: Option<String>,
+    /// Known from `ScenarioStarted`, which arrives before any task span, and repeated onto every
+    /// span below it — see `standing_attributes`.
+    namespace: Option<String>,
 }
 
 pub struct Telemetry {
     provider: SdkTracerProvider,
-    case: String,
     state: Mutex<State>,
 }
 
@@ -84,6 +85,7 @@ struct State {
     tracer: SdkTracer,
     /// The root span, parent of every combination.
     case: Context,
+    case_name: String,
     combinations: HashMap<usize, Open>,
     /// Dimension values per combination, from `plan`.
     dimensions: HashMap<usize, Vec<(String, String)>>,
@@ -151,10 +153,10 @@ impl Telemetry {
 
         Self {
             provider,
-            case: case.to_string(),
             state: Mutex::new(State {
                 tracer,
                 case: Context::new().with_span(span),
+                case_name: case.to_string(),
                 combinations: HashMap::new(),
                 dimensions: HashMap::new(),
             }),
@@ -177,7 +179,7 @@ impl Telemetry {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        state.observe(index, event, &self.case);
+        state.observe(index, event);
     }
 
     /// End every span still open, then flush and tear the exporter down.
@@ -242,10 +244,7 @@ impl State {
         };
 
         let tracer = self.tracer.clone();
-        let mut attributes = vec![KeyValue::new(
-            attr::COMBINATION,
-            i64::try_from(index).unwrap_or(i64::MAX),
-        )];
+        let mut attributes = self.standing_attributes(index);
         for (key, value) in &dimensions {
             attributes.push(KeyValue::new(
                 format!("{}.{key}", attr::DIMENSION),
@@ -285,14 +284,40 @@ impl State {
         parent
     }
 
-    fn observe(&mut self, index: usize, event: &Event, case: &str) {
+    /// The attributes every span in a combination carries, whatever its depth.
+    ///
+    /// OpenTelemetry does not inherit attributes, and a child span is exported as soon as it ends
+    /// while its ancestors stay open until the run finishes. A task or step span without these
+    /// cannot be grouped by case, by combination or by namespace until the whole run is over.
+    /// And that looks weird, so here we go adding stuff to every span.
+    fn standing_attributes(&self, index: usize) -> Vec<KeyValue> {
+        let mut attributes = vec![
+            KeyValue::new(attr::CASE, self.case_name.clone()),
+            KeyValue::new(semconv::TEST_CASE_NAME, self.case_name.clone()),
+            KeyValue::new(attr::COMBINATION, i64::try_from(index).unwrap_or(i64::MAX)),
+        ];
+        // The namespace is what connects a span to `kubectl`, so it is worth repeating once it is
+        // known. Absent only for spans opened before `ScenarioStarted`.
+        if let Some(namespace) = self
+            .combinations
+            .get(&index)
+            .and_then(|o| o.namespace.as_ref())
+        {
+            attributes.push(KeyValue::new(
+                semconv::K8S_NAMESPACE_NAME,
+                namespace.clone(),
+            ));
+        }
+        attributes
+    }
+
+    fn observe(&mut self, index: usize, event: &Event) {
         match event {
             Event::ScenarioStarted { namespace, .. } => {
-                let cx = self.combination(index);
-                cx.span().set_attributes([
-                    KeyValue::new(semconv::K8S_NAMESPACE_NAME, namespace.clone()),
-                    KeyValue::new(semconv::TEST_CASE_NAME, case.to_string()),
-                ]);
+                // Recorded before the span opens, or `standing_attributes` has nothing to put on it.
+                self.combinations.entry(index).or_default().namespace = Some(namespace.clone());
+                // Opened here rather than at the first task, so the span spans the whole scenario.
+                self.combination(index);
             }
             Event::ScenarioCompleted { passed, elapsed } => {
                 let cx = self.combination(index);
@@ -311,10 +336,12 @@ impl State {
 
             Event::TaskStarted { task_id } => {
                 let parent = self.combination(index);
+                let mut attributes = self.standing_attributes(index);
+                attributes.push(KeyValue::new(attr::TASK, task_id.clone()));
                 let tracer = self.tracer.clone();
                 let span = tracer
                     .span_builder(format!("task {task_id}"))
-                    .with_attributes([KeyValue::new(attr::TASK, task_id.clone())])
+                    .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
                 let open = self.combinations.entry(index).or_default();
@@ -358,14 +385,16 @@ impl State {
                     .get(&index)
                     .and_then(|open| open.tasks.get(task_id).cloned())
                     .unwrap_or_else(|| self.combination(index));
+                let mut attributes = self.standing_attributes(index);
+                attributes.extend([
+                    KeyValue::new(attr::STEP_INDEX, i64::try_from(*step).unwrap_or(i64::MAX)),
+                    KeyValue::new(attr::STEP_LABEL, label.clone()),
+                    KeyValue::new(attr::TASK, task_id.clone()),
+                ]);
                 let tracer = self.tracer.clone();
                 let span = tracer
                     .span_builder(format!("step {label}"))
-                    .with_attributes([
-                        KeyValue::new(attr::STEP_INDEX, i64::try_from(*step).unwrap_or(i64::MAX)),
-                        KeyValue::new(attr::STEP_LABEL, label.clone()),
-                        KeyValue::new(attr::TASK, task_id.clone()),
-                    ])
+                    .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
                 self.combinations
@@ -407,17 +436,19 @@ impl State {
             }
 
             // One span per asserted object, which is the closest thing to a Kubernetes span jig can
-            // emit without instrumenting the HTTP client: it covers exactly the wait for one object
-            // to reach a declared shape, and its duration is the number people ask about.
+            // emit itself without outside help: it covers exactly the wait for one object
+            // to reach a declared shape, and that duration is the one we're often interested in.
             Event::AssertionPolling { kind, name, .. } => {
                 let parent = self.innermost(index);
+                let mut attributes = self.standing_attributes(index);
+                attributes.extend([
+                    KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
+                    KeyValue::new(attr::RESOURCE_NAME, name.clone()),
+                ]);
                 let tracer = self.tracer.clone();
                 let span = tracer
                     .span_builder(format!("assert {kind}/{name}"))
-                    .with_attributes([
-                        KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
-                        KeyValue::new(attr::RESOURCE_NAME, name.clone()),
-                    ])
+                    .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
                 self.combinations
@@ -476,14 +507,14 @@ impl State {
                 self.event(
                     index,
                     "manifest.applying",
-                    vec![KeyValue::new(attr::MANIFEST_PATH, path.clone())],
+                    vec![KeyValue::new(semconv::FILE_PATH, path.clone())],
                 );
             }
             Event::ManifestApplied { path, .. } => {
                 self.event(
                     index,
                     "manifest.applied",
-                    vec![KeyValue::new(attr::MANIFEST_PATH, path.clone())],
+                    vec![KeyValue::new(semconv::FILE_PATH, path.clone())],
                 );
             }
             Event::Patched { target, .. } => {
@@ -551,14 +582,20 @@ impl State {
                 self.event(
                     index,
                     "command.started",
-                    vec![KeyValue::new(attr::COMMAND, command.clone())],
+                    vec![KeyValue::new(
+                        semconv::PROCESS_COMMAND_LINE,
+                        command.clone(),
+                    )],
                 );
             }
             Event::RunCompleted { exit_code, .. } => {
                 self.event(
                     index,
                     "command.completed",
-                    vec![KeyValue::new(attr::EXIT_CODE, i64::from(*exit_code))],
+                    vec![KeyValue::new(
+                        semconv::PROCESS_EXIT_CODE,
+                        i64::from(*exit_code),
+                    )],
                 );
             }
             Event::RunFailed { error, .. } => {
@@ -571,7 +608,7 @@ impl State {
                     index,
                     "assert.passed",
                     vec![
-                        KeyValue::new(attr::COMMAND, command.clone()),
+                        KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),
                         KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
                     ],
                 );
@@ -587,7 +624,7 @@ impl State {
                     "assert.failed",
                     error.clone(),
                     vec![
-                        KeyValue::new(attr::COMMAND, command.clone()),
+                        KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),
                         KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
                     ],
                 );
@@ -597,9 +634,11 @@ impl State {
             // with its duration, so it gets a span rather than a pair of events.
             Event::CleanupStarted => {
                 let parent = self.combination(index);
+                let attributes = self.standing_attributes(index);
                 let tracer = self.tracer.clone();
                 let span = tracer
                     .span_builder("cleanup")
+                    .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 self.combinations.entry(index).or_default().cleanup = Some(parent.with_span(span));
             }

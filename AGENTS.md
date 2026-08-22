@@ -278,7 +278,10 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
 4. **Map it in `telemetry.rs`'s `observe`.** Decide whether it is a span (it has a duration and a
    matching finish event) or a span event (it is an instant). This match has no catch-all, and
    neither do `output.rs` and `eventlog.rs`, so the crate will not compile until all three are
-   handled. Step 3 is the only one you can forget
+   handled. Step 3 is the only one you can forget. **Every attribute it carries takes its
+   OpenTelemetry convention name where one exists**, so check `semconv` before adding a constant to
+   `attr`: a `jig.*` duplicate of a convention is a name nobody else's tooling can query, and
+   nothing enforces this
 5. Emit it from `executor.rs` at the right point
 6. Update `output_tests.rs`, `live_tests.rs` and `telemetry_tests.rs`
 

@@ -1130,10 +1130,10 @@ converged namespace with a wrong value in it now adds nothing here: the diff is 
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
 assertion.
 
-### Traces
+### Traces / OpenTelemetry
 
-`--otlp` exports the run as OpenTelemetry spans, so a failure can be read as a waterfall instead of
-scrollback. Nested the way the run is:
+`--otlp` exports the run as OpenTelemetry spans, so a failure can be read as a waterfall instead of scrollback.
+Nested the way the run is:
 
 ```text
 case some-fail                              15132ms
@@ -1143,9 +1143,8 @@ case some-fail                              15132ms
             └── assert ConfigMap/demo-config 15023ms   ERROR
 ```
 
-That is the whole point in one picture: the passing combination's task took 39ms and the failing one
-took 15s, because it polled to its deadline. Failures set the span status to error and propagate
-outward, so filtering a trace for errors finds the assertion, its step, its task and its combination.
+The passing combination's task took 39ms and the failing one took 15s, because it polled to its deadline.
+Failures set the span status to error and propagate outward, so filtering a trace for errors finds the assertion, its step, its task and its combination.
 
 **A failed assertion carries its own diff.** `jig.diff` holds the rendered diff and
 `otel.status_description` says `assertion never matched`, so the trace answers "what was wrong"
@@ -1161,9 +1160,16 @@ without going back to the terminal.
 | `cleanup` | the ordered teardown, which is usually the surprise |
 
 Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`,
-`test.case.result.status`, `k8s.namespace.name`, `error.type` — and `jig.*` for the rest:
+`test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`,
+`file.path`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`,
 `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.items`,
 `jig.resource.kind`/`jig.resource.name`, `jig.elapsed_ms`, `jig.diff`.
+
+**Every span below the case root names its case, its combination and its namespace.** Filtering on
+`k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run
+is still going, which matters because a span reaches the collector when it ends and its parents stay
+open until the run finishes.
+The case root carries neither: it is the parent of every combination, so it belongs to no single one.
 
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
 `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
