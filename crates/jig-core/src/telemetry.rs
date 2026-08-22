@@ -24,8 +24,8 @@ use crate::events::Event;
 
 /// Attribute names jig owns, which is only what OpenTelemetry has no convention for. Check
 /// `semconv` before adding one here: `test.case.name`, `k8s.namespace.name`, `process.command_line`
-/// and `file.path` all come from there, and a `jig.*` duplicate of a convention is a name nobody
-/// else can query.
+/// and `file.path` all come from there.
+/// I introduced `jig.*` only where I couldn't find a good semantic convention thing.
 mod attr {
     pub const CASE: &str = "jig.case";
     pub const COMBINATION: &str = "jig.combination.index";
@@ -288,8 +288,8 @@ impl State {
     ///
     /// OpenTelemetry does not inherit attributes, and a child span is exported as soon as it ends
     /// while its ancestors stay open until the run finishes. A task or step span without these
-    /// cannot be grouped by case, by combination or by namespace until the whole run is over, which
-    /// is exactly when nobody needs to any more.
+    /// cannot be grouped by case, by combination or by namespace until the whole run is over.
+    /// And that looks weird, so here we go adding stuff to every span.
     fn standing_attributes(&self, index: usize) -> Vec<KeyValue> {
         let mut attributes = vec![
             KeyValue::new(attr::CASE, self.case_name.clone()),
@@ -436,8 +436,8 @@ impl State {
             }
 
             // One span per asserted object, which is the closest thing to a Kubernetes span jig can
-            // emit without instrumenting the HTTP client: it covers exactly the wait for one object
-            // to reach a declared shape, and its duration is the number people ask about.
+            // emit itself without outside help: it covers exactly the wait for one object
+            // to reach a declared shape, and that duration is the one we're often interested in.
             Event::AssertionPolling { kind, name, .. } => {
                 let parent = self.innermost(index);
                 let mut attributes = self.standing_attributes(index);
