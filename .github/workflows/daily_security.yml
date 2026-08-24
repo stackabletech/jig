@@ -23,5 +23,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        # The action builds cargo-audit from source, and its dependency tree can
+        # require a newer Rust than rust-toolchain.toml pins, which fails the
+        # install before the audit runs. Which compiler builds it does not change
+        # the result.
+        env:
+          RUSTUP_TOOLCHAIN: stable
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
