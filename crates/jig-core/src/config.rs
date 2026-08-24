@@ -1063,7 +1063,7 @@ fn short_command(text: &str) -> String {
     const MAX: usize = 44;
     let line = text.lines().next().unwrap_or(text).trim();
     match line.char_indices().nth(MAX) {
-        Some((cut, _)) => format!("{}…", &line[..cut].trim_end()),
+        Some((cut, _)) => format!("{}…", line[..cut].trim_end()),
         None => line.to_string(),
     }
 }

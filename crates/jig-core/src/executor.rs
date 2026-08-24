@@ -118,7 +118,7 @@ impl Runner {
     ) -> Result<RunResult> {
         let start = Instant::now();
 
-        let namespace = format!("jig-{name}-{}", &random_suffix());
+        let namespace = format!("jig-{name}-{}", random_suffix());
 
         let _ = event_tx.send(Event::ScenarioStarted {
             name: name.to_string(),
