@@ -3,6 +3,12 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
+  # Unused by the outputs below. It is here so default.nix and shell.nix, which serve non-flake
+  # users, pin flake-compat from flake.lock rather than fetch an unpinned revision. `nix flake
+  # update` keeps that pin current; do not remove this as a dead input.
+  inputs.flake-compat.url = "github:edolstra/flake-compat";
+  inputs.flake-compat.flake = false;
+
   outputs =
     { nixpkgs, ... }:
     let

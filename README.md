@@ -76,6 +76,8 @@ nix profile install git+ssh://git@github.com/stackabletech/jig
 
 Inside a clone, `nix develop` gives a shell with rustup, prek, kubectl and helm.
 
+Without flakes enabled, `nix-build` produces the same binary and `nix-shell` the same dev shell, through `default.nix` and `shell.nix`.
+
 Once a `jig-x.y.z` tag is pushed, the release workflow attaches a binary and a CycloneDX SBOM for linux and macOS on x86_64 and aarch64, and installing becomes a download.
 
 jig runs other command-line tools rather than talking to them as libraries, so these have to be on `PATH`:
