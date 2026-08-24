@@ -67,6 +67,17 @@ To work on jig instead, clone it and use `target/release/jig`:
 cargo build --release
 ```
 
+There is a flake, so a nix user needs neither a toolchain nor a clone:
+
+```bash
+nix run git+ssh://git@github.com/stackabletech/jig -- list cases --test-directory examples/demo/tests
+nix profile install git+ssh://git@github.com/stackabletech/jig
+```
+
+Inside a clone, `nix develop` gives a shell with rustup, prek, kubectl and helm.
+
+Without flakes enabled, `nix-build` produces the same binary and `nix-shell` the same dev shell, through `default.nix` and `shell.nix`.
+
 Once a `jig-x.y.z` tag is pushed, the release workflow attaches a binary and a CycloneDX SBOM for linux and macOS on x86_64 and aarch64, and installing becomes a download.
 
 jig runs other command-line tools rather than talking to them as libraries, so these have to be on `PATH`:
@@ -76,6 +87,8 @@ jig runs other command-line tools rather than talking to them as libraries, so t
 | `bash` | every `run:` and `assert:` step |
 | `kubectl` | `program:` steps, which copy a file into a pod and execute it |
 | `helm` | `helm:` steps |
+
+A nix-built jig carries its own copies of all three, reached only when the `PATH` has none.
 
 A kubeconfig pointing at the cluster to test against is the only other requirement.
 

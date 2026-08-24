@@ -64,3 +64,26 @@ jobs:
           key: doc
 
       - run: cargo doc --no-deps --document-private-items
+
+  nix:
+    name: Build the Nix Flake
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # `Cargo.lock` is read directly, so a dependency bump cannot break the flake. What this
+      # catches is a new dependency wanting a native library the sandbox does not provide, which
+      # `cargo test` above finds on the runner and nix does not.
+      #
+      # There is no binary cache, so every dependency compiles from source. Measured at 15 minutes.
+      - run: nix flake check
+      - run: nix build .#jig --print-build-logs
