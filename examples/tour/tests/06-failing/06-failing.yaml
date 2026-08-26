@@ -1,0 +1,24 @@
+---
+# This case fails on purpose. Run it to see what a failure looks like before you meet one for real.
+#
+# It is excluded from the `passing` preset, so `jig run --preset passing` stays green.
+
+tasks:
+  - id: apply
+    steps:
+      - manifests: config.yaml
+
+  - id: check
+    needs: [apply]
+    # Short, because the assertion below can never pass and there is no point waiting five minutes
+    # to be told so.
+    timeout: 15s
+    steps:
+      - manifests: assertions.yaml
+
+  # Skipped rather than run, because its dependency failed. A skipped task is not a second failure,
+  # which is what keeps one broken fixture from reporting as ten.
+  - id: never-runs
+    needs: [check]
+    steps:
+      - run: echo "this line is never reached"

@@ -1,0 +1,4 @@
+---
+# Rendered as a template like a manifest, then piped to helm on stdin. Nothing reaches disk, so
+# there is no temp file to clean up and no rendered copy to go stale.
+message: "set by the test in namespace {{ namespace }}"

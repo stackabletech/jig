@@ -1,0 +1,16 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dimensions
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  # The assertion varies with the combination, which is the point: a matrix where every combination
+  # asserts the same thing is not testing the dimension.
+  colour: "{{ dimensions.colour }}"
+  version: "{{ dimensions.demo_version.version }}"
+{% if dimensions.strict %}
+  strict-only: "present"
+{% endif %}

@@ -1,0 +1,36 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: embedded
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  hbase-site.xml:
+    # The string is parsed as XML and matched as a tree, so whitespace, attribute order and the
+    # declaration do not matter.
+    $jig/xml:
+      configuration:
+        # Repeated elements are a list. A selector picks the one to match rather than relying on
+        # the order they happen to appear in. `[name=x]` selects on a child element; `[@name=x]`
+        # would select on an attribute, which this document does not use.
+        property[name=hbase.cluster.distributed]:
+          value: "true"
+
+  application.yaml:
+    # Parsed as YAML, then matched like any other structure — subset by default, so `logging` and
+    # `server.tls.enabled` going unmentioned is fine.
+    $jig/yaml:
+      server:
+        port: 8080
+
+  discovery.json:
+    # Parsed as JSON. Matchers nest inside, so a value inside an embedded document can still be a
+    # regular expression rather than a literal.
+    $jig/json:
+      version:
+        $jig/regex: '1\.[0-9]+\.[0-9]+'
+      endpoints:
+        - name: http
+          port: 8080

@@ -1,0 +1,12 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: from-helm
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  # The value came from the file the step named, not from the chart's own values.yaml — so this
+  # assertion is what proves the values file reached helm.
+  message: "set by the test in namespace {{ namespace }}"

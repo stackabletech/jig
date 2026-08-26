@@ -121,3 +121,20 @@ fn errors_are_reported_before_warnings() {
         .expect("an error must have been reported");
     assert!(last_error < first_warning, "{out}");
 }
+
+/// The tour is a document that runs, so it has to keep running. Everything in it is checkable
+/// without a cluster: templates render, manifests parse, directives are well formed, and every
+/// dimension a case names exists.
+///
+/// Without this, a change to the language leaves the tour teaching the old one and nothing says so
+/// until someone follows it.
+#[test]
+fn the_tour_lints_clean() {
+    let (out, ok) = lint("../../examples/tour/tests", &["--deny-warnings"]);
+    assert!(ok, "the tour must lint clean, warnings included:\n{out}");
+    assert!(
+        out.contains("6 cases checked"),
+        "the tour should have six cases; a case that stopped being discovered would pass \
+         vacuously:\n{out}"
+    );
+}

@@ -1,0 +1,21 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dimensions
+  namespace: "{{ namespace }}"
+data:
+  colour: "{{ dimensions.colour }}"
+  # A bool renders as `true` or `false`, and can drive a conditional instead of being printed.
+  strict: "{{ dimensions.strict }}"
+  # An `image` dimension is a mapping. `.version` is the product version; `.custom_image` is set
+  # only when the dimension declares one, which is how a nightly build gets tested.
+  version: "{{ dimensions.demo_version.version }}"
+  purpose: "{{ consts.purpose }}"
+  # A cluster fact, as found rather than as declared. `--fact openshift=true` overrides it.
+  openshift: "{{ facts.cluster.openshift }}"
+{% if dimensions.strict %}
+  # Tera drives the manifest, so a dimension can change the shape of a document and not only a
+  # value. This key exists only in the strict combinations.
+  strict-only: "present"
+{% endif %}

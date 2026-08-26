@@ -1,0 +1,15 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: failing
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  # Three fields that do not match, so the report shows a field-level diff rather than two objects
+  # to compare by eye.
+  mode: clustered
+  replicas: "3"
+  endpoint:
+    $jig/regex: "^https://"

@@ -1,0 +1,23 @@
+---
+# Applied to the cluster. `{{ namespace }}` is the namespace jig generated for this combination.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tour
+  namespace: "{{ namespace }}"
+data:
+  greeting: "{{ consts.greeting }}"
+---
+# Not applied. The label makes this an assertion: jig polls the live object until every field
+# declared here matches, or the task's deadline passes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tour
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  # Only the fields named here have to match, so an assertion never has to list `uid`,
+  # `resourceVersion` or anything else it does not care about.
+  greeting: "{{ consts.greeting }}"

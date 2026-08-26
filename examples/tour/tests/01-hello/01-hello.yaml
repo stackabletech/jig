@@ -1,0 +1,25 @@
+---
+# A case is a directory containing `<dirname>.yaml`. There is no list to register it in.
+#
+# Every relative path below is relative to this directory.
+
+tasks:
+  # `id:` names the task. Nothing else may share it.
+  - id: apply-config
+    steps:
+      # Applies every document in the file, and polls the ones labelled as assertions.
+      - manifests: configmap.yaml
+
+  # `needs:` decides what may run, and nothing else does. Without it these two tasks would be
+  # unblocked at the same time and run in file order.
+  - id: start-pod
+    needs: [apply-config]
+    # A task deadline. Assertions inside it poll until they pass or this passes.
+    timeout: 2m
+    steps:
+      - manifests: pod.yaml
+
+  - id: check-nothing-left-behind
+    needs: [start-pod]
+    steps:
+      - manifests: absent.yaml

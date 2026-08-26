@@ -1,0 +1,64 @@
+---
+# Suite-wide configuration. Every key is optional; an unknown key is an error rather than ignored.
+#
+# In an operator repository this file replaces `tests/test-definition.yaml`.
+
+consts:
+  greeting: "Hello from jig"
+  # A const is any YAML, not only a scalar, so a template can iterate it.
+  rolegroups:
+    - name: primary
+      replicas: 1
+    - name: secondary
+      replicas: 2
+
+dimensions:
+  # A plain list of values. A case using this dimension runs once per value under `--all`.
+  colour:
+    values: ["red", "green"]
+    default: "red"
+
+  # `type: bool` declares no values: true and false are the two, and declaring any is an error.
+  strict:
+    type: bool
+
+  # `type: image` carries a product version and, optionally, a custom image to test a build that
+  # is not released. A manifest reads the two parts separately instead of splitting a string.
+  demo_version:
+    type: image
+    values: ["1.0.0", "1.1.0"]
+    default: "1.0.0"
+
+presets:
+  # Every case that is meant to pass, with each dimension pinned so the run stays one combination
+  # per case. `06-failing` is left out because it fails on purpose.
+  passing:
+    cases: ["01-hello", "02-matchers", "03-embedded", "04-dimensions", "05-steps"]
+    set:
+      colour: red
+      strict: "false"
+      demo_version: "1.0.0"
+
+  # `last` selects the final declared value, so this preset follows the newest version without
+  # anyone editing the file when a version is added.
+  newest:
+    cases: ["04-dimensions"]
+    set:
+      demo_version: last
+      colour: red
+      strict: "false"
+
+# `default_preset:` names a preset to use when `--preset` is absent. This suite deliberately sets
+# none, so a bare `jig run` shows every case including the failing one.
+
+namespace:
+  # Labels jig puts on the namespace it generates, beyond its own provenance labels. jig applies
+  # what is written here and decides nothing.
+  labels:
+    - name: jig.tour/purpose
+      value: feature-tour
+
+    # `if:` takes the same expressions a task's `if:` does, so a label can depend on the cluster.
+    - name: jig.tour/openshift
+      value: "true"
+      if: facts.cluster.openshift

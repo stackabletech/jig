@@ -1,0 +1,10 @@
+---
+# `absent` asserts the object is not there. It declares no fields: there is nothing to compare,
+# and declaring any is an error rather than being ignored.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tour-never-created
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: absent
