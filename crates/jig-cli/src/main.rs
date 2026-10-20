@@ -8,8 +8,8 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        Config, Scenario, apply_preset_default, discover_test_cases, matrix_combinations,
-        merge_preset_overrides, parse_duration_str, resolve_dimensions, resolve_overrides,
+        Config, Scenario, discover_test_cases, matrix_combinations, merge_preset_overrides,
+        parse_duration_str, resolve_dimensions, resolve_overrides, run_combinations,
     },
     errln,
     eventlog::EventLog,
@@ -666,7 +666,41 @@ async fn main() -> anyhow::Result<()> {
             }
             outln!();
 
-            // Before any namespace is created.
+            // Before any namespace is created, and before the name check, whose warnings about
+            // an unresolvable kind would otherwise bury this refusal.
+            let missing = jig_core::preflight::check_kinds_served(
+                &config,
+                &filtered,
+                &overrides,
+                preset_default.as_deref(),
+                is_matrix,
+                &facts,
+                reactor.as_ref(),
+            )
+            .await?;
+            if !missing.is_empty() {
+                errln!(
+                    "{}",
+                    style.red("the cluster does not serve kinds this run applies:")
+                );
+                for m in &missing {
+                    errln!(
+                        "  {} ({}) in {} (case {}, task {})",
+                        m.kind,
+                        m.api_version,
+                        m.path,
+                        m.case,
+                        m.task
+                    );
+                }
+                errln!(
+                    "Install the operator or CRD that provides each kind, or correct its \
+                     apiVersion/kind. If the run itself installs it in a way jig cannot see, such \
+                     as an operator a task deploys, list it under unserved_kinds.allow in jig.yaml."
+                );
+                std::process::exit(1);
+            }
+
             let preflight = jig_core::preflight::check_cluster_scoped_names(
                 &config,
                 &filtered,
@@ -987,13 +1021,14 @@ async fn main() -> anyhow::Result<()> {
 
                 for tc in &filtered {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
-                    let pins = apply_preset_default(
-                        &config.dimensions,
-                        &scenario.dimensions,
+                    let dims = run_combinations(
+                        &config,
+                        &scenario,
                         &overrides,
                         preset_default.as_deref(),
-                    )?;
-                    let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &pins)?;
+                        false,
+                    )?
+                    .remove(0);
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
                     let formatter = EventFormatter::with_style(style);

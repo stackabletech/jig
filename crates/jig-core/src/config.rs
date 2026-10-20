@@ -37,6 +37,40 @@ pub struct Config {
     /// Objects exempt from the cluster-scoped safeguards. See [`ClusterScopedConfig`].
     #[serde(default)]
     pub cluster_scoped: ClusterScopedConfig,
+
+    /// Kinds the startup check lets through although the cluster does not serve them. See
+    /// [`UnservedKindsConfig`].
+    #[serde(default)]
+    pub unserved_kinds: UnservedKindsConfig,
+}
+
+/// Kinds something in the run installs in a way the startup check cannot see, such as an operator
+/// that registers its own CRDs once a task has deployed it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnservedKindsConfig {
+    /// A kind is listed when any entry [matches](KindEntry::matches) it.
+    #[serde(default)]
+    pub allow: Vec<KindEntry>,
+}
+
+/// `kind` is required; an absent `api_version` matches any group and version.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KindEntry {
+    pub kind: String,
+    #[serde(rename = "apiVersion")]
+    pub api_version: Option<String>,
+}
+
+impl KindEntry {
+    pub fn matches(&self, api_version: &str, kind: &str) -> bool {
+        self.kind == kind
+            && self
+                .api_version
+                .as_deref()
+                .is_none_or(|want| want == api_version)
+    }
 }
 
 /// Cluster-scoped objects the run treats as owned elsewhere.
@@ -608,6 +642,31 @@ pub fn matrix_combinations(
         preset_default,
     )?;
     expand_matrix_with_pins(&config.dimensions, &scenario.dimensions, &pins)
+}
+
+/// The combinations of one case that this run executes: every one from [`matrix_combinations`] for
+/// a matrix run, otherwise the single combination a plain run resolves.
+pub fn run_combinations(
+    config: &Config,
+    scenario: &Scenario,
+    overrides: &HashMap<String, String>,
+    preset_default: Option<&str>,
+    matrix: bool,
+) -> Result<Vec<HashMap<String, yaml_serde::Value>>> {
+    if matrix {
+        return matrix_combinations(config, scenario, overrides, preset_default);
+    }
+    let pins = apply_preset_default(
+        &config.dimensions,
+        &scenario.dimensions,
+        overrides,
+        preset_default,
+    )?;
+    Ok(vec![resolve_dimensions(
+        &config.dimensions,
+        &scenario.dimensions,
+        &pins,
+    )?])
 }
 
 #[derive(Debug, Clone, Deserialize)]

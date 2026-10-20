@@ -1,0 +1,4 @@
+tasks:
+  - id: apply
+    steps:
+      - manifests: resource-then-crd.yaml

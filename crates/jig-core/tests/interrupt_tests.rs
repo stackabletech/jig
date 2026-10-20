@@ -43,6 +43,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
         default_preset: None,
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
+        unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
     };
 
     let opts = RunOptions {

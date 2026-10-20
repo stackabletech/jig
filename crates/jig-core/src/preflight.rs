@@ -1,14 +1,16 @@
 //! Checks that need a cluster but must run before one object is applied.
 //!
-//! Scope is only knowable from the cluster's own discovery, so none of this can be a `jig lint`
-//! check.
+//! Whether a kind exists and what its scope is are only knowable from the cluster's own discovery,
+//! so none of this can be a `jig lint` check.
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use yaml_serde::Value;
 
 use crate::{
-    config::{Config, Scenario, Step, TestCase, matrix_combinations, merge_consts},
+    config::{
+        Config, Scenario, Step, Task, TestCase, matrix_combinations, merge_consts, run_combinations,
+    },
     facts::ClusterFacts,
     manifest::{ManifestDocument, parse_manifest_documents},
     reactor::{Reactor, ResourceScope},
@@ -166,4 +168,257 @@ pub async fn check_cluster_scoped_names(
     }
 
     Ok(report)
+}
+
+/// A kind a case applies that the cluster does not serve, with nothing earlier in the case that
+/// could install it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MissingKind {
+    pub api_version: String,
+    pub kind: String,
+    pub case: String,
+    pub task: String,
+    pub path: String,
+}
+
+/// Something in a case that can make a kind servable before a later document applies it.
+enum Installer {
+    /// A `CustomResourceDefinition` document, for `kind` in `group` at each of `versions`.
+    Crd {
+        group: String,
+        kind: String,
+        versions: Vec<String>,
+    },
+    /// A step whose effect jig cannot see: `helm:`, `run:`, `assert:`, or a manifest file that does
+    /// not render or parse before the run.
+    Opaque,
+}
+
+impl Installer {
+    fn covers(&self, api_version: &str, kind: &str) -> bool {
+        match self {
+            Self::Opaque => true,
+            Self::Crd {
+                group,
+                kind: crd_kind,
+                versions,
+            } => {
+                let (doc_group, doc_version) = split_api_version(api_version);
+                doc_group == group && kind == crd_kind && versions.iter().any(|v| v == doc_version)
+            }
+        }
+    }
+}
+
+/// Where in a case something happens, in the order the executor reaches it within a task.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Position {
+    task: usize,
+    step: usize,
+    document: usize,
+}
+
+/// Finds every kind the run is about to apply that the cluster does not serve.
+///
+/// Walks only the combinations this run executes, under `matrix`, and skips a task whose `if:` is
+/// false. A kind is not reported when anything that may run before the document could install it:
+/// a CRD the case applies, or a `helm:`, `run:` or `assert:` step, which jig cannot see into. Steps
+/// may run before a document unless they are later in its own task or in a task that needs it.
+/// A kind discovery cannot answer for, such as on a refused request, is not reported either.
+/// Nor is a kind listed under `unserved_kinds.allow`.
+/// Fails only when a scenario file or its dimensions are invalid.
+pub async fn check_kinds_served(
+    config: &Config,
+    cases: &[TestCase],
+    overrides: &HashMap<String, String>,
+    preset_default: Option<&str>,
+    matrix: bool,
+    facts: &ClusterFacts,
+    reactor: &dyn Reactor,
+) -> Result<Vec<MissingKind>> {
+    let mut missing = Vec::new();
+    let mut seen: HashSet<MissingKind> = HashSet::new();
+    let mut served: HashMap<(String, String), bool> = HashMap::new();
+
+    for case in cases {
+        let scenario = Scenario::from_file(&case.scenario_file)?;
+        let consts = merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
+        let combinations = run_combinations(config, &scenario, overrides, preset_default, matrix)?;
+
+        for dimensions in &combinations {
+            let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)?;
+            let mut installers: Vec<(Position, Installer)> = Vec::new();
+            let mut applies: Vec<(Position, String, String, String)> = Vec::new();
+
+            for (task_index, task) in scenario.tasks.iter().enumerate() {
+                // An `if:` that fails to evaluate aborts the whole case when the executor reaches it,
+                // so its documents are never applied; its steps still count as installers.
+                let runs = match &task.if_condition {
+                    Some(condition) => renderer
+                        .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
+                        .map(|verdict| verdict.trim() == "true"),
+                    None => Ok(true),
+                };
+                if matches!(runs, Ok(false)) {
+                    continue;
+                }
+
+                for (step_index, step) in task.steps.iter().enumerate() {
+                    let at = |document| Position {
+                        task: task_index,
+                        step: step_index,
+                        document,
+                    };
+                    let manifests = match step {
+                        Step::Manifests(manifests) => manifests,
+                        Step::Run(_) | Step::Assert(_) | Step::Helm(_) => {
+                            installers.push((at(0), Installer::Opaque));
+                            continue;
+                        }
+                        Step::Patch(_) => continue,
+                    };
+                    let docs = std::fs::read_to_string(case.dir.join(&manifests.path))
+                        .ok()
+                        .and_then(|raw| renderer.render_string(&raw).ok())
+                        .and_then(|yaml| parse_manifest_documents(&yaml).ok());
+                    let Some(docs) = docs else {
+                        installers.push((at(0), Installer::Opaque));
+                        continue;
+                    };
+
+                    for (doc_index, doc) in docs.iter().enumerate() {
+                        let ManifestDocument::Apply(value) = doc else {
+                            continue;
+                        };
+                        let (Some(api_version), Some(kind)) = (
+                            value.get("apiVersion").and_then(Value::as_str),
+                            value.get("kind").and_then(Value::as_str),
+                        ) else {
+                            continue;
+                        };
+                        if kind == "CustomResourceDefinition"
+                            && split_api_version(api_version).0 == "apiextensions.k8s.io"
+                        {
+                            installers.push((at(doc_index), crd_installer(value)));
+                        }
+                        if runs.is_ok() {
+                            applies.push((
+                                at(doc_index),
+                                api_version.to_string(),
+                                kind.to_string(),
+                                manifests.path.clone(),
+                            ));
+                        }
+                    }
+                }
+            }
+
+            for (position, api_version, kind, path) in applies {
+                if config
+                    .unserved_kinds
+                    .allow
+                    .iter()
+                    .any(|entry| entry.matches(&api_version, &kind))
+                {
+                    continue;
+                }
+                let installed_earlier = installers.iter().any(|(at, installer)| {
+                    may_run_before(&scenario.tasks, *at, position)
+                        && installer.covers(&api_version, &kind)
+                });
+                if installed_earlier {
+                    continue;
+                }
+
+                let key = (api_version.clone(), kind.clone());
+                let is_served = if let Some(answer) = served.get(&key) {
+                    *answer
+                } else {
+                    // An error is not evidence the CRD is missing, so it never refuses.
+                    let answer = reactor.serves(&api_version, &kind).await.unwrap_or(true);
+                    served.insert(key, answer);
+                    answer
+                };
+                if is_served {
+                    continue;
+                }
+
+                let entry = MissingKind {
+                    api_version,
+                    kind,
+                    case: case.name.clone(),
+                    task: scenario.tasks[position.task].id.clone(),
+                    path,
+                };
+                if seen.insert(entry.clone()) {
+                    missing.push(entry);
+                }
+            }
+        }
+    }
+
+    Ok(missing)
+}
+
+/// A CRD document as an installer, or `Opaque` when it lacks the fields that say what it serves.
+fn crd_installer(crd: &Value) -> Installer {
+    let spec = crd.get("spec");
+    let group = spec.and_then(|s| s.get("group")).and_then(Value::as_str);
+    let kind = spec
+        .and_then(|s| s.get("names"))
+        .and_then(|n| n.get("kind"))
+        .and_then(Value::as_str);
+    let versions: Vec<String> = spec
+        .and_then(|s| s.get("versions"))
+        .and_then(Value::as_sequence)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.get("name").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect();
+
+    match (group, kind) {
+        (Some(group), Some(kind)) if !versions.is_empty() => Installer::Crd {
+            group: group.to_string(),
+            kind: kind.to_string(),
+            versions,
+        },
+        _ => Installer::Opaque,
+    }
+}
+
+/// Whether something at `earlier` can have happened by the time the executor reaches `later`.
+///
+/// Within one task, steps and documents run in order. Across tasks, only `needs:` orders them, so
+/// anything in a task that does not need `later`'s task may run first.
+fn may_run_before(tasks: &[Task], earlier: Position, later: Position) -> bool {
+    if earlier.task == later.task {
+        return earlier < later;
+    }
+    !needs_transitively(tasks, &tasks[earlier.task].id, &tasks[later.task].id)
+}
+
+fn needs_transitively(tasks: &[Task], task: &str, ancestor: &str) -> bool {
+    let mut stack = vec![task];
+    let mut visited = HashSet::new();
+    while let Some(id) = stack.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let Some(current) = tasks.iter().find(|t| t.id == id) else {
+            continue;
+        };
+        for need in &current.needs {
+            if need == ancestor {
+                return true;
+            }
+            stack.push(need);
+        }
+    }
+    false
+}
+
+/// `(group, version)`, with the empty group for the core API.
+fn split_api_version(api_version: &str) -> (&str, &str) {
+    api_version.rsplit_once('/').unwrap_or(("", api_version))
 }

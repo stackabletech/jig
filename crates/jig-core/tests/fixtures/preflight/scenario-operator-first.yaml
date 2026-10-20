@@ -1,0 +1,8 @@
+tasks:
+  - id: operator
+    steps:
+      - manifests: operator.yaml
+  - id: apply
+    needs: [operator]
+    steps:
+      - manifests: bad-name.yaml

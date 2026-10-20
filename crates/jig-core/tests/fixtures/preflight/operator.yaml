@@ -1,0 +1,17 @@
+# Stands in for an operator that registers its CRDs once it is running, which jig cannot see.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: operator
+spec:
+  selector:
+    matchLabels:
+      app: operator
+  template:
+    metadata:
+      labels:
+        app: operator
+    spec:
+      containers:
+        - name: operator
+          image: operator:latest

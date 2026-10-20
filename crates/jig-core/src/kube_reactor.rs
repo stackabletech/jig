@@ -191,6 +191,18 @@ impl Reactor for KubeReactor {
         })
     }
 
+    async fn serves(&self, api_version: &str, kind: &str) -> Result<bool> {
+        let Err(e) = self.discover(api_version, kind).await else {
+            return Ok(true);
+        };
+        match e.downcast_ref::<kube::Error>() {
+            // An unknown group/version is a 404 on its resource list, not a `NotFound` status.
+            Some(kube::Error::Api(status)) if status.code == 404 => Ok(false),
+            Some(kube::Error::Discovery(kube::error::DiscoveryError::MissingKind(_))) => Ok(false),
+            _ => Err(e),
+        }
+    }
+
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<String> {
         let ns_api: Api<Namespace> = Api::all(self.client.clone());
         let labels: serde_json::Map<String, serde_json::Value> = labels

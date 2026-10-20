@@ -2,9 +2,9 @@ use std::{collections::HashMap, path::PathBuf};
 
 use anyhow::Result;
 use jig_core::{
-    config::{AllowEntry, Config, TestCase},
+    config::{AllowEntry, Config, KindEntry, TestCase},
     facts::ClusterFacts,
-    preflight::{Report, check_cluster_scoped_names},
+    preflight::{MissingKind, Report, check_cluster_scoped_names, check_kinds_served},
     reactor::MockReactor,
 };
 
@@ -25,6 +25,7 @@ fn config() -> Config {
         default_preset: None,
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
+        unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
     }
 }
 
@@ -158,4 +159,271 @@ async fn an_allowed_object_is_exempt() {
     let report = run(&config, "scenario-bad.yaml", &reactor).await.unwrap();
 
     assert!(!report.has_violations(), "{:?}", report.violations);
+}
+
+async fn missing(
+    config: &Config,
+    scenario: &str,
+    matrix: bool,
+    reactor: &MockReactor,
+) -> Result<Vec<MissingKind>> {
+    check_kinds_served(
+        config,
+        &[case(scenario)],
+        &HashMap::new(),
+        None,
+        matrix,
+        &ClusterFacts::detect(&[]),
+        reactor,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_kind_the_cluster_does_not_serve_is_reported_with_who_applies_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(&config(), "scenario-bad.yaml", false, &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        found,
+        vec![MissingKind {
+            api_version: "authentication.stackable.tech/v1alpha1".to_string(),
+            kind: "AuthenticationClass".to_string(),
+            case: "nifi".to_string(),
+            task: "apply".to_string(),
+            path: "bad-name.yaml".to_string(),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_served_kind_is_not_reported() {
+    let reactor = MockReactor::new();
+
+    assert!(
+        missing(&config(), "scenario-bad.yaml", false, &reactor)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_kind_discovery_cannot_answer_for_is_not_reported() {
+    // A refused discovery request says nothing about whether the CRD exists.
+    let reactor = MockReactor::new();
+    reactor.mark_scope_unresolvable("AuthenticationClass");
+
+    assert!(
+        missing(&config(), "scenario-bad.yaml", false, &reactor)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_crd_the_case_applies_first_covers_its_kind() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    assert!(
+        missing(&config(), "scenario-crd-first.yaml", false, &reactor)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_crd_applied_only_by_a_task_needing_the_apply_does_not_cover_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(&config(), "scenario-crd-after.yaml", false, &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[tokio::test]
+async fn a_command_that_may_run_first_could_install_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    assert!(
+        missing(&config(), "scenario-run-first.yaml", false, &reactor)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_command_in_a_task_needing_the_apply_cannot_install_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(&config(), "scenario-run-after.yaml", false, &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[tokio::test]
+async fn only_combinations_and_tasks_the_run_executes_are_checked() {
+    // The apply task runs only under gate=on, and the default is off: a plain run never applies
+    // the kind, so refusing it would refuse a run that cannot fail this way.
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let config: Config = yaml_serde::from_str(
+        r#"
+dimensions:
+  gate:
+    values: ["on", "off"]
+    default: "off"
+"#,
+    )
+    .unwrap();
+
+    assert!(
+        missing(&config, "scenario-if-gated.yaml", false, &reactor)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        missing(&config, "scenario-if-gated.yaml", true, &reactor)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_crd_later_in_the_same_file_does_not_cover_the_resource_before_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(
+        &config(),
+        "scenario-crd-after-in-file.yaml",
+        false,
+        &reactor,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[tokio::test]
+async fn a_crd_for_another_version_does_not_cover_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(
+        &config(),
+        "scenario-crd-wrong-version.yaml",
+        false,
+        &reactor,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[tokio::test]
+async fn a_command_earlier_in_the_same_task_could_install_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(
+        &config(),
+        "scenario-run-earlier-in-task.yaml",
+        false,
+        &reactor,
+    )
+    .await
+    .unwrap();
+
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[tokio::test]
+async fn a_command_later_in_the_same_task_cannot_install_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(
+        &config(),
+        "scenario-run-later-in-task.yaml",
+        false,
+        &reactor,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[tokio::test]
+async fn a_command_needing_the_apply_through_another_task_cannot_install_it() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(&config(), "scenario-run-after-middle.yaml", false, &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[tokio::test]
+async fn a_file_that_does_not_render_first_could_install_anything() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(
+        &config(),
+        "scenario-unrenderable-first.yaml",
+        false,
+        &reactor,
+    )
+    .await
+    .unwrap();
+
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[tokio::test]
+async fn a_listed_unserved_kind_is_let_through() {
+    // The operator task's Deployment registers the CRD once running, which jig cannot see, so
+    // without the entry this case is refused.
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+    let mut config = config();
+
+    let found = missing(&config, "scenario-operator-first.yaml", false, &reactor)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+
+    config.unserved_kinds.allow.push(KindEntry {
+        kind: "AuthenticationClass".to_string(),
+        api_version: Some("authentication.stackable.tech/v1alpha1".to_string()),
+    });
+    let found = missing(&config, "scenario-operator-first.yaml", false, &reactor)
+        .await
+        .unwrap();
+    assert!(found.is_empty(), "{found:?}");
 }

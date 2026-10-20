@@ -155,6 +155,13 @@ pub trait Reactor: Send + Sync {
     /// Fails when the cluster does not serve the kind.
     async fn scope_of(&self, api_version: &str, kind: &str) -> Result<ResourceScope>;
 
+    /// Whether the cluster serves this kind at this apiVersion at all.
+    ///
+    /// `false` only when discovery answers that the group/version or the kind does not exist. Any
+    /// other failure, such as a refused or unanswered discovery request, is an error, because it says
+    /// nothing about whether the CRD is installed.
+    async fn serves(&self, api_version: &str, kind: &str) -> Result<bool>;
+
     /// Create the test namespace, carrying the labels that identify the run it belongs to, and
     /// return its UID.
     ///
@@ -291,8 +298,10 @@ pub struct MockReactor {
     /// Kinds `scope_of` reports as cluster-scoped. Everything else is namespaced, which is the common
     /// case a test does not have to set up.
     cluster_scoped_kinds: Arc<Mutex<HashSet<String>>>,
-    /// Kinds `scope_of` fails to resolve, as discovery does for a CRD the cluster does not serve.
+    /// Kinds `scope_of` and `serves` fail to resolve, as discovery does when it is refused.
     scope_unresolvable_kinds: Arc<Mutex<HashSet<String>>>,
+    /// Kinds the cluster does not serve: `serves` answers false and `scope_of` fails.
+    unserved_kinds: Arc<Mutex<HashSet<String>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -338,6 +347,7 @@ impl MockReactor {
             api_groups: Arc::new(Mutex::new(Vec::new())),
             cluster_scoped_kinds: Arc::new(Mutex::new(HashSet::new())),
             scope_unresolvable_kinds: Arc::new(Mutex::new(HashSet::new())),
+            unserved_kinds: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -349,9 +359,17 @@ impl MockReactor {
             .insert(kind.to_string());
     }
 
-    /// Make `scope_of` fail for `kind`, as discovery does for a CRD the cluster does not serve.
+    /// Make `scope_of` and `serves` fail for `kind`, as discovery does when it is refused.
     pub fn mark_scope_unresolvable(&self, kind: &str) {
         self.scope_unresolvable_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(kind.to_string());
+    }
+
+    /// Make the cluster not serve `kind`, as for a CRD that is not installed.
+    pub fn mark_not_served(&self, kind: &str) {
+        self.unserved_kinds
             .lock()
             .expect("the lock must not be poisoned")
             .insert(kind.to_string());
@@ -789,12 +807,7 @@ impl Reactor for MockReactor {
     }
 
     async fn scope_of(&self, api_version: &str, kind: &str) -> Result<ResourceScope> {
-        if self
-            .scope_unresolvable_kinds
-            .lock()
-            .expect("the lock must not be poisoned")
-            .contains(kind)
-        {
+        if !self.serves(api_version, kind).await? {
             anyhow::bail!("failed to discover API resource for {api_version}/{kind}");
         }
         if self
@@ -807,6 +820,22 @@ impl Reactor for MockReactor {
         } else {
             Ok(ResourceScope::Namespaced)
         }
+    }
+
+    async fn serves(&self, api_version: &str, kind: &str) -> Result<bool> {
+        if self
+            .scope_unresolvable_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .contains(kind)
+        {
+            anyhow::bail!("failed to discover API resource for {api_version}/{kind}");
+        }
+        Ok(!self
+            .unserved_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .contains(kind))
     }
 
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<String> {

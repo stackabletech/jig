@@ -1,0 +1,7 @@
+dimensions:
+  - gate
+tasks:
+  - id: apply
+    if: dimensions.gate == "on"
+    steps:
+      - manifests: bad-name.yaml

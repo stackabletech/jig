@@ -1,0 +1,10 @@
+# Fails the startup check: no cluster serves the kind widget.yaml applies, and nothing in the case
+# could install it first. Refused before any namespace is created, so there is no report.
+tasks:
+  - id: install
+    steps:
+      - manifests: widget.yaml
+  - id: check
+    needs: [install]
+    steps:
+      - run: kubectl get widgets -n {{ namespace }}

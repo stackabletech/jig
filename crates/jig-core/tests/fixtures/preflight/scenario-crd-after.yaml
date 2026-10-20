@@ -1,0 +1,8 @@
+tasks:
+  - id: apply
+    steps:
+      - manifests: bad-name.yaml
+  - id: crd
+    needs: [apply]
+    steps:
+      - manifests: crd.yaml

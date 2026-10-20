@@ -1,0 +1,6 @@
+# A group nobody serves, standing in for a product whose operator is not installed.
+apiVersion: widgets.example.com/v1alpha1
+kind: Widget
+metadata:
+  name: widget
+spec: {}

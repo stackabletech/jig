@@ -307,6 +307,20 @@ A manifest file that reads `{{ vars.* }}` cannot be rendered before its task run
 The startup check reports such a file as a warning, with the render error, and does not check it.
 The ownerReference is still set at apply time, but the name check is on you: carry `{{ namespace }}` in the name of any cluster-scoped object in such a file.
 
+### `unserved_kinds:`
+
+Kinds the [startup check](#a-kind-the-cluster-does-not-serve) lets through although the cluster does not serve them when the run starts.
+List a kind here when the run installs it in a way jig cannot see, typically an operator that a task deploys and that registers its CRDs once it is running.
+
+```yaml
+unserved_kinds:
+  allow:
+    - kind: ZookeeperCluster                         # required
+      apiVersion: zookeeper.stackable.tech/v1alpha1  # optional; omit to match any group and version
+```
+
+A listed kind that is still not served when its document is applied fails that task with the discovery error.
+
 ## The scenario file
 
 ```yaml
@@ -1141,6 +1155,34 @@ question it answers is whether your narrowing did what you meant.
 three change what a green run means. Cluster identity is unconditional and first, being the one that
 makes a run destructive in the wrong place.
 
+### A kind the cluster does not serve
+
+After the startup block and before any namespace is created, jig refuses the run if a case applies a kind the cluster does not serve, which usually means the operator providing it is not installed:
+
+```text
+the cluster does not serve kinds this run applies:
+  KafkaCluster (kafka.stackable.tech/v1alpha1) in kafka.yaml (case smoke, task install-kafka)
+```
+
+Install the operator or CRD for each kind listed, or correct the document's `apiVersion` or `kind` if it is a typo or names a version the operator does not serve.
+The path is relative to the case directory.
+
+The kinds come from the manifest files the run applies, rendered for each combination the run executes, so a kind that only a dimension value or an `if:` this run does not reach would apply is not checked.
+The check refuses only when it knows nothing in the case could install the kind before the document applies it, so a kind is not checked when one of these can run first:
+
+- a `CustomResourceDefinition` the case applies for that group, version and kind;
+- a `helm:`, `run:` or `assert:` step, since jig cannot see what a chart or a command installs;
+- a manifest file that does not render before the run, such as one reading `{{ vars.* }}`.
+
+"First" means earlier in the same task, or in any task that does not need the document's task through `needs:`, directly or through another task.
+A kind discovery cannot answer for, such as when the request is refused, is let through.
+
+Something in the run can make a kind servable in a way the check cannot see: an operator a task deploys through `manifests:` registers its own CRDs once it is running, an APIService adds the kinds of an aggregated API, and a Flux HelmRelease installs whatever CRDs its chart carries.
+List such a kind under [`unserved_kinds.allow`](#unserved_kinds) and the check lets it through.
+
+Only applied documents are checked.
+An assertion, `patch:` or `vars:` on a kind the cluster does not serve is not caught here, and fails when its task reaches it.
+
 ### While an assertion is still waiting
 
 An assertion polls until it matches or its task deadline passes. While it waits, jig prints what is
@@ -1242,7 +1284,7 @@ closed on the way out, so Ctrl+C still produces a usable trace. Export problems 
 
 ### Seeing the failure output without breaking something
 
-These cases fail on purpose, in 15-30s — except `shared-name`, which is refused at startup before anything runs.
+These cases fail on purpose, in 15-30s — except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
 They need a cluster but no CRDs, and they live outside `tests/` so a normal run never picks them up.
 
 ```bash
@@ -1254,6 +1296,7 @@ jig run --case wont-hold   --test-directory examples/failing/tests   # a remains
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check
+jig run --case missing-crd --test-directory examples/failing/tests  # a kind the cluster does not serve
 jig run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always  # 30 combinations
 jig run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 ```

@@ -1,0 +1,8 @@
+# setup does not need apply, so it may run first and its command may install the CRD.
+tasks:
+  - id: setup
+    steps:
+      - run: "true"
+  - id: apply
+    steps:
+      - manifests: bad-name.yaml

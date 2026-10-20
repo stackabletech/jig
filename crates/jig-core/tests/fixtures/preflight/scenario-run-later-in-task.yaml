@@ -1,0 +1,5 @@
+tasks:
+  - id: apply
+    steps:
+      - manifests: bad-name.yaml
+      - run: "true"

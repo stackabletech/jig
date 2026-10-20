@@ -1,0 +1,13 @@
+# check needs apply only through middle, so its command cannot run first.
+tasks:
+  - id: apply
+    steps:
+      - manifests: bad-name.yaml
+  - id: middle
+    needs: [apply]
+    steps:
+      - manifests: operator.yaml
+  - id: check
+    needs: [middle]
+    steps:
+      - run: "true"

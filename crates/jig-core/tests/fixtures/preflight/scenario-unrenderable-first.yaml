@@ -1,0 +1,8 @@
+# setup's file reads {{ vars.* }}, so what it applies is unknown and could be the CRD.
+tasks:
+  - id: setup
+    steps:
+      - manifests: vars-name.yaml
+  - id: apply
+    steps:
+      - manifests: bad-name.yaml
