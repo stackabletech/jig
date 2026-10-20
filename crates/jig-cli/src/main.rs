@@ -416,11 +416,21 @@ async fn wait_for_stop_signal() {
     }
 }
 
-/// Parks forever once interrupted, so the handler's teardown finishes and its exit code wins.
-async fn wait_for_interrupt_handler() {
-    if jig_core::interrupt::is_interrupted() {
-        std::future::pending::<()>().await;
+/// How long the signal handler waits, after its teardown, for the run path to write its report and
+/// exit before exiting itself. Covers a run that hangs; a telemetry flush is the slowest normal step.
+const RUN_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Once interrupted, waits for the signal handler's teardown and exits 130. Call it after the
+/// report has been written; returns at once for a run that was not interrupted.
+async fn exit_if_interrupted() {
+    if !jig_core::interrupt::is_interrupted() {
+        return;
     }
+    while !jig_core::interrupt::is_teardown_finished() {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    jig_core::interrupt::terminate_process_groups();
+    std::process::exit(130);
 }
 
 /// Tear down whatever this run created, then exit.
@@ -440,8 +450,7 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
     let namespaces = jig_core::interrupt::outstanding_namespaces();
     if namespaces.is_empty() {
         println!("\n{}", style.yellow("interrupted"));
-        jig_core::interrupt::terminate_process_groups();
-        std::process::exit(130);
+        exit_after_grace().await;
     }
 
     println!(
@@ -476,6 +485,13 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
         }
     }
 
+    exit_after_grace().await;
+}
+
+/// Lets the run path write its report and exit first, and exits 130 only if it has not.
+async fn exit_after_grace() -> ! {
+    jig_core::interrupt::mark_teardown_finished();
+    tokio::time::sleep(RUN_EXIT_GRACE).await;
     // A step that spawned a command after the first terminate would otherwise outlive jig.
     jig_core::interrupt::terminate_process_groups();
     std::process::exit(130);
@@ -949,7 +965,7 @@ async fn main() -> anyhow::Result<()> {
                 }
 
                 write_json_report(report_json.as_deref(), &reports, &opts)?;
-                wait_for_interrupt_handler().await;
+                exit_if_interrupted().await;
 
                 if !all_passed {
                     std::process::exit(1);
@@ -1183,7 +1199,7 @@ async fn main() -> anyhow::Result<()> {
                 }
 
                 write_json_report(report_json.as_deref(), &reports, &opts)?;
-                wait_for_interrupt_handler().await;
+                exit_if_interrupted().await;
 
                 if !all_passed {
                     std::process::exit(1);

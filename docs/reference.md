@@ -976,6 +976,7 @@ since teardown can hang on the namespace you are trying to escape. SIGTERM does 
 what a killed CI job sends.
 Commands jig started for `run:`, `assert:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
 An interrupted run prints no failure report and exits with 130.
+It still writes `--report-json`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`.
 
 ### `jig render`
 

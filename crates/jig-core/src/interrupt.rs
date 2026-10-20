@@ -126,6 +126,7 @@ pub fn is_interrupted() -> bool {
 }
 
 static TEARING_DOWN: AtomicBool = AtomicBool::new(false);
+static TEARDOWN_FINISHED: AtomicBool = AtomicBool::new(false);
 
 /// Teardown polls the cluster the same way assertions do, so it has to be exempt from the
 /// interrupt check — otherwise the interrupt handler's own cleanup would abort itself.
@@ -135,4 +136,14 @@ pub fn mark_tearing_down() {
 
 pub fn is_tearing_down() -> bool {
     TEARING_DOWN.load(Ordering::Relaxed)
+}
+
+/// Set by the signal handler once every outstanding namespace has been torn down or given up on,
+/// so the run path knows it may exit.
+pub fn mark_teardown_finished() {
+    TEARDOWN_FINISHED.store(true, Ordering::Relaxed);
+}
+
+pub fn is_teardown_finished() -> bool {
+    TEARDOWN_FINISHED.load(Ordering::Relaxed)
 }
