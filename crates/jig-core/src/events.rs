@@ -33,6 +33,14 @@ pub enum Event {
         task_id: String,
         reason: String,
     },
+    /// The task was running when the run was interrupted, and stopped because of it.
+    ///
+    /// Neither failed nor skipped, and its dependents are never reported: the run starts nothing
+    /// after it. `reason` is what the task was doing when it stopped.
+    TaskCancelled {
+        task_id: String,
+        reason: String,
+    },
     /// A step began. Carries its position so the live view can mark the right row rather than
     /// inferring which step an event belongs to.
     StepStarted {
@@ -161,8 +169,11 @@ pub enum Event {
         stdout: String,
         stderr: String,
     },
+    /// `cancelled` as in `RunResult`: an interrupted scenario is never `passed`, and it did not
+    /// fail either.
     ScenarioCompleted {
         passed: bool,
+        cancelled: bool,
         elapsed: Duration,
     },
     CleanupStarted,
@@ -193,6 +204,7 @@ impl Event {
             | Self::TaskFailed { task_id, .. }
             | Self::TaskConditionMet { task_id, .. }
             | Self::TaskSkipped { task_id, .. }
+            | Self::TaskCancelled { task_id, .. }
             | Self::StepStarted { task_id, .. }
             | Self::StepItems { task_id, .. }
             | Self::StepFinished { task_id, .. }

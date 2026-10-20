@@ -87,6 +87,7 @@ fn a_run_nests_step_inside_task_inside_combination_inside_case() {
         Some(0),
         &Event::ScenarioCompleted {
             passed: true,
+            cancelled: false,
             elapsed: Duration::from_secs(12),
         },
     );
@@ -138,6 +139,7 @@ fn a_combination_carries_its_dimensions_and_namespace() {
         Some(0),
         &Event::ScenarioCompleted {
             passed: true,
+            cancelled: false,
             elapsed: Duration::from_secs(1),
         },
     );
@@ -291,6 +293,7 @@ fn a_failed_scenario_marks_its_combination() {
         Some(1),
         &Event::ScenarioCompleted {
             passed: false,
+            cancelled: false,
             elapsed: Duration::from_secs(30),
         },
     );
@@ -659,4 +662,61 @@ fn every_span_carries_the_case_the_combination_and_the_namespace() {
             "span {name} does not name its namespace"
         );
     }
+}
+
+/// A cancelled task and its scenario end without an error status, since nothing failed. The
+/// scenario carries no `test.case.result.status`, whose only values are `pass` and `fail`.
+#[test]
+fn a_cancelled_task_is_not_an_error() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(
+        Some(0),
+        &Event::ScenarioStarted {
+            name: "smoke".into(),
+            namespace: "ns".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::TaskStarted {
+            task_id: "install-minio".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::TaskCancelled {
+            task_id: "install-minio".into(),
+            reason: "cancelled while installing helm release 'minio'".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::ScenarioCompleted {
+            passed: false,
+            cancelled: true,
+            elapsed: Duration::from_secs(4),
+        },
+    );
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let task = named(&spans, "task install-minio");
+    assert!(!matches!(task.status, Status::Error { .. }), "{task:?}");
+    let cancelled = task
+        .events
+        .iter()
+        .find(|e| e.name == "task.cancelled")
+        .expect("a cancel event must have been emitted");
+    assert!(
+        cancelled
+            .attributes
+            .iter()
+            .any(|kv| kv.key.as_str() == "jig.cancel.reason")
+    );
+    let combination = named(&spans, "combination");
+    assert!(
+        !matches!(combination.status, Status::Error { .. }),
+        "{combination:?}"
+    );
+    assert_eq!(attribute(combination, "test.case.result.status"), None);
 }

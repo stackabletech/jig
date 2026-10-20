@@ -978,6 +978,9 @@ what a killed CI job sends.
 Commands jig started for `run:`, `assert:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
 An interrupted run prints no failure report and exits with 130.
 It still writes `--report-json`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`.
+A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
+The tasks after it never start and do not appear in the report.
+Once the signal has arrived, any task that ends with an error counts as stopped by it, including one that would have failed anyway.
 
 ### `jig render`
 
@@ -1222,7 +1225,7 @@ The case root carries neither: it is the parent of every combination, so it belo
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
 `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
 `remains.held`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`,
-`task.skipped`, `task.condition_met`.
+`task.skipped`, `task.cancelled`, `task.condition_met`, `scenario.cancelled`.
 
 To look at one:
 

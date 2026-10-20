@@ -532,16 +532,20 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
             row.status = UnitStatus::Running;
             row.started = Some(std::time::Instant::now());
         }
-        Event::TaskCompleted { .. } | Event::TaskFailed { .. } | Event::TaskSkipped { .. } => {
+        Event::TaskCompleted { .. }
+        | Event::TaskFailed { .. }
+        | Event::TaskSkipped { .. }
+        | Event::TaskCancelled { .. } => {
+            // A cancelled task shows as skipped, as an interrupted combination does.
             row.status = match event {
                 Event::TaskCompleted { .. } => UnitStatus::Passed,
                 Event::TaskFailed { .. } => UnitStatus::Failed,
                 _ => UnitStatus::Skipped,
             };
-            if let Event::TaskSkipped { reason, .. } = event {
-                row.detail.clone_from(reason);
-            } else {
-                row.detail.clear();
+            match event {
+                Event::TaskSkipped { reason, .. } => row.detail.clone_from(reason),
+                Event::TaskCancelled { .. } => row.detail = "cancelled".to_string(),
+                _ => row.detail.clear(),
             }
             if let Some(started) = row.started {
                 row.elapsed = started.elapsed();

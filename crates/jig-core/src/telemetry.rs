@@ -41,6 +41,7 @@ mod attr {
     pub const HELM_RELEASE: &str = "jig.helm.release";
     pub const HELM_CHART: &str = "jig.helm.chart";
     pub const SKIP_REASON: &str = "jig.skip.reason";
+    pub const CANCEL_REASON: &str = "jig.cancel.reason";
     pub const CONDITION: &str = "jig.condition";
     pub const VAR_NAME: &str = "jig.var.name";
     pub const VAR_VALUE: &str = "jig.var.value";
@@ -319,18 +320,26 @@ impl State {
                 // Opened here rather than at the first task, so the span spans the whole scenario.
                 self.combination(index);
             }
-            Event::ScenarioCompleted { passed, elapsed } => {
+            Event::ScenarioCompleted {
+                passed,
+                cancelled,
+                elapsed,
+            } => {
                 let cx = self.combination(index);
                 let span = cx.span();
-                span.set_attributes([
-                    KeyValue::new(
+                span.set_attribute(KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64));
+                // `test.case.result.status` knows only `pass` and `fail`, and a cancelled scenario
+                // is neither, so it carries no result.
+                if *cancelled {
+                    span.add_event("scenario.cancelled", vec![]);
+                } else {
+                    span.set_attribute(KeyValue::new(
                         semconv::TEST_CASE_RESULT_STATUS,
                         if *passed { "pass" } else { "fail" },
-                    ),
-                    KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
-                ]);
-                if !*passed {
-                    span.set_status(Status::error("scenario failed"));
+                    ));
+                    if !*passed {
+                        span.set_status(Status::error("scenario failed"));
+                    }
                 }
             }
 
@@ -351,6 +360,20 @@ impl State {
             Event::TaskCompleted { task_id } => self.end_task(index, task_id, None),
             Event::TaskFailed { task_id, error } => {
                 self.end_task(index, task_id, Some(error.clone()));
+            }
+            // Ended without an error status, because the interrupt stopped the task.
+            Event::TaskCancelled { task_id, reason } => {
+                if let Some(cx) = self
+                    .combinations
+                    .get(&index)
+                    .and_then(|open| open.tasks.get(task_id))
+                {
+                    cx.span().add_event(
+                        "task.cancelled",
+                        vec![KeyValue::new(attr::CANCEL_REASON, reason.clone())],
+                    );
+                }
+                self.end_task(index, task_id, None);
             }
             Event::TaskSkipped { task_id, reason } => {
                 // A skip has no duration worth a span of its own, but it must be visible: a task

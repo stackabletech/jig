@@ -775,3 +775,29 @@ fn no_drawn_line_ever_occupies_more_than_one_row() {
         }
     }
 }
+
+/// The task Ctrl+C stopped is finished, with the glyph an interrupted combination gets, and not
+/// marked failed.
+#[test]
+fn a_cancelled_task_row_does_not_read_as_failed() {
+    use jig_core::live::{apply_task_event, task_rows};
+
+    let mut u = unit("[1/1]", UnitStatus::Running, "trino_version=481");
+    u.steps = task_rows(&["install-minio".to_string()]);
+    apply_task_event(
+        &mut u,
+        &Event::TaskStarted {
+            task_id: "install-minio".to_string(),
+        },
+    );
+    apply_task_event(
+        &mut u,
+        &Event::TaskCancelled {
+            task_id: "install-minio".to_string(),
+            reason: "cancelled while installing helm release 'minio'".to_string(),
+        },
+    );
+
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(lines[1].contains("○ install-minio"), "{}", lines[1]);
+}

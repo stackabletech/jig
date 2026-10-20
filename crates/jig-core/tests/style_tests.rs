@@ -5,6 +5,7 @@ use jig_core::{events::Event, output::EventFormatter, style::Style};
 fn scenario_completed(passed: bool) -> Event {
     Event::ScenarioCompleted {
         passed,
+        cancelled: false,
         elapsed: Duration::from_secs(3),
     }
 }

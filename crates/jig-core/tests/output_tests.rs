@@ -81,6 +81,7 @@ fn format_task_completed() {
 fn format_scenario_completed_passed() {
     let event = Event::ScenarioCompleted {
         passed: true,
+        cancelled: false,
         elapsed: Duration::from_secs_f64(12.5),
     };
     let output = format_event(&event);
@@ -207,4 +208,24 @@ fn a_summary_line_does_not_promise_a_list_it_dropped() {
         !reason.trim_end().ends_with(':'),
         "a line ending in a colon promises the fields, which are not printed here: {reason:?}"
     );
+}
+
+/// An interrupt stops a task and a scenario without either failing, and a `FAILED` here would
+/// send the reader looking for a broken product.
+#[test]
+fn a_cancelled_task_and_scenario_do_not_read_as_failed() {
+    let task = format_event(&Event::TaskCancelled {
+        task_id: "install-minio".to_string(),
+        reason: "cancelled while installing helm release 'minio'".to_string(),
+    });
+    assert!(task.contains("Cancelled"), "{task}");
+    assert!(!task.contains("FAILED"), "{task}");
+
+    let scenario = format_event(&Event::ScenarioCompleted {
+        passed: false,
+        cancelled: true,
+        elapsed: Duration::from_secs(4),
+    });
+    assert!(scenario.contains("CANCELLED"), "{scenario}");
+    assert!(!scenario.contains("FAILED"), "{scenario}");
 }

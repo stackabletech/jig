@@ -92,6 +92,8 @@ pub enum TaskOutcome {
     Passed,
     Failed(String),
     Skipped(String),
+    /// Stopped by an interrupt, carrying what it was doing.
+    Cancelled(String),
 }
 
 #[derive(Debug, Clone)]
@@ -229,6 +231,13 @@ impl RunReport {
                     outcome: TaskOutcome::Skipped(reason.clone()),
                     log: BoundedLog::default(),
                 });
+            }
+            // Sanitized for the same reason as a failure: a stopped `run:` step builds this out of
+            // its own output.
+            Event::TaskCancelled { task_id, reason } => {
+                if let Some(task) = find_task(entry, task_id) {
+                    task.outcome = TaskOutcome::Cancelled(crate::output::sanitize(reason));
+                }
             }
             other => {
                 if let (Some((kind, entry_text)), Some(task)) =
@@ -372,6 +381,15 @@ impl RunReport {
                     style.dim("○"),
                     task.id,
                     style.dim(&format!("skipped: {reason}"))
+                ),
+                TaskOutcome::Cancelled(reason) => format!(
+                    "  {} {}   {}",
+                    style.yellow("○"),
+                    task.id,
+                    style.yellow(&format!(
+                        "cancelled: {}",
+                        reason.lines().next().unwrap_or_default()
+                    ))
                 ),
             };
             out.push_str(&line);
@@ -547,6 +565,7 @@ impl RunReport {
                         TaskOutcome::Passed => "passed",
                         TaskOutcome::Failed(_) => "failed",
                         TaskOutcome::Skipped(_) => "skipped",
+                        TaskOutcome::Cancelled(_) => "cancelled",
                         TaskOutcome::Running => "running",
                     },
                     error: match &task.outcome {
@@ -554,7 +573,9 @@ impl RunReport {
                         _ => None,
                     },
                     reason: match &task.outcome {
-                        TaskOutcome::Skipped(reason) => Some(reason.clone()),
+                        TaskOutcome::Skipped(reason) | TaskOutcome::Cancelled(reason) => {
+                            Some(reason.clone())
+                        }
                         _ => None,
                     },
                 })

@@ -247,6 +247,13 @@ impl Runner {
                             task_renderer = renderer.with_vars(&vars);
                             task_ctx.renderer = &task_renderer;
                         }
+                        Err(e) if crate::interrupt::is_interrupted() => {
+                            let _ = event_tx.send(Event::TaskCancelled {
+                                task_id: task_id.clone(),
+                                reason: format!("{e:#}"),
+                            });
+                            break 'dag;
+                        }
                         Err(e) => {
                             any_failed = true;
                             dag.mark_failed(task_id);
@@ -282,6 +289,15 @@ impl Runner {
                             task_id: task_id.clone(),
                         });
                     }
+                    // The interrupt is what made the step return, so this is not the task's
+                    // verdict, and its dependents did not lose a dependency.
+                    Err(e) if crate::interrupt::is_interrupted() => {
+                        let _ = event_tx.send(Event::TaskCancelled {
+                            task_id: task_id.clone(),
+                            reason: format!("{e:#}"),
+                        });
+                        break 'dag;
+                    }
                     Err(e) => {
                         any_failed = true;
                         dag.mark_failed(task_id);
@@ -315,6 +331,8 @@ impl Runner {
 
         let should_cleanup = match opts.cleanup {
             CleanupMode::Always => true,
+            // An interrupted run tears down here too, although the signal handler also does: a
+            // namespace whose creation was still in flight is missing from the handler's list.
             CleanupMode::OnSuccess => !any_failed,
             CleanupMode::Never => false,
         };
@@ -370,6 +388,7 @@ impl Runner {
 
         let _ = event_tx.send(Event::ScenarioCompleted {
             passed: result.passed,
+            cancelled: result.cancelled,
             elapsed: result.elapsed,
         });
 

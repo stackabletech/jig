@@ -1128,6 +1128,16 @@ async fn main() -> anyhow::Result<()> {
                                         });
                                     }
                                 }
+                                Event::TaskCancelled { task_id, .. } => {
+                                    if let Some(i) = index_of(task_id) {
+                                        let elapsed = task_started.elapsed();
+                                        live.update(i, |u| {
+                                            u.status = UnitStatus::Skipped;
+                                            u.detail = "cancelled".to_string();
+                                            u.elapsed = elapsed;
+                                        });
+                                    }
+                                }
                                 // Only task-level status is set here. A step's own row and detail
                                 // come from `apply_step_event` above, which both loops share.
                                 _ => {}

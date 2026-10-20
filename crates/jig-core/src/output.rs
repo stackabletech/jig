@@ -398,6 +398,13 @@ impl EventFormatter {
             Event::TaskSkipped { task_id, reason } => {
                 format!("{ts} [{task_id}] {}: {reason}", s.yellow("Skipped"))
             }
+            Event::TaskCancelled { task_id, reason } => {
+                format!(
+                    "{ts} [{task_id}] {}: {}",
+                    s.yellow("Cancelled"),
+                    sanitize(reason)
+                )
+            }
             Event::VarBound {
                 task_id,
                 name,
@@ -529,11 +536,15 @@ impl EventFormatter {
                     render_output(stdout, stderr, *s)
                 )
             }
-            Event::ScenarioCompleted { passed, elapsed } => {
-                let status = if *passed {
-                    s.green("PASSED")
-                } else {
-                    s.red("FAILED")
+            Event::ScenarioCompleted {
+                passed,
+                cancelled,
+                elapsed,
+            } => {
+                let status = match (passed, cancelled) {
+                    (true, _) => s.green("PASSED"),
+                    (false, true) => s.yellow("CANCELLED"),
+                    (false, false) => s.red("FAILED"),
                 };
                 format!("{ts} Scenario {status} ({:.1}s)", elapsed.as_secs_f64())
             }

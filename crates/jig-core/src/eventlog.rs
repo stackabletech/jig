@@ -129,7 +129,7 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.message = Some(error.clone());
         }
-        Event::TaskSkipped { task_id, reason } => {
+        Event::TaskSkipped { task_id, reason } | Event::TaskCancelled { task_id, reason } => {
             record.task = Some(task_id.clone());
             record.message = Some(reason.clone());
         }
@@ -240,8 +240,17 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.message = Some(format!("{error}{}", joined(stdout, stderr)));
             record.elapsed_ms = Some(elapsed.as_millis());
         }
-        Event::ScenarioCompleted { passed, elapsed } => {
-            record.message = Some(if *passed { "passed" } else { "failed" }.to_string());
+        Event::ScenarioCompleted {
+            passed,
+            cancelled,
+            elapsed,
+        } => {
+            let outcome = match (passed, cancelled) {
+                (true, _) => "passed",
+                (false, true) => "cancelled",
+                (false, false) => "failed",
+            };
+            record.message = Some(outcome.to_string());
             record.elapsed_ms = Some(elapsed.as_millis());
         }
         Event::CleanupFailed { error } => {
@@ -285,6 +294,7 @@ fn kind_of(event: &Event) -> &'static str {
         Event::TaskCompleted { .. } => "task_completed",
         Event::TaskFailed { .. } => "task_failed",
         Event::TaskSkipped { .. } => "task_skipped",
+        Event::TaskCancelled { .. } => "task_cancelled",
         Event::StepStarted { .. } => "step_started",
         Event::StepItems { .. } => "step_items",
         Event::StepFinished { .. } => "step_finished",
@@ -321,7 +331,9 @@ fn level_of(event: &Event) -> &'static str {
         | Event::RunFailed { .. }
         | Event::AssertFailed { .. }
         | Event::CleanupFailed { .. } => "error",
-        Event::TaskSkipped { .. } | Event::CleanupWarning { .. } => "warning",
+        Event::TaskSkipped { .. } | Event::TaskCancelled { .. } | Event::CleanupWarning { .. } => {
+            "warning"
+        }
         _ => "info",
     }
 }
