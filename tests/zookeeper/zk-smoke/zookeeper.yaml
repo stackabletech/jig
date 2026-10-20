@@ -668,6 +668,8 @@ data:
   zoo.cfg: |
     admin.serverPort=8080
     authProvider.x509=org.apache.zookeeper.server.auth.X509AuthenticationProvider
+    autopurge.purgeInterval=6
+    autopurge.snapRetainCount=3
 {%- if client_tls %}
     client.portUnification=true
 {%- endif %}
@@ -676,6 +678,7 @@ data:
     initLimit=5
     metricsProvider.className=org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
     metricsProvider.httpPort=7000
+    preAllocSize=16384
 {%- if role_group == "primary" %}
     prop.common=group
     prop.group=group
@@ -687,6 +690,7 @@ data:
     server.11=test-zk-server-primary-1.test-zk-server-primary-headless.{{ namespace }}.svc.cluster.local\:2888\:3888;{{ port }}
     server.20=test-zk-server-secondary-0.test-zk-server-secondary-headless.{{ namespace }}.svc.cluster.local\:2888\:3888;{{ port }}
     serverCnxnFactory=org.apache.zookeeper.server.NettyServerCnxnFactory
+    snapSizeLimitInKb=102400
 {%- if dimensions.use_client_auth_tls %}
     ssl.clientAuth=need
 {%- endif %}
@@ -695,6 +699,7 @@ data:
     ssl.keyStore.location=/stackable/server_tls/keystore.p12
 {%- endif %}
     ssl.quorum.clientAuth=need
+    ssl.quorum.clientHostnameVerification=false
     ssl.quorum.hostnameVerification=true
     ssl.quorum.keyStore.location=/stackable/quorum_tls/keystore.p12
     ssl.quorum.trustStore.location=/stackable/quorum_tls/truststore.p12

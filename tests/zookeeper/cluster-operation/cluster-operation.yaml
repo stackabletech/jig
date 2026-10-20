@@ -1,7 +1,8 @@
 # Migrated from zookeeper-operator tests/templates/kuttl/cluster-operation.
 #
 # Walks the cluster through running -> stopped -> paused -> running and checks both the CR
-# conditions and what actually happened to the StatefulSet.
+# conditions and what actually happened to the StatefulSet. Then deletes everything the operator
+# owns and checks that the operator puts it back.
 #
 # kuttl re-declared the whole ZookeeperCluster for each transition (four near-identical 35-line
 # manifests differing only in clusterOperation). Here the cluster is declared once and each
@@ -119,3 +120,16 @@ tasks:
           pod: test-zk-server-default-0
           container: zookeeper
           args: [verify, "{{ vars.server }}"]
+
+  # After verify-znode, because deleting the StatefulSet restarts the pod that check reads from.
+  - id: delete-owned-resources
+    needs: [verify-znode]
+    timeout: 10m
+    steps:
+      # Shell, because jig has no step that deletes an object, no assertion that an object was
+      # recreated rather than still there, and no assertion over every object matching a selector.
+      - run: ./delete_owned_resources.sh {{ namespace }}
+      - manifests: recreated-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          zookeepercluster/test-zk --timeout=0

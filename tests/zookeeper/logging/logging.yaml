@@ -15,7 +15,7 @@ tasks:
           release: zookeeper-vector-aggregator
           chart: vector
           repo: https://helm.vector.dev
-          version: "0.52.0"
+          version: "0.58.0"
           # Rendered like a manifest, so the external-aggregator conditional lives in the values
           # file where it reads as YAML, rather than as four --set flags spliced into a shell
           # continuation. jig pipes it to helm on stdin; nothing is written to disk.

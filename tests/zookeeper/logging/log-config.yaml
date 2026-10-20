@@ -31,7 +31,7 @@ metadata:
   name: zookeeper-vector-aggregator-discovery
   namespace: "{{ namespace }}"
 data:
-  ADDRESS: zookeeper-vector-aggregator:6123
+  ADDRESS: http://zookeeper-vector-aggregator:6123
 ---
 # Deliberately malformed events, mounted into one pod's vector container so the agent tails
 # them, which is what makes the invalid-event counter a claim rather than a reading.

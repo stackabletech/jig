@@ -1096,13 +1096,17 @@ jig list dimensions --test-directory tests/zookeeper
 ```
 
 ```text
+use_client_auth_tls
+    true
+    false  (default)
+  used by  zk-smoke
 use_server_tls
     true
     false  (default)
   used by  zk-smoke
 zookeeper_version
-    3.9.4  (default)
-    3.9.5
+    3.9.5  (default)
+    3.9.6
   used by  cluster-operation, delete-rolegroup, logging, zk-smoke, znode
 
 3 dimensions
