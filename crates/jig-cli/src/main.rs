@@ -11,6 +11,7 @@ use jig_core::{
         Config, Scenario, apply_preset_default, discover_test_cases, matrix_combinations,
         merge_preset_overrides, parse_duration_str, resolve_dimensions, resolve_overrides,
     },
+    errln,
     eventlog::EventLog,
     events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions, Runner},
@@ -18,6 +19,7 @@ use jig_core::{
     live::{LiveDisplay, UnitState, UnitStatus, short_label, varying_dimensions},
     manifest::parse_manifest_documents,
     matrix_runner::{MatrixOptions, MatrixRunner, dimension_pairs},
+    out, outln,
     output::{EventFormatter, MatrixFormatter},
     report::{RunReport, RunSummary},
     style::{ColorChoice, Style},
@@ -226,7 +228,7 @@ fn render_command(
 ) -> anyhow::Result<()> {
     match command {
         jig_core::config::Command::Shell(shell) => {
-            println!("{}", renderer.render_string(shell)?);
+            outln!("{}", renderer.render_string(shell)?);
         }
         jig_core::config::Command::Program(spec) => {
             let program = renderer.render_string(&spec.program)?;
@@ -242,7 +244,7 @@ fn render_command(
             for arg in &spec.args {
                 args.push(renderer.render_string(arg)?);
             }
-            println!(
+            outln!(
                 "{} {} (in {}{})",
                 path.display(),
                 args.join(" "),
@@ -388,7 +390,7 @@ fn write_json_report(
     let json = serde_json::to_string_pretty(&summary)?;
     std::fs::write(path, json + "\n")
         .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
-    println!("\n  results written to {}", path.display());
+    outln!("\n  results written to {}", path.display());
     Ok(())
 }
 
@@ -449,11 +451,11 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
 
     let namespaces = jig_core::interrupt::outstanding_namespaces();
     if namespaces.is_empty() {
-        println!("\n{}", style.yellow("interrupted"));
+        outln!("\n{}", style.yellow("interrupted"));
         exit_after_grace().await;
     }
 
-    println!(
+    outln!(
         "\n{} tearing down {} namespace(s) — press Ctrl+C again to leave them",
         style.yellow("interrupted,"),
         namespaces.len()
@@ -462,7 +464,7 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
     tokio::spawn(async {
         wait_for_stop_signal().await;
         jig_core::interrupt::terminate_process_groups();
-        println!("leaving namespaces behind");
+        outln!("leaving namespaces behind");
         std::process::exit(130);
     });
 
@@ -471,7 +473,7 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
         let deadline = std::time::Instant::now() + opts.cleanup_timeout;
         // The case directory is only the working directory for a `helm uninstall`, and by here the
         // run is already over. `.` keeps the interrupt path from needing state it does not have.
-        let warn = |message: String| println!("  {} {message}", style.yellow("warning:"));
+        let warn = |message: String| outln!("  {} {message}", style.yellow("warning:"));
         match jig_core::teardown::ordered_teardown(
             reactor.as_ref(),
             &namespace,
@@ -482,8 +484,8 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
         )
         .await
         {
-            Ok(()) => println!("  {} {namespace}", style.green("removed")),
-            Err(e) => println!("  {} {namespace}: {e:#}", style.red("left behind")),
+            Ok(()) => outln!("  {} {namespace}", style.green("removed")),
+            Err(e) => outln!("  {} {namespace}: {e:#}", style.red("left behind")),
         }
     }
 
@@ -588,7 +590,7 @@ async fn main() -> anyhow::Result<()> {
 
             let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
-                eprintln!("No test cases found in {}", test_directory.display());
+                errln!("No test cases found in {}", test_directory.display());
                 std::process::exit(1);
             }
 
@@ -604,7 +606,7 @@ async fn main() -> anyhow::Result<()> {
             };
 
             if filtered.is_empty() {
-                eprintln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
+                errln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
                 std::process::exit(1);
             }
 
@@ -651,19 +653,19 @@ async fn main() -> anyhow::Result<()> {
                 is_matrix,
             )?;
 
-            println!("cluster        {}", reactor.cluster());
-            println!("cluster facts  {}", facts.summary());
-            println!("plan           {}", planned.summary());
+            outln!("cluster        {}", reactor.cluster());
+            outln!("cluster facts  {}", facts.summary());
+            outln!("plan           {}", planned.summary());
             if let Some(preset_line) = preset_line {
-                println!("preset         {preset_line}");
+                outln!("preset         {preset_line}");
             }
             if !opts.assertions_enabled {
-                println!("assertions     disabled (--no-assertions)");
+                outln!("assertions     disabled (--no-assertions)");
             }
             if !matches!(opts.cleanup, CleanupMode::OnSuccess) {
-                println!("cleanup        {}", cleanup_description(opts.cleanup));
+                outln!("cleanup        {}", cleanup_description(opts.cleanup));
             }
-            println!();
+            outln!();
 
             // Before any namespace is created.
             let preflight = jig_core::preflight::check_cluster_scoped_names(
@@ -676,22 +678,26 @@ async fn main() -> anyhow::Result<()> {
             )
             .await?;
             for warning in &preflight.warnings {
-                eprintln!("{} {warning}", style.yellow("warning:"));
+                errln!("{} {warning}", style.yellow("warning:"));
             }
             if preflight.has_violations() {
-                eprintln!(
+                errln!(
                     "{}",
                     style.red(
                         "cluster-scoped objects with a name that does not vary per combination:"
                     )
                 );
                 for v in &preflight.violations {
-                    eprintln!(
+                    errln!(
                         "  {}/{} in {} (case {}, task {})",
-                        v.kind, v.name, v.path, v.case, v.task
+                        v.kind,
+                        v.name,
+                        v.path,
+                        v.case,
+                        v.task
                     );
                 }
-                eprintln!(
+                errln!(
                     "Every combination would create and delete the same object, so one finishing \
                      deletes it under the others. Put {{{{ namespace }}}} in the name, or list it \
                      under cluster_scoped.allow if it is owned elsewhere."
@@ -722,7 +728,7 @@ async fn main() -> anyhow::Result<()> {
                     // twice — and a single-case run never printed it at all, which is the kind of
                     // difference between the two modes that makes them read as different tools.
                     if progress == ProgressArg::Plain {
-                        println!("=== {} ===", tc.name);
+                        outln!("=== {} ===", tc.name);
                     }
 
                     // Print matrix events as they arrive; combinations interleave, each line
@@ -737,7 +743,7 @@ async fn main() -> anyhow::Result<()> {
                         Some(path) => match EventLog::create(path, &tc.name) {
                             Ok(log) => Some(Arc::new(log)),
                             Err(e) => {
-                                eprintln!("warning: {e:#}");
+                                errln!("warning: {e:#}");
                                 None
                             }
                         },
@@ -922,7 +928,7 @@ async fn main() -> anyhow::Result<()> {
                         }
 
                         for line in live.finish() {
-                            println!("{line}");
+                            outln!("{line}");
                         }
                         if let Some(log) = &event_log {
                             log.flush();
@@ -953,12 +959,15 @@ async fn main() -> anyhow::Result<()> {
                         break;
                     }
                     let keeps_failed_namespace = !matches!(opts.cleanup, CleanupMode::Always);
-                    print!("{}", report.render(&style, keeps_failed_namespace));
+                    out!("{}", report.render(&style, keeps_failed_namespace));
                     reports.push(report);
-                    print!("{}", formatter.failure_summary());
-                    println!(
+                    out!("{}", formatter.failure_summary());
+                    outln!(
                         "\n  {} passed, {} failed, {} skipped of {} combinations\n",
-                        result.passed, result.failed, result.skipped, result.total
+                        result.passed,
+                        result.failed,
+                        result.skipped,
+                        result.total
                     );
 
                     if result.failed > 0 {
@@ -1003,7 +1012,7 @@ async fn main() -> anyhow::Result<()> {
                         Some(path) => match EventLog::create(path, &tc.name) {
                             Ok(log) => Some(Arc::new(log)),
                             Err(e) => {
-                                eprintln!("warning: {e:#}");
+                                errln!("warning: {e:#}");
                                 None
                             }
                         },
@@ -1132,7 +1141,7 @@ async fn main() -> anyhow::Result<()> {
                         }
 
                         for line in live.finish() {
-                            println!("{line}");
+                            outln!("{line}");
                         }
                         if let Some(log) = &event_log {
                             log.flush();
@@ -1164,12 +1173,12 @@ async fn main() -> anyhow::Result<()> {
                             Some(result)
                         }
                         Err(error) => {
-                            eprintln!("{} {error:#}", style.red("error:"));
+                            errln!("{} {error:#}", style.red("error:"));
                             report.error(0, &format!("{error:#}"));
                             None
                         }
                     };
-                    print!(
+                    out!(
                         "{}",
                         report.render(&style, !matches!(opts.cleanup, CleanupMode::Always))
                     );
@@ -1191,7 +1200,7 @@ async fn main() -> anyhow::Result<()> {
                         Some(elapsed) => format!(", cleanup {:.1}s", elapsed.as_secs_f64()),
                         None => String::new(),
                     };
-                    println!(
+                    outln!(
                         "\n  {} passed, {} failed, {} skipped ({:.1}s{cleanup})\n",
                         result.tasks_passed,
                         result.tasks_failed,
@@ -1219,7 +1228,7 @@ async fn main() -> anyhow::Result<()> {
             } => {
                 let cases = discover_test_cases(&test_directory)?;
                 if cases.is_empty() {
-                    eprintln!("No test cases found in {}", test_directory.display());
+                    errln!("No test cases found in {}", test_directory.display());
                     std::process::exit(1);
                 }
 
@@ -1230,7 +1239,7 @@ async fn main() -> anyhow::Result<()> {
                 };
 
                 if filtered.is_empty() {
-                    eprintln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
+                    errln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
                     std::process::exit(1);
                 }
 
@@ -1268,12 +1277,12 @@ async fn main() -> anyhow::Result<()> {
                     // A listed combination is space-separated `name=value` pairs and `--set` takes
                     // exactly that, so the transformation is mechanical. Say it once, with a real
                     // example instead of a placeholder nobody can paste.
-                    print!("{}", run_hint(&plan, &test_directory));
+                    out!("{}", run_hint(&plan, &test_directory));
 
                     for case in &plan.cases {
                         // The per-case count first: which case is expensive is the thing you are
                         // usually here to find out, and counting rows by eye is what this replaces.
-                        println!(
+                        outln!(
                             "{} ({} {})",
                             case.name,
                             case.combinations.len(),
@@ -1289,23 +1298,23 @@ async fn main() -> anyhow::Result<()> {
                             } else {
                                 ""
                             };
-                            println!("  {}{marker}", combination.label());
+                            outln!("  {}{marker}", combination.label());
                         }
                     }
-                    println!();
-                    println!("{}", plan.summary());
+                    outln!();
+                    outln!("{}", plan.summary());
                 } else {
                     for tc in &filtered {
-                        println!("{}", tc.name);
+                        outln!("{}", tc.name);
                     }
                     if let Some(first) = filtered.first() {
-                        println!();
-                        println!(
+                        outln!();
+                        outln!(
                             "To run one:  jig run --test-directory {} --case {}",
                             test_directory.display(),
                             first.name
                         );
-                        println!("Add --expanded to see each case's dimension combinations.");
+                        outln!("Add --expanded to see each case's dimension combinations.");
                     }
                 }
             }
@@ -1315,7 +1324,7 @@ async fn main() -> anyhow::Result<()> {
             } => {
                 let config = Config::from_file(&config_path(config, &test_directory))?;
                 if config.dimensions.is_empty() {
-                    println!("No dimensions declared in {}", test_directory.display());
+                    outln!("No dimensions declared in {}", test_directory.display());
                     return Ok(());
                 }
 
@@ -1335,7 +1344,7 @@ async fn main() -> anyhow::Result<()> {
                 names.sort();
                 for name in &names {
                     let def = &config.dimensions[*name];
-                    println!("{name}");
+                    outln!("{name}");
                     for value in &def.values {
                         let shown = describe_dimension_value(value);
                         let marker = if value == &def.default {
@@ -1343,16 +1352,16 @@ async fn main() -> anyhow::Result<()> {
                         } else {
                             ""
                         };
-                        println!("    {shown}{marker}");
+                        outln!("    {shown}{marker}");
                     }
                     match users.get(*name) {
-                        Some(cases) => println!("  used by  {}", cases.join(", ")),
-                        None => println!("  used by  no case"),
+                        Some(cases) => outln!("  used by  {}", cases.join(", ")),
+                        None => outln!("  used by  no case"),
                     }
                 }
 
-                println!();
-                println!(
+                outln!();
+                outln!(
                     "{} dimension{}",
                     names.len(),
                     if names.len() == 1 { "" } else { "s" }
@@ -1370,7 +1379,7 @@ async fn main() -> anyhow::Result<()> {
             let config = Config::from_file(&config_file)?;
             let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
-                eprintln!("No test cases found in {}", test_directory.display());
+                errln!("No test cases found in {}", test_directory.display());
                 std::process::exit(1);
             }
 
@@ -1381,13 +1390,13 @@ async fn main() -> anyhow::Result<()> {
             for finding in &findings {
                 if finding.location != current {
                     current.clone_from(&finding.location);
-                    println!("{}", style.bold(&current));
+                    outln!("{}", style.bold(&current));
                 }
                 let label = match finding.severity {
                     jig_core::lint::Severity::Error => style.red("error"),
                     jig_core::lint::Severity::Warning => style.yellow("warning"),
                 };
-                println!("  {label}  {}", finding.message);
+                outln!("  {label}  {}", finding.message);
             }
 
             let errors = findings
@@ -1397,14 +1406,14 @@ async fn main() -> anyhow::Result<()> {
             let warnings = findings.len() - errors;
 
             if findings.is_empty() {
-                println!(
+                outln!(
                     "{} case{} checked, nothing to report",
                     cases.len(),
                     if cases.len() == 1 { "" } else { "s" }
                 );
             } else {
-                println!();
-                println!(
+                outln!();
+                outln!(
                     "{} error{}, {} warning{} across {} case{}",
                     errors,
                     if errors == 1 { "" } else { "s" },
@@ -1456,12 +1465,12 @@ async fn main() -> anyhow::Result<()> {
                 &tc.dir,
             )?;
 
-            println!("# Scenario: {}", tc.name);
-            println!("# Tasks: {}", scenario.tasks.len());
-            println!();
+            outln!("# Scenario: {}", tc.name);
+            outln!("# Tasks: {}", scenario.tasks.len());
+            outln!();
 
             for task in &scenario.tasks {
-                println!("# Task: {}", task.id);
+                outln!("# Task: {}", task.id);
 
                 // No cluster here, so a `vars:` binding cannot be read. Substituting the binding
                 // itself keeps the rest of the template renderable *and* makes `render` the way to
@@ -1475,7 +1484,7 @@ async fn main() -> anyhow::Result<()> {
                         .iter()
                         .map(|name| {
                             let b = &task.vars[*name];
-                            println!("# reads {}: {}/{}.{}", name, b.kind, b.name, b.field);
+                            outln!("# reads {}: {}/{}.{}", name, b.kind, b.name, b.field);
                             (
                                 (*name).clone(),
                                 format!("<{}/{}.{}>", b.kind, b.name, b.field),
@@ -1492,8 +1501,8 @@ async fn main() -> anyhow::Result<()> {
                             match std::fs::read_to_string(&file_path) {
                                 Ok(content) => {
                                     let manifest = renderer.render_string(&content)?;
-                                    println!("# manifests: {}", step.path);
-                                    println!("{manifest}");
+                                    outln!("# manifests: {}", step.path);
+                                    outln!("{manifest}");
 
                                     // Render is the only check that costs no cluster, so it
                                     // validates rather than only templating: Tera accepting a file
@@ -1518,7 +1527,7 @@ async fn main() -> anyhow::Result<()> {
                                     }
                                 }
                                 Err(e) => {
-                                    eprintln!(
+                                    errln!(
                                         "# Warning: could not read {}: {e}",
                                         file_path.display()
                                     );
@@ -1526,16 +1535,16 @@ async fn main() -> anyhow::Result<()> {
                             }
                         }
                         jig_core::config::Step::Run(step) => {
-                            println!("# run:");
+                            outln!("# run:");
                             render_command(&step.command, &renderer, &tc.dir)?;
                         }
                         jig_core::config::Step::Assert(step) => {
-                            println!("# assert:");
+                            outln!("# assert:");
                             render_command(&step.command, &renderer, &tc.dir)?;
                         }
                         jig_core::config::Step::Helm(step) => {
-                            println!("# helm:");
-                            println!(
+                            outln!("# helm:");
+                            outln!(
                                 "{}",
                                 jig_core::executor::helm_command(
                                     step,
@@ -1555,20 +1564,20 @@ async fn main() -> anyhow::Result<()> {
                                         file.display()
                                     )
                                 })?;
-                                println!("# values ({}):", file.display());
+                                outln!("# values ({}):", file.display());
                                 for line in renderer.render_string(&raw)?.lines() {
-                                    println!("  {line}");
+                                    outln!("  {line}");
                                 }
                             }
                         }
                         jig_core::config::Step::Patch(step) => {
-                            println!("# patch: {}", step.target());
+                            outln!("# patch: {}", step.target());
                             let raw = yaml_serde::to_string(&step.body)?;
-                            println!("{}", renderer.render_string(&raw)?);
+                            outln!("{}", renderer.render_string(&raw)?);
                         }
                     }
                 }
-                println!();
+                outln!();
             }
         }
     }

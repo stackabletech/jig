@@ -8,6 +8,51 @@ use crate::{
     style::Style,
 };
 
+/// Writes to stdout and ignores a failed write, where `print!` would panic.
+///
+/// The reader may be `head` or a pager that has been quit. Losing the rest of the output is
+/// expected then, and the run has to carry on to its teardown rather than abort.
+pub fn write_stdout(args: std::fmt::Arguments<'_>) {
+    use std::io::Write as _;
+    let _ = std::io::stdout().write_fmt(args);
+}
+
+/// As [`write_stdout`], for stderr.
+pub fn write_stderr(args: std::fmt::Arguments<'_>) {
+    use std::io::Write as _;
+    let _ = std::io::stderr().write_fmt(args);
+}
+
+/// `println!` that cannot panic. See [`write_stdout`].
+#[macro_export]
+macro_rules! outln {
+    () => {
+        $crate::output::write_stdout(format_args!("\n"))
+    };
+    ($($arg:tt)*) => {
+        $crate::output::write_stdout(format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
+/// `print!` that cannot panic. See [`write_stdout`].
+#[macro_export]
+macro_rules! out {
+    ($($arg:tt)*) => {
+        $crate::output::write_stdout(format_args!($($arg)*))
+    };
+}
+
+/// `eprintln!` that cannot panic. See [`write_stdout`].
+#[macro_export]
+macro_rules! errln {
+    () => {
+        $crate::output::write_stderr(format_args!("\n"))
+    };
+    ($($arg:tt)*) => {
+        $crate::output::write_stderr(format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
 /// Dimension pairs as a display label.
 fn join_pairs(dims: &[(String, String)]) -> String {
     dims.iter()

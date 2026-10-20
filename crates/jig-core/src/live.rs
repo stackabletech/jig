@@ -749,7 +749,7 @@ impl LiveDisplay {
             return;
         }
         if !self.enabled {
-            println!("{line}");
+            crate::outln!("{line}");
             return;
         }
         let lines = self.compose();

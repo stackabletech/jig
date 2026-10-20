@@ -186,7 +186,7 @@ impl Telemetry {
     pub fn shutdown(&self) {
         self.finish();
         if let Err(error) = self.provider.shutdown() {
-            eprintln!("warning: exporting traces failed: {error}");
+            crate::errln!("warning: exporting traces failed: {error}");
         }
     }
 
