@@ -35,10 +35,11 @@ fi
 
 ACTUAL_MIB=$((ACTUAL_BYTES / 1024 / 1024))
 
-# Not equality: the JVM rounds the max heap up to a region boundary, so -Xmx409m reports 410 MiB.
-# A percent of slack absorbs that while still catching the failure this exists for, where the JVM
-# never saw the setting and runs on a default that is nowhere near.
-LOWER=$((EXPECTED_HEAP - EXPECTED_HEAP / 100))
+# Not equality, because what the JVM reports for -Xmx409m depends on the collector. G1 rounds up to
+# a region boundary and reports 410 MiB. Serial leaves one survivor space out and reports 396 MiB;
+# for this pod, the Temurin 17.0.19 in the 26.7.0 images picks G1 and 17.0.20.1 picks Serial.
+# Without the setting the heap is a quarter of the 512Mi limit, so 5% below still tells them apart.
+LOWER=$((EXPECTED_HEAP - EXPECTED_HEAP * 5 / 100))
 UPPER=$((EXPECTED_HEAP + EXPECTED_HEAP / 100 + 1))
 
 if (( ACTUAL_MIB < LOWER || ACTUAL_MIB > UPPER )); then
