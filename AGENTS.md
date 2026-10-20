@@ -157,7 +157,8 @@ toolchain annotation.
 Never restate the next line or the function name. Never explain why the change is correct — that is
 addressed to a reviewer and becomes noise on merge. Never write call-site facts ("used by X", "added
 for the Y flow"): they rot as the code moves. No TODO without an owner and a ticket. No section
-banners. One short line is the ceiling for an inline comment.
+banners. Keep inline comments short. Past two or three lines, the argument for the change has usually
+leaked in; it belongs in the commit.
 
 A doc comment is a **contract**, not a description: write one where the signature leaves a question
 the caller must answer — units, failure modes, what panics, what it takes ownership of. A doc
