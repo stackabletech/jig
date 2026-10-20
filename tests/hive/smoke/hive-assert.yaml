@@ -63,6 +63,10 @@ spec:
               value: group-value
             - name: ROLE_VAR
               value: role-value
+# Without this the task is done once the operator has written objects, and the next task execs into
+# a pod that may not exist yet.
+status:
+  readyReplicas: 1
 ---
 apiVersion: v1
 kind: ServiceAccount
