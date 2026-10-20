@@ -112,7 +112,7 @@ impl Runner {
         config: &Config,
         case_dir: &Path,
         opts: &RunOptions,
-        dimensions: &HashMap<String, serde_yaml::Value>,
+        dimensions: &HashMap<String, yaml_serde::Value>,
         facts: &crate::facts::ClusterFacts,
         event_tx: mpsc::UnboundedSender<Event>,
     ) -> Result<RunResult> {
@@ -946,12 +946,12 @@ impl Runner {
         // Round-tripped through YAML to template it. The scenario file was parsed before anything
         // was rendered, so the body still holds `{{ namespace }}` as a literal — the same order a
         // manifest goes through, in the same direction.
-        let raw = serde_yaml::to_string(&step.body).context("failed to serialise patch body")?;
+        let raw = yaml_serde::to_string(&step.body).context("failed to serialise patch body")?;
         let rendered = ctx
             .renderer
             .render_string(&raw)
             .with_context(|| format!("failed to render patch for {}", step.target()))?;
-        let body: serde_yaml::Value = serde_yaml::from_str(&rendered)
+        let body: yaml_serde::Value = yaml_serde::from_str(&rendered)
             .with_context(|| format!("failed to parse rendered patch for {}", step.target()))?;
 
         // No `.context` here: the reactor's error already names the target, and adding a second
@@ -1271,7 +1271,7 @@ impl AppliedLog {
             .push(Applied::Release(release.to_string()));
     }
 
-    fn record(&self, resource: &serde_yaml::Value) {
+    fn record(&self, resource: &yaml_serde::Value) {
         let (Some(api_version), Some(kind), Some(name)) = (
             resource.get("apiVersion").and_then(|v| v.as_str()),
             resource.get("kind").and_then(|v| v.as_str()),
@@ -1339,12 +1339,12 @@ pub fn helm_command(
 }
 
 /// A bound value reaches a template as text, so a port number and a hostname read the same way.
-fn format_scalar(value: &serde_yaml::Value) -> String {
+fn format_scalar(value: &yaml_serde::Value) -> String {
     match value {
-        serde_yaml::Value::String(s) => s.clone(),
-        serde_yaml::Value::Number(n) => n.to_string(),
-        serde_yaml::Value::Bool(b) => b.to_string(),
-        other => serde_yaml::to_string(other)
+        yaml_serde::Value::String(s) => s.clone(),
+        yaml_serde::Value::Number(n) => n.to_string(),
+        yaml_serde::Value::Bool(b) => b.to_string(),
+        other => yaml_serde::to_string(other)
             .unwrap_or_default()
             .trim_end()
             .to_string(),

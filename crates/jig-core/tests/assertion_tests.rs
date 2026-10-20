@@ -1,9 +1,9 @@
 use jig_core::assertion::match_fields;
 use rstest::rstest;
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 fn yaml(s: &str) -> Value {
-    serde_yaml::from_str(s).expect("the fixture must be valid")
+    yaml_serde::from_str(s).expect("the fixture must be valid")
 }
 
 #[test]
@@ -365,8 +365,8 @@ fn one_element_missing_its_key_makes_the_whole_list_positional() {
 // wrong on the first attempt — the escaping and the newline handling are fiddly in exactly the way
 // a list of strings is not.
 
-fn jvm_config() -> serde_yaml::Value {
-    serde_yaml::from_str(
+fn jvm_config() -> yaml_serde::Value {
+    yaml_serde::from_str(
         "data:\n  jvm.config: |\n    -server\n    # Heap settings\n    -Xms3276m\n    -Xmx3276m\n    -XX:+UseG1GC\n",
     )
     .expect("the fixture must be valid")
@@ -376,7 +376,7 @@ fn jvm_config() -> serde_yaml::Value {
 fn declared_lines_are_found_wherever_they_are_in_the_file() {
     // Declared in the opposite order to the file, and not adjacent to each other. Neither is part
     // of the claim, and the regex spelling of this accidentally required both.
-    let expected: serde_yaml::Value = serde_yaml::from_str(
+    let expected: yaml_serde::Value = yaml_serde::from_str(
         "data:\n  jvm.config:\n    $jig/lines: [\"-XX:+UseG1GC\", \"-Xms3276m\"]\n",
     )
     .unwrap();
@@ -388,8 +388,8 @@ fn declared_lines_are_found_wherever_they_are_in_the_file() {
 fn a_line_that_is_not_there_is_reported_with_the_one_the_file_has_instead() {
     // The overwhelmingly common failure is the right key with the wrong value, so naming the near
     // miss is the difference between "something is missing" and a diagnosis.
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  jvm.config:\n    $jig/lines: [\"-Xmx4096m\"]\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  jvm.config:\n    $jig/lines: [\"-Xmx4096m\"]\n").unwrap();
 
     let diff = match_fields(&expected, &jvm_config()).unwrap_err();
     let rendered = diff.to_string();
@@ -405,8 +405,8 @@ fn a_substring_is_not_a_line() {
     // The trap `$jig/regex` was anchored to avoid, in the other spelling: `-Xmx3276` appears inside
     // the file and asserting it must not pass, or the matcher under-constrains exactly the way
     // upstream's `grep quorum_size` does.
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  jvm.config:\n    $jig/lines: [\"-Xmx3276\"]\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  jvm.config:\n    $jig/lines: [\"-Xmx3276\"]\n").unwrap();
 
     assert!(match_fields(&expected, &jvm_config()).is_err());
 }
@@ -414,10 +414,10 @@ fn a_substring_is_not_a_line() {
 #[test]
 fn trailing_whitespace_in_the_file_does_not_hide_a_line() {
     // Invisible in a generated config and would otherwise produce a failure nobody can read.
-    let actual: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  conf: \"alpha   \\nbeta\\n\"\n").unwrap();
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  conf:\n    $jig/lines: [\"alpha\"]\n").unwrap();
+    let actual: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf: \"alpha   \\nbeta\\n\"\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf:\n    $jig/lines: [\"alpha\"]\n").unwrap();
 
     assert!(match_fields(&expected, &actual).is_ok());
 }
@@ -425,10 +425,10 @@ fn trailing_whitespace_in_the_file_does_not_hide_a_line() {
 #[test]
 fn leading_whitespace_is_part_of_the_line() {
     // Indentation is meaningful in a YAML or XML file embedded in a ConfigMap, so it is not trimmed.
-    let actual: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  conf: \"  indented\\n\"\n").unwrap();
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  conf:\n    $jig/lines: [\"indented\"]\n").unwrap();
+    let actual: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf: \"  indented\\n\"\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf:\n    $jig/lines: [\"indented\"]\n").unwrap();
 
     assert!(match_fields(&expected, &actual).is_err());
 }
@@ -436,10 +436,10 @@ fn leading_whitespace_is_part_of_the_line() {
 #[test]
 fn a_one_character_difference_in_the_middle_is_still_found() {
     // The case a prefix heuristic misses, and the one where seeing the near miss matters most.
-    let actual: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  conf: \"-Xmx3276m\\n\"\n").unwrap();
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  conf:\n    $jig/lines: [\"-Xms3276m\"]\n").unwrap();
+    let actual: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf: \"-Xmx3276m\\n\"\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf:\n    $jig/lines: [\"-Xms3276m\"]\n").unwrap();
 
     let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
     assert!(rendered.contains("-Xmx3276m"), "{rendered}");
@@ -449,10 +449,10 @@ fn a_one_character_difference_in_the_middle_is_still_found() {
 fn an_unrelated_file_is_not_offered_as_a_near_miss() {
     // A wrong guess is worse than none: it sends the reader after a line that has nothing to do
     // with the one they declared.
-    let actual: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  conf: \"-server\\nlog.format=json\\n\"\n").unwrap();
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  conf:\n    $jig/lines: [\"-Xmx3276m\"]\n").unwrap();
+    let actual: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf: \"-server\\nlog.format=json\\n\"\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf:\n    $jig/lines: [\"-Xmx3276m\"]\n").unwrap();
 
     let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
     assert!(rendered.contains("<no similar line>"), "{rendered}");
@@ -460,8 +460,8 @@ fn an_unrelated_file_is_not_offered_as_a_near_miss() {
 
 // --- reading a field for `vars:` ----------------------------------------------------------------
 
-fn resource() -> serde_yaml::Value {
-    serde_yaml::from_str(
+fn resource() -> yaml_serde::Value {
+    yaml_serde::from_str(
         "data:\n  ZOOKEEPER_HOSTS: zk:2181\n  zoo.cfg: |\n    tickTime=2000\nstatus:\n  ingressAddresses:\n    - address: 10.0.0.1\n      ports:\n        https: 30629\n",
     )
     .expect("the fixture must be valid")
@@ -528,8 +528,8 @@ fn not_empty_matches_content_and_rejects_the_absence_of_it(
     #[case] actual_yaml: &str,
     #[case] should_match: bool,
 ) {
-    let expected: serde_yaml::Value = serde_yaml::from_str("field: {$jig/notEmpty: true}").unwrap();
-    let actual: serde_yaml::Value = serde_yaml::from_str(&format!("field: {actual_yaml}")).unwrap();
+    let expected: yaml_serde::Value = yaml_serde::from_str("field: {$jig/notEmpty: true}").unwrap();
+    let actual: yaml_serde::Value = yaml_serde::from_str(&format!("field: {actual_yaml}")).unwrap();
 
     let result = match_fields(&expected, &actual);
     assert_eq!(
@@ -543,8 +543,8 @@ fn not_empty_matches_content_and_rejects_the_absence_of_it(
 /// A number is never empty, so this matcher cannot be pressed into service as a threshold.
 #[test]
 fn not_empty_says_nothing_about_a_number_being_zero() {
-    let expected: serde_yaml::Value = serde_yaml::from_str("port: {$jig/notEmpty: true}").unwrap();
-    let actual: serde_yaml::Value = serde_yaml::from_str("port: 0").unwrap();
+    let expected: yaml_serde::Value = yaml_serde::from_str("port: {$jig/notEmpty: true}").unwrap();
+    let actual: yaml_serde::Value = yaml_serde::from_str("port: 0").unwrap();
 
     assert!(
         match_fields(&expected, &actual).is_ok(),
@@ -555,9 +555,9 @@ fn not_empty_says_nothing_about_a_number_being_zero() {
 /// A missing key is still a missing key — the matcher asserts content, not optionality.
 #[test]
 fn not_empty_fails_when_the_field_is_absent() {
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str("data:\n  vector.yaml: {$jig/notEmpty: true}").unwrap();
-    let actual: serde_yaml::Value = serde_yaml::from_str("data:\n  other.yaml: x").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  vector.yaml: {$jig/notEmpty: true}").unwrap();
+    let actual: yaml_serde::Value = yaml_serde::from_str("data:\n  other.yaml: x").unwrap();
 
     assert!(match_fields(&expected, &actual).is_err());
 }

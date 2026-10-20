@@ -14,7 +14,7 @@ pub struct Config {
     /// Data the templates read. `Value` rather than `String` because a const is as likely to be a
     /// table as a scalar — see `Scenario::consts`, which shares this namespace.
     #[serde(default)]
-    pub consts: HashMap<String, serde_yaml::Value>,
+    pub consts: HashMap<String, yaml_serde::Value>,
 
     /// What the suite varies. A case declares which of these it uses; one it does not name does not
     /// expand it.
@@ -81,11 +81,11 @@ pub struct Preset {
 pub struct DimensionDef {
     /// Every value this dimension can take, in the order declared — which is what `last` selects
     /// from, positionally rather than by comparing versions.
-    pub values: Vec<serde_yaml::Value>,
+    pub values: Vec<yaml_serde::Value>,
 
     /// The value a plain run uses. Normalised to the same shape as an entry in `values`, so the two
     /// can be compared.
-    pub default: serde_yaml::Value,
+    pub default: yaml_serde::Value,
 }
 
 /// Merge preset set values with CLI overrides. CLI --set values take priority.
@@ -110,8 +110,8 @@ impl<'de> Deserialize<'de> for DimensionDef {
         struct Raw {
             #[serde(rename = "type")]
             dim_type: Option<String>,
-            values: Option<Vec<serde_yaml::Value>>,
-            default: Option<serde_yaml::Value>,
+            values: Option<Vec<yaml_serde::Value>>,
+            default: Option<yaml_serde::Value>,
         }
 
         let raw = Raw::deserialize(deserializer)?;
@@ -125,8 +125,8 @@ impl<'de> Deserialize<'de> for DimensionDef {
                     ));
                 }
                 let default = match raw.default {
-                    None => serde_yaml::Value::Bool(false),
-                    Some(serde_yaml::Value::Bool(declared)) => serde_yaml::Value::Bool(declared),
+                    None => yaml_serde::Value::Bool(false),
+                    Some(yaml_serde::Value::Bool(declared)) => yaml_serde::Value::Bool(declared),
                     Some(_) => {
                         return Err(serde::de::Error::custom(
                             "a bool dimension's 'default' must be true or false",
@@ -135,8 +135,8 @@ impl<'de> Deserialize<'de> for DimensionDef {
                 };
                 Self {
                     values: vec![
-                        serde_yaml::Value::Bool(true),
-                        serde_yaml::Value::Bool(false),
+                        yaml_serde::Value::Bool(true),
+                        yaml_serde::Value::Bool(false),
                     ],
                     default,
                 }
@@ -199,24 +199,24 @@ impl<'de> Deserialize<'de> for DimensionDef {
 /// dimension.
 ///
 /// `values: [3.9, 3.10]` unquoted are numbers, and YAML reads `3.10` as `3.1`.
-fn check_plain_value(value: &serde_yaml::Value) -> std::result::Result<(), String> {
+fn check_plain_value(value: &yaml_serde::Value) -> std::result::Result<(), String> {
     match value {
-        serde_yaml::Value::String(_) | serde_yaml::Value::Bool(_) => Ok(()),
-        serde_yaml::Value::Number(number) => Err(format!(
+        yaml_serde::Value::String(_) | yaml_serde::Value::Bool(_) => Ok(()),
+        yaml_serde::Value::Number(number) => Err(format!(
             "dimension values must be strings or true/false, and {number} is a number — quote it, \
              or YAML reads a version like 3.10 as 3.1"
         )),
-        serde_yaml::Value::Mapping(_) => Err(
+        yaml_serde::Value::Mapping(_) => Err(
             "a dimension whose values are mappings is an image dimension — declare 'type: image'"
                 .to_string(),
         ),
-        serde_yaml::Value::Null => {
+        yaml_serde::Value::Null => {
             Err("dimension values must be strings or true/false, and this one is null".to_string())
         }
-        serde_yaml::Value::Sequence(_) => Err(
+        yaml_serde::Value::Sequence(_) => Err(
             "dimension values must be strings or true/false, and this one is a list".to_string(),
         ),
-        serde_yaml::Value::Tagged(tagged) => Err(format!(
+        yaml_serde::Value::Tagged(tagged) => Err(format!(
             "dimension values must be strings or true/false, and this one carries the tag {}",
             tagged.tag
         )),
@@ -225,9 +225,9 @@ fn check_plain_value(value: &serde_yaml::Value) -> std::result::Result<(), Strin
 
 /// Returns the declared image entry whose version the default names.
 fn resolve_image_default(
-    values: &[serde_yaml::Value],
-    default: &serde_yaml::Value,
-) -> std::result::Result<serde_yaml::Value, String> {
+    values: &[yaml_serde::Value],
+    default: &yaml_serde::Value,
+) -> std::result::Result<yaml_serde::Value, String> {
     let wanted = default.get("version").and_then(|version| version.as_str());
     let Some(wanted) = wanted else {
         return Err("the default image value has no version".to_string());
@@ -247,7 +247,7 @@ fn resolve_image_default(
 }
 
 /// Renders a dimension's declared values for an error message, in the form `--set` accepts them.
-fn declared_values(values: &[serde_yaml::Value]) -> String {
+fn declared_values(values: &[yaml_serde::Value]) -> String {
     let rendered: Vec<String> = values.iter().filter_map(pin_string).collect();
     rendered.join(", ")
 }
@@ -257,10 +257,10 @@ fn declared_values(values: &[serde_yaml::Value]) -> String {
 ///
 /// An image value is pinned by version alone, since there is no packed string form that carries
 /// its custom image.
-pub fn pin_string(value: &serde_yaml::Value) -> Option<String> {
+pub fn pin_string(value: &yaml_serde::Value) -> Option<String> {
     match value {
-        serde_yaml::Value::Bool(pinned) => Some(pinned.to_string()),
-        serde_yaml::Value::String(pinned) => Some(pinned.clone()),
+        yaml_serde::Value::Bool(pinned) => Some(pinned.to_string()),
+        yaml_serde::Value::String(pinned) => Some(pinned.clone()),
         mapping if mapping.is_mapping() => mapping
             .get("version")
             .and_then(|version| version.as_str())
@@ -273,7 +273,7 @@ impl Config {
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config file: {}", path.display()))?;
-        let config: Self = serde_yaml::from_str(&content).context("failed to parse config file")?;
+        let config: Self = yaml_serde::from_str(&content).context("failed to parse config file")?;
         config
             .validate()
             .with_context(|| format!("invalid config file: {}", path.display()))?;
@@ -365,7 +365,7 @@ pub fn resolve_dimensions(
     definitions: &HashMap<String, DimensionDef>,
     scenario_dims: &[ScenarioDimension],
     overrides: &HashMap<String, String>,
-) -> Result<HashMap<String, serde_yaml::Value>> {
+) -> Result<HashMap<String, yaml_serde::Value>> {
     let mut resolved = HashMap::new();
     for dim in scenario_dims {
         let name = &dim.name;
@@ -398,9 +398,9 @@ pub fn resolve_dimensions(
 /// ```
 ///
 /// The packed comma-separated form kuttl used is rejected.
-fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
+fn parse_image_value(value: &yaml_serde::Value) -> Result<yaml_serde::Value> {
     let (version, custom_image) = match value {
-        serde_yaml::Value::String(version) => {
+        yaml_serde::Value::String(version) => {
             if version.contains(',') {
                 anyhow::bail!(
                     "image value '{version}' looks like the packed 'version,image' syntax. \
@@ -409,7 +409,7 @@ fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
             }
             (version.trim().to_string(), None)
         }
-        serde_yaml::Value::Mapping(mapping) => {
+        yaml_serde::Value::Mapping(mapping) => {
             for key in mapping.keys().filter_map(|k| k.as_str()) {
                 if key != "version" && key != "custom_image" {
                     anyhow::bail!(
@@ -441,25 +441,25 @@ fn parse_image_value(value: &serde_yaml::Value) -> Result<serde_yaml::Value> {
         anyhow::bail!("image value for version '{version}' has an empty custom_image");
     }
 
-    let mut mapping = serde_yaml::Mapping::new();
+    let mut mapping = yaml_serde::Mapping::new();
     mapping.insert("version".into(), version.into());
     mapping.insert(
         "custom_image".into(),
         // Always present so templates can test it without a defined-check.
-        custom_image.map_or(serde_yaml::Value::Null, Into::into),
+        custom_image.map_or(yaml_serde::Value::Null, Into::into),
     );
-    Ok(serde_yaml::Value::Mapping(mapping))
+    Ok(yaml_serde::Value::Mapping(mapping))
 }
 
 pub(crate) fn parse_dimension_value(
     name: &str,
     def: &DimensionDef,
     value_str: &str,
-) -> Result<serde_yaml::Value> {
+) -> Result<yaml_serde::Value> {
     // Image dimensions are pinned by version alone; the declared entry supplies its custom image.
-    if def.values.iter().any(serde_yaml::Value::is_mapping) {
+    if def.values.iter().any(yaml_serde::Value::is_mapping) {
         let wanted = value_str.trim();
-        let matching: Vec<&serde_yaml::Value> = def
+        let matching: Vec<&yaml_serde::Value> = def
             .values
             .iter()
             .filter(|v| v.get("version").and_then(|x| x.as_str()) == Some(wanted))
@@ -488,11 +488,11 @@ pub(crate) fn parse_dimension_value(
         };
     }
 
-    let is_bool = def.values.iter().any(serde_yaml::Value::is_bool);
+    let is_bool = def.values.iter().any(yaml_serde::Value::is_bool);
     if is_bool {
         match value_str {
-            "true" => Ok(serde_yaml::Value::Bool(true)),
-            "false" => Ok(serde_yaml::Value::Bool(false)),
+            "true" => Ok(yaml_serde::Value::Bool(true)),
+            "false" => Ok(yaml_serde::Value::Bool(false)),
             other => anyhow::bail!(
                 "'{other}' is not a value for bool dimension '{name}', expected 'true' or 'false'"
             ),
@@ -501,7 +501,7 @@ pub(crate) fn parse_dimension_value(
         // The image and bool branches above both select from `values`, so this is the only branch
         // that can invent one. Checking here rather than in the callers is what keeps the matrix
         // and single-case paths agreeing about which values exist.
-        let value = serde_yaml::Value::String(value_str.to_string());
+        let value = yaml_serde::Value::String(value_str.to_string());
         if !def.values.contains(&value) {
             anyhow::bail!(
                 "'{value_str}' is not one of the values declared for dimension '{name}': {}",
@@ -519,7 +519,7 @@ pub fn expand_matrix_with_pins(
     definitions: &HashMap<String, DimensionDef>,
     scenario_dims: &[ScenarioDimension],
     pins: &HashMap<String, String>,
-) -> Result<Vec<HashMap<String, serde_yaml::Value>>> {
+) -> Result<Vec<HashMap<String, yaml_serde::Value>>> {
     if scenario_dims.is_empty() {
         return Ok(vec![HashMap::new()]);
     }
@@ -565,7 +565,7 @@ pub struct Scenario {
     /// Case-scoped, and visible everywhere the renderer reaches, including `run:` steps. Tera can
     /// iterate a table here with `{% for row in consts.rolegroups %}`.
     #[serde(default)]
-    pub consts: HashMap<String, serde_yaml::Value>,
+    pub consts: HashMap<String, yaml_serde::Value>,
     pub tasks: Vec<Task>,
 }
 
@@ -573,10 +573,10 @@ pub struct Scenario {
 ///
 /// A name declared in both is an error, not a shadow.
 pub fn merge_consts(
-    config: &HashMap<String, serde_yaml::Value>,
-    scenario: &HashMap<String, serde_yaml::Value>,
+    config: &HashMap<String, yaml_serde::Value>,
+    scenario: &HashMap<String, yaml_serde::Value>,
     dimensions: &HashMap<String, DimensionDef>,
-) -> Result<HashMap<String, serde_yaml::Value>> {
+) -> Result<HashMap<String, yaml_serde::Value>> {
     let mut merged = config.clone();
     for (name, value) in scenario {
         if config.contains_key(name) {
@@ -625,7 +625,7 @@ impl From<&str> for ScenarioDimension {
 
 impl<'de> Deserialize<'de> for ScenarioDimension {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = serde_yaml::Value::deserialize(deserializer)?;
+        let value = yaml_serde::Value::deserialize(deserializer)?;
 
         if let Some(name) = value.as_str() {
             return Ok(Self::from(name));
@@ -669,7 +669,7 @@ impl<'de> Deserialize<'de> for ScenarioDimension {
 /// The value a case-scoped selector narrows a dimension to.
 ///
 /// An unknown selector is an error, not a silent "take everything".
-fn resolve_selector(name: &str, def: &DimensionDef, selector: &str) -> Result<serde_yaml::Value> {
+fn resolve_selector(name: &str, def: &DimensionDef, selector: &str) -> Result<yaml_serde::Value> {
     match selector {
         "last" => def
             .values
@@ -687,7 +687,7 @@ impl Scenario {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read scenario file: {}", path.display()))?;
         let scenario: Self =
-            serde_yaml::from_str(&content).context("failed to parse scenario file")?;
+            yaml_serde::from_str(&content).context("failed to parse scenario file")?;
         Ok(scenario)
     }
 }
@@ -753,7 +753,7 @@ pub enum Step {
 pub struct PatchStep {
     /// Held unrendered. Scenario files are parsed as YAML before anything templates them, so
     /// `{{ namespace }}` in here is still a literal at this point.
-    pub body: serde_yaml::Value,
+    pub body: yaml_serde::Value,
     pub timeout: Option<Duration>,
 }
 
@@ -911,10 +911,10 @@ impl<'de> Deserialize<'de> for Step {
         #[serde(deny_unknown_fields)]
         struct RawStep {
             manifests: Option<String>,
-            run: Option<serde_yaml::Value>,
-            assert: Option<serde_yaml::Value>,
-            helm: Option<serde_yaml::Value>,
-            patch: Option<serde_yaml::Value>,
+            run: Option<yaml_serde::Value>,
+            assert: Option<yaml_serde::Value>,
+            helm: Option<yaml_serde::Value>,
+            patch: Option<yaml_serde::Value>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             timeout: Option<Duration>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
@@ -1016,7 +1016,7 @@ impl<'de> Deserialize<'de> for Step {
                  chart produced instead",
             ));
         }
-        let mut step: HelmStep = serde_yaml::from_value(value).map_err(|e| {
+        let mut step: HelmStep = yaml_serde::from_value(value).map_err(|e| {
             serde::de::Error::custom(format!(
                 "a 'helm' step needs 'release' and 'chart' (optionally 'repo', 'version', \
                  'values'): {e}"
@@ -1037,10 +1037,10 @@ impl<'de> Deserialize<'de> for Step {
 }
 
 /// A string is a shell command; a mapping is a program in a pod.
-fn parse_command<E: serde::de::Error>(value: serde_yaml::Value) -> std::result::Result<Command, E> {
+fn parse_command<E: serde::de::Error>(value: yaml_serde::Value) -> std::result::Result<Command, E> {
     match value {
-        serde_yaml::Value::String(command) => Ok(Command::Shell(command)),
-        mapping @ serde_yaml::Value::Mapping(_) => serde_yaml::from_value(mapping)
+        yaml_serde::Value::String(command) => Ok(Command::Shell(command)),
+        mapping @ yaml_serde::Value::Mapping(_) => yaml_serde::from_value(mapping)
             .map(Command::Program)
             .map_err(|e| {
                 serde::de::Error::custom(format!(

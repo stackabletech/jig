@@ -3,8 +3,8 @@ use jig_core::reactor::{MockReactor, Reactor};
 #[tokio::test]
 async fn mock_reactor_apply_succeeds() {
     let reactor = MockReactor::new();
-    let resource: serde_yaml::Value =
-        serde_yaml::from_str("apiVersion: v1\nkind: Pod\nmetadata:\n  name: test").unwrap();
+    let resource: yaml_serde::Value =
+        yaml_serde::from_str("apiVersion: v1\nkind: Pod\nmetadata:\n  name: test").unwrap();
     let result = reactor.apply("test-ns", &resource).await;
     assert!(result.is_ok());
     assert_eq!(reactor.applied_resources().len(), 1);
@@ -13,7 +13,7 @@ async fn mock_reactor_apply_succeeds() {
 #[tokio::test]
 async fn mock_reactor_get_returns_configured_value() {
     let reactor = MockReactor::new();
-    let resource: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 2").unwrap();
+    let resource: yaml_serde::Value = yaml_serde::from_str("status:\n  readyReplicas: 2").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "my-sts", resource.clone());
     let result = reactor
         .get("ns", "apps/v1", "StatefulSet", "my-sts")

@@ -51,7 +51,7 @@ impl MatrixRunner {
         case_dir: &Path,
         opts: &RunOptions,
         matrix_opts: &MatrixOptions,
-        combinations: &[HashMap<String, serde_yaml::Value>],
+        combinations: &[HashMap<String, yaml_serde::Value>],
         facts: &crate::facts::ClusterFacts,
         reactor: Arc<dyn Reactor>,
         event_tx: mpsc::UnboundedSender<MatrixEvent>,
@@ -194,7 +194,7 @@ enum Outcome {
 
 /// Dimension values as sorted (name, value) pairs, so output is stable and a reader can rebuild
 /// the --set flags that reproduce this combination.
-pub fn dimension_pairs(dims: &HashMap<String, serde_yaml::Value>) -> Vec<(String, String)> {
+pub fn dimension_pairs(dims: &HashMap<String, yaml_serde::Value>) -> Vec<(String, String)> {
     let mut pairs: Vec<_> = dims.iter().collect();
     pairs.sort_by_key(|(k, _)| (*k).clone());
     pairs

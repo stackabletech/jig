@@ -111,13 +111,13 @@ impl ClusterFacts {
     ///
     /// Nested under `cluster` so facts about another subject can be added without a new top-level
     /// name.
-    pub fn to_template_value(&self) -> serde_yaml::Value {
-        let mut cluster = serde_yaml::Mapping::new();
+    pub fn to_template_value(&self) -> yaml_serde::Value {
+        let mut cluster = yaml_serde::Mapping::new();
         cluster.insert("openshift".into(), self.openshift.into());
 
-        let mut facts = serde_yaml::Mapping::new();
-        facts.insert("cluster".into(), serde_yaml::Value::Mapping(cluster));
-        serde_yaml::Value::Mapping(facts)
+        let mut facts = yaml_serde::Mapping::new();
+        facts.insert("cluster".into(), yaml_serde::Value::Mapping(cluster));
+        yaml_serde::Value::Mapping(facts)
     }
 }
 

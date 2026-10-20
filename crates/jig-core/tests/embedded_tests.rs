@@ -1,5 +1,5 @@
 use jig_core::embedded::{Format, parse};
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 fn xml(text: &str) -> Value {
     parse(Format::Xml, text).expect("the fixture must be valid XML")
@@ -96,14 +96,14 @@ fn comments_are_dropped() {
     let tree = xml("<policy><!-- ten lines about checkIncrement --><size>5MB</size></policy>");
     assert_eq!(
         tree["policy"],
-        serde_yaml::from_str::<Value>("size: 5MB").unwrap()
+        yaml_serde::from_str::<Value>("size: 5MB").unwrap()
     );
 }
 
 #[test]
 fn whitespace_between_elements_is_not_content() {
     let tree = xml("<a>\n\n   <b>1</b>\n\n</a>");
-    assert_eq!(tree["a"], serde_yaml::from_str::<Value>("b: '1'").unwrap());
+    assert_eq!(tree["a"], yaml_serde::from_str::<Value>("b: '1'").unwrap());
 }
 
 #[test]

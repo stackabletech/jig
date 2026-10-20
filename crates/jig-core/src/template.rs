@@ -22,8 +22,8 @@ impl TemplateRenderer {
     /// `case_dir` supplies `{{ test_dir }}`, which is its parent.
     pub fn new(
         namespace: &str,
-        consts: &HashMap<String, serde_yaml::Value>,
-        dimensions: &HashMap<String, serde_yaml::Value>,
+        consts: &HashMap<String, yaml_serde::Value>,
+        dimensions: &HashMap<String, yaml_serde::Value>,
         facts: &crate::facts::ClusterFacts,
         case_dir: &Path,
     ) -> Result<Self> {

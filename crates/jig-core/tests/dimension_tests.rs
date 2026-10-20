@@ -18,7 +18,7 @@ dimensions:
   openshift:
     type: bool
 "#;
-    serde_yaml::from_str(yaml).expect("the fixture must be valid")
+    yaml_serde::from_str(yaml).expect("the fixture must be valid")
 }
 
 fn scenario_dims() -> Vec<jig_core::config::ScenarioDimension> {
@@ -41,10 +41,10 @@ dimensions:
         custom_image: "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"
     default: "3.9.4"
 "#;
-    serde_yaml::from_str(yaml).expect("the fixture must be valid")
+    yaml_serde::from_str(yaml).expect("the fixture must be valid")
 }
 
-fn version_of(value: &serde_yaml::Value) -> &str {
+fn version_of(value: &yaml_serde::Value) -> &str {
     value
         .get("version")
         .and_then(|v| v.as_str())
@@ -58,7 +58,7 @@ fn version_of(value: &serde_yaml::Value) -> &str {
 #[test]
 fn a_bare_dimension_name_carries_no_selector() {
     let scenario: jig_core::config::Scenario =
-        serde_yaml::from_str("dimensions: [zookeeper_version]\ntasks: []").unwrap();
+        yaml_serde::from_str("dimensions: [zookeeper_version]\ntasks: []").unwrap();
     assert_eq!(scenario.dimensions.len(), 1);
     assert_eq!(scenario.dimensions[0].name, "zookeeper_version");
     assert_eq!(scenario.dimensions[0].selector, None);
@@ -67,7 +67,7 @@ fn a_bare_dimension_name_carries_no_selector() {
 #[test]
 fn a_dimension_can_be_pinned_by_the_case_that_uses_it() {
     let scenario: jig_core::config::Scenario =
-        serde_yaml::from_str("dimensions: [{zookeeper_version: last}, openshift]\ntasks: []")
+        yaml_serde::from_str("dimensions: [{zookeeper_version: last}, openshift]\ntasks: []")
             .unwrap();
     assert_eq!(scenario.dimensions[0].name, "zookeeper_version");
     assert_eq!(scenario.dimensions[0].selector.as_deref(), Some("last"));
@@ -153,7 +153,7 @@ fn a_single_run_honours_the_case_selector_over_the_dimension_default() {
     );
 }
 
-fn custom_image_of(value: &serde_yaml::Value) -> Option<&str> {
+fn custom_image_of(value: &yaml_serde::Value) -> Option<&str> {
     value.get("custom_image").and_then(|v| v.as_str())
 }
 
@@ -232,7 +232,7 @@ dimensions:
     values: ["3.9.5,oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev"]
     default: "3.9.5"
 "#;
-    let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
+    let err = yaml_serde::from_str::<Config>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(
         msg.contains("custom_image"),
@@ -252,7 +252,7 @@ dimensions:
         custom_imag: "typo"
     default: "3.9.5"
 "#;
-    let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
+    let err = yaml_serde::from_str::<Config>(yaml).unwrap_err();
     assert!(
         err.to_string().contains("custom_imag"),
         "error should name the unknown key: {err}"
@@ -341,15 +341,15 @@ dimensions:
     values: ["3.9.4"]
     default: "3.9.4"
 "#;
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_server_tls".into(), "zookeeper_version".into()];
     let overrides = HashMap::new();
 
     let resolved = resolve_dimensions(&config.dimensions, &scenario_dims, &overrides).unwrap();
-    assert_eq!(resolved["use_server_tls"], serde_yaml::Value::Bool(false));
+    assert_eq!(resolved["use_server_tls"], yaml_serde::Value::Bool(false));
     assert_eq!(
         resolved["zookeeper_version"],
-        serde_yaml::Value::String("3.9.4".into())
+        yaml_serde::Value::String("3.9.4".into())
     );
 }
 
@@ -361,18 +361,18 @@ dimensions:
   use_server_tls:
     type: bool
 ";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_server_tls".into()];
     let mut overrides = HashMap::new();
     overrides.insert("use_server_tls".to_string(), "true".to_string());
 
     let resolved = resolve_dimensions(&config.dimensions, &scenario_dims, &overrides).unwrap();
-    assert_eq!(resolved["use_server_tls"], serde_yaml::Value::Bool(true));
+    assert_eq!(resolved["use_server_tls"], yaml_serde::Value::Bool(true));
 }
 
 #[test]
 fn resolve_dimensions_errors_on_unknown_dimension() {
-    let config: Config = serde_yaml::from_str("consts: {}").unwrap();
+    let config: Config = yaml_serde::from_str("consts: {}").unwrap();
     let scenario_dims = vec!["nonexistent".into()];
     let overrides = HashMap::new();
 
@@ -390,7 +390,7 @@ dimensions:
   openshift:
     type: bool
 ";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_tls".into(), "openshift".into()];
 
     let combos =
@@ -409,7 +409,7 @@ dimensions:
   use_tls:
     type: bool
 "#;
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let scenario_dims = vec!["version".into(), "use_tls".into()];
 
     let combos =
@@ -426,7 +426,7 @@ dimensions:
     values: ["3.9.3", "3.9.4"]
     default: "3.9.3"
 "#;
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let mut raw_overrides = HashMap::new();
     raw_overrides.insert("zookeeper_version".to_string(), "last".to_string());
 
@@ -442,7 +442,7 @@ dimensions:
   use_tls:
     type: bool
 ";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let mut raw_overrides = HashMap::new();
     raw_overrides.insert("use_tls".to_string(), "last".to_string());
 
@@ -458,7 +458,7 @@ dimensions:
   use_tls:
     type: bool
 ";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let mut raw_overrides = HashMap::new();
     raw_overrides.insert("use_tls".to_string(), "true".to_string());
 
@@ -476,7 +476,7 @@ dimensions:
   openshift:
     type: bool
 ";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_tls".into(), "openshift".into()];
     let mut pins = HashMap::new();
     pins.insert("use_tls".to_string(), "true".to_string());
@@ -485,7 +485,7 @@ dimensions:
     // use_tls pinned to true, openshift expands: 1 x 2 = 2
     assert_eq!(combos.len(), 2);
     for combo in &combos {
-        assert_eq!(combo["use_tls"], serde_yaml::Value::Bool(true));
+        assert_eq!(combo["use_tls"], yaml_serde::Value::Bool(true));
     }
 }
 
@@ -498,7 +498,7 @@ dimensions:
     values: ["3.9.3", "3.9.4"]
     default: "3.9.4"
 "#;
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let scenario_dims = vec!["zk_version".into()];
     let mut pins = HashMap::new();
     pins.insert("zk_version".to_string(), "9.9.9".to_string());
@@ -517,7 +517,7 @@ dimensions:
   openshift:
     type: bool
 ";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let scenario_dims = vec!["use_tls".into(), "openshift".into()];
     let pins = HashMap::new();
 
@@ -533,7 +533,7 @@ dimensions:
 #[case::undeclared("openshift:\n    type: bool", false)]
 fn a_bool_dimension_uses_its_declared_default(#[case] dimension: &str, #[case] expected: bool) {
     let config: Config =
-        serde_yaml::from_str(&format!("consts: {{}}\ndimensions:\n  {dimension}\n"))
+        yaml_serde::from_str(&format!("consts: {{}}\ndimensions:\n  {dimension}\n"))
             .expect("the fixture must be valid");
 
     let resolved = resolve_dimensions(&config.dimensions, &["openshift".into()], &HashMap::new())
@@ -541,7 +541,7 @@ fn a_bool_dimension_uses_its_declared_default(#[case] dimension: &str, #[case] e
 
     assert_eq!(
         resolved.get("openshift"),
-        Some(&serde_yaml::Value::Bool(expected))
+        Some(&yaml_serde::Value::Bool(expected))
     );
 }
 
@@ -549,7 +549,7 @@ fn a_bool_dimension_uses_its_declared_default(#[case] dimension: &str, #[case] e
 /// how a suite ends up running the branch it did not ask for.
 #[test]
 fn a_bool_dimension_rejects_declared_values() {
-    let error = serde_yaml::from_str::<Config>(
+    let error = yaml_serde::from_str::<Config>(
         "consts: {}\ndimensions:\n  openshift:\n    type: bool\n    values: [\"yes\", \"no\"]\n",
     )
     .expect_err("values beside type: bool must be rejected");
@@ -566,7 +566,7 @@ fn a_bool_dimension_rejects_declared_values() {
 #[case::image("zk:\n    type: image\n    values: [\"3.9.4\"]\n    default: \"9.9.9\"")]
 fn a_default_outside_the_declared_values_is_rejected(#[case] dimension: &str) {
     let error =
-        serde_yaml::from_str::<Config>(&format!("consts: {{}}\ndimensions:\n  {dimension}\n"))
+        yaml_serde::from_str::<Config>(&format!("consts: {{}}\ndimensions:\n  {dimension}\n"))
             .expect_err("a default that is not a declared value must be rejected");
 
     assert!(
@@ -583,7 +583,7 @@ fn a_default_outside_the_declared_values_is_rejected(#[case] dimension: &str) {
 #[case::nested_list("values: [[\"a\"]]\n    default: [\"a\"]")]
 fn a_dimension_value_yaml_would_reshape_is_rejected(#[case] body: &str) {
     let error =
-        serde_yaml::from_str::<Config>(&format!("consts: {{}}\ndimensions:\n  zk:\n    {body}\n"))
+        yaml_serde::from_str::<Config>(&format!("consts: {{}}\ndimensions:\n  zk:\n    {body}\n"))
             .expect_err("a value that is not a string or a bool must be rejected");
 
     assert!(
@@ -596,7 +596,7 @@ fn a_dimension_value_yaml_would_reshape_is_rejected(#[case] body: &str) {
 /// by `version` while the label renderer had no version to print.
 #[test]
 fn a_mapping_valued_dimension_is_directed_to_type_image() {
-    let error = serde_yaml::from_str::<Config>(
+    let error = yaml_serde::from_str::<Config>(
         "consts: {}\ndimensions:\n  zk:\n    values:\n      - version: \"3.9.4\"\n    default:\n      version: \"3.9.4\"\n",
     )
     .expect_err("mapping values must be rejected without type: image");

@@ -15,7 +15,7 @@ use kube::{
     api::{Api, DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams},
     discovery::{self, Discovery, Scope, verbs},
 };
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 use crate::{
     assertion::ListKeys,
@@ -68,7 +68,7 @@ fn describe_cluster(config: &kube::Config) -> String {
 impl Reactor for KubeReactor {
     async fn apply(&self, namespace: &str, resource: &Value) -> Result<()> {
         let json_value: serde_json::Value =
-            serde_yaml::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
+            yaml_serde::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
 
         let api_version = resource
             .get("apiVersion")
@@ -98,7 +98,7 @@ impl Reactor for KubeReactor {
 
     async fn patch(&self, namespace: &str, resource: &Value) -> Result<()> {
         let json_value: serde_json::Value =
-            serde_yaml::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
+            yaml_serde::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
 
         let api_version = resource
             .get("apiVersion")
@@ -159,7 +159,7 @@ impl Reactor for KubeReactor {
         };
 
         let json = serde_json::to_value(&obj).context("failed to serialize resource to JSON")?;
-        let yaml: Value = serde_yaml::from_value(
+        let yaml: Value = yaml_serde::from_value(
             serde_json::from_value(json).context("JSON to YAML conversion")?,
         )?;
         Ok(yaml)

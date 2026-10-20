@@ -299,17 +299,17 @@ fn run_hint(plan: &jig_core::plan::Plan, test_directory: &std::path::Path) -> St
 /// A dimension value as a line in a listing.
 ///
 /// An `image` dimension's value is a mapping; its custom image is shown beside the version.
-fn describe_dimension_value(value: &serde_yaml::Value) -> String {
+fn describe_dimension_value(value: &yaml_serde::Value) -> String {
     match value {
-        serde_yaml::Value::Mapping(map) => {
+        yaml_serde::Value::Mapping(map) => {
             let version = map.get("version").and_then(|v| v.as_str()).unwrap_or("?");
             match map.get("custom_image").and_then(|v| v.as_str()) {
                 Some(image) => format!("{version}  (custom image: {image})"),
                 None => version.to_string(),
             }
         }
-        serde_yaml::Value::String(text) => text.clone(),
-        other => serde_yaml::to_string(other)
+        yaml_serde::Value::String(text) => text.clone(),
+        other => yaml_serde::to_string(other)
             .unwrap_or_default()
             .trim()
             .to_string(),
@@ -1489,7 +1489,7 @@ async fn main() -> anyhow::Result<()> {
                         }
                         jig_core::config::Step::Patch(step) => {
                             println!("# patch: {}", step.target());
-                            let raw = serde_yaml::to_string(&step.body)?;
+                            let raw = yaml_serde::to_string(&step.body)?;
                             println!("{}", renderer.render_string(&raw)?);
                         }
                     }

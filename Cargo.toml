@@ -31,16 +31,6 @@ regex = "1"
 rstest = "0.26"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-# 0.9.34 is the last release and its version string says `+deprecated`: the author considers it
-# finished rather than abandoned mid-flight. Staying on it for now, deliberately.
-#
-# Every value jig handles is a `serde_yaml::Value` — the config, the manifests, the assertion
-# matcher, the diff — so replacing it is not a dependency bump, it is a change to the type at the
-# centre of the program. There is no advisory, YAML 1.1 is not moving, and the maintained forks
-# (`yaml_serde`, `serde_yaml_ng`, `serde_yaml_neo`) all target this same API, so waiting costs
-# little and picking one deserves its own look at who maintains it. Revisit on the first advisory,
-# or when a fork has a track record.
-serde_yaml = "0.9"
 tera = "2"
 # Only jig-core uses this, but it lives here with everything else: a version in a crate manifest
 # is the one nobody looks at when bumping.
@@ -48,6 +38,7 @@ terminal_size = "0.4"
 tokio = { version = "1.40", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+yaml_serde = "0.10"
 
 [workspace.lints.clippy]
 # Enable all pedantic lints (with lower priority so individual lints can override)

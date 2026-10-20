@@ -26,7 +26,7 @@ async fn end_to_end_smoke_test_with_mock_reactor() {
 
     // The zookeeper.yaml fixture has an assertion for StatefulSet/zookeeper-server-default
     // with status.readyReplicas: 1 and status.replicas: 1
-    let zk_sts: serde_yaml::Value = serde_yaml::from_str(
+    let zk_sts: yaml_serde::Value = yaml_serde::from_str(
         r"
 apiVersion: apps/v1
 kind: StatefulSet
@@ -43,7 +43,7 @@ status:
     // Manifests only, no `run:`. A command is rendered with the generated namespace and the mock
     // matches commands exactly, so this test cannot register a result for one; what it is checking
     // is that the DAG applies each task's manifests in dependency order.
-    let simple_scenario: Scenario = serde_yaml::from_str(
+    let simple_scenario: Scenario = yaml_serde::from_str(
         r"
 tasks:
   - id: setup
@@ -155,7 +155,7 @@ async fn end_to_end_assertion_failure_skips_dependents() {
         namespace: jig_core::config::NamespaceConfig::default(),
     };
 
-    let scenario: Scenario = serde_yaml::from_str(
+    let scenario: Scenario = yaml_serde::from_str(
         r"
 tasks:
   - id: zookeeper
@@ -170,7 +170,7 @@ tasks:
 
     // Don't set up the right resource - assertion will fail
     let reactor = MockReactor::new();
-    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").unwrap();
+    let wrong: yaml_serde::Value = yaml_serde::from_str("status:\n  readyReplicas: 0").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -228,7 +228,7 @@ async fn end_to_end_demo_mode_skips_assertions() {
         namespace: jig_core::config::NamespaceConfig::default(),
     };
 
-    let scenario: Scenario = serde_yaml::from_str(
+    let scenario: Scenario = yaml_serde::from_str(
         r"
 tasks:
   - id: zookeeper
@@ -276,7 +276,7 @@ tasks:
 
 #[tokio::test]
 async fn conditional_task_skipped_when_false() {
-    let config: Config = serde_yaml::from_str(
+    let config: Config = yaml_serde::from_str(
         r"
 consts: {}
 dimensions:
@@ -286,7 +286,7 @@ dimensions:
     )
     .unwrap();
 
-    let scenario: Scenario = serde_yaml::from_str(
+    let scenario: Scenario = yaml_serde::from_str(
         r"
 dimensions:
   - use_tls

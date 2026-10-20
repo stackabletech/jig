@@ -4,7 +4,7 @@
 //! one mapping into "these are all the keys". A matcher stands in for a value.
 use std::fmt::Write;
 
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
 
@@ -545,7 +545,7 @@ fn compare_values(
         (Value::Mapping(exp_map), Value::Mapping(act_map)) => {
             let exact = exp_map
                 .get(EXACT_KEY)
-                .and_then(serde_yaml::Value::as_bool)
+                .and_then(yaml_serde::Value::as_bool)
                 .unwrap_or(false);
 
             for (key, exp_val) in exp_map {

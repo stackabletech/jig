@@ -12,7 +12,7 @@ use std::{
 
 use anyhow::Result;
 use async_trait::async_trait;
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 #[derive(Debug, Clone)]
 pub struct CommandOutput {

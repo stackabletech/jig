@@ -11,7 +11,7 @@ use std::{
     path::Path,
 };
 
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 use crate::{
     assertion::REGEX_KEY,

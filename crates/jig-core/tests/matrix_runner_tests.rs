@@ -23,7 +23,7 @@ fn default_opts() -> RunOptions {
 
 #[tokio::test]
 async fn matrix_runner_streams_events_while_combinations_are_still_running() {
-    let config: Config = serde_yaml::from_str(
+    let config: Config = yaml_serde::from_str(
         r"
 consts: {}
 dimensions:
@@ -33,7 +33,7 @@ dimensions:
     )
     .unwrap();
 
-    let scenario: Scenario = serde_yaml::from_str(
+    let scenario: Scenario = yaml_serde::from_str(
         r"
 dimensions:
   - use_tls
@@ -47,7 +47,7 @@ tasks:
 
     let reactor = MockReactor::new();
     // Ready only after 400ms, so the first combination is still in flight when we assert.
-    let ready: serde_yaml::Value = serde_yaml::from_str(
+    let ready: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: slow\nstatus:\n  readyReplicas: 1",
     )
     .unwrap();
@@ -60,8 +60,8 @@ tasks:
     );
 
     let combinations = vec![
-        HashMap::from([("use_tls".to_string(), serde_yaml::Value::Bool(true))]),
-        HashMap::from([("use_tls".to_string(), serde_yaml::Value::Bool(false))]),
+        HashMap::from([("use_tls".to_string(), yaml_serde::Value::Bool(true))]),
+        HashMap::from([("use_tls".to_string(), yaml_serde::Value::Bool(false))]),
     ];
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -112,7 +112,7 @@ tasks:
 
 #[tokio::test]
 async fn matrix_runner_runs_all_combinations() {
-    let config: Config = serde_yaml::from_str(
+    let config: Config = yaml_serde::from_str(
         r"
 consts: {}
 dimensions:
@@ -122,7 +122,7 @@ dimensions:
     )
     .unwrap();
 
-    let scenario: Scenario = serde_yaml::from_str(
+    let scenario: Scenario = yaml_serde::from_str(
         r"
 dimensions:
   - use_tls
@@ -139,12 +139,12 @@ tasks:
     let combinations = vec![
         {
             let mut m = HashMap::new();
-            m.insert("use_tls".to_string(), serde_yaml::Value::Bool(true));
+            m.insert("use_tls".to_string(), yaml_serde::Value::Bool(true));
             m
         },
         {
             let mut m = HashMap::new();
-            m.insert("use_tls".to_string(), serde_yaml::Value::Bool(false));
+            m.insert("use_tls".to_string(), yaml_serde::Value::Bool(false));
             m
         },
     ];
@@ -171,7 +171,7 @@ tasks:
 
 #[tokio::test]
 async fn matrix_runner_fail_fast_stops_early() {
-    let config: Config = serde_yaml::from_str(
+    let config: Config = yaml_serde::from_str(
         r"
 consts: {}
 dimensions:
@@ -181,7 +181,7 @@ dimensions:
     )
     .unwrap();
 
-    let scenario: Scenario = serde_yaml::from_str(
+    let scenario: Scenario = yaml_serde::from_str(
         r"
 dimensions:
   - use_tls
@@ -204,12 +204,12 @@ tasks:
     let combinations = vec![
         {
             let mut m = HashMap::new();
-            m.insert("use_tls".to_string(), serde_yaml::Value::Bool(true));
+            m.insert("use_tls".to_string(), yaml_serde::Value::Bool(true));
             m
         },
         {
             let mut m = HashMap::new();
-            m.insert("use_tls".to_string(), serde_yaml::Value::Bool(false));
+            m.insert("use_tls".to_string(), yaml_serde::Value::Bool(false));
             m
         },
     ];

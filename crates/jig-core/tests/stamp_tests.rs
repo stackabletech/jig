@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use jig_core::stamp::{Stamp, label_value};
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 fn dims(pairs: &[(&str, &str)]) -> HashMap<String, Value> {
     pairs
@@ -48,7 +48,7 @@ fn annotations_of(object: &Value) -> HashMap<String, String> {
 }
 
 fn configmap() -> Value {
-    serde_yaml::from_str("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\ndata:\n  a: b")
+    yaml_serde::from_str("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\ndata:\n  a: b")
         .expect("the fixture must be valid")
 }
 
@@ -113,7 +113,7 @@ fn an_image_dimension_contributes_its_version_not_its_reference() {
     let mut dimensions = HashMap::new();
     dimensions.insert(
         "zookeeper_version".to_string(),
-        serde_yaml::from_str::<Value>(
+        yaml_serde::from_str::<Value>(
             "version: 3.9.5\ncustom_image: oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev",
         )
         .unwrap(),
@@ -172,7 +172,7 @@ fn a_dimension_whose_value_cannot_be_a_label_still_reaches_the_annotation() {
 /// The document is the specification; jig is only adding provenance to it.
 #[test]
 fn a_declared_label_is_not_overwritten() {
-    let mut object: Value = serde_yaml::from_str(
+    let mut object: Value = yaml_serde::from_str(
         "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n  labels:\n    \
          app.kubernetes.io/managed-by: an-operator",
     )
@@ -186,7 +186,7 @@ fn a_declared_label_is_not_overwritten() {
 
 #[test]
 fn an_object_without_metadata_gains_it() {
-    let mut object: Value = serde_yaml::from_str("apiVersion: v1\nkind: ConfigMap").unwrap();
+    let mut object: Value = yaml_serde::from_str("apiVersion: v1\nkind: ConfigMap").unwrap();
     stamp().apply_to(&mut object, "t", "f.yaml");
     assert_eq!(labels_of(&object)["jig.stackable.tech/case"], "zk-smoke");
 }

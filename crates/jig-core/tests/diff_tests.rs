@@ -2,10 +2,10 @@ use std::fmt::Write;
 
 use jig_core::assertion::{match_fields, render_diff, summarise_diff};
 use rstest::rstest;
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 fn yaml(s: &str) -> Value {
-    serde_yaml::from_str(s).expect("the fixture must be valid")
+    yaml_serde::from_str(s).expect("the fixture must be valid")
 }
 
 #[test]
@@ -151,9 +151,9 @@ fn shared_path_prefixes_are_not_repeated() {
 #[case::regex("{$jig/regex: 'v[0-9]+'}", "=~ v[0-9]+")]
 #[case::lines("{$jig/lines: ['a', 'b']}", "lines: a, b")]
 fn a_matcher_on_a_missing_key_reads_as_its_claim(#[case] matcher: &str, #[case] wanted: &str) {
-    let expected: serde_yaml::Value =
-        serde_yaml::from_str(&format!("data:\n  wanted.yaml: {matcher}")).unwrap();
-    let actual: serde_yaml::Value = serde_yaml::from_str("data:\n  other.yaml: x").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str(&format!("data:\n  wanted.yaml: {matcher}")).unwrap();
+    let actual: yaml_serde::Value = yaml_serde::from_str("data:\n  other.yaml: x").unwrap();
 
     let diff = match_fields(&expected, &actual).unwrap_err();
     let rendered = render_diff("ConfigMap", "generated", &diff);
@@ -221,7 +221,7 @@ fn a_long_value_does_not_take_over_the_summary() {
         acc
     });
     let expected = yaml("data:\n  jvm.config: wanted");
-    let actual: Value = serde_yaml::from_str(&format!(
+    let actual: Value = yaml_serde::from_str(&format!(
         "data:\n  jvm.config: |\n{}",
         big.lines().fold(String::new(), |mut acc, l| {
             let _ = writeln!(acc, "    {l}");

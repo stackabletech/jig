@@ -182,7 +182,7 @@ async fn executor_applies_manifests() {
 async fn executor_assertion_passes_immediately() {
     let reactor = MockReactor::new();
     // Pre-configure the resource that the assertion expects
-    let expected: serde_yaml::Value = serde_yaml::from_str(
+    let expected: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
     )
     .unwrap();
@@ -236,8 +236,8 @@ async fn executor_assertion_passes_immediately() {
 async fn executor_assertion_timeout() {
     let reactor = MockReactor::new();
     // Set a resource that doesn't match the assertion
-    let wrong: serde_yaml::Value =
-        serde_yaml::from_str("status:\n  readyReplicas: 0\n  replicas: 1").unwrap();
+    let wrong: yaml_serde::Value =
+        yaml_serde::from_str("status:\n  readyReplicas: 0\n  replicas: 1").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -514,7 +514,7 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
 async fn executor_no_cleanup_on_failure_with_on_success_mode() {
     let reactor = MockReactor::new();
     // Set wrong resource so assertion fails
-    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  ready: false").unwrap();
+    let wrong: yaml_serde::Value = yaml_serde::from_str("status:\n  ready: false").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -569,7 +569,7 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
         ("never-ready-b", 300),
         ("never-ready-c", 450),
     ] {
-        let ready: serde_yaml::Value = serde_yaml::from_str(&format!(
+        let ready: yaml_serde::Value = yaml_serde::from_str(&format!(
             "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: {name}\nstatus:\n  readyReplicas: 3"
         ))
         .unwrap();
@@ -968,7 +968,7 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
 #[tokio::test]
 async fn absent_assertion_fails_while_the_resource_still_exists() {
     let reactor = MockReactor::new();
-    let still_there: serde_yaml::Value = serde_yaml::from_str(
+    let still_there: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: test-zk-server-secondary",
     )
     .unwrap();
@@ -1204,7 +1204,7 @@ async fn cleanup_failure_is_reported_not_swallowed() {
 async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     let reactor = MockReactor::new();
     // No resources configured, so assertions will fail
-    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  ready: false").unwrap();
+    let wrong: yaml_serde::Value = yaml_serde::from_str("status:\n  ready: false").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -1277,7 +1277,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
 #[tokio::test]
 async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
     let reactor = MockReactor::new();
-    let wrong: serde_yaml::Value = serde_yaml::from_str("status:\n  readyReplicas: 0").unwrap();
+    let wrong: yaml_serde::Value = yaml_serde::from_str("status:\n  readyReplicas: 0").unwrap();
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
     reactor.set_warning_events(&[jig_core::reactor::ClusterEvent {
         event_type: "Warning".to_string(),
@@ -1357,7 +1357,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
 #[tokio::test]
 async fn a_claim_that_stays_true_survives_its_remains_window() {
     let reactor = MockReactor::new();
-    let matching: serde_yaml::Value = serde_yaml::from_str(
+    let matching: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
     )
     .unwrap();
@@ -1416,7 +1416,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
 #[tokio::test]
 async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
     let reactor = MockReactor::new();
-    let matching: serde_yaml::Value = serde_yaml::from_str(
+    let matching: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
     )
     .unwrap();
@@ -1429,7 +1429,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
 
     // Matches when the assertion is first made, then goes wrong 60ms in. This is the operator
     // scaling back up despite the pause, and *no* poll-until-true assertion can see it.
-    let scaled_up: serde_yaml::Value = serde_yaml::from_str(
+    let scaled_up: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 3\n  replicas: 3",
     )
     .unwrap();
@@ -1505,7 +1505,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
 #[tokio::test]
 async fn running_out_of_task_deadline_mid_window_is_a_failure() {
     let reactor = MockReactor::new();
-    let matching: serde_yaml::Value = serde_yaml::from_str(
+    let matching: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: zookeeper-server-default\nstatus:\n  readyReplicas: 1\n  replicas: 1",
     )
     .unwrap();
@@ -1625,8 +1625,8 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
 /// The scenario every diagnostics test wants: one assertion that can never match, so the failure
 /// arrives at the deadline the way a real one does.
 async fn failure_diagnostics(reactor: MockReactor) -> String {
-    let wrong: serde_yaml::Value =
-        serde_yaml::from_str("status:\n  readyReplicas: 0").expect("the fixture must be valid");
+    let wrong: yaml_serde::Value =
+        yaml_serde::from_str("status:\n  readyReplicas: 0").expect("the fixture must be valid");
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -1809,7 +1809,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
     // takes 30s to install, that is the dominant cost of writing a test.
     let reactor = MockReactor::new();
     for (name, ready) in [("wrong-first", 0), ("correct-middle", 1), ("wrong-last", 0)] {
-        let value: serde_yaml::Value = serde_yaml::from_str(&format!(
+        let value: yaml_serde::Value = yaml_serde::from_str(&format!(
             "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: {name}\nstatus:\n  readyReplicas: {ready}"
         ))
         .unwrap();
@@ -2002,7 +2002,7 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
 #[tokio::test]
 async fn a_bound_var_reaches_the_step_that_uses_it() {
     let reactor = MockReactor::new();
-    let cm: serde_yaml::Value = serde_yaml::from_str(
+    let cm: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: test-zk\ndata:\n  ZOOKEEPER_HOSTS: zk:2181",
     )
     .unwrap();
@@ -2026,7 +2026,7 @@ async fn a_bound_var_reaches_the_step_that_uses_it() {
 #[tokio::test]
 async fn a_var_that_never_resolves_fails_the_task_without_running_its_steps() {
     let reactor = MockReactor::new();
-    let cm: serde_yaml::Value = serde_yaml::from_str(
+    let cm: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: test-zk\ndata:\n  OTHER: x",
     )
     .unwrap();
@@ -2237,7 +2237,7 @@ async fn a_patch_step_renders_its_body_and_patches() {
     let runner = Runner::new(reactor.clone());
     let (tx, _rx) = mpsc::unbounded_channel();
 
-    let body: serde_yaml::Value = serde_yaml::from_str(
+    let body: yaml_serde::Value = yaml_serde::from_str(
         r#"
 apiVersion: trino.stackable.tech/v1alpha1
 kind: TrinoCluster
@@ -2314,7 +2314,7 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
         "apps/v1",
         "StatefulSet",
         "slow",
-        serde_yaml::from_str(
+        yaml_serde::from_str(
             "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: slow\nstatus:\n  readyReplicas: 0",
         )
         .unwrap(),
@@ -2324,7 +2324,7 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
         "StatefulSet",
         "slow",
         Duration::from_millis(250),
-        serde_yaml::from_str(
+        yaml_serde::from_str(
             "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: slow\nstatus:\n  readyReplicas: 1",
         )
         .unwrap(),
@@ -2384,9 +2384,9 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
 #[tokio::test]
 async fn declared_namespace_labels_are_applied_when_their_condition_holds() {
     let reactor = Arc::new(MockReactor::new());
-    let scenario: Scenario = serde_yaml::from_str("tasks: []").unwrap();
+    let scenario: Scenario = yaml_serde::from_str("tasks: []").unwrap();
     let mut config = empty_config();
-    config.namespace = serde_yaml::from_str(
+    config.namespace = yaml_serde::from_str(
         "labels:\n  - name: pod-security.kubernetes.io/enforce\n    value: privileged\n    \
          if: facts.cluster.openshift\n  - name: team\n    value: platform\n  - name: skipped\n    \
          value: nope\n    if: not facts.cluster.openshift",
@@ -2432,16 +2432,16 @@ async fn declared_namespace_labels_are_applied_when_their_condition_holds() {
 #[tokio::test]
 async fn a_namespace_label_value_can_read_a_dimension() {
     let reactor = Arc::new(MockReactor::new());
-    let scenario: Scenario = serde_yaml::from_str("tasks: []").unwrap();
+    let scenario: Scenario = yaml_serde::from_str("tasks: []").unwrap();
     let mut config = empty_config();
     config.namespace =
-        serde_yaml::from_str("labels:\n  - name: tls\n    value: \"{{ dimensions.use_tls }}\"")
+        yaml_serde::from_str("labels:\n  - name: tls\n    value: \"{{ dimensions.use_tls }}\"")
             .unwrap();
 
     let mut dims = HashMap::new();
     dims.insert(
         "use_tls".to_string(),
-        serde_yaml::Value::String("true".into()),
+        yaml_serde::Value::String("true".into()),
     );
 
     let (tx, _rx) = mpsc::unbounded_channel();

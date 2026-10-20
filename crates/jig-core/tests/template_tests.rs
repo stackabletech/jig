@@ -5,7 +5,7 @@ use jig_core::template::TemplateRenderer;
 #[test]
 fn interpolate_bool_dimension() {
     let mut dims = HashMap::new();
-    dims.insert("use_tls".to_string(), serde_yaml::Value::Bool(true));
+    dims.insert("use_tls".to_string(), yaml_serde::Value::Bool(true));
     let renderer = TemplateRenderer::new(
         "ns",
         &HashMap::new(),
@@ -23,7 +23,7 @@ fn interpolate_bool_dimension() {
 #[test]
 fn interpolate_false_bool_dimension() {
     let mut dims = HashMap::new();
-    dims.insert("use_tls".to_string(), serde_yaml::Value::Bool(false));
+    dims.insert("use_tls".to_string(), yaml_serde::Value::Bool(false));
     let renderer = TemplateRenderer::new(
         "ns",
         &HashMap::new(),
@@ -47,9 +47,9 @@ const IMAGE_BLOCK: &str = r#"  image:
 {%- endif %}
     productVersion: "{{ dimensions.zookeeper_version.version }}""#;
 
-fn image_dimension(config_yaml: &str) -> HashMap<String, serde_yaml::Value> {
+fn image_dimension(config_yaml: &str) -> HashMap<String, yaml_serde::Value> {
     let config: jig_core::config::Config =
-        serde_yaml::from_str(config_yaml).expect("the fixture must be valid");
+        yaml_serde::from_str(config_yaml).expect("the fixture must be valid");
     let dims = vec!["zookeeper_version".into()];
     jig_core::config::resolve_dimensions(&config.dimensions, &dims, &HashMap::new())
         .expect("the fixture must be valid")
@@ -123,7 +123,7 @@ fn interpolate_string_dimension() {
     let mut dims = HashMap::new();
     dims.insert(
         "zk_version".to_string(),
-        serde_yaml::Value::String("3.9.4".into()),
+        yaml_serde::Value::String("3.9.4".into()),
     );
     let renderer = TemplateRenderer::new(
         "ns",
@@ -142,7 +142,7 @@ fn interpolate_string_dimension() {
 #[test]
 fn interpolate_consts() {
     let mut consts = HashMap::new();
-    consts.insert("zk_version".to_string(), serde_yaml::Value::from("3.9.4"));
+    consts.insert("zk_version".to_string(), yaml_serde::Value::from("3.9.4"));
     let renderer = TemplateRenderer::new(
         "test-ns",
         &consts,

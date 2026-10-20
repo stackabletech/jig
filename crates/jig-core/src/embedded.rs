@@ -7,7 +7,7 @@
 
 use anyhow::{Context, Result, bail};
 use quick_xml::events::Event as XmlEvent;
-use serde_yaml::{Mapping, Value};
+use yaml_serde::{Mapping, Value};
 
 /// The prefix marking an XML attribute in a parsed tree: `<property name="x">` becomes `@name: x`.
 ///
@@ -63,10 +63,10 @@ impl Format {
 pub fn parse(format: Format, text: &str) -> Result<Value> {
     match format {
         Format::Xml => parse_xml(text),
-        Format::Yaml => serde_yaml::from_str(text).context("not valid YAML"),
+        Format::Yaml => yaml_serde::from_str(text).context("not valid YAML"),
         Format::Json => {
             let json: serde_json::Value = serde_json::from_str(text).context("not valid JSON")?;
-            serde_yaml::to_value(json).context("parsed JSON could not be represented")
+            yaml_serde::to_value(json).context("parsed JSON could not be represented")
         }
     }
 }

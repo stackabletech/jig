@@ -5,7 +5,7 @@
 //! deadline first and then reads as a broken product.
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 use crate::{
     assertion::{
@@ -62,7 +62,7 @@ pub struct AssertionSpec {
 pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> {
     let mut docs = Vec::new();
 
-    for (index, doc) in serde_yaml::Deserializer::from_str(content).enumerate() {
+    for (index, doc) in yaml_serde::Deserializer::from_str(content).enumerate() {
         let value = Value::deserialize(doc).context("failed to parse YAML document")?;
         if value.is_null() {
             continue;
@@ -190,7 +190,7 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
 ///
 /// The pattern is compiled here, not at match time, or a pattern that cannot compile becomes a
 /// mismatch rediscovered on every poll and reported at the task deadline.
-fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
+fn validate_regex(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     let Some(pattern) = val.as_str() else {
         bail!("'{REGEX_KEY}' must be a string, got {val:?}");
     };
@@ -224,7 +224,7 @@ fn validate_regex(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
 ///
 /// Checked here and not at match time, or a typo becomes a mismatch rediscovered on every poll and
 /// reported at the task deadline.
-fn validate_embedded(map: &serde_yaml::Mapping, val: &Value, format: Format) -> Result<()> {
+fn validate_embedded(map: &yaml_serde::Mapping, val: &Value, format: Format) -> Result<()> {
     let directive = match format {
         Format::Xml => XML_KEY,
         Format::Yaml => YAML_KEY,
@@ -294,7 +294,7 @@ fn reject_selectors(value: &Value, directive: &str, format: Format) -> Result<()
     Ok(())
 }
 
-fn validate_not_empty(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
+fn validate_not_empty(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     match val.as_bool() {
         Some(true) => {}
         Some(false) => bail!(
@@ -329,7 +329,7 @@ fn validate_not_empty(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
 ///
 /// The file is not read here, since the case directory is not known at parse time. `jig render`
 /// resolves it, so a missing path is still caught without a cluster.
-fn validate_from_file(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
+fn validate_from_file(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     let Some(path) = val.as_str() else {
         bail!("'{FROM_FILE_KEY}' must be a path, got {val:?}");
     };
@@ -365,7 +365,7 @@ fn validate_from_file(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
     Ok(())
 }
 
-fn validate_lines(map: &serde_yaml::Mapping, val: &Value) -> Result<()> {
+fn validate_lines(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     let Some(lines) = val.as_sequence() else {
         bail!("'{LINES_KEY}' must be a list of lines, got {val:?}");
     };

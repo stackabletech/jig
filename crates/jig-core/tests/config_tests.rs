@@ -13,16 +13,16 @@ dimensions:
   openshift:
     type: bool
 ";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let dim = &config.dimensions["use_server_tls"];
     assert_eq!(
         dim.values,
         vec![
-            serde_yaml::Value::Bool(true),
-            serde_yaml::Value::Bool(false)
+            yaml_serde::Value::Bool(true),
+            yaml_serde::Value::Bool(false)
         ]
     );
-    assert_eq!(dim.default, serde_yaml::Value::Bool(false));
+    assert_eq!(dim.default, yaml_serde::Value::Bool(false));
 }
 
 #[test]
@@ -37,7 +37,7 @@ tasks:
     steps:
       - manifests: setup.yaml
 ";
-    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     let names: Vec<&str> = scenario
         .dimensions
         .iter()
@@ -54,7 +54,7 @@ tasks:
     steps:
       - manifests: setup.yaml
 ";
-    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     assert!(scenario.dimensions.is_empty());
 }
 
@@ -70,7 +70,7 @@ tasks:
     steps:
       - manifests: setup.yaml
 ";
-    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     assert_eq!(
         scenario.tasks[0].if_condition,
         Some("dimensions.use_server_tls".to_string())
@@ -87,10 +87,10 @@ dimensions:
     values: ["3.9.3", "3.9.4"]
     default: "3.9.4"
 "#;
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let dim = &config.dimensions["zookeeper_version"];
     assert_eq!(dim.values.len(), 2);
-    assert_eq!(dim.default, serde_yaml::Value::String("3.9.4".into()));
+    assert_eq!(dim.default, yaml_serde::Value::String("3.9.4".into()));
 }
 
 #[test]
@@ -121,7 +121,7 @@ tasks:
     steps:
       - assert: kubectl get pods
 ";
-    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     match &scenario.tasks[0].steps[0] {
         Step::Assert(step) => {
             assert_eq!(step.command.as_shell(), Some("kubectl get pods"));
@@ -140,7 +140,7 @@ tasks:
       - assert: kubectl get pods
         timeout: 90s
 ";
-    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     match &scenario.tasks[0].steps[0] {
         Step::Assert(step) => assert_eq!(step.timeout, Some(Duration::from_secs(90))),
         other => panic!("expected Assert step, got {other:?}"),
@@ -156,7 +156,7 @@ tasks:
       - run: kubectl get pods
         retires: 3
 ";
-    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let err = yaml_serde::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(
         msg.contains("retires"),
@@ -173,7 +173,7 @@ tasks:
       - run: kubectl get pods
         assert: kubectl get sts
 ";
-    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let err = yaml_serde::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(
         msg.contains("exactly one"),
@@ -189,7 +189,7 @@ presetz:
   dev:
     set: {}
 ";
-    let err = serde_yaml::from_str::<Config>(yaml).unwrap_err();
+    let err = yaml_serde::from_str::<Config>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(
         msg.contains("presetz"),
@@ -204,7 +204,7 @@ taskz:
   - id: setup
 tasks: []
 ";
-    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let err = yaml_serde::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(
         msg.contains("taskz"),
@@ -221,7 +221,7 @@ tasks:
     steps:
       - manifests: setup.yaml
 ";
-    let err = serde_yaml::from_str::<Scenario>(yaml).unwrap_err();
+    let err = yaml_serde::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
     assert!(
         msg.contains("timeoout"),
@@ -232,7 +232,7 @@ tasks:
 #[test]
 fn parse_global_config_empty_consts() {
     let yaml = "consts: {}";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     assert!(config.consts.is_empty());
 }
 
@@ -248,7 +248,7 @@ presets:
     set:
       use_server_tls: "true"
 "#;
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let preset = &config.presets["nightly"];
     assert_eq!(preset.set["use_server_tls"], "true");
     assert!(preset.cases.is_none());
@@ -265,7 +265,7 @@ presets:
     set:
       use_server_tls: "true"
 "#;
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     let preset = &config.presets["smoke"];
     assert_eq!(
         preset.cases.as_ref().unwrap(),
@@ -276,7 +276,7 @@ presets:
 #[test]
 fn parse_config_without_presets() {
     let yaml = "consts: {}";
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     assert!(config.presets.is_empty());
     assert!(config.default_preset.is_none());
 }
@@ -291,7 +291,7 @@ presets:
     set:
       openshift: "false"
 "#;
-    let config: Config = serde_yaml::from_str(yaml).unwrap();
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
     assert_eq!(config.default_preset.as_deref(), Some("dev"));
 }
 
@@ -336,12 +336,12 @@ fn case_consts_join_the_global_ones() {
     let mut config = HashMap::new();
     config.insert(
         "registry".to_string(),
-        serde_yaml::Value::from("oci.example"),
+        yaml_serde::Value::from("oci.example"),
     );
     let mut scenario = HashMap::new();
     scenario.insert(
         "rolegroups".to_string(),
-        serde_yaml::from_str("- {name: a}\n- {name: b}").unwrap(),
+        yaml_serde::from_str("- {name: a}\n- {name: b}").unwrap(),
     );
 
     let merged = jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap();
@@ -357,10 +357,10 @@ fn a_case_const_may_not_shadow_a_global_one() {
     let mut config = HashMap::new();
     config.insert(
         "registry".to_string(),
-        serde_yaml::Value::from("oci.example"),
+        yaml_serde::Value::from("oci.example"),
     );
     let mut scenario = HashMap::new();
-    scenario.insert("registry".to_string(), serde_yaml::Value::from("elsewhere"));
+    scenario.insert("registry".to_string(), yaml_serde::Value::from("elsewhere"));
 
     let err = jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap_err();
     assert!(
@@ -376,11 +376,11 @@ fn a_case_const_may_not_shadow_a_dimension() {
     let mut dimensions = HashMap::new();
     dimensions.insert(
         "trino_version".to_string(),
-        serde_yaml::from_str::<jig_core::config::DimensionDef>("values: [\"1\"]\ndefault: \"1\"")
+        yaml_serde::from_str::<jig_core::config::DimensionDef>("values: [\"1\"]\ndefault: \"1\"")
             .unwrap(),
     );
     let mut scenario = HashMap::new();
-    scenario.insert("trino_version".to_string(), serde_yaml::Value::from("2"));
+    scenario.insert("trino_version".to_string(), yaml_serde::Value::from("2"));
 
     let err = jig_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions).unwrap_err();
     assert!(
@@ -393,7 +393,7 @@ fn a_case_const_may_not_shadow_a_dimension() {
 /// `setsid bash -c '…'`; printed whole it buried the three steps around it.
 #[test]
 fn a_step_label_is_short_enough_to_be_a_row() {
-    let scenario: Scenario = serde_yaml::from_str(
+    let scenario: Scenario = yaml_serde::from_str(
         "tasks:\n  - id: t\n    steps:\n      - run: setsid bash -c 'sleep 5; kubectl patch cm drifting -n {{ namespace }} --type=merge -p \"x\"' > /dev/null 2>&1 &\n      - manifests: quiet.yaml\n      - helm: {release: minio, chart: minio}\n",
     )
     .unwrap();
@@ -435,7 +435,7 @@ tasks:
             clusterOperation:
               stopped: true
 "#;
-    let scenario: Scenario = serde_yaml::from_str(yaml).unwrap();
+    let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     let Step::Patch(step) = &scenario.tasks[0].steps[0] else {
         panic!("expected a patch step");
     };
@@ -446,7 +446,7 @@ tasks:
             .get("spec")
             .and_then(|spec| spec.get("clusterOperation"))
             .and_then(|op| op.get("stopped"))
-            .and_then(serde_yaml::Value::as_bool),
+            .and_then(yaml_serde::Value::as_bool),
         Some(true)
     );
 }
@@ -471,7 +471,7 @@ fn a_patch_without_identity_is_a_parse_error() {
         let yaml = format!(
             "tasks:\n  - id: t\n    steps:\n      - patch:\n          {body}\n          data:\n            a: b\n"
         );
-        let err = serde_yaml::from_str::<Scenario>(&yaml)
+        let err = yaml_serde::from_str::<Scenario>(&yaml)
             .unwrap_err()
             .to_string();
         assert!(
@@ -499,7 +499,7 @@ tasks:
             a: b
         remains: 10s
 ";
-    let err = serde_yaml::from_str::<Scenario>(yaml)
+    let err = yaml_serde::from_str::<Scenario>(yaml)
         .unwrap_err()
         .to_string();
     assert!(err.contains("remains"), "error should name remains: {err}");
@@ -509,7 +509,7 @@ tasks:
 /// that adds `pod-security.kubernetes.io/enforce: privileged` on OpenShift.
 #[test]
 fn namespace_labels_parse_with_a_condition() {
-    let config: Config = serde_yaml::from_str(
+    let config: Config = yaml_serde::from_str(
         "namespace:\n  labels:\n    - name: pod-security.kubernetes.io/enforce\n      \
          value: privileged\n      if: facts.cluster.openshift\n    - name: team\n      value: platform",
     )
@@ -531,7 +531,7 @@ fn namespace_labels_parse_with_a_condition() {
 
 #[test]
 fn a_config_without_a_namespace_block_declares_no_labels() {
-    let config: Config = serde_yaml::from_str("consts: {}").unwrap();
+    let config: Config = yaml_serde::from_str("consts: {}").unwrap();
     assert!(config.namespace.labels.is_empty());
 }
 
@@ -539,7 +539,7 @@ fn a_config_without_a_namespace_block_declares_no_labels() {
 /// in a jig config.
 #[test]
 fn an_unknown_namespace_key_is_rejected() {
-    let error = serde_yaml::from_str::<Config>("namespace:\n  generate: true\n")
+    let error = yaml_serde::from_str::<Config>("namespace:\n  generate: true\n")
         .expect_err("generate: is not a jig key");
     assert!(format!("{error}").contains("generate"), "{error}");
 }
@@ -547,7 +547,7 @@ fn an_unknown_namespace_key_is_rejected() {
 #[test]
 fn a_namespace_label_needs_a_name_and_a_value() {
     assert!(
-        serde_yaml::from_str::<Config>("namespace:\n  labels:\n    - name: only-a-name\n").is_err()
+        yaml_serde::from_str::<Config>("namespace:\n  labels:\n    - name: only-a-name\n").is_err()
     );
 }
 

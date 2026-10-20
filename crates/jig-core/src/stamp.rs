@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use serde_yaml::{Mapping, Value};
+use yaml_serde::{Mapping, Value};
 
 /// The domain jig owns on the objects it touches.
 ///
