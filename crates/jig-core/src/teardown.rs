@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use crate::{
-    poll::poll_until,
+    poll::poll_until_through_interrupt,
     reactor::{DeleteGrace, KindRef, Reactor, ResourceRef},
 };
 
@@ -139,7 +139,7 @@ pub async fn ordered_teardown(
 
     // 3. Wait for the Stackable-managed StatefulSets to go. Scoped to the vendor label so a
     //    foreign StatefulSet we cannot remove does not burn the whole deadline.
-    poll_until(deadline, interval, || async {
+    poll_until_through_interrupt(deadline, interval, || async {
         let remaining = reactor
             .list_names(namespace, &statefulset(), Some(STACKABLE_MANAGED))
             .await?;
@@ -160,7 +160,7 @@ pub async fn ordered_teardown(
         warn(format!("{e:#}"));
     }
 
-    poll_until(deadline, interval, || async {
+    poll_until_through_interrupt(deadline, interval, || async {
         let remaining = reactor.list_names(namespace, &pod(), None).await?;
         if remaining.is_empty() {
             Ok(())
@@ -174,7 +174,7 @@ pub async fn ordered_teardown(
     //    delete is what let wedged namespaces pile up unnoticed.
     reactor.delete_namespace(namespace).await?;
 
-    poll_until(deadline, interval, || async {
+    poll_until_through_interrupt(deadline, interval, || async {
         if reactor.namespace_exists(namespace).await? {
             anyhow::bail!("namespace {namespace} is still terminating")
         }

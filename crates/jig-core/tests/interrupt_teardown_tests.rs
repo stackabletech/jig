@@ -3,7 +3,12 @@
 //! Its own test binary for the reason `interrupt_tests.rs` gives: the interrupt flag is
 //! process-global. Every test here sets it before doing anything, so sharing it is harmless.
 
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use jig_core::{
     config::{Config, Scenario, Task},
@@ -75,5 +80,30 @@ async fn an_interrupted_scenario_tears_down_under_on_success() {
             .contains(&"delete_namespace".to_string()),
         "{:?}",
         reactor.teardown_log()
+    );
+}
+
+/// Teardown waits out a terminating namespace after the interrupt, where a test's wait would stop.
+#[tokio::test]
+async fn teardown_waits_for_the_namespace_through_the_interrupt() {
+    jig_core::interrupt::mark_interrupted();
+    let reactor = MockReactor::new();
+    reactor.keep_namespace_terminating_for(3);
+
+    jig_core::teardown::ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        Instant::now() + Duration::from_secs(5),
+        Duration::from_millis(5),
+        &|_| {},
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        !jig_core::reactor::Reactor::namespace_exists(&reactor, "jig-test")
+            .await
+            .unwrap()
     );
 }

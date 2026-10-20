@@ -468,7 +468,6 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
         std::process::exit(130);
     });
 
-    jig_core::interrupt::mark_tearing_down();
     for namespace in namespaces {
         let deadline = std::time::Instant::now() + opts.cleanup_timeout;
         // The case directory is only the working directory for a `helm uninstall`, and by here the

@@ -281,6 +281,8 @@ pub struct MockReactor {
     teardown_log: Arc<Mutex<Vec<String>>>,
     undeletable_kinds: Arc<Mutex<HashSet<KindRef>>>,
     namespace_stuck: Arc<Mutex<bool>>,
+    /// Existence checks after the delete that still find the namespace.
+    namespace_lingering: Arc<Mutex<usize>>,
     warning_events: Arc<Mutex<Vec<ClusterEvent>>>,
     unready_pods: Arc<Mutex<Vec<PodTrouble>>>,
     list_keys: Arc<Mutex<crate::assertion::ListKeys>>,
@@ -327,6 +329,7 @@ impl MockReactor {
             teardown_log: Arc::new(Mutex::new(Vec::new())),
             undeletable_kinds: Arc::new(Mutex::new(HashSet::new())),
             namespace_stuck: Arc::new(Mutex::new(false)),
+            namespace_lingering: Arc::new(Mutex::new(0)),
             warning_events: Arc::new(Mutex::new(Vec::new())),
             unready_pods: Arc::new(Mutex::new(Vec::new())),
             list_keys: Arc::new(Mutex::new(HashMap::default())),
@@ -400,6 +403,14 @@ impl MockReactor {
             .namespace_stuck
             .lock()
             .expect("the lock must not be poisoned") = true;
+    }
+
+    /// The namespace accepts the delete and goes away after `checks` more existence checks.
+    pub fn keep_namespace_terminating_for(&self, checks: usize) {
+        *self
+            .namespace_lingering
+            .lock()
+            .expect("the lock must not be poisoned") = checks;
     }
 
     /// Add a live object that teardown can find and delete.
@@ -817,10 +828,15 @@ impl Reactor for MockReactor {
             .lock()
             .expect("the lock must not be poisoned")
             .push("delete_namespace".to_string());
+        let lingering = *self
+            .namespace_lingering
+            .lock()
+            .expect("the lock must not be poisoned");
         if !*self
             .namespace_stuck
             .lock()
             .expect("the lock must not be poisoned")
+            && lingering == 0
         {
             *self
                 .namespace_live
@@ -954,6 +970,26 @@ impl Reactor for MockReactor {
     }
 
     async fn namespace_exists(&self, _name: &str) -> Result<bool> {
+        let deleted = !self
+            .namespaces_deleted
+            .lock()
+            .expect("the lock must not be poisoned")
+            .is_empty();
+        let mut lingering = self
+            .namespace_lingering
+            .lock()
+            .expect("the lock must not be poisoned");
+        if deleted && *lingering > 0 {
+            *lingering -= 1;
+            if *lingering == 0 {
+                *self
+                    .namespace_live
+                    .lock()
+                    .expect("the lock must not be poisoned") = false;
+            }
+            return Ok(true);
+        }
+        drop(lingering);
         Ok(*self
             .namespace_live
             .lock()

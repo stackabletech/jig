@@ -30,8 +30,38 @@ where
 pub async fn poll_until_reporting<F, Fut, T, R>(
     deadline: Instant,
     interval: Duration,
+    attempt: F,
+    on_retry: R,
+) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T>>,
+    R: FnMut(&anyhow::Error),
+{
+    poll(deadline, interval, attempt, on_retry, true).await
+}
+
+/// `poll_until`, carrying on after an interrupt.
+///
+/// For teardown, which has to finish whether or not the run was interrupted.
+pub async fn poll_until_through_interrupt<F, Fut, T>(
+    deadline: Instant,
+    interval: Duration,
+    attempt: F,
+) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    poll(deadline, interval, attempt, |_| {}, false).await
+}
+
+async fn poll<F, Fut, T, R>(
+    deadline: Instant,
+    interval: Duration,
     mut attempt: F,
     mut on_retry: R,
+    interruptible: bool,
 ) -> Result<T>
 where
     F: FnMut() -> Fut,
@@ -47,9 +77,8 @@ where
                 }
                 on_retry(&error);
                 tokio::time::sleep(interval).await;
-                // A ten-minute assertion should not keep a interrupted run alive. Teardown polls
-                // through here too, but only after the interrupt, so it is never cut short.
-                if crate::interrupt::is_interrupted() && !crate::interrupt::is_tearing_down() {
+                // A ten-minute assertion should not keep an interrupted run alive.
+                if interruptible && crate::interrupt::is_interrupted() {
                     anyhow::bail!("interrupted while waiting: {error:#}");
                 }
             }
@@ -90,7 +119,7 @@ where
         // did not need.
         let nap = interval.min(window - held);
         tokio::time::sleep(nap).await;
-        if crate::interrupt::is_interrupted() && !crate::interrupt::is_tearing_down() {
+        if crate::interrupt::is_interrupted() {
             anyhow::bail!("interrupted while holding");
         }
 
