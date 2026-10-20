@@ -894,6 +894,10 @@ repo with one operator, `jig run --all` needs no flags.
 
 `jig --version` takes no subcommand and prints the version a bug report needs.
 
+A proxy is taken from the cluster's `proxy-url` in the kubeconfig, else from `HTTPS_PROXY` or `https_proxy`; `http://` and `socks5://` both work.
+`NO_PROXY` is not honoured yet, so with `HTTPS_PROXY` set a local cluster is reached through the proxy as well.
+For a local cluster, unset it for the jig process.
+
 ### `jig run`
 
 | Flag | Default | |
