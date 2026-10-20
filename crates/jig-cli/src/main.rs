@@ -416,12 +416,21 @@ async fn wait_for_stop_signal() {
     }
 }
 
+/// Parks forever once interrupted, so the handler's teardown finishes and its exit code wins.
+async fn wait_for_interrupt_handler() {
+    if jig_core::interrupt::is_interrupted() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// Tear down whatever this run created, then exit.
 ///
 /// A second Ctrl+C exits immediately, since teardown can hang on the namespace being escaped.
 async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: Style) {
     wait_for_stop_signal().await;
     jig_core::interrupt::mark_interrupted();
+    // Commands run in their own process groups, so the signal reached only jig.
+    jig_core::interrupt::terminate_process_groups();
 
     // The live block repaints on a ticker from the printer task. It stands down as soon as it sees
     // the interrupt flag set above, but that is one tick away — printing before it does means the
@@ -431,6 +440,7 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
     let namespaces = jig_core::interrupt::outstanding_namespaces();
     if namespaces.is_empty() {
         println!("\n{}", style.yellow("interrupted"));
+        jig_core::interrupt::terminate_process_groups();
         std::process::exit(130);
     }
 
@@ -442,6 +452,7 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
 
     tokio::spawn(async {
         wait_for_stop_signal().await;
+        jig_core::interrupt::terminate_process_groups();
         println!("leaving namespaces behind");
         std::process::exit(130);
     });
@@ -465,6 +476,8 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
         }
     }
 
+    // A step that spawned a command after the first terminate would otherwise outlive jig.
+    jig_core::interrupt::terminate_process_groups();
     std::process::exit(130);
 }
 
@@ -917,6 +930,10 @@ async fn main() -> anyhow::Result<()> {
                     .await?;
 
                     let (formatter, report) = printer.await?;
+                    if jig_core::interrupt::is_interrupted() {
+                        reports.push(report);
+                        break;
+                    }
                     let keeps_failed_namespace = !matches!(opts.cleanup, CleanupMode::Always);
                     print!("{}", report.render(&style, keeps_failed_namespace));
                     reports.push(report);
@@ -932,6 +949,7 @@ async fn main() -> anyhow::Result<()> {
                 }
 
                 write_json_report(report_json.as_deref(), &reports, &opts)?;
+                wait_for_interrupt_handler().await;
 
                 if !all_passed {
                     std::process::exit(1);
@@ -1114,6 +1132,11 @@ async fn main() -> anyhow::Result<()> {
                         .await;
 
                     let mut report = printer.await?;
+                    if jig_core::interrupt::is_interrupted() {
+                        report.skip(0, "interrupted".to_string());
+                        reports.push(report);
+                        break;
+                    }
                     // Recorded as an outcome rather than propagated: unwinding out of the
                     // subcommand happens before the JSON report is written, which would leave the
                     // one run a retry harness most needs to read about with no file at all.
@@ -1160,6 +1183,7 @@ async fn main() -> anyhow::Result<()> {
                 }
 
                 write_json_report(report_json.as_deref(), &reports, &opts)?;
+                wait_for_interrupt_handler().await;
 
                 if !all_passed {
                     std::process::exit(1);

@@ -1,0 +1,80 @@
+//! The registry of process groups a command runs in.
+//!
+//! Its own test binary, and one test in it: the registry is process-global, so
+//! `terminate_process_groups` in one test would kill the groups another test is still checking.
+
+use std::{
+    os::unix::process::CommandExt,
+    process::{Child, Command},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+use jig_core::interrupt::{ProcessGroup, terminate_process_groups};
+
+/// A shell that backgrounds a `sleep` and waits on it, so the group holds a grandchild too.
+fn spawn_group() -> Child {
+    Command::new("bash")
+        .args(["-c", "sleep 30 & wait"])
+        .process_group(0)
+        .spawn()
+        .expect("bash must be on PATH")
+}
+
+fn group_alive(pgid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", "--", &format!("-{pgid}")])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("kill must be on PATH")
+        .success()
+}
+
+fn gone_within(child: &mut Child, pgid: u32, limit: Duration) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        let _ = child.try_wait();
+        if !group_alive(pgid) {
+            return true;
+        }
+        sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+#[test]
+fn process_groups_are_terminated_unless_their_command_finished() {
+    // Terminating every registered group reaches the grandchild, not only the shell.
+    let mut interrupted = spawn_group();
+    let interrupted_pgid = interrupted.id();
+    let _guard = ProcessGroup::register(interrupted_pgid);
+    terminate_process_groups();
+    assert!(
+        gone_within(&mut interrupted, interrupted_pgid, Duration::from_secs(5)),
+        "a registered group survived terminate_process_groups"
+    );
+
+    // A guard dropped before `finished`, as when a timeout drops the command's future.
+    let mut abandoned = spawn_group();
+    let abandoned_pgid = abandoned.id();
+    drop(ProcessGroup::register(abandoned_pgid));
+    assert!(
+        gone_within(&mut abandoned, abandoned_pgid, Duration::from_secs(5)),
+        "dropping an unfinished guard left its group running"
+    );
+
+    // A finished command's guard deregisters and leaves the group alone.
+    let mut finished = spawn_group();
+    let finished_pgid = finished.id();
+    ProcessGroup::register(finished_pgid).finished();
+    terminate_process_groups();
+    sleep(Duration::from_millis(300));
+    assert!(
+        group_alive(finished_pgid),
+        "a finished guard must deregister, so terminating everything does not reach its group"
+    );
+    let _ = Command::new("kill")
+        .args(["-s", "KILL", "--", &format!("-{finished_pgid}")])
+        .status();
+    let _ = finished.wait();
+}

@@ -974,6 +974,8 @@ next, so it only overlaps combinations within a case.
 Ctrl+C tears down what the run created instead of leaking it. A second Ctrl+C exits immediately,
 since teardown can hang on the namespace you are trying to escape. SIGTERM does the same, which is
 what a killed CI job sends.
+Commands jig started for `run:`, `assert:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
+An interrupted run prints no failure report and exits with 130.
 
 ### `jig render`
 

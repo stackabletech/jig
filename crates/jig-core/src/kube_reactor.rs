@@ -254,29 +254,32 @@ impl Reactor for KubeReactor {
             // Without this a timed-out command keeps running after jig stops waiting for it.
             .kill_on_drop(true);
 
-        let output = match stdin {
-            None => builder
-                .output()
+        let mut child = builder.spawn().context("failed to execute command")?;
+        // Declared after `child` so it drops first: the leader is at worst an unreaped zombie when
+        // the group is signalled, so its id cannot have been reused.
+        let group = crate::interrupt::ProcessGroup::register(
+            child
+                .id()
+                .expect("a child that has not been awaited must have an id"),
+        );
+
+        if let Some(input) = stdin {
+            use tokio::io::AsyncWriteExt;
+            // Dropped after writing so the child sees EOF; helm's `-f -` blocks until it does.
+            let mut pipe = child
+                .stdin
+                .take()
+                .expect("stdin must be piped, as set above");
+            pipe.write_all(input.as_bytes())
                 .await
-                .context("failed to execute command")?,
-            Some(input) => {
-                use tokio::io::AsyncWriteExt;
-                let mut child = builder.spawn().context("failed to execute command")?;
-                // Dropped after writing so the child sees EOF; helm's `-f -` blocks until it does.
-                let mut pipe = child
-                    .stdin
-                    .take()
-                    .expect("stdin must be piped, as set above");
-                pipe.write_all(input.as_bytes())
-                    .await
-                    .context("failed to write stdin to command")?;
-                drop(pipe);
-                child
-                    .wait_with_output()
-                    .await
-                    .context("failed to execute command")?
-            }
-        };
+                .context("failed to write stdin to command")?;
+            drop(pipe);
+        }
+        let output = child
+            .wait_with_output()
+            .await
+            .context("failed to execute command")?;
+        group.finished();
 
         Ok(CommandOutput {
             exit_code: output.status.code().unwrap_or(-1),
