@@ -536,6 +536,9 @@ impl EventFormatter {
                     s.red("FAILED")
                 )
             }
+            Event::CleanupWarning { message } => {
+                format!("{ts} Cleanup {}: {message}", s.yellow("warning"))
+            }
         }
     }
 }

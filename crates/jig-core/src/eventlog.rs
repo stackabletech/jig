@@ -247,6 +247,9 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
         Event::CleanupFailed { error } => {
             record.message = Some(error.clone());
         }
+        Event::CleanupWarning { message } => {
+            record.message = Some(message.clone());
+        }
         Event::CleanupCompleted { elapsed } => {
             record.elapsed_ms = Some(elapsed.as_millis());
         }
@@ -307,6 +310,7 @@ fn kind_of(event: &Event) -> &'static str {
         Event::TaskConditionMet { .. } => "task_condition_met",
         Event::CleanupCompleted { .. } => "cleanup_completed",
         Event::CleanupFailed { .. } => "cleanup_failed",
+        Event::CleanupWarning { .. } => "cleanup_warning",
     }
 }
 
@@ -317,7 +321,7 @@ fn level_of(event: &Event) -> &'static str {
         | Event::RunFailed { .. }
         | Event::AssertFailed { .. }
         | Event::CleanupFailed { .. } => "error",
-        Event::TaskSkipped { .. } => "warning",
+        Event::TaskSkipped { .. } | Event::CleanupWarning { .. } => "warning",
         _ => "info",
     }
 }

@@ -648,6 +648,17 @@ impl State {
             Event::CleanupFailed { error } => {
                 self.end_cleanup(index, None, Some(error.clone()));
             }
+            Event::CleanupWarning { message } => {
+                let attributes = vec![KeyValue::new(attr::DETAIL, message.clone())];
+                match self
+                    .combinations
+                    .get(&index)
+                    .and_then(|open| open.cleanup.clone())
+                {
+                    Some(cleanup) => cleanup.span().add_event("cleanup.warning", attributes),
+                    None => self.event(index, "cleanup.warning", attributes),
+                }
+            }
         }
     }
 

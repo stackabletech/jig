@@ -175,6 +175,11 @@ pub enum Event {
     CleanupFailed {
         error: String,
     },
+    /// Something teardown could not do but carried on past, such as a delete the cluster refused.
+    /// Whatever it names may be left on the cluster.
+    CleanupWarning {
+        message: String,
+    },
 }
 
 impl Event {
@@ -213,7 +218,8 @@ impl Event {
             | Self::ScenarioCompleted { .. }
             | Self::CleanupStarted
             | Self::CleanupCompleted { .. }
-            | Self::CleanupFailed { .. } => None,
+            | Self::CleanupFailed { .. }
+            | Self::CleanupWarning { .. } => None,
         }
     }
 }

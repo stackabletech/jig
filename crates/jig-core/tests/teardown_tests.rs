@@ -68,9 +68,16 @@ async fn deletes_recorded_resources_in_reverse_apply_order() {
         }),
     ];
 
-    ordered_teardown(&reactor, "jig-test", &applied, deadline(), INTERVAL)
-        .await
-        .unwrap();
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &applied,
+        deadline(),
+        INTERVAL,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 
     let log = reactor.teardown_log();
     let hdfs_delete = log
@@ -94,7 +101,7 @@ async fn deletes_recorded_resources_in_reverse_apply_order() {
 async fn deletes_discovered_stackable_custom_resources() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL)
+    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
         .await
         .unwrap();
 
@@ -108,7 +115,7 @@ async fn deletes_discovered_stackable_custom_resources() {
 async fn deletes_the_namespace_only_after_the_statefulsets_are_gone() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL)
+    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
         .await
         .unwrap();
 
@@ -133,7 +140,7 @@ async fn deletes_the_namespace_only_after_the_statefulsets_are_gone() {
 async fn leaves_stackable_managed_workloads_to_their_operator() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL)
+    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
         .await
         .unwrap();
 
@@ -155,7 +162,7 @@ async fn deletes_unmanaged_helper_workloads_directly() {
     // A test helper with no vendor label: nothing owns it, so nothing recreates it.
     reactor.add_object(&statefulset(), "minio", &[]);
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL)
+    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
         .await
         .unwrap();
 
@@ -178,6 +185,7 @@ async fn fails_when_pods_never_go_away() {
         &[],
         Instant::now() + Duration::from_millis(100),
         INTERVAL,
+        &|_| {},
     )
     .await
     .unwrap_err();
@@ -200,6 +208,7 @@ async fn waits_for_the_namespace_to_actually_go_away() {
         &[],
         Instant::now() + Duration::from_millis(100),
         INTERVAL,
+        &|_| {},
     )
     .await
     .unwrap_err();
@@ -216,7 +225,7 @@ async fn waits_for_the_namespace_to_actually_go_away() {
 async fn succeeds_on_an_already_empty_namespace() {
     let reactor = MockReactor::new();
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL)
+    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
         .await
         .unwrap();
 
@@ -231,9 +240,16 @@ async fn succeeds_on_an_already_empty_namespace() {
 async fn is_usable_through_a_trait_object() {
     let reactor: Arc<dyn Reactor> = Arc::new(populated_reactor());
 
-    ordered_teardown(reactor.as_ref(), "jig-test", &[], deadline(), INTERVAL)
-        .await
-        .unwrap();
+    ordered_teardown(
+        reactor.as_ref(),
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 }
 
 /// A helm release is removed at its *reverse* position, not first and not last.
@@ -257,9 +273,16 @@ async fn a_helm_release_is_uninstalled_at_its_reverse_position() {
         }),
     ];
 
-    ordered_teardown(&reactor, "jig-test", &applied, deadline(), INTERVAL)
-        .await
-        .unwrap();
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &applied,
+        deadline(),
+        INTERVAL,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 
     let log = reactor.teardown_log();
     let position = |needle: &str| {
@@ -275,5 +298,38 @@ async fn a_helm_release_is_uninstalled_at_its_reverse_position() {
     assert!(
         cr < release && release < secret,
         "reverse apply order is CR, then release, then Secret — got {log:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_delete_that_fails_is_reported_and_teardown_carries_on() {
+    let reactor = MockReactor::new();
+    reactor.fail_release_uninstall("minio", "context deadline exceeded");
+    let warnings = std::sync::Mutex::new(Vec::new());
+
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[Applied::Release("minio".to_string())],
+        deadline(),
+        INTERVAL,
+        &|message| {
+            warnings
+                .lock()
+                .expect("the lock must not be poisoned")
+                .push(message);
+        },
+    )
+    .await
+    .unwrap();
+
+    let warnings = warnings
+        .into_inner()
+        .expect("the lock must not be poisoned");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("minio") && warnings[0].contains("context deadline exceeded"),
+        "the warning must name what was left and why: {}",
+        warnings[0]
     );
 }

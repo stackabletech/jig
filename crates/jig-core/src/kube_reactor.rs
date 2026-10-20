@@ -305,7 +305,7 @@ impl Reactor for KubeReactor {
         let discovery = Discovery::new(self.client.clone())
             .run()
             .await
-            .context("failed to run API discovery")?;
+            .map_err(|e| readable(e, "failed to run API discovery".to_string()))?;
 
         let mut kinds = Vec::new();
         for group in discovery.groups() {
@@ -373,9 +373,8 @@ impl Reactor for KubeReactor {
 
         api.delete_collection(&delete_params, &params)
             .await
-            .with_context(|| format!("failed to delete {kind} in {namespace}"))?;
-
-        Ok(())
+            .map(|_| ())
+            .map_err(|e| readable(e, format!("failed to delete {kind} in {namespace}")))
     }
 
     async fn resource_exists(
@@ -408,10 +407,14 @@ impl Reactor for KubeReactor {
             Err(kube::Error::Api(e)) if e.is_not_found() => Ok(()),
             Err(kube::Error::Api(e)) if e.code == 404 => {
                 self.rediscover(&resource.kind.api_version, &resource.kind.kind)
-                    .await?;
-                Err(kube::Error::Api(e)).with_context(|| format!("failed to delete {resource}"))
+                    .await
+                    .with_context(|| format!("failed to delete {resource}"))?;
+                Err(readable(
+                    kube::Error::Api(e),
+                    format!("failed to delete {resource}"),
+                ))
             }
-            Err(e) => Err(e).with_context(|| format!("failed to delete {resource}")),
+            Err(e) => Err(readable(e, format!("failed to delete {resource}"))),
         }
     }
 
@@ -701,6 +704,24 @@ impl KubeReactor {
             .expect("the lock must not be poisoned")
             .remove(&(api_version.to_string(), kind.to_string()));
         self.discover(api_version, kind).await.map(|_| ())
+    }
+}
+
+/// `context` and the API server's own account of the failure, for an error a person reads in a
+/// warning. kube's Display repeats the message and appends a Debug dump of the response.
+fn readable(error: kube::Error, context: String) -> anyhow::Error {
+    match error {
+        kube::Error::Api(status) => {
+            let detail = if !status.message.is_empty() {
+                status.message.clone()
+            } else if !status.reason.is_empty() {
+                status.reason.clone()
+            } else {
+                format!("HTTP {}", status.code)
+            };
+            anyhow::anyhow!("{context}: {detail}")
+        }
+        other => anyhow::Error::new(other).context(context),
     }
 }
 

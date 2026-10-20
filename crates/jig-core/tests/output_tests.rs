@@ -100,6 +100,16 @@ fn cleanup_reports_how_long_it_took() {
 }
 
 #[test]
+fn a_cleanup_warning_names_what_may_be_left_behind() {
+    let event = Event::CleanupWarning {
+        message: "uninstalling helm release minio failed: context deadline exceeded".to_string(),
+    };
+    let output = format_event(&event);
+    assert!(output.contains("warning"), "{output}");
+    assert!(output.contains("helm release minio"), "{output}");
+}
+
+#[test]
 fn a_retrying_assertion_says_what_is_wrong_without_calling_it_a_failure() {
     // Nothing has failed while this prints — the assertion may still come true. So it carries the
     // diagnosis but not the vocabulary of a failure, and it indents under the `assert` line above.

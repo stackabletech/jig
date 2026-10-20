@@ -591,6 +591,7 @@ pub fn is_notable(event: &crate::events::Event) -> bool {
             | Event::RunFailed { .. }
             | Event::AssertFailed { .. }
             | Event::CleanupFailed { .. }
+            | Event::CleanupWarning { .. }
     )
 }
 

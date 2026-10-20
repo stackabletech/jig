@@ -318,6 +318,10 @@ fn only_failures_interrupt_the_live_view() {
         task_id: "verify".to_string(),
         error: "boom".to_string(),
     }));
+    // Not a failure, but something may be left on the cluster, and nothing else would say so.
+    assert!(jig_core::live::is_notable(&Event::CleanupWarning {
+        message: "deleting Pod/stuck failed: forbidden".to_string(),
+    }));
 }
 
 // The summary line is the only row that outlives every task row, so it is the only place a phase

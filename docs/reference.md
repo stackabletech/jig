@@ -962,6 +962,7 @@ For a local cluster, unset it for the jig process.
 
 A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is
 when you want to look at the pods. See the `kubectl delete ns -l` line under [Layout](#layout).
+A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
 right, since the case knows how long its product takes. `--max-timeout` is the other thing: a
@@ -1200,7 +1201,7 @@ without going back to the terminal.
 | `task <id>` | a DAG node |
 | `step <label>` | one action in a task |
 | `assert <Kind>/<name>` | one asserted object, for as long as it is polled |
-| `cleanup` | the ordered teardown, which is usually the surprise |
+| `cleanup` | the ordered teardown, which is usually the surprise; each delete it could not do is a `cleanup.warning` event on it |
 
 Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`,
 `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`,

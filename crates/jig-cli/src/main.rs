@@ -471,12 +471,14 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
         let deadline = std::time::Instant::now() + opts.cleanup_timeout;
         // The case directory is only the working directory for a `helm uninstall`, and by here the
         // run is already over. `.` keeps the interrupt path from needing state it does not have.
+        let warn = |message: String| println!("  {} {message}", style.yellow("warning:"));
         match jig_core::teardown::ordered_teardown(
             reactor.as_ref(),
             &namespace,
             &[],
             deadline,
             opts.poll_interval,
+            &warn,
         )
         .await
         {

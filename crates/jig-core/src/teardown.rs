@@ -58,12 +58,16 @@ fn pod() -> KindRef {
 ///
 /// `applied` must be in apply order: it is reversed here to get dependency order. The discovery
 /// sweep still runs, covering anything a `run:` step created that jig never saw.
+///
+/// `warn` receives each delete that failed but did not stop the teardown, as it happens. What it
+/// names may be left on the cluster even when this returns `Ok`.
 pub async fn ordered_teardown(
     reactor: &dyn Reactor,
     namespace: &str,
     applied: &[Applied],
     deadline: Instant,
     interval: Duration,
+    warn: &(dyn Fn(String) + Sync),
 ) -> Result<()> {
     // 0. What we created, newest first. Best-effort and unwaited: the sweep and the waits below
     //    are what guarantee the namespace is actually clear.
@@ -76,7 +80,7 @@ pub async fn ordered_teardown(
             Applied::Resource(resource) => {
                 tracing::debug!("teardown: deleting recorded {resource}");
                 if let Err(e) = reactor.delete(namespace, resource).await {
-                    tracing::warn!("teardown: deleting recorded {resource} failed: {e:#}");
+                    warn(format!("{e:#}"));
                 }
             }
             // Unwaited like everything else in this step. A chart's namespaced resources go with
@@ -85,7 +89,7 @@ pub async fn ordered_teardown(
             Applied::Release(release) => {
                 tracing::debug!("teardown: uninstalling release {release}");
                 if let Err(e) = reactor.uninstall_release(namespace, release).await {
-                    tracing::warn!("teardown: uninstalling release {release} failed: {e:#}");
+                    warn(format!("{e:#}"));
                 }
             }
         }
@@ -99,7 +103,9 @@ pub async fn ordered_teardown(
     let kinds = match reactor.discover_kinds(STACKABLE_GROUP_SUFFIX).await {
         Ok(kinds) => kinds,
         Err(e) => {
-            tracing::warn!("teardown: discovering {STACKABLE_GROUP_SUFFIX} kinds failed: {e:#}");
+            warn(format!(
+                "discovering {STACKABLE_GROUP_SUFFIX} kinds failed, so their objects were not deleted first: {e:#}"
+            ));
             Vec::new()
         }
     };
@@ -111,7 +117,7 @@ pub async fn ordered_teardown(
             .delete_collection(namespace, &kind, None, DeleteGrace::Default)
             .await
         {
-            tracing::warn!("teardown: deleting {kind} failed: {e:#}");
+            warn(format!("{e:#}"));
         }
     }
 
@@ -127,7 +133,7 @@ pub async fn ordered_teardown(
             )
             .await
         {
-            tracing::warn!("teardown: deleting unmanaged {kind} failed: {e:#}");
+            warn(format!("{e:#}"));
         }
     }
 
@@ -147,9 +153,12 @@ pub async fn ordered_teardown(
 
     // 4. Nothing can recreate Pods now, so force-deleting them is safe and skips product shutdown
     //    grace periods.
-    let _ = reactor
+    if let Err(e) = reactor
         .delete_collection(namespace, &pod(), None, DeleteGrace::Force)
-        .await;
+        .await
+    {
+        warn(format!("{e:#}"));
+    }
 
     poll_until(deadline, interval, || async {
         let remaining = reactor.list_names(namespace, &pod(), None).await?;

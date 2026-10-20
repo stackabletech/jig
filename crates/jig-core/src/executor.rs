@@ -327,12 +327,16 @@ impl Runner {
             // not fail the run: the scenario already passed or failed on its own merits. It is
             // reported rather than discarded, because a wedged namespace is otherwise invisible.
             let cleanup_deadline = Instant::now() + opts.cleanup_timeout;
+            let warn = |message: String| {
+                let _ = event_tx.send(Event::CleanupWarning { message });
+            };
             match ordered_teardown(
                 self.reactor.as_ref(),
                 &namespace,
                 &applied.in_apply_order(),
                 cleanup_deadline,
                 opts.poll_interval,
+                &warn,
             )
             .await
             {

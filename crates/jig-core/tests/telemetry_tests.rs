@@ -422,6 +422,39 @@ fn cleanup_is_its_own_span_under_the_combination() {
     );
 }
 
+#[test]
+fn a_cleanup_warning_is_an_event_on_the_cleanup_span() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(None, &Event::CleanupStarted);
+    telemetry.record(
+        None,
+        &Event::CleanupWarning {
+            message: "deleting Pod/stuck failed: forbidden".to_string(),
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::CleanupCompleted {
+            elapsed: Duration::from_millis(100),
+        },
+    );
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let cleanup = named(&spans, "cleanup");
+    let warning = cleanup
+        .events
+        .iter()
+        .find(|event| event.name == "cleanup.warning")
+        .expect("the warning must be recorded on the cleanup span");
+    assert!(
+        warning
+            .attributes
+            .iter()
+            .any(|kv| kv.value.as_str().contains("Pod/stuck"))
+    );
+}
+
 /// Interrupt leaves spans open. They have to be closed at shutdown or the trace is missing exactly
 /// the task that was running when the run stopped.
 #[test]

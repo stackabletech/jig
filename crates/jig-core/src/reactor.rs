@@ -254,6 +254,8 @@ pub struct MockReactor {
     namespace_labels: Arc<Mutex<Vec<(String, String)>>>,
     namespaces_deleted: Arc<Mutex<Vec<String>>>,
     namespace_deletion_error: Arc<Mutex<Option<String>>>,
+    /// Releases whose uninstall fails, with the error it fails with.
+    release_uninstall_errors: Arc<Mutex<HashMap<String, String>>>,
     command_failures: Arc<Mutex<HashMap<String, usize>>>,
     command_successes: Arc<Mutex<HashMap<String, usize>>>,
     /// Command to the attempt number from which it stops returning.
@@ -309,6 +311,7 @@ impl MockReactor {
             namespace_labels: Arc::new(Mutex::new(Vec::new())),
             namespaces_deleted: Arc::new(Mutex::new(Vec::new())),
             namespace_deletion_error: Arc::new(Mutex::new(None)),
+            release_uninstall_errors: Arc::new(Mutex::new(HashMap::new())),
             command_failures: Arc::new(Mutex::new(HashMap::new())),
             command_successes: Arc::new(Mutex::new(HashMap::new())),
             hanging_commands: Arc::new(Mutex::new(HashMap::new())),
@@ -583,6 +586,13 @@ impl MockReactor {
             .get(command)
             .copied()
             .unwrap_or(0)
+    }
+
+    pub fn fail_release_uninstall(&self, release: &str, error: &str) {
+        self.release_uninstall_errors
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(release.to_string(), error.to_string());
     }
 
     pub fn fail_namespace_deletion(&self, error: &str) {
@@ -862,6 +872,14 @@ impl Reactor for MockReactor {
             .lock()
             .expect("the lock must not be poisoned")
             .push(format!("uninstall_release {release}"));
+        if let Some(error) = self
+            .release_uninstall_errors
+            .lock()
+            .expect("the lock must not be poisoned")
+            .get(release)
+        {
+            anyhow::bail!("helm uninstall {release} failed: {error}");
+        }
         Ok(())
     }
 
