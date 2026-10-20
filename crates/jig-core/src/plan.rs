@@ -4,15 +4,15 @@
 //! expands them on its way past. Computed in one place so they cannot disagree, and so the *count*
 //! is printable — without it, the only way to learn what a change costs in CI time is to spend it.
 //!
-//! A matrix run's combinations come from `matrix_combinations`, which the run itself uses, so the
-//! plan cannot disagree with what happens next.
+//! The combinations come from `run_combinations`, which the run itself uses, so the plan cannot
+//! disagree with what happens next.
 
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
 
 use crate::{
-    config::{Config, Scenario, TestCase, matrix_combinations, resolve_dimensions},
+    config::{Config, Scenario, TestCase, run_combinations},
     matrix_runner::dimension_pairs,
 };
 
@@ -94,13 +94,9 @@ pub fn plan(
         let scenario = Scenario::from_file(&case.scenario_file)
             .with_context(|| format!("failed to plan case '{}'", case.name))?;
 
-        let default = resolve_dimensions(&config.dimensions, &scenario.dimensions, overrides)?;
-
-        let expanded = if matrix {
-            matrix_combinations(config, &scenario, overrides, preset_default)?
-        } else {
-            vec![default.clone()]
-        };
+        let default =
+            run_combinations(config, &scenario, overrides, preset_default, false)?.remove(0);
+        let expanded = run_combinations(config, &scenario, overrides, preset_default, matrix)?;
 
         planned.push(CasePlan {
             name: case.name.clone(),

@@ -119,3 +119,27 @@ fn the_summary_is_singularised() {
     .unwrap();
     assert_eq!(planned.summary(), "1 case, 1 combination");
 }
+
+/// A `default_preset` with `default:` pins a plain run too, so the plan must show the pinned value
+/// and not the dimension's own default.
+#[test]
+fn a_plain_plan_applies_the_preset_default() {
+    let planned = plan(
+        &trino_config(),
+        &trino_case("tls"),
+        &HashMap::new(),
+        Some("last"),
+        false,
+    )
+    .unwrap();
+
+    let combination = &planned.cases[0].combinations[0];
+    assert!(
+        combination
+            .dimensions
+            .contains(&("client_security".to_string(), "tls_auth".to_string())),
+        "{:?}",
+        combination.dimensions
+    );
+    assert!(combination.is_default);
+}
