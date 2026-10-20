@@ -260,6 +260,7 @@ pub struct MockReactor {
     command_successes: Arc<Mutex<HashMap<String, usize>>>,
     /// Command to the attempt number from which it stops returning.
     hanging_commands: Arc<Mutex<HashMap<String, usize>>>,
+    interrupting_commands: Arc<Mutex<HashSet<String>>>,
     unknown_commands_pass: Arc<Mutex<bool>>,
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
     /// Stdin each command was given, in call order. A `helm:` step's rendered values arrive this
@@ -317,6 +318,7 @@ impl MockReactor {
             command_failures: Arc::new(Mutex::new(HashMap::new())),
             command_successes: Arc::new(Mutex::new(HashMap::new())),
             hanging_commands: Arc::new(Mutex::new(HashMap::new())),
+            interrupting_commands: Arc::new(Mutex::new(HashSet::new())),
             unknown_commands_pass: Arc::new(Mutex::new(false)),
             command_attempts: Arc::new(Mutex::new(HashMap::new())),
             command_dirs: Arc::new(Mutex::new(Vec::new())),
@@ -565,6 +567,15 @@ impl MockReactor {
             .lock()
             .expect("the lock must not be poisoned")
             .clone()
+    }
+
+    /// Set the process-global interrupt flag while `command` runs, which still finishes normally.
+    /// Models a signal that arrives during a step that then succeeds.
+    pub fn interrupt_during_command(&self, command: &str) {
+        self.interrupting_commands
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(command.to_string());
     }
 
     /// Let any command succeed, including one no test registered.
@@ -1069,6 +1080,14 @@ impl Reactor for MockReactor {
             .copied();
         if hangs_from.is_some_and(|from| attempts >= from) {
             std::future::pending::<()>().await;
+        }
+        if self
+            .interrupting_commands
+            .lock()
+            .expect("the lock must not be poisoned")
+            .contains(command)
+        {
+            crate::interrupt::mark_interrupted();
         }
 
         let remaining_failures = {

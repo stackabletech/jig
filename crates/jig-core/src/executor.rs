@@ -476,15 +476,21 @@ impl Runner {
 
         for (index, step) in steps.iter().enumerate() {
             let deadline = step_deadline(task_deadline, step.timeout());
+            // Rendered, or the label shows `{{ namespace }}` to the one person who already knows
+            // what it says and none of the information they wanted.
+            let label = ctx
+                .renderer
+                .render_string(&step.label())
+                .unwrap_or_else(|_| step.label());
+            // A command started now is not in the process groups the signal handler terminated,
+            // so it would run to its deadline and outlast the handler's wait for the report.
+            if crate::interrupt::is_interrupted() {
+                anyhow::bail!("interrupted before {label}");
+            }
             let _ = ctx.event_tx.send(Event::StepStarted {
                 task_id: task_id.to_string(),
                 index,
-                // Rendered, or the label shows `{{ namespace }}` to the one person who already
-                // knows what it says and none of the information they wanted.
-                label: ctx
-                    .renderer
-                    .render_string(&step.label())
-                    .unwrap_or_else(|_| step.label()),
+                label,
             });
             let outcome = self.execute_step(task_id, step, index, deadline, ctx).await;
             let _ = ctx.event_tx.send(Event::StepFinished {
