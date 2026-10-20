@@ -8,7 +8,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        Config, Scenario, apply_preset_default, discover_test_cases, expand_matrix_with_pins,
+        Config, Scenario, apply_preset_default, discover_test_cases, matrix_combinations,
         merge_preset_overrides, parse_duration_str, resolve_dimensions, resolve_overrides,
     },
     eventlog::EventLog,
@@ -601,42 +601,6 @@ async fn main() -> anyhow::Result<()> {
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
-            // Before any namespace is created: a cluster-scoped object with a fixed name is shared by
-            // every combination that applies it, so the first to finish deletes it out from under the
-            // rest. Caught here rather than after the run has half-applied it.
-            let preflight = jig_core::preflight::check_cluster_scoped_names(
-                &config,
-                &filtered,
-                &overrides,
-                preset_default.as_deref(),
-                &facts,
-                reactor.as_ref(),
-            )
-            .await?;
-            for warning in &preflight.warnings {
-                eprintln!("{} {warning}", style.yellow("warning:"));
-            }
-            if !preflight.is_empty() {
-                eprintln!(
-                    "{}",
-                    style.red(
-                        "cluster-scoped objects with a name that does not vary per combination:"
-                    )
-                );
-                for v in &preflight.violations {
-                    eprintln!(
-                        "  {}/{} in {} (case {}, task {})",
-                        v.kind, v.name, v.path, v.case, v.task
-                    );
-                }
-                eprintln!(
-                    "Every combination would create and delete the same object, so one finishing \
-                     deletes it under the others. Put {{{{ namespace }}}} in the name, or list it \
-                     under cluster_scoped.allow if it is owned elsewhere."
-                );
-                std::process::exit(1);
-            }
-
             let is_matrix = is_matrix_run(all, preset.as_deref());
 
             // Everything the run decided before it started, in one block with a blank line under
@@ -670,6 +634,40 @@ async fn main() -> anyhow::Result<()> {
             }
             println!();
 
+            // Before any namespace is created.
+            let preflight = jig_core::preflight::check_cluster_scoped_names(
+                &config,
+                &filtered,
+                &overrides,
+                preset_default.as_deref(),
+                &facts,
+                reactor.as_ref(),
+            )
+            .await?;
+            for warning in &preflight.warnings {
+                eprintln!("{} {warning}", style.yellow("warning:"));
+            }
+            if preflight.has_violations() {
+                eprintln!(
+                    "{}",
+                    style.red(
+                        "cluster-scoped objects with a name that does not vary per combination:"
+                    )
+                );
+                for v in &preflight.violations {
+                    eprintln!(
+                        "  {}/{} in {} (case {}, task {})",
+                        v.kind, v.name, v.path, v.case, v.task
+                    );
+                }
+                eprintln!(
+                    "Every combination would create and delete the same object, so one finishing \
+                     deletes it under the others. Put {{{{ namespace }}}} in the name, or list it \
+                     under cluster_scoped.allow if it is owned elsewhere."
+                );
+                std::process::exit(1);
+            }
+
             tokio::spawn(handle_interrupt(reactor.clone(), opts.clone(), style));
 
             if is_matrix {
@@ -681,14 +679,12 @@ async fn main() -> anyhow::Result<()> {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
                     // The preset's `default:` has to be applied per case: it pins whatever
                     // dimensions *this* case declares, which the preset cannot know up front.
-                    let pins = apply_preset_default(
-                        &config.dimensions,
-                        &scenario.dimensions,
+                    let combinations = matrix_combinations(
+                        &config,
+                        &scenario,
                         &overrides,
                         preset_default.as_deref(),
                     )?;
-                    let combinations =
-                        expand_matrix_with_pins(&config.dimensions, &scenario.dimensions, &pins)?;
 
                     // Only when there is no live block. The summary line names the case, live and
                     // in the record it leaves behind, so with the block up this printed the name

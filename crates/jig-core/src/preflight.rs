@@ -1,19 +1,14 @@
 //! Checks that need a cluster but must run before one object is applied.
 //!
-//! The one check here is that every cluster-scoped object a run would apply has a name that varies
-//! per combination. A fixed-named cluster-scoped object is shared by every combination that applies
-//! it, so the first to finish deletes it out from under the rest — the race this exists to stop.
-//! Scope is only knowable from the cluster's own discovery, so this cannot be a `jig lint` check.
+//! Scope is only knowable from the cluster's own discovery, so none of this can be a `jig lint`
+//! check.
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use yaml_serde::Value;
 
 use crate::{
-    config::{
-        Config, Scenario, Step, TestCase, apply_preset_default, expand_matrix_with_pins,
-        merge_consts,
-    },
+    config::{Config, Scenario, Step, TestCase, matrix_combinations, merge_consts},
     facts::ClusterFacts,
     manifest::{ManifestDocument, parse_manifest_documents},
     reactor::{Reactor, ResourceScope},
@@ -35,9 +30,8 @@ pub struct Violation {
     pub name: String,
 }
 
-/// What the check found. `warnings` names what the check could not judge: a kind whose scope the
-/// cluster could not resolve — a CRD a task installs later, say — or a file that only renders once
-/// its task runs. Surfaced rather than dropped: a silent skip reads as "checked and fine".
+/// What the check found. `warnings` names what it could not judge: a kind the cluster could not
+/// resolve, or a file that only renders once its task runs.
 #[derive(Debug, Default)]
 pub struct Report {
     pub violations: Vec<Violation>,
@@ -45,20 +39,17 @@ pub struct Report {
 }
 
 impl Report {
-    pub fn is_empty(&self) -> bool {
-        self.violations.is_empty()
+    pub fn has_violations(&self) -> bool {
+        !self.violations.is_empty()
     }
 }
 
-/// Check every cluster-scoped object the filtered cases would apply, across every combination.
+/// Finds every cluster-scoped object in `cases` whose name does not carry `{{ namespace }}`.
 ///
-/// Every combination, not just the default: a manifest can gate a document behind a dimension, so a
-/// fixed-named object may appear only under one value. `if:` conditions are not evaluated, so a
-/// task this cluster would skip is still checked — the collision it would cause is real wherever
-/// the condition holds. Reading and parsing errors are left to the
-/// run, which hits the same error and reports it where it happens. A render error is a warning
-/// instead, not a silent skip: a file reading `{{ vars.* }}` renders only once its task has read
-/// the values from the live cluster, so the run may apply what this check could not see.
+/// Walks every combination each case expands to under `overrides` and `preset_default`, even when
+/// the run executes only one, and ignores `if:` conditions. Files that cannot be read or parsed are skipped, since the run reports the same
+/// error; a file that cannot be rendered yet, because it reads `{{ vars.* }}`, becomes a warning.
+/// Fails only when a scenario file or its dimensions are invalid.
 pub async fn check_cluster_scoped_names(
     config: &Config,
     cases: &[TestCase],
@@ -74,14 +65,7 @@ pub async fn check_cluster_scoped_names(
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)?;
         let consts = merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
-        let pins = apply_preset_default(
-            &config.dimensions,
-            &scenario.dimensions,
-            overrides,
-            preset_default,
-        )?;
-        let combinations =
-            expand_matrix_with_pins(&config.dimensions, &scenario.dimensions, &pins)?;
+        let combinations = matrix_combinations(config, &scenario, overrides, preset_default)?;
 
         for dimensions in &combinations {
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)?;
@@ -94,19 +78,22 @@ pub async fn check_cluster_scoped_names(
                     let Ok(raw) = std::fs::read_to_string(case.dir.join(&manifests.path)) else {
                         continue;
                     };
-                    let Ok(yaml) = renderer.render_string(&raw) else {
-                        let key = format!("{}:{}", case.name, manifests.path);
-                        if warned.insert(key) {
-                            report.warnings.push(format!(
-                                "{} in case {} did not render outside a run — {{{{ vars.* }}}} \
-                                 is only known once its task runs — so its objects were not \
-                                 checked. A cluster-scoped object in it must carry \
-                                 {{{{ namespace }}}} in its name or be listed under \
-                                 cluster_scoped.allow.",
-                                manifests.path, case.name
-                            ));
+                    let yaml = match renderer.render_string(&raw) {
+                        Ok(yaml) => yaml,
+                        Err(e) => {
+                            let key = format!("{}:{}", case.name, manifests.path);
+                            if warned.insert(key) {
+                                report.warnings.push(format!(
+                                    "{} in case {} could not be rendered before the run ({e:#}), \
+                                     so its objects were not checked. A file reading \
+                                     {{{{ vars.* }}}} renders only once its task runs. A \
+                                     cluster-scoped object in it must carry {{{{ namespace }}}} \
+                                     in its name or be listed under cluster_scoped.allow.",
+                                    manifests.path, case.name
+                                ));
+                            }
+                            continue;
                         }
-                        continue;
                     };
                     let Ok(docs) = parse_manifest_documents(&yaml) else {
                         continue;
@@ -125,10 +112,11 @@ pub async fn check_cluster_scoped_names(
                         ) else {
                             continue;
                         };
-                        let api_version = value
-                            .get("apiVersion")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
+                        // Without one the apply fails, with a better message than this could give.
+                        let Some(api_version) = value.get("apiVersion").and_then(Value::as_str)
+                        else {
+                            continue;
+                        };
 
                         if config
                             .cluster_scoped
@@ -139,17 +127,20 @@ pub async fn check_cluster_scoped_names(
                             continue;
                         }
 
+                        if warned.contains(&format!("{api_version}/{kind}")) {
+                            continue;
+                        }
                         match reactor.scope_of(api_version, kind).await {
                             Ok(ResourceScope::Namespaced) => continue,
                             Ok(ResourceScope::Cluster) => {}
-                            Err(_) => {
+                            Err(e) => {
                                 let key = format!("{api_version}/{kind}");
                                 if warned.insert(key.clone()) {
                                     report.warnings.push(format!(
-                                        "{key} could not be resolved against the cluster, so its \
-                                         scope was not checked. If it is cluster-scoped, its name \
-                                         must carry {{{{ namespace }}}} or be listed under \
-                                         cluster_scoped.allow."
+                                        "{key} could not be resolved against the cluster ({e:#}), \
+                                         so its scope was not checked. If it is cluster-scoped, \
+                                         its name must carry {{{{ namespace }}}} or be listed \
+                                         under cluster_scoped.allow."
                                     ));
                                 }
                                 continue;

@@ -40,9 +40,6 @@ pub struct KubeReactor {
             (kube::api::ApiResource, kube::discovery::ApiCapabilities),
         >,
     >,
-    /// A kind's scope, cached so the startup name check and the per-object ownerReference do not each
-    /// pay a discovery round-trip per applied object.
-    scope_cache: std::sync::Mutex<std::collections::HashMap<KindRef, ResourceScope>>,
 }
 
 impl KubeReactor {
@@ -57,7 +54,6 @@ impl KubeReactor {
             cluster,
             schema_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             discovery_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
-            scope_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
     }
 
@@ -187,27 +183,12 @@ impl Reactor for KubeReactor {
     }
 
     async fn scope_of(&self, api_version: &str, kind: &str) -> Result<ResourceScope> {
-        let key = KindRef::new(api_version, kind);
-        if let Some(scope) = self
-            .scope_cache
-            .lock()
-            .expect("the lock must not be poisoned")
-            .get(&key)
-        {
-            return Ok(*scope);
-        }
-
-        let (_, caps) = resolve_api_resource(&self.client, api_version, kind).await?;
-        let scope = if caps.scope == Scope::Namespaced {
+        let (_, caps) = self.discover(api_version, kind).await?;
+        Ok(if caps.scope == Scope::Namespaced {
             ResourceScope::Namespaced
         } else {
             ResourceScope::Cluster
-        };
-        self.scope_cache
-            .lock()
-            .expect("the lock must not be poisoned")
-            .insert(key, scope);
-        Ok(scope)
+        })
     }
 
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<String> {

@@ -1,5 +1,4 @@
-# A cluster-scoped object that declares its own owner, for the test that jig appends its namespace
-# ownerReference rather than replacing what the manifest put there.
+# A cluster-scoped object that declares its own owner.
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:

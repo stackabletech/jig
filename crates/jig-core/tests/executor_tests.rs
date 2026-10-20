@@ -2686,7 +2686,7 @@ async fn a_cluster_scoped_object_is_owned_by_the_namespace() {
 }
 
 #[tokio::test]
-async fn a_whitelisted_cluster_scoped_object_is_left_unowned() {
+async fn an_allowed_cluster_scoped_object_is_neither_owned_nor_deleted() {
     let reactor = Arc::new(MockReactor::new());
     reactor.mark_cluster_scoped("AuthenticationClass");
     let runner = Runner::new(reactor.clone());
@@ -2721,7 +2721,55 @@ async fn a_whitelisted_cluster_scoped_object_is_left_unowned() {
         applied_of(&applied, "AuthenticationClass").expect("AuthenticationClass was applied");
     assert!(
         owner_references(auth).is_none(),
-        "a whitelisted object is owned elsewhere, so jig must not attach an owner reference"
+        "an allowed object is owned elsewhere, so jig must not attach an owner reference"
+    );
+    assert!(
+        !reactor
+            .teardown_log()
+            .iter()
+            .any(|entry| entry.contains("AuthenticationClass")),
+        "teardown deleted an allowed object, which every other combination still uses: {:?}",
+        reactor.teardown_log()
+    );
+}
+
+#[tokio::test]
+async fn the_allow_list_does_not_apply_to_namespaced_objects() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_cluster_scoped("AuthenticationClass");
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let mut config = empty_config();
+    config
+        .cluster_scoped
+        .allow
+        .push(jig_core::config::AllowEntry {
+            kind: "ConfigMap".to_string(),
+            api_version: None,
+            name: None,
+        });
+
+    runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("owner-ref.yaml"),
+            &config,
+            Path::new("tests/fixtures"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(
+        reactor
+            .teardown_log()
+            .contains(&"delete ConfigMap/config".to_string()),
+        "a namespaced object is the run's, allow-listed or not: {:?}",
+        reactor.teardown_log()
     );
 }
 

@@ -278,37 +278,33 @@ You rarely need this.
 
 A namespaced object is isolated by the namespace jig generates per combination.
 A cluster-scoped one is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the *same* object, so the first combination to finish deletes it out from under the others still using it.
-That is the failure this exists to prevent, and jig guards against it two ways:
+jig guards against that two ways:
 
-- **At startup**, before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
-  Give every cluster-scoped object a per-combination name — `name: nifi-users-{{ namespace }}` — so no two combinations collide.
+- **At startup**, after the startup block and before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
+  Give every cluster-scoped object a per-combination name, such as `name: nifi-users-{{ namespace }}`.
   Whether a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and does not run under `jig lint`.
-  A kind the cluster cannot resolve yet — a CRD a task installs later — is reported as a warning and not checked.
-  The check walks every combination the run would and ignores `if:` conditions, so a task gated off on this cluster is still checked.
-- **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped object it creates.
-  Deleting the namespace then collects the object, including the manual deletion you do later after a kept-failed namespace or `--cleanup never`.
+  A kind the cluster cannot resolve yet, such as a CRD a task installs later, is reported as a warning with the reason and not checked.
+  The check walks every combination each case expands to under this run's `--set` and preset, even when the run executes only the default one, and ignores `if:` conditions, so a task gated off on this cluster is still checked.
+- **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped object it creates, and deletes the object at teardown.
+  The ownerReference means deleting the namespace collects the object too, including the manual deletion you do later after a kept-failed namespace or `--cleanup never`.
 
-A listed object gets neither: jig treats it as owned elsewhere, leaves its name alone, and attaches no owner.
-The two exemptions are one decision — owning a deliberately-shared object would delete it when the first combination's namespace goes, which is the failure the name check exists to prevent.
+A listed cluster-scoped object gets neither; the list has no effect on namespaced objects.
+jig treats it as owned elsewhere: it does not check the name, attaches no owner and does not delete it at teardown, so an object a test applies under this list stays on the cluster after the run.
 
 ```yaml
 cluster_scoped:
   allow:
-    - kind: AuthenticationClass
-      name: shared-ldap        # optional; omit to exempt every object of this kind
-      apiVersion: authentication.stackable.tech/v1alpha1   # optional; omit to match any
+    - kind: AuthenticationClass                            # required
+      name: shared-ldap                                    # optional; omit to exempt every object of this kind
+      apiVersion: authentication.stackable.tech/v1alpha1   # optional; omit to match any group and version
 ```
 
-| Key | |
-| --- | --- |
-| `kind:` | required |
-| `name:` | optional; an absent one exempts every object of this kind |
-| `apiVersion:` | optional; an absent one matches any group and version |
-
 Objects created by a `helm:` step are rendered by the chart and never seen by jig, so neither safeguard covers them.
+A `patch:` step is not covered either, since a patch cannot create an object.
+Neither is anything a `run:` step creates, such as `kubectl apply -f clusterrole.yaml`, since jig does not see it.
 
 A manifest file that reads `{{ vars.* }}` cannot be rendered before its task runs, because the values come from the live cluster.
-The startup check reports such a file as a warning and does not check it.
+The startup check reports such a file as a warning, with the render error, and does not check it.
 The ownerReference is still set at apply time, but the name check is on you: carry `{{ namespace }}` in the name of any cluster-scoped object in such a file.
 
 ## The scenario file

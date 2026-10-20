@@ -45,7 +45,7 @@ struct RunContext<'a> {
     namespace: &'a str,
     /// The namespace's UID, for the ownerReference put on every cluster-scoped object jig applies.
     namespace_uid: &'a str,
-    /// Objects exempt from the ownerReference — jig does not own these. See `ClusterScopedConfig`.
+    /// Objects the run does not own: no ownerReference, and teardown leaves them alone.
     cluster_scoped_allow: &'a [crate::config::AllowEntry],
     opts: &'a RunOptions,
     applied: &'a AppliedLog,
@@ -707,15 +707,17 @@ impl Runner {
         }
     }
 
-    /// Give a cluster-scoped object an ownerReference to the run's namespace, so deleting the
-    /// namespace — including the manual deletion after a kept-failed or `--cleanup never` run —
-    /// collects it. Namespaced objects need nothing; the namespace already owns them. Whitelisted
-    /// objects are owned elsewhere and left alone.
-    async fn own_if_cluster_scoped(
+    /// Returns whether the run owns `object`, which is false only for a cluster-scoped object under
+    /// `cluster_scoped.allow`: teardown must not delete what other combinations share.
+    ///
+    /// An owned cluster-scoped object gets an ownerReference to the run's namespace, so deleting
+    /// the namespace collects it, including the manual deletion after a kept namespace.
+    /// Fails when the object's kind cannot be resolved against the cluster.
+    async fn claim_ownership(
         &self,
         object: &mut yaml_serde::Value,
         ctx: &RunContext<'_>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let (Some(api_version), Some(kind), Some(name)) = (
             object
                 .get("apiVersion")
@@ -732,23 +734,23 @@ impl Runner {
                 .map(str::to_string),
         ) else {
             // A missing field is the apply's error to report, with the message it already has.
-            return Ok(());
+            return Ok(true);
         };
+
+        if self.reactor.scope_of(&api_version, &kind).await? != ResourceScope::Cluster {
+            return Ok(true);
+        }
 
         if ctx
             .cluster_scoped_allow
             .iter()
             .any(|entry| entry.matches(&api_version, &kind, &name))
         {
-            return Ok(());
-        }
-
-        if self.reactor.scope_of(&api_version, &kind).await? != ResourceScope::Cluster {
-            return Ok(());
+            return Ok(false);
         }
 
         append_owner_reference(object, ctx.namespace, ctx.namespace_uid);
-        Ok(())
+        Ok(true)
     }
 
     async fn execute_manifests_step(
@@ -806,9 +808,11 @@ impl Runner {
                     // assertions strip jig's own before matching.
                     let mut stamped = value.clone();
                     ctx.stamp.apply_to(&mut stamped, task_id, path);
-                    self.own_if_cluster_scoped(&mut stamped, ctx).await?;
+                    let owned = self.claim_ownership(&mut stamped, ctx).await?;
                     self.reactor.apply(ctx.namespace, &stamped).await?;
-                    ctx.applied.record(&stamped);
+                    if owned {
+                        ctx.applied.record(&stamped);
+                    }
                 }
                 ManifestDocument::Assert(spec) if ctx.opts.assertions_enabled => {
                     let _ = ctx.event_tx.send(Event::AssertionPolling {

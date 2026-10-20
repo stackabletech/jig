@@ -39,17 +39,14 @@ pub struct Config {
     pub cluster_scoped: ClusterScopedConfig,
 }
 
-/// Objects the run may share cluster-wide, exempt from both cluster-scoped safeguards.
+/// Cluster-scoped objects the run treats as owned elsewhere.
 ///
-/// jig otherwise requires every cluster-scoped object it applies to carry `{{ namespace }}` in its
-/// name so combinations cannot collide, and owns each one with an ownerReference to its namespace so
-/// it is collected on teardown. A listed object gets neither: jig treats it as owned elsewhere, so it
-/// leaves the name alone and attaches no owner. The two exemptions are one decision — owning a
-/// deliberately-shared object would delete it when the first combination's namespace goes, which is
-/// the failure the name check exists to prevent.
+/// A listed object is exempt from the startup name check, gets no ownerReference to the run's
+/// namespace, and is not deleted at teardown.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClusterScopedConfig {
+    /// An object is listed when any entry [matches](AllowEntry::matches) it.
     #[serde(default)]
     pub allow: Vec<AllowEntry>,
 }
@@ -594,6 +591,23 @@ pub fn expand_matrix_with_pins(
     }
 
     Ok(combos)
+}
+
+/// Every combination of one case that a matrix run expands to: the preset's `default:` filled in,
+/// explicit pins on top, every other dimension expanded.
+pub fn matrix_combinations(
+    config: &Config,
+    scenario: &Scenario,
+    overrides: &HashMap<String, String>,
+    preset_default: Option<&str>,
+) -> Result<Vec<HashMap<String, yaml_serde::Value>>> {
+    let pins = apply_preset_default(
+        &config.dimensions,
+        &scenario.dimensions,
+        overrides,
+        preset_default,
+    )?;
+    expand_matrix_with_pins(&config.dimensions, &scenario.dimensions, &pins)
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -64,7 +64,7 @@ async fn a_namespace_carrying_name_passes() {
         .await
         .unwrap();
 
-    assert!(report.is_empty(), "{:?}", report.violations);
+    assert!(!report.has_violations(), "{:?}", report.violations);
 }
 
 #[tokio::test]
@@ -74,7 +74,7 @@ async fn a_namespaced_object_is_not_checked() {
 
     let report = run(&config(), "scenario-bad.yaml", &reactor).await.unwrap();
 
-    assert!(report.is_empty(), "{:?}", report.violations);
+    assert!(!report.has_violations(), "{:?}", report.violations);
 }
 
 #[tokio::test]
@@ -91,6 +91,11 @@ async fn an_unresolvable_kind_is_a_warning_not_a_silent_pass() {
     assert!(
         report.warnings[0].contains("AuthenticationClass"),
         "the warning must name the kind: {}",
+        report.warnings[0]
+    );
+    assert!(
+        report.warnings[0].contains("failed to discover API resource"),
+        "the warning must carry the reason, or a permission error reads as a missing CRD: {}",
         report.warnings[0]
     );
 }
@@ -139,7 +144,7 @@ async fn a_file_reading_vars_is_a_warning_not_a_silent_pass() {
 }
 
 #[tokio::test]
-async fn a_whitelisted_object_is_exempt() {
+async fn an_allowed_object_is_exempt() {
     let reactor = MockReactor::new();
     reactor.mark_cluster_scoped("AuthenticationClass");
 
@@ -152,5 +157,5 @@ async fn a_whitelisted_object_is_exempt() {
 
     let report = run(&config, "scenario-bad.yaml", &reactor).await.unwrap();
 
-    assert!(report.is_empty(), "{:?}", report.violations);
+    assert!(!report.has_violations(), "{:?}", report.violations);
 }

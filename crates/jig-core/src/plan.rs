@@ -4,7 +4,7 @@
 //! expands them on its way past. Computed in one place so they cannot disagree, and so the *count*
 //! is printable — without it, the only way to learn what a change costs in CI time is to spend it.
 //!
-//! Everything here is derived from `expand_matrix_with_pins`, which the run itself uses, so the
+//! A matrix run's combinations come from `matrix_combinations`, which the run itself uses, so the
 //! plan cannot disagree with what happens next.
 
 use std::collections::HashMap;
@@ -12,10 +12,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result};
 
 use crate::{
-    config::{
-        Config, Scenario, TestCase, apply_preset_default, expand_matrix_with_pins,
-        resolve_dimensions,
-    },
+    config::{Config, Scenario, TestCase, matrix_combinations, resolve_dimensions},
     matrix_runner::dimension_pairs,
 };
 
@@ -100,13 +97,7 @@ pub fn plan(
         let default = resolve_dimensions(&config.dimensions, &scenario.dimensions, overrides)?;
 
         let expanded = if matrix {
-            let pins = apply_preset_default(
-                &config.dimensions,
-                &scenario.dimensions,
-                overrides,
-                preset_default,
-            )?;
-            expand_matrix_with_pins(&config.dimensions, &scenario.dimensions, &pins)?
+            matrix_combinations(config, &scenario, overrides, preset_default)?
         } else {
             vec![default.clone()]
         };

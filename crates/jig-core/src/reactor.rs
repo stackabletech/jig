@@ -125,8 +125,7 @@ pub enum DeleteGrace {
     Force,
 }
 
-/// Whether a kind lives in a namespace or cluster-wide. jig's own view, so the mock can answer it
-/// without a `kube::discovery::Scope` in the tests.
+/// Whether a kind lives in a namespace or cluster-wide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceScope {
     Namespaced,
@@ -153,8 +152,7 @@ pub trait Reactor: Send + Sync {
 
     /// Whether a kind is namespaced or cluster-scoped, from the cluster's own discovery.
     ///
-    /// The one fact the executor cannot derive statically, and what both the ownerReference on a
-    /// cluster-scoped object and the startup name check turn on.
+    /// Fails when the cluster does not serve the kind.
     async fn scope_of(&self, api_version: &str, kind: &str) -> Result<ResourceScope>;
 
     /// Create the test namespace, carrying the labels that identify the run it belongs to, and
@@ -335,7 +333,7 @@ impl MockReactor {
         }
     }
 
-    /// Make `scope_of` report `kind` as cluster-scoped, for tests of the cluster-scoped safeguards.
+    /// Make `scope_of` report `kind` as cluster-scoped.
     pub fn mark_cluster_scoped(&self, kind: &str) {
         self.cluster_scoped_kinds
             .lock()
