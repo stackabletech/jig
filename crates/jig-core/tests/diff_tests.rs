@@ -541,3 +541,36 @@ fn a_quoted_string_reads_back_as_itself(#[case] text: &str) {
     let read_back: Value = yaml_serde::from_str(shown).expect(shown);
     assert_eq!(read_back["key"].as_str(), Some(text), "{shown}");
 }
+
+/// A string declared where the live value is a number or a bool, or the reverse. The difference is
+/// the type, so the string side is quoted on its diff line and in the summary.
+#[rstest]
+#[case::string_against_number("'8080'", "8080", "\"8080\"", "8080")]
+#[case::number_against_string("8080", "'8080'", "8080", "\"8080\"")]
+#[case::string_against_bool("'true'", "true", "\"true\"", "true")]
+#[case::string_against_another_number("'8080'", "8081", "\"8080\"", "8081")]
+#[case::null_against_string("null", "'8080'", "<null>", "\"8080\"")]
+fn a_type_difference_between_scalars_is_shown(
+    #[case] declared: &str,
+    #[case] live: &str,
+    #[case] expected_shown: &str,
+    #[case] actual_shown: &str,
+) {
+    let expected = yaml(&format!("spec:\n  port: {declared}"));
+    let actual = yaml(&format!("spec:\n  port: {live}"));
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("Service", "s", &diff);
+    assert!(
+        output.contains(&format!("-   port: {actual_shown}\n")),
+        "{output}"
+    );
+    assert!(
+        output.contains(&format!("+   port: {expected_shown}\n")),
+        "{output}"
+    );
+    assert_eq!(
+        summarise_diff("Service", "s", &diff),
+        format!("Service/s: spec.port is {actual_shown}, expected {expected_shown}")
+    );
+}

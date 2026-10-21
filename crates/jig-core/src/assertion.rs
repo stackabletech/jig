@@ -654,18 +654,18 @@ fn compare_values(
         }
         _ => {
             if expected != actual {
-                // A structure against a scalar: `{}` and the string `'{}'` print alike unless the
-                // scalar is quoted the way YAML would quote it.
-                let structured = |v: &Value| matches!(v, Value::Mapping(_) | Value::Sequence(_));
-                let (expected, actual) = if structured(expected) || structured(actual) {
-                    (flow(expected), flow(actual))
-                } else {
-                    (format_value(expected), format_value(actual))
-                };
+                // Across types the string side is quoted the way YAML would: otherwise `8080` and
+                // `'8080'` print alike, and `8081` against `'8080'` hides the second difference.
+                let (expected_text, actual_text) =
+                    if std::mem::discriminant(expected) == std::mem::discriminant(actual) {
+                        (format_value(expected), format_value(actual))
+                    } else {
+                        (typed(expected), typed(actual))
+                    };
                 mismatches.push(Mismatch {
                     segments: path.clone(),
-                    expected,
-                    actual,
+                    expected: expected_text,
+                    actual: actual_text,
                 });
             }
         }
@@ -862,6 +862,15 @@ fn flow(value: &Value) -> String {
         Value::Bool(b) => b.to_string(),
         Value::Null => "null".to_string(),
         Value::Tagged(tagged) => format!("{} {}", tagged.tag, flow(&tagged.value)),
+    }
+}
+
+/// As `flow`, except that `null` keeps the spelling every other diff line gives it.
+fn typed(value: &Value) -> String {
+    if value.is_null() {
+        format_value(value)
+    } else {
+        flow(value)
     }
 }
 
