@@ -26,14 +26,17 @@ pub struct Combination {
     pub is_default: bool,
 }
 
+/// What a combination is called when its case declares no dimensions, which is a real and
+/// unremarkable case, not an error.
+pub const NO_DIMENSIONS: &str = "(no dimensions)";
+
 impl Combination {
-    /// `trino_version=481,use_internal_tls=false`, or `(no dimensions)` for a case that declares
-    /// none — which is a real and unremarkable case, not an error.
+    /// `trino_version=481,use_internal_tls=false`, or [`NO_DIMENSIONS`].
     ///
     /// Comma-separated, so the whole combination pastes after `--set` with no shell quoting.
     pub fn label(&self) -> String {
         if self.dimensions.is_empty() {
-            return "(no dimensions)".to_string();
+            return NO_DIMENSIONS.to_string();
         }
         self.dimensions
             .iter()

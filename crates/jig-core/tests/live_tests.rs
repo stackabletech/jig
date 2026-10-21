@@ -306,6 +306,17 @@ fn a_single_combination_still_shows_its_dimensions() {
 }
 
 #[test]
+fn a_combination_without_dimensions_is_named_as_such() {
+    // An empty label leaves the row as `[1/1] 1/1 drift`, the tag and the task count side by side.
+    let combos: Vec<Vec<(String, String)>> = vec![Vec::new()];
+    let varying = jig_core::live::varying_dimensions(&combos);
+    assert_eq!(
+        jig_core::live::short_label(&combos[0], &varying),
+        "(no dimensions)"
+    );
+}
+
+#[test]
 fn only_failures_interrupt_the_live_view() {
     use jig_core::events::Event;
 

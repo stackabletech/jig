@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-use crate::style::Style;
+use crate::{plan::NO_DIMENSIONS, style::Style};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitStatus {
@@ -451,6 +451,9 @@ pub fn varying_dimensions(combinations: &[Vec<(String, String)>]) -> Vec<String>
 /// Label a combination using only the dimensions that vary. Falls back to all of them when a
 /// single combination means nothing varies.
 pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
+    if dims.is_empty() {
+        return NO_DIMENSIONS.to_string();
+    }
     let chosen: Vec<String> = dims
         .iter()
         .filter(|(k, _)| varying.is_empty() || varying.contains(k))

@@ -39,6 +39,31 @@ fn every_line_of_a_multi_line_event_carries_its_combination_tag() {
     assert!(rendered.contains("a warning"));
 }
 
+/// A case with no dimensions still runs as a combination under `--all`, and every line that names
+/// one ends in its label: left empty, `[1/1] FAILED (15.1s): ` reads as a value that failed to
+/// render.
+#[test]
+fn a_combination_without_dimensions_is_named_as_such() {
+    let mut formatter = MatrixFormatter::new();
+    let planned = formatter.format(&MatrixEvent::Planned {
+        total: 1,
+        combinations: vec![Vec::new()],
+        parallel: 1,
+    });
+    let started = formatter.format(&MatrixEvent::CombinationStarted { index: 0 });
+    let finished = formatter.format(&MatrixEvent::CombinationFinished {
+        index: 0,
+        passed: false,
+        elapsed: Duration::from_secs(15),
+    });
+    let summary = formatter.failure_summary();
+
+    assert!(planned.ends_with("[1/1] (no dimensions)"), "{planned}");
+    assert_eq!(started, "[1/1] started: (no dimensions)");
+    assert!(finished.ends_with(": (no dimensions)"), "{finished}");
+    assert!(summary.contains("[1/1] (no dimensions)\n"), "{summary}");
+}
+
 use std::time::Duration;
 
 use jig_core::output::format_event;

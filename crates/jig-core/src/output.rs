@@ -5,6 +5,7 @@ use std::{fmt::Write, time::Instant};
 
 use crate::{
     events::{Event, MatrixEvent},
+    plan::NO_DIMENSIONS,
     style::Style,
 };
 
@@ -55,6 +56,9 @@ macro_rules! errln {
 
 /// Dimension pairs as a display label.
 fn join_pairs(dims: &[(String, String)]) -> String {
+    if dims.is_empty() {
+        return NO_DIMENSIONS.to_string();
+    }
     dims.iter()
         .map(|(k, v)| format!("{k}={v}"))
         .collect::<Vec<_>>()
