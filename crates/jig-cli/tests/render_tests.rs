@@ -86,3 +86,21 @@ fn render_refuses_an_added_value_it_does_not_select() {
         "render takes no --all, so the reason cannot name it: {stderr}"
     );
 }
+
+#[test]
+fn an_unset_environment_variable_names_the_file() {
+    let output = render(&[
+        "--case",
+        "needs-env",
+        "--test-directory",
+        "tests/fixtures/unset-env",
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(!output.status.success(), "stderr: {stderr}");
+    assert!(stderr.contains("in configmap.yaml"), "{stderr}");
+    assert!(
+        stderr.contains("environment variable `JIG_RENDER_FIXTURE_NEVER_SET` is not set"),
+        "{stderr}"
+    );
+}

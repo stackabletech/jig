@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo
+  namespace: "{{ namespace }}"
+data:
+  a: "{{ env.JIG_RENDER_FIXTURE_NEVER_SET }}"

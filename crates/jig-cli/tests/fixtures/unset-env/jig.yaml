@@ -1,0 +1,2 @@
+# One case whose manifest reads an environment variable nobody sets.
+consts: {}

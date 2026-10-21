@@ -79,8 +79,48 @@ impl TemplateRenderer {
     }
 
     pub fn render_string(&self, template: &str) -> Result<String> {
-        Tera::one_off(template, &self.context, false).context("failed to render template")
+        Tera::one_off(template, &self.context, false)
+            .map_err(|error| unset_env_error(template, error))
+            .context("failed to render template")
     }
+}
+
+/// Tera reports an undefined field with every field its parent has, which for `env` is the name of
+/// every variable in jig's environment. CI logs keep that list, and names alone say what a CI
+/// system has configured, so an unset variable is reported by its own name only.
+fn unset_env_error(template: &str, error: tera::Error) -> anyhow::Error {
+    let tera::ErrorKind::RenderingError(report) = error.kind() else {
+        return error.into();
+    };
+    let span = report.span();
+    let Some(name) = template.get(span.range.clone()) else {
+        return error.into();
+    };
+    let parent = template[..span.range.start].trim_end();
+    let Some(parent) = parent.strip_suffix('.').map(str::trim_end) else {
+        return error.into();
+    };
+    let reads_env = parent.strip_suffix("env").is_some_and(|before| {
+        !before.ends_with(|c: char| c == '.' || c == '_' || c.is_alphanumeric())
+    });
+    if !reads_env
+        || !report
+            .message()
+            .starts_with(&format!("Field `{name}` is not defined"))
+    {
+        return error.into();
+    }
+
+    let line = template
+        .lines()
+        .nth(span.start_line.saturating_sub(1))
+        .unwrap_or_default();
+    anyhow::anyhow!(
+        "environment variable `{name}` is not set; `{{{{ env.{name} | default(value='...') }}}}` \
+         gives a fallback\n  line {}: {}",
+        span.start_line,
+        line.trim()
+    )
 }
 
 /// The directory a case can share files with its siblings through, exposed as `{{ test_dir }}`.

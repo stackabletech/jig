@@ -1796,7 +1796,9 @@ async fn run_command() -> anyhow::Result<()> {
                             let file_path = tc.dir.join(&step.path);
                             match std::fs::read_to_string(&file_path) {
                                 Ok(content) => {
-                                    let manifest = renderer.render_string(&content)?;
+                                    let manifest = renderer
+                                        .render_string(&content)
+                                        .with_context(|| format!("in {}", step.path))?;
                                     outln!("# manifests: {}", step.path);
                                     outln!("{manifest}");
 

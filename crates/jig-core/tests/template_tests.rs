@@ -300,3 +300,54 @@ fn test_dir_falls_back_when_the_case_directory_is_missing() {
         "no/such/place"
     );
 }
+
+/// Tera lists every field of the parent map, which for `env` is every variable name in the process.
+#[test]
+fn an_unset_env_var_is_named_without_listing_the_environment() {
+    // SAFETY: No other tests read/write these variables concurrently
+    unsafe {
+        std::env::remove_var("JIG_TEST_UNSET");
+        std::env::set_var("JIG_TEST_SET_ELSEWHERE", "x");
+    };
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
+    let error = renderer
+        .render_string("a: b\nc: {{ env.JIG_TEST_UNSET }}\n")
+        .unwrap_err();
+    let message = format!("{error:#}");
+    unsafe { std::env::remove_var("JIG_TEST_SET_ELSEWHERE") };
+
+    assert!(
+        message.contains(
+            "environment variable `JIG_TEST_UNSET` is not set; `{{ env.JIG_TEST_UNSET | \
+             default(value='...') }}` gives a fallback\n  line 2: c: {{ env.JIG_TEST_UNSET }}"
+        ),
+        "{message}"
+    );
+    assert!(!message.contains("JIG_TEST_SET_ELSEWHERE"), "{message}");
+}
+
+/// Another map's fields are the template's own names, so listing them helps and is left to Tera.
+#[test]
+fn an_undefined_const_still_lists_the_consts() {
+    let consts = HashMap::from([("heap".to_string(), yaml_serde::Value::from("1g"))]);
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &consts,
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+    .unwrap();
+    let message = format!(
+        "{:#}",
+        renderer.render_string("{{ consts.hepa }}").unwrap_err()
+    );
+    assert!(message.contains("Available fields: heap"), "{message}");
+}
