@@ -568,38 +568,11 @@ impl RunReport {
             let _ = writeln!(out, "  {}      {path}", style.dim("state"));
         }
 
-        // Re-running one combination out of N is otherwise a matter of working out which --set
-        // flags reproduce it. One comma-separated value, the same spelling `jig list` prints, so what
-        // you read in a failure is what you paste.
-        let pairs = combination
-            .dimensions
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        let sets = if pairs.is_empty() {
-            String::new()
-        } else {
-            format!(
-                " --set {pairs}{}",
-                self.command_line.flags(&combination.dimensions)
-            )
-        };
-
-        // Only when it is not the default. In an operator repo the cases sit in ./tests and the
-        // flag is noise; anywhere else — including this repo since cases moved to
-        // tests/<operator>/ — omitting it produces a command that runs something else.
-        let directory = if self.test_directory == Path::new(DEFAULT_TEST_DIRECTORY) {
-            String::new()
-        } else {
-            format!(" --test-directory {}", self.test_directory.display())
-        };
-
         let _ = writeln!(
             out,
-            "  {}  jig run --case {}{directory}{sets}",
+            "  {}  {}",
             style.dim("reproduce"),
-            self.case
+            self.reproduce_command(combination)
         );
 
         out
@@ -801,22 +774,33 @@ impl RunReport {
         }
     }
 
+    /// The command that runs this one combination again, as the failure report prints it and
+    /// `--report-json` records it.
     fn reproduce_command(&self, c: &CombinationReport) -> String {
+        // Only when it is not the default. In an operator repo the cases sit in ./tests and the
+        // flag is noise; anywhere else, omitting it produces a command that runs something else.
+        let directory = if self.test_directory == Path::new(DEFAULT_TEST_DIRECTORY) {
+            String::new()
+        } else {
+            format!(" --test-directory {}", self.test_directory.display())
+        };
+
+        // Re-running one combination out of N is otherwise a matter of working out which --set
+        // flags reproduce it. One comma-separated value, the same spelling `jig list` prints, so
+        // what you read in a failure is what you paste.
         let pairs = c
             .dimensions
             .iter()
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(",");
-        if pairs.is_empty() {
-            format!("jig run --case {}", self.case)
+        let sets = if pairs.is_empty() {
+            String::new()
         } else {
-            format!(
-                "jig run --case {} --set {pairs}{}",
-                self.case,
-                self.command_line.flags(&c.dimensions)
-            )
-        }
+            format!(" --set {pairs}{}", self.command_line.flags(&c.dimensions))
+        };
+
+        format!("jig run --case {}{directory}{sets}", self.case)
     }
 }
 

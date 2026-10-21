@@ -1027,6 +1027,9 @@ For a local cluster, unset it for the jig process.
 | `--config <path>` | `<test-directory>/jig.yaml` | |
 | `--test-directory <path>` | `tests` | |
 
+The `reproduce` command in the failure report, in `--report-json` and in `--report-junit` carries `--test-directory` when it is not `tests`, so it runs from the directory jig was run in.
+The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add` and `--image` flags, and the directory is not recorded on the object.
+
 A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is
 when you want to look at the pods. See the `kubectl delete ns -l` line under [Layout](#layout).
 With `--cleanup on-success`, a failed namespace that holds nothing is deleted anyway, and the report says `deleted: nothing was created in it` where it would say `kept`.

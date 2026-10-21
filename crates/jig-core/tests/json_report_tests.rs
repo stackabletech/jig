@@ -107,6 +107,28 @@ fn json_includes_the_task_timeline_and_a_reproduce_command() {
     assert_eq!(combination["namespace_kept"], false);
 }
 
+/// Outside an operator repository the cases are not in `./tests`, and a command without the flag
+/// finds no case.
+#[rstest]
+#[case::default_directory("tests", "jig run --case smoke")]
+#[case::other_directory(
+    "tests/zookeeper",
+    "jig run --case smoke --test-directory tests/zookeeper"
+)]
+fn the_reproduce_command_names_a_test_directory_that_is_not_the_default(
+    #[case] directory: &str,
+    #[case] expected: &str,
+) {
+    let mut report = RunReport::new("smoke", Path::new(directory), false);
+    report.plan(0, Vec::new());
+    report.finish(0, false, Duration::from_secs(1));
+
+    let summary = RunSummary::from_reports(&[report], false);
+    let json = serde_json::to_value(&summary).unwrap();
+
+    assert_eq!(json["cases"][0]["combinations"][0]["reproduce"], expected);
+}
+
 #[test]
 fn a_passing_run_serialises_as_passed() {
     let mut report = RunReport::new("znode", Path::new("tests"), false);
