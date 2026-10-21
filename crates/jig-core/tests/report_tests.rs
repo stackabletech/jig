@@ -2,6 +2,7 @@ use std::{path::Path, time::Duration};
 
 use jig_core::{
     events::Event,
+    reactor::NamespaceCondition,
     report::{RunReport, TaskOutcome},
     style::{ColorChoice, Style},
 };
@@ -292,6 +293,125 @@ fn a_passing_run_that_was_not_torn_down_names_the_namespace_it_kept() {
     assert_eq!(
         report.render(&Style::plain(), true),
         "\n  namespace  jig-znode-1  (kept — kubectl delete ns jig-znode-1)\n"
+    );
+}
+
+fn discovery_failure() -> Vec<NamespaceCondition> {
+    vec![NamespaceCondition {
+        condition: "NamespaceDeletionDiscoveryFailure".to_string(),
+        message: "Discovery failed for some groups, 1 failing: broken.example.com/v1alpha1"
+            .to_string(),
+    }]
+}
+
+/// A combination that ran in `namespace` and passed, and whose teardown deleted the namespace and
+/// stopped waiting for it.
+fn passed_terminating_in(
+    report: &mut RunReport,
+    index: usize,
+    namespace: &str,
+    conditions: Vec<NamespaceCondition>,
+) {
+    report.observe(
+        index,
+        &Event::ScenarioStarted {
+            name: "znode".to_string(),
+            namespace: namespace.to_string(),
+        },
+    );
+    report.observe(index, &Event::CleanupStarted);
+    report.observe(
+        index,
+        &Event::CleanupFailed {
+            error: format!("namespace {namespace} cannot finish terminating"),
+            terminating: Some(conditions),
+        },
+    );
+    report.finish(index, true, Duration::from_secs(1));
+}
+
+/// `kubectl delete ns` does nothing for a namespace that is already terminating.
+#[test]
+fn a_passing_run_whose_namespace_is_still_terminating_says_what_holds_it() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, dims());
+    passed_terminating_in(&mut report, 0, "jig-znode-1", discovery_failure());
+
+    assert_eq!(
+        report.render(&Style::plain(), true),
+        "\n  namespace  jig-znode-1  (terminating, held by NamespaceDeletionDiscoveryFailure — kubectl get ns jig-znode-1 -o yaml)\n"
+    );
+}
+
+#[test]
+fn a_namespace_terminating_with_no_condition_is_still_not_called_kept() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, dims());
+    passed_terminating_in(&mut report, 0, "jig-znode-1", Vec::new());
+
+    assert_eq!(
+        report.render(&Style::plain(), true),
+        "\n  namespace  jig-znode-1  (terminating — kubectl get ns jig-znode-1 -o yaml)\n"
+    );
+}
+
+#[test]
+fn several_passing_combinations_list_kept_and_terminating_namespaces_apart() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, vec![("v".to_string(), "1".to_string())]);
+    report.plan(1, vec![("v".to_string(), "2".to_string())]);
+    passed_in(&mut report, 0, "jig-znode-1", false);
+    passed_terminating_in(&mut report, 1, "jig-znode-2", discovery_failure());
+
+    assert_eq!(
+        report.render(&Style::plain(), true),
+        "\n  passed, namespace kept:\n    [1/2] v=1  jig-znode-1\n\
+         \n  passed, namespace still terminating:\n    [2/2] v=2  jig-znode-2  held by NamespaceDeletionDiscoveryFailure\n"
+    );
+}
+
+/// Under `--cleanup always` a teardown that stopped before the namespace delete leaves the namespace
+/// there, and another delete is what removes it.
+#[test]
+fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
+    let mut report = failed_in("jig-c-1");
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupFailed {
+            error: "pods still present: wedged-0".into(),
+            terminating: None,
+        },
+    );
+    report.finish(0, false, Duration::from_secs(2));
+
+    let rendered = report.render(&Style::plain(), false);
+    assert!(
+        rendered.contains("jig-c-1  (kept — kubectl delete ns jig-c-1)"),
+        "{rendered}"
+    );
+}
+
+/// Under `--cleanup always` a failed namespace is deleted, and one that did not go is not gone.
+#[test]
+fn a_failed_namespace_still_terminating_is_not_called_deleted() {
+    let mut report = failed_in("jig-c-1");
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupFailed {
+            error: "namespace jig-c-1 cannot finish terminating".into(),
+            terminating: Some(discovery_failure()),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(2));
+
+    let rendered = report.render(&Style::plain(), false);
+    assert!(
+        rendered.contains(
+            "jig-c-1  (terminating, held by NamespaceDeletionDiscoveryFailure — kubectl get ns jig-c-1 -o yaml)"
+        ),
+        "{rendered}"
     );
 }
 
@@ -702,7 +822,8 @@ fn an_empty_namespace_whose_teardown_failed_is_still_kept() {
     report.observe(
         0,
         &Event::CleanupFailed {
-            error: "namespace still terminating".into(),
+            error: "pods still present: wedged-0".into(),
+            terminating: None,
         },
     );
     report.finish(0, false, Duration::from_secs(2));

@@ -1195,12 +1195,80 @@ async fn cleanup_failure_is_reported_not_swallowed() {
 
     let events = collect_events(rx);
     assert!(
-        has_event(&events, |e| matches!(e, Event::CleanupFailed { .. })),
-        "a failed namespace deletion must be reported, not discarded"
+        has_event(&events, |e| matches!(
+            e,
+            Event::CleanupFailed {
+                terminating: None,
+                ..
+            }
+        )),
+        "a failed namespace deletion must be reported, not discarded, and the namespace is not \
+         terminating"
     );
     assert!(
         !has_event(&events, |e| matches!(e, Event::CleanupCompleted { .. })),
         "cleanup must not report success when the delete failed"
+    );
+}
+
+/// Another delete does nothing for a namespace that is already terminating, so the report has to
+/// tell it apart from one teardown never deleted.
+#[tokio::test]
+async fn a_namespace_still_terminating_after_teardown_is_reported_with_what_holds_it() {
+    let reactor = MockReactor::new();
+    reactor.keep_namespace_terminating();
+    reactor.set_namespace_conditions(&[(
+        "NamespaceFinalizersRemaining",
+        "Some content in the namespace has finalizers remaining: example.com/hold in 1 resource instances",
+    )]);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "noop".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+    let opts = RunOptions {
+        cleanup_timeout: Duration::from_millis(200),
+        ..default_opts()
+    };
+
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let events = collect_events(rx);
+    let terminating = events.iter().find_map(|e| match e {
+        Event::CleanupFailed { terminating, .. } => Some(terminating.clone()),
+        _ => None,
+    });
+    let conditions = terminating
+        .expect("the teardown that timed out must be reported")
+        .expect("the namespace was deleted, so it is terminating");
+    assert_eq!(
+        conditions
+            .iter()
+            .map(|c| c.condition.as_str())
+            .collect::<Vec<_>>(),
+        ["NamespaceFinalizersRemaining"]
     );
 }
 

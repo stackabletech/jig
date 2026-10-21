@@ -7,6 +7,8 @@
 //! recognises and has to ignore the rest. That is the one to check by hand.
 use std::time::Duration;
 
+use crate::reactor::NamespaceCondition;
+
 /// How a step ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepOutcome {
@@ -223,6 +225,9 @@ pub enum Event {
     },
     CleanupFailed {
         error: String,
+        /// `Some` when teardown had deleted the namespace and it was still terminating, carrying
+        /// what the namespace controller said holds it.
+        terminating: Option<Vec<NamespaceCondition>>,
     },
     /// Something teardown could not do but carried on past, such as a delete the cluster refused.
     /// Whatever it names may be left on the cluster.

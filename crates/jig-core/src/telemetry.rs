@@ -745,7 +745,7 @@ impl State {
             Event::CleanupCompleted { elapsed } => {
                 self.end_cleanup(index, Some(*elapsed), None);
             }
-            Event::CleanupFailed { error } => {
+            Event::CleanupFailed { error, .. } => {
                 self.end_cleanup(index, None, Some(error.clone()));
             }
             Event::CleanupWarning { message } => {

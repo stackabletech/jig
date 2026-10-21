@@ -5,7 +5,7 @@ use std::{
 
 use jig_core::{
     reactor::{KindRef, MockReactor, Reactor, ResourceRef},
-    teardown::{Applied, ordered_teardown},
+    teardown::{Applied, StillTerminating, ordered_teardown},
 };
 
 const VENDOR: &str = "stackable.tech/vendor";
@@ -195,6 +195,10 @@ async fn fails_when_pods_never_go_away() {
         msg.contains("wedged-pod") || msg.contains("Pod"),
         "the failure must say what is still there: {msg}"
     );
+    assert!(
+        err.downcast_ref::<StillTerminating>().is_none(),
+        "the namespace was never deleted, so it is not terminating"
+    );
 }
 
 #[tokio::test]
@@ -282,6 +286,10 @@ async fn a_failing_api_group_stops_the_wait_for_the_namespace_after_the_grace_wi
         "{msg}"
     );
     assert!(msg.contains("once the group is served again"), "{msg}");
+    let still = err
+        .downcast_ref::<StillTerminating>()
+        .expect("the namespace was deleted, so it is terminating");
+    assert_eq!(still.conditions[0].condition, DISCOVERY_FAILED.0);
 }
 
 /// The condition is set on every sync that hits the failing group, so an `APIService` that flaps

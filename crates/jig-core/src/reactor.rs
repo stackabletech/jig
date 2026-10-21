@@ -84,7 +84,7 @@ pub struct ClusterEvent {
 }
 
 /// A condition the namespace controller reports as true on a namespace it is deleting.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct NamespaceCondition {
     /// e.g. `NamespaceDeletionDiscoveryFailure`, `NamespaceFinalizersRemaining`.
     pub condition: String,

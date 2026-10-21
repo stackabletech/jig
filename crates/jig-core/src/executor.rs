@@ -26,7 +26,7 @@ use crate::{
     manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
     poll::{hold_for, poll_until, poll_until_reporting, with_deadline},
     reactor::{CommandOutput, KindRef, Reactor, ResourceRef, ResourceScope},
-    teardown::{Applied, ordered_teardown},
+    teardown::{Applied, StillTerminating, ordered_teardown},
     template::TemplateRenderer,
 };
 
@@ -409,6 +409,9 @@ impl Runner {
                 Err(e) => {
                     let _ = event_tx.send(Event::CleanupFailed {
                         error: format!("{e:#}"),
+                        terminating: e
+                            .downcast_ref::<StillTerminating>()
+                            .map(|still| still.conditions.clone()),
                     });
                 }
             }

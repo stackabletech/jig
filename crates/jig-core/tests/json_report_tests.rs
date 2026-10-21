@@ -2,6 +2,7 @@ use std::{path::Path, time::Duration};
 
 use jig_core::{
     events::Event,
+    reactor::NamespaceCondition,
     report::{RunReport, RunSummary},
 };
 use rstest::rstest;
@@ -246,7 +247,8 @@ fn a_passed_combination_is_kept_when_its_teardown_did_not_finish(
         report.observe(
             0,
             &Event::CleanupFailed {
-                error: "namespace jig-znode-1 still terminating".to_string(),
+                error: "pods still present: wedged-0".to_string(),
+                terminating: None,
             },
         );
     }
@@ -255,6 +257,68 @@ fn a_passed_combination_is_kept_when_its_teardown_did_not_finish(
     let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
 
     assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], kept);
+}
+
+/// `--cleanup always` deletes a failed namespace, unless teardown stopped before the delete.
+#[test]
+fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
+    let mut report = failed_report();
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupFailed {
+            error: "pods still present: wedged-0".to_string(),
+            terminating: None,
+        },
+    );
+
+    let json = serde_json::to_value(RunSummary::from_reports(&[report], false)).unwrap();
+    let combination = &json["cases"][0]["combinations"][0];
+
+    assert_eq!(combination["namespace_kept"], true);
+    assert_eq!(combination["namespace_terminating"], false);
+}
+
+/// A namespace teardown deleted is going away by itself, so a harness that deletes kept namespaces
+/// has nothing to do for it.
+#[rstest]
+#[case::passed(true)]
+#[case::failed(false)]
+fn a_namespace_still_terminating_is_not_kept(#[case] passed: bool) {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "znode".to_string(),
+            namespace: "jig-znode-1".to_string(),
+        },
+    );
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupFailed {
+            error: "namespace jig-znode-1 cannot finish terminating".to_string(),
+            terminating: Some(vec![NamespaceCondition {
+                condition: "NamespaceDeletionDiscoveryFailure".to_string(),
+                message: "1 failing: broken.example.com/v1alpha1".to_string(),
+            }]),
+        },
+    );
+    report.finish(0, passed, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let combination = &json["cases"][0]["combinations"][0];
+
+    assert_eq!(combination["namespace_kept"], false);
+    assert_eq!(combination["namespace_terminating"], true);
+    assert_eq!(
+        combination["namespace_conditions"],
+        serde_json::json!([{
+            "condition": "NamespaceDeletionDiscoveryFailure",
+            "message": "1 failing: broken.example.com/v1alpha1",
+        }])
+    );
 }
 
 /// Present on every run, so a harness can read it without first checking that it exists.

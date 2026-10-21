@@ -272,7 +272,7 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.message = Some(outcome.to_string());
             record.elapsed_ms = Some(elapsed.as_millis());
         }
-        Event::CleanupFailed { error } => {
+        Event::CleanupFailed { error, .. } => {
             record.message = Some(error.clone());
         }
         Event::CleanupWarning { message } => {

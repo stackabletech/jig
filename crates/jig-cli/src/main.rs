@@ -536,7 +536,14 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
         .await
         {
             Ok(()) => outln!("  {} {namespace}", style.green("removed")),
-            Err(e) => outln!("  {} {namespace}: {e:#}", style.red("left behind")),
+            Err(e) => match e.downcast_ref::<jig_core::teardown::StillTerminating>() {
+                Some(still) => outln!(
+                    "  {} {namespace}  {}",
+                    style.yellow("deleting"),
+                    jig_core::report::left_behind(&namespace, Some(&still.conditions))
+                ),
+                None => outln!("  {} {namespace}: {e:#}", style.red("left behind")),
+            },
         }
     }
 

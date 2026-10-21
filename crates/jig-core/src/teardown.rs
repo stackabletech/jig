@@ -10,7 +10,7 @@ use anyhow::Result;
 
 use crate::{
     poll::poll_until_through_interrupt,
-    reactor::{DeleteGrace, KindRef, Reactor, ResourceRef},
+    reactor::{DeleteGrace, KindRef, NamespaceCondition, Reactor, ResourceRef},
 };
 
 /// Every Stackable CRD lives under this group suffix, so discovery finds them all without
@@ -31,6 +31,26 @@ const STACKABLE_MANAGED: &str = "stackable.tech/vendor=Stackable";
 
 /// Matches objects whose vendor label is absent or not Stackable, i.e. exactly the unmanaged ones.
 const NOT_STACKABLE_MANAGED: &str = "stackable.tech/vendor notin (Stackable)";
+
+/// Teardown deleted the namespace and it was still there when teardown stopped waiting.
+///
+/// Another delete does nothing for it. The namespace controller removes it once what its
+/// conditions name clears.
+#[derive(Debug)]
+pub struct StillTerminating {
+    /// The conditions the namespace controller had set to True when last read, empty when it had
+    /// set none or the namespace could not be read.
+    pub conditions: Vec<NamespaceCondition>,
+    error: anyhow::Error,
+}
+
+impl std::fmt::Display for StillTerminating {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:#}", self.error)
+    }
+}
+
+impl std::error::Error for StillTerminating {}
 
 /// One thing this run created, in the order it was created.
 ///
@@ -71,6 +91,8 @@ fn pod() -> KindRef {
 ///
 /// `warn` receives each delete that failed but did not stop the teardown, as it happens. What it
 /// names may be left on the cluster even when this returns `Ok`.
+///
+/// An error from after the namespace delete was issued is a [`StillTerminating`].
 pub async fn ordered_teardown(
     reactor: &dyn Reactor,
     namespace: &str,
@@ -186,11 +208,16 @@ pub async fn ordered_teardown(
 
     // When the discovery failure was first seen in its current unbroken run.
     let failing_since = std::sync::Mutex::new(None::<Instant>);
+    let last_conditions = std::sync::Mutex::new(Vec::new());
     // `Some` ends the wait early, carrying the message of the discovery failure.
     let blocked = poll_until_through_interrupt(deadline, interval, || async {
         let Some(conditions) = reactor.namespace_status(namespace).await? else {
             return Ok(None);
         };
+        last_conditions
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone_from(&conditions);
         let mut since = failing_since.lock().expect("the lock must not be poisoned");
         match conditions.iter().find(|c| c.condition == DISCOVERY_FAILURE) {
             Some(failure) => {
@@ -213,14 +240,22 @@ pub async fn ordered_teardown(
             why.join("; ")
         )
     })
-    .await?;
+    .await;
 
-    if let Some(message) = blocked {
-        anyhow::bail!(
+    let error = match blocked {
+        Ok(None) => return Ok(()),
+        Ok(Some(message)) => anyhow::anyhow!(
             "namespace {namespace} cannot finish terminating while an API group fails discovery, so \
              teardown stopped waiting; the namespace controller deletes it once the group is served \
              again: {message}"
-        )
+        ),
+        Err(error) => error,
+    };
+    Err(StillTerminating {
+        conditions: last_conditions
+            .into_inner()
+            .expect("the lock must not be poisoned"),
+        error,
     }
-    Ok(())
+    .into())
 }

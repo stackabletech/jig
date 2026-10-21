@@ -1009,13 +1009,17 @@ when you want to look at the pods. See the `kubectl delete ns -l` line under [La
 With `--cleanup on-success`, a failed namespace that holds nothing is deleted anyway, and the report says `deleted: nothing was created in it` where it would say `kept`.
 Empty means jig applied nothing in the run and a listing of every namespaced kind finds nothing besides Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap, so a failure before anything was created, such as a chart repository that could not be reached, leaves nothing behind.
 Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
-`--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one.
-A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed, is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
+`--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one whose teardown succeeds.
+A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it, is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
 A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
 A namespace still there at `--cleanup-timeout` is reported with the conditions the namespace controller set on it, such as `NamespaceFinalizersRemaining` naming the finalizer that holds it.
 One condition ends the wait early, once it has stayed set for 30 seconds: `NamespaceDeletionDiscoveryFailure`, set while an API group fails discovery, typically an `APIService` whose backend is down.
 The 30 seconds start again whenever it clears, so an `APIService` that flaps does not end the wait.
 The namespace controller cannot finish deleting any namespace until that group is served again, so the report names the group, and the namespace goes by itself once the group recovers.
+A namespace teardown had deleted and that is still terminating is reported as `(terminating, held by <conditions> — kubectl get ns <name> -o yaml)` rather than `kept`, in a failed combination's footer as well as for a passed one, because another `kubectl delete ns` does nothing for it; `kubectl describe ns` does not show the conditions, the YAML does.
+Several such passed combinations are listed under `passed, namespace still terminating:`, each with the conditions holding it.
+`--report-json` gives such a combination `namespace_kept: false`, `namespace_terminating: true` and the conditions under `namespace_conditions`, each a `condition` and its `message`.
+A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
 right, since the case knows how long its product takes. `--max-timeout` is the other thing: a

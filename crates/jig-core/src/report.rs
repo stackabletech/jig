@@ -17,7 +17,7 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{config::CommandLineValues, events::Event, style::Style};
+use crate::{config::CommandLineValues, events::Event, reactor::NamespaceCondition, style::Style};
 
 /// Matches the CLI's `--test-directory` default, so the reproduce command can leave it out when
 /// it would say nothing.
@@ -121,6 +121,18 @@ pub enum CombinationOutcome {
     Skipped(String),
 }
 
+/// How a combination's teardown ended.
+#[derive(Debug, Clone)]
+enum Teardown {
+    /// Not run, or not finished yet: `--cleanup never`, a kept failure, or an interrupt.
+    NotRun,
+    Completed,
+    /// Failed before it deleted the namespace, so the namespace is there and nothing deletes it.
+    FailedBeforeDelete,
+    /// Deleted the namespace, which was still there, held by these conditions.
+    Terminating(Vec<NamespaceCondition>),
+}
+
 #[derive(Debug, Clone)]
 pub struct CombinationReport {
     pub index: usize,
@@ -132,7 +144,7 @@ pub struct CombinationReport {
     /// The namespace was found empty after a failure and torn down, so it is not kept.
     pub namespace_deleted_empty: bool,
     namespace_found_empty: bool,
-    torn_down: bool,
+    teardown: Teardown,
     /// Where `--dump-dir` wrote the namespace's state.
     pub state_dump: Option<String>,
 }
@@ -147,9 +159,30 @@ impl CombinationReport {
     }
 
     /// A combination that passed and whose namespace is still there: `--cleanup never`, or a
-    /// teardown that failed.
+    /// teardown that failed, possibly after deleting it.
+    fn passed_and_left(&self) -> bool {
+        self.outcome == CombinationOutcome::Passed
+            && self.namespace.is_some()
+            && !matches!(self.teardown, Teardown::Completed)
+    }
+
+    /// Teardown ran and failed before it deleted the namespace, so the namespace is there whatever
+    /// the cleanup mode.
+    fn teardown_left_it(&self) -> bool {
+        matches!(self.teardown, Teardown::FailedBeforeDelete) && self.namespace.is_some()
+    }
+
+    /// A combination that passed and whose namespace is still there and not being deleted.
     fn passed_and_kept(&self) -> bool {
-        self.outcome == CombinationOutcome::Passed && self.namespace.is_some() && !self.torn_down
+        self.passed_and_left() && self.terminating().is_none()
+    }
+
+    /// The conditions holding the namespace, when teardown deleted it and it was still there.
+    fn terminating(&self) -> Option<&[NamespaceCondition]> {
+        match &self.teardown {
+            Teardown::Terminating(conditions) => Some(conditions),
+            _ => None,
+        }
     }
 
     pub fn failed_task(&self) -> Option<&TaskRecord> {
@@ -206,7 +239,7 @@ impl RunReport {
                 elapsed: None,
                 namespace_deleted_empty: false,
                 namespace_found_empty: false,
-                torn_down: false,
+                teardown: Teardown::NotRun,
                 state_dump: None,
             },
         );
@@ -222,7 +255,7 @@ impl RunReport {
             elapsed: None,
             namespace_deleted_empty: false,
             namespace_found_empty: false,
-            torn_down: false,
+            teardown: Teardown::NotRun,
             state_dump: None,
         });
 
@@ -234,8 +267,14 @@ impl RunReport {
             Event::StateDumped { path, .. } => entry.state_dump.clone_from(path),
             // Only a teardown that finished deleted it. One that failed leaves it there.
             Event::CleanupCompleted { .. } => {
-                entry.torn_down = true;
+                entry.teardown = Teardown::Completed;
                 entry.namespace_deleted_empty = entry.namespace_found_empty;
+            }
+            Event::CleanupFailed { terminating, .. } => {
+                entry.teardown = match terminating {
+                    Some(conditions) => Teardown::Terminating(conditions.clone()),
+                    None => Teardown::FailedBeforeDelete,
+                };
             }
             Event::TaskStarted { task_id } => {
                 entry.tasks.push(TaskRecord {
@@ -400,32 +439,49 @@ impl RunReport {
     }
 
     /// One line in the failure footer's shape for a single combination, and a list for several,
-    /// where a `kubectl delete` per row would wrap every row.
+    /// where a `kubectl` command per row would wrap every row.
     fn render_kept(&self, style: Style) -> String {
-        let kept: Vec<&CombinationReport> = self
+        let left: Vec<&CombinationReport> = self
             .combinations
             .values()
-            .filter(|c| c.passed_and_kept())
+            .filter(|c| c.passed_and_left())
             .collect();
         let total = self.combinations.len();
         let mut out = String::new();
-        if let [combination] = kept.as_slice()
+        if let [combination] = left.as_slice()
             && total == 1
             && let Some(namespace) = &combination.namespace
         {
             let _ = writeln!(
                 out,
-                "\n  {}  {namespace}  (kept — kubectl delete ns {namespace})",
-                style.dim("namespace")
+                "\n  {}  {namespace}  {}",
+                style.dim("namespace"),
+                left_behind(namespace, combination.terminating())
             );
-        } else if !kept.is_empty() {
-            let _ = writeln!(out, "\n  {}", style.dim("passed, namespace kept:"));
-            for combination in kept {
+            return out;
+        }
+
+        let (terminating, kept): (Vec<&CombinationReport>, Vec<&CombinationReport>) =
+            left.into_iter().partition(|c| c.terminating().is_some());
+        for (heading, combinations) in [
+            ("passed, namespace kept:", kept),
+            ("passed, namespace still terminating:", terminating),
+        ] {
+            if combinations.is_empty() {
+                continue;
+            }
+            let _ = writeln!(out, "\n  {}", style.dim(heading));
+            for combination in combinations {
                 let label = combination.label();
                 let namespace = combination.namespace.as_deref().unwrap_or_default();
+                let held_by = combination
+                    .terminating()
+                    .filter(|conditions| !conditions.is_empty())
+                    .map(|conditions| format!("  {}", held_by(conditions)))
+                    .unwrap_or_default();
                 let _ = writeln!(
                     out,
-                    "    [{}/{total}] {}{namespace}",
+                    "    [{}/{total}] {}{namespace}{held_by}",
                     combination.index + 1,
                     if label.is_empty() {
                         String::new()
@@ -483,8 +539,14 @@ impl RunReport {
         if let Some(namespace) = &combination.namespace {
             let note = if combination.namespace_deleted_empty {
                 format!("{namespace}  (deleted: nothing was created in it)")
-            } else if namespace_kept {
-                format!("{namespace}  (kept — kubectl delete ns {namespace})")
+            } else if namespace_kept
+                || combination.terminating().is_some()
+                || combination.teardown_left_it()
+            {
+                format!(
+                    "{namespace}  {}",
+                    left_behind(namespace, combination.terminating())
+                )
             } else {
                 format!(
                     "{namespace}  (deleted by --cleanup=always; use on-success or never to keep it)"
@@ -534,6 +596,27 @@ impl RunReport {
     }
 }
 
+/// What a namespace still on the cluster needs from the reader, given what teardown found holding
+/// it, if it deleted it.
+///
+/// A namespace that is already terminating ignores another delete, so it gets a command that shows
+/// its conditions instead. `kubectl describe` does not print a namespace's conditions.
+pub fn left_behind(namespace: &str, terminating: Option<&[NamespaceCondition]>) -> String {
+    match terminating {
+        None => format!("(kept — kubectl delete ns {namespace})"),
+        Some([]) => format!("(terminating — kubectl get ns {namespace} -o yaml)"),
+        Some(conditions) => format!(
+            "(terminating, {} — kubectl get ns {namespace} -o yaml)",
+            held_by(conditions)
+        ),
+    }
+}
+
+fn held_by(conditions: &[NamespaceCondition]) -> String {
+    let names: Vec<&str> = conditions.iter().map(|c| c.condition.as_str()).collect();
+    format!("held by {}", names.join(", "))
+}
+
 /// Machine-readable results.
 ///
 /// Carries the namespace, the failed task and the failing step structurally, so a retry harness
@@ -567,7 +650,14 @@ pub struct CombinationSummary {
     pub index: usize,
     pub dimensions: BTreeMap<String, String>,
     pub namespace: Option<String>,
+    /// The namespace is still there and nothing is deleting it.
     pub namespace_kept: bool,
+    /// Teardown deleted the namespace and it was still terminating. It goes without a further
+    /// delete once what `namespace_conditions` names clears.
+    pub namespace_terminating: bool,
+    /// The conditions the namespace controller had set to True on a terminating namespace.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub namespace_conditions: Vec<NamespaceCondition>,
     /// The directory `--dump-dir` wrote this combination's state to.
     pub state_dump: Option<String>,
     pub outcome: &'static str,
@@ -637,12 +727,16 @@ impl RunReport {
             // have run at all, and pointing the reader at a namespace that is gone beats leaving
             // one they never look for.
             namespace_kept: c.passed_and_kept()
+                || c.teardown_left_it()
                 || (namespace_kept
                     && !c.namespace_deleted_empty
+                    && c.terminating().is_none()
                     && matches!(
                         c.outcome,
                         CombinationOutcome::Failed | CombinationOutcome::Errored(_)
                     )),
+            namespace_terminating: c.terminating().is_some(),
+            namespace_conditions: c.terminating().map(<[_]>::to_vec).unwrap_or_default(),
             state_dump: c.state_dump.clone(),
             outcome: match c.outcome {
                 CombinationOutcome::Passed => "passed",

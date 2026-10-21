@@ -637,7 +637,15 @@ impl EventFormatter {
             Event::CleanupCompleted { elapsed } => {
                 format!("{ts} Cleanup done ({:.1}s)", elapsed.as_secs_f64())
             }
-            Event::CleanupFailed { error } => {
+            // A namespace that is terminating has been deleted, and its error says what holds it.
+            Event::CleanupFailed {
+                error,
+                terminating: Some(_),
+            } => format!("{ts} Cleanup {}: {error}", s.red("FAILED")),
+            Event::CleanupFailed {
+                error,
+                terminating: None,
+            } => {
                 format!(
                     "{ts} Cleanup {}: {error} (namespace may be left behind)",
                     s.red("FAILED")
