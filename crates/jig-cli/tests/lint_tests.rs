@@ -151,3 +151,26 @@ fn an_assertion_in_another_namespace_is_an_error() {
         "{out}"
     );
 }
+
+/// `{{ consts.coordinator-heap }}` is a subtraction to Tera.
+#[test]
+fn a_hyphenated_name_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains("const 'coordinator-heap' cannot be read by a template")
+            && out.contains("Rename it to 'coordinator_heap'"),
+        "a case's own const is reported with the rest: {out}"
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args(["lint", "--test-directory", "tests/fixtures/hyphenated"])
+        .output()
+        .expect("jig must be runnable");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("dimension 'trino-version' cannot be read by a template")
+            && stderr.contains("Rename it to 'trino_version'"),
+        "a jig.yaml that does not load stops lint: {stderr}"
+    );
+}

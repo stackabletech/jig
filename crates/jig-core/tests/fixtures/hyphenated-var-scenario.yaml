@@ -1,0 +1,6 @@
+tasks:
+  - id: check
+    vars:
+      server-addr: {apiVersion: v1, kind: ConfigMap, name: test-zk, field: data.ZOOKEEPER_HOSTS}
+    steps:
+      - run: "echo {{ vars.server-addr }}"

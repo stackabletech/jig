@@ -176,6 +176,8 @@ to iterate. A case can add its own in the same namespace; see
 
 Not the same thing as a dimension. A const is fixed; a dimension is what the run varies.
 
+A const or dimension name cannot contain a hyphen; [Templating](#templating) says why.
+
 ### `dimensions:`
 
 What the run varies.
@@ -945,6 +947,9 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | `{{ test_dir }}` | absolute path to the test directory, for files shared between cases |
 | `{{ env.<VAR> }}` | environment; empty string when unset, which is falsy in a conditional |
 
+A const, dimension or `vars:` name takes letters, digits and underscores, and does not start with a digit, because the templates read it as `consts.<name>`, `dimensions.<name>` or `vars.<name>`.
+Tera reads `consts.coordinator-heap` as `consts.coordinator` minus `heap`, so a hyphenated name is an error when the file is loaded, and the error names the underscore form.
+
 Scenario files are parsed as YAML **before** templating, the opposite way round from manifests. Each
 step's strings are rendered individually, so a template only works where it sits inside a value:
 
@@ -1151,6 +1156,7 @@ run. Errors come before warnings.
 | a scenario using a dimension `jig.yaml` does not declare |
 | a manifest that does not render, or does not survive the parser |
 | an assertion declaring a namespace other than `{{ namespace }}` |
+| a const, dimension or `vars:` name a template cannot read, such as `coordinator-heap` |
 | a preset selecting a case that does not exist, or pinning a dimension that is not declared or to a value it does not have |
 | a `default_preset` naming a preset that is not declared |
 

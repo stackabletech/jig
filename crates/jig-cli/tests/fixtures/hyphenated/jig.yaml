@@ -1,0 +1,5 @@
+# A dimension name a template would read as a subtraction.
+dimensions:
+  trino-version:
+    values: ["481"]
+    default: "481"

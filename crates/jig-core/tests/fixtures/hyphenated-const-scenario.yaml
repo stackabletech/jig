@@ -1,0 +1,7 @@
+consts:
+  coordinator-heap: "3276"
+
+tasks:
+  - id: nothing
+    steps:
+      - run: "true"

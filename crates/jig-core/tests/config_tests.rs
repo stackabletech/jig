@@ -113,6 +113,65 @@ fn name_declared_as_both_const_and_dimension_is_an_error() {
     );
 }
 
+/// Tera reads `consts.trino-version` as `consts.trino` minus `version`.
+#[rstest]
+#[case::dimension(
+    "dimensions:\n  trino-version: {values: [\"481\"], default: \"481\"}",
+    "dimension 'trino-version'",
+    Some("trino_version")
+)]
+#[case::const_key(
+    "consts:\n  coordinator-heap: \"3276\"",
+    "const 'coordinator-heap'",
+    Some("coordinator_heap")
+)]
+#[case::leading_digit("consts:\n  2nd-node: x", "const '2nd-node'", None)]
+#[case::dot("consts:\n  a.b: x", "const 'a.b'", None)]
+fn a_name_a_template_cannot_read_is_an_error(
+    #[case] yaml: &str,
+    #[case] named: &str,
+    #[case] suggestion: Option<&str>,
+) {
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
+    let msg = format!("{:#}", config.validate().unwrap_err());
+    assert!(msg.contains(named), "{msg}");
+    match suggestion {
+        Some(suggestion) => assert!(
+            msg.contains(&format!("Rename it to '{suggestion}'")),
+            "{msg}"
+        ),
+        None => assert!(!msg.contains("Rename it"), "{msg}"),
+    }
+}
+
+/// `vars:` is read only once the task runs, so without this the cluster read comes first.
+#[test]
+fn a_hyphenated_var_is_an_error() {
+    let msg = format!(
+        "{:#}",
+        Scenario::from_file(Path::new("tests/fixtures/hyphenated-var-scenario.yaml")).unwrap_err()
+    );
+    assert!(
+        msg.contains("task 'check'")
+            && msg.contains("var 'server-addr'")
+            && msg.contains("'server_addr'"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn a_hyphenated_const_in_a_scenario_is_an_error() {
+    let msg = format!(
+        "{:#}",
+        Scenario::from_file(Path::new("tests/fixtures/hyphenated-const-scenario.yaml"))
+            .unwrap_err()
+    );
+    assert!(
+        msg.contains("const 'coordinator-heap'") && msg.contains("'coordinator_heap'"),
+        "{msg}"
+    );
+}
+
 #[test]
 fn parse_assert_step() {
     let yaml = r"

@@ -1,0 +1,7 @@
+dimensions:
+  - trino-version
+
+tasks:
+  - id: nothing
+    steps:
+      - run: "true"

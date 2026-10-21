@@ -533,6 +533,8 @@ impl Config {
     /// `consts.<name>` ignore the dimension entirely, so every combination renders identically
     /// and all N runs pass without testing anything.
     pub fn validate(&self) -> Result<()> {
+        check_template_names("const", self.consts.keys())?;
+        check_template_names("dimension", self.dimensions.keys())?;
         for name in self.consts.keys() {
             if self.dimensions.contains_key(name) {
                 anyhow::bail!(
@@ -1003,8 +1005,52 @@ impl Scenario {
             .with_context(|| format!("failed to read scenario file: {}", path.display()))?;
         let scenario: Self =
             yaml_serde::from_str(&content).context("failed to parse scenario file")?;
+        check_template_names("const", scenario.consts.keys())
+            .with_context(|| format!("invalid scenario file: {}", path.display()))?;
+        for task in &scenario.tasks {
+            check_template_names("var", task.vars.keys()).with_context(|| {
+                format!(
+                    "invalid scenario file: {}, task '{}'",
+                    path.display(),
+                    task.id
+                )
+            })?;
+        }
         Ok(scenario)
     }
+}
+
+/// Fails on the first name, in sorted order, that a template cannot read as `consts.<name>`,
+/// `dimensions.<name>` or `vars.<name>`.
+///
+/// Tera reads `consts.trino-version` as `consts.trino` minus `version`, which fails at render time
+/// as a missing variable nobody declared.
+fn check_template_names<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> Result<()> {
+    let mut names: Vec<&String> = names.collect();
+    names.sort_unstable();
+    for name in names {
+        if is_template_identifier(name) {
+            continue;
+        }
+        let suggestion = name.replace('-', "_");
+        if is_template_identifier(&suggestion) {
+            anyhow::bail!(
+                "{what} '{name}' cannot be read by a template, which takes the hyphen for a minus \
+                 sign. Rename it to '{suggestion}'"
+            );
+        }
+        anyhow::bail!(
+            "{what} '{name}' cannot be read by a template. A name takes letters, digits and \
+             underscores, and does not start with a digit"
+        );
+    }
+    Ok(())
+}
+
+fn is_template_identifier(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 #[derive(Debug, Clone, Deserialize)]
