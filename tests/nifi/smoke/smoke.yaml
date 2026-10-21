@@ -1,6 +1,5 @@
 dimensions:
   - nifi_version
-  - zookeeper_version
   - use_zookeeper_manager
   - listener_class
 

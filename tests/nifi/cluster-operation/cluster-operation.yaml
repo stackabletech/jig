@@ -1,0 +1,103 @@
+# Migrated from nifi-operator tests/templates/kuttl/cluster_operation.
+#
+# Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
+# conditions and what actually happened to the StatefulSet. Then deletes every object the operator
+# applied and requires each back, which is how a kind the operator applies but does not watch shows
+# up.
+#
+# kuttl re-declared the whole NifiCluster for each transition. Here the cluster is declared once and
+# each transition is a `patch:` step, so what changes between states is the only thing written down.
+#
+# No product check after a restart: the readiness probe asserted in nifi.yaml passes only once the
+# node reports `Cluster Status: CONNECTED`, so `readyReplicas: 2` already means both nodes joined.
+dimensions:
+  # Newest only, as upstream's `nifi-latest` does for this case: it tests operator behaviour, which
+  # does not vary by NiFi version.
+  - nifi_version: last
+
+tasks:
+
+  - id: install-nifi
+    # Upstream allows 1200s. Two NiFi nodes electing a flow is slow.
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+      # --timeout=0 means "check once": jig's assert: owns the retrying and the deadline, so the
+      # timeout is not declared twice.
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          nificluster/test-nifi --timeout=0
+
+  - id: stop-nifi
+    needs: [install-nifi]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            clusterOperation:
+              stopped: true
+              reconciliationPaused: false
+      - manifests: stopped-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=stopped
+          nificluster/test-nifi --timeout=0
+
+  - id: pause-nifi
+    needs: [stop-nifi]
+    timeout: 10m
+    steps:
+      # Note `stopped: false` alongside the pause. That is the actual experiment: the CR now says
+      # "run", and the only reason the cluster must stay down is that reconciliation is paused.
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: true
+      # Zero replicas is already true when this assertion is made, so without `remains:` it matches
+      # on the first poll and an operator that ignored `reconciliationPaused` would pass. Thirty
+      # seconds is comfortably longer than the operator's reconcile loop.
+      - manifests: paused-assert.yaml
+        remains: 30s
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
+          nificluster/test-nifi --timeout=0
+
+  - id: restart-nifi
+    needs: [pause-nifi]
+    timeout: 20m
+    steps:
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: false
+      - manifests: running-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          nificluster/test-nifi --timeout=0
+
+  - id: delete-owned-resources
+    needs: [restart-nifi]
+    # The sweep waits for every StatefulSet rollout before each deletion, and a NiFi rollout restarts
+    # two nodes one after the other.
+    timeout: 30m
+    steps:
+      # Shell, because jig has no step that deletes an object, no assertion that an object was
+      # recreated rather than still there, and no assertion over every object matching a selector.
+      - run: ./delete_owned_resources.sh {{ namespace }}
+      - manifests: recreated-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          nificluster/test-nifi --timeout=0
