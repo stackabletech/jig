@@ -218,6 +218,45 @@ fn a_namespace_deleted_for_being_empty_is_not_kept() {
     assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], false);
 }
 
+#[rstest]
+#[case::kept(false, true)]
+#[case::torn_down(true, false)]
+fn a_passed_combination_is_kept_when_its_teardown_did_not_finish(
+    #[case] torn_down: bool,
+    #[case] kept: bool,
+) {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "znode".to_string(),
+            namespace: "jig-znode-1".to_string(),
+        },
+    );
+    report.observe(0, &Event::CleanupStarted);
+    if torn_down {
+        report.observe(
+            0,
+            &Event::CleanupCompleted {
+                elapsed: Duration::from_secs(1),
+            },
+        );
+    } else {
+        report.observe(
+            0,
+            &Event::CleanupFailed {
+                error: "namespace jig-znode-1 still terminating".to_string(),
+            },
+        );
+    }
+    report.finish(0, true, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+
+    assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], kept);
+}
+
 /// Present on every run, so a harness can read it without first checking that it exists.
 #[test]
 fn a_run_that_was_not_stopped_says_so() {

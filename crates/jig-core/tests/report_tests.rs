@@ -253,6 +253,79 @@ fn a_passing_run_renders_no_report() {
     let _ = TaskOutcome::Passed;
 }
 
+/// A combination that ran in `namespace` and passed, torn down or not.
+fn passed_in(report: &mut RunReport, index: usize, namespace: &str, torn_down: bool) {
+    report.observe(
+        index,
+        &Event::ScenarioStarted {
+            name: "znode".to_string(),
+            namespace: namespace.to_string(),
+        },
+    );
+    if torn_down {
+        report.observe(index, &Event::CleanupStarted);
+        report.observe(
+            index,
+            &Event::CleanupCompleted {
+                elapsed: Duration::from_secs(1),
+            },
+        );
+    }
+    report.finish(index, true, Duration::from_secs(1));
+}
+
+#[test]
+fn a_passing_run_that_was_torn_down_says_nothing_about_its_namespace() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, dims());
+    passed_in(&mut report, 0, "jig-znode-1", true);
+
+    assert_eq!(report.render(&Style::plain(), true), "");
+}
+
+#[test]
+fn a_passing_run_that_was_not_torn_down_names_the_namespace_it_kept() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, dims());
+    passed_in(&mut report, 0, "jig-znode-1", false);
+
+    assert_eq!(
+        report.render(&Style::plain(), true),
+        "\n  namespace  jig-znode-1  (kept — kubectl delete ns jig-znode-1)\n"
+    );
+}
+
+/// The failed combination has its own footer, so the list names only the passed ones.
+#[test]
+fn several_kept_passing_combinations_are_listed_one_per_line() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, vec![("v".to_string(), "1".to_string())]);
+    report.plan(1, vec![("v".to_string(), "2".to_string())]);
+    report.plan(2, vec![("v".to_string(), "3".to_string())]);
+    passed_in(&mut report, 0, "jig-znode-1", false);
+    report.observe(1, &started("verify"));
+    report.observe(
+        1,
+        &Event::TaskFailed {
+            task_id: "verify".to_string(),
+            error: "assertion timeout".to_string(),
+        },
+    );
+    report.finish(1, false, Duration::from_secs(1));
+    passed_in(&mut report, 2, "jig-znode-3", false);
+
+    let rendered = report.render(&Style::plain(), true);
+    let list = rendered
+        .split_once("passed, namespace kept:\n")
+        .expect("the kept passing combinations are listed")
+        .1;
+
+    assert_eq!(
+        list,
+        "    [1/3] v=1  jig-znode-1\n    [3/3] v=3  jig-znode-3\n"
+    );
+}
+
 #[test]
 fn the_reproduce_command_carries_the_test_directory() {
     // Since cases moved to tests/<operator>/, the default `tests` is wrong for every one of them,

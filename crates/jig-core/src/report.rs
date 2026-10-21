@@ -132,6 +132,7 @@ pub struct CombinationReport {
     /// The namespace was found empty after a failure and torn down, so it is not kept.
     pub namespace_deleted_empty: bool,
     namespace_found_empty: bool,
+    torn_down: bool,
     /// Where `--dump-dir` wrote the namespace's state.
     pub state_dump: Option<String>,
 }
@@ -143,6 +144,12 @@ impl CombinationReport {
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join(", ")
+    }
+
+    /// A combination that passed and whose namespace is still there: `--cleanup never`, or a
+    /// teardown that failed.
+    fn passed_and_kept(&self) -> bool {
+        self.outcome == CombinationOutcome::Passed && self.namespace.is_some() && !self.torn_down
     }
 
     pub fn failed_task(&self) -> Option<&TaskRecord> {
@@ -199,6 +206,7 @@ impl RunReport {
                 elapsed: None,
                 namespace_deleted_empty: false,
                 namespace_found_empty: false,
+                torn_down: false,
                 state_dump: None,
             },
         );
@@ -214,6 +222,7 @@ impl RunReport {
             elapsed: None,
             namespace_deleted_empty: false,
             namespace_found_empty: false,
+            torn_down: false,
             state_dump: None,
         });
 
@@ -224,8 +233,9 @@ impl RunReport {
             Event::NamespaceEmpty => entry.namespace_found_empty = true,
             Event::StateDumped { path, .. } => entry.state_dump.clone_from(path),
             // Only a teardown that finished deleted it. One that failed leaves it there.
-            Event::CleanupCompleted { .. } if entry.namespace_found_empty => {
-                entry.namespace_deleted_empty = true;
+            Event::CleanupCompleted { .. } => {
+                entry.torn_down = true;
+                entry.namespace_deleted_empty = entry.namespace_found_empty;
             }
             Event::TaskStarted { task_id } => {
                 entry.tasks.push(TaskRecord {
@@ -318,13 +328,10 @@ impl RunReport {
             .collect()
     }
 
-    /// The full report for every failed combination. Empty when everything passed.
+    /// The full report for every failed combination, then the namespaces of passed combinations
+    /// that were kept. Empty when everything passed and was torn down.
     pub fn render(&self, style: &Style, namespace_kept: bool) -> String {
         let failures = self.failures();
-        if failures.is_empty() {
-            return String::new();
-        }
-
         let total = self.combinations.len();
         let mut out = String::new();
 
@@ -388,6 +395,46 @@ impl RunReport {
             out.push_str(&self.render_footer(combination, *style, namespace_kept));
         }
 
+        out.push_str(&self.render_kept(*style));
+        out
+    }
+
+    /// One line in the failure footer's shape for a single combination, and a list for several,
+    /// where a `kubectl delete` per row would wrap every row.
+    fn render_kept(&self, style: Style) -> String {
+        let kept: Vec<&CombinationReport> = self
+            .combinations
+            .values()
+            .filter(|c| c.passed_and_kept())
+            .collect();
+        let total = self.combinations.len();
+        let mut out = String::new();
+        if let [combination] = kept.as_slice()
+            && total == 1
+            && let Some(namespace) = &combination.namespace
+        {
+            let _ = writeln!(
+                out,
+                "\n  {}  {namespace}  (kept — kubectl delete ns {namespace})",
+                style.dim("namespace")
+            );
+        } else if !kept.is_empty() {
+            let _ = writeln!(out, "\n  {}", style.dim("passed, namespace kept:"));
+            for combination in kept {
+                let label = combination.label();
+                let namespace = combination.namespace.as_deref().unwrap_or_default();
+                let _ = writeln!(
+                    out,
+                    "    [{}/{total}] {}{namespace}",
+                    combination.index + 1,
+                    if label.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{label}  ")
+                    }
+                );
+            }
+        }
         out
     }
 
@@ -585,16 +632,17 @@ impl RunReport {
             index: c.index,
             dimensions: c.dimensions.iter().cloned().collect(),
             namespace: c.namespace.clone(),
-            // Only a combination that did not pass keeps its namespace, and only if something was
-            // created in it. An errored one counts: whatever failed happened outside the tasks, so
-            // teardown may not have run at all, and pointing the reader at a namespace that is gone
-            // beats leaving one they never look for.
-            namespace_kept: namespace_kept
-                && !c.namespace_deleted_empty
-                && matches!(
-                    c.outcome,
-                    CombinationOutcome::Failed | CombinationOutcome::Errored(_)
-                ),
+            // A failed combination keeps its namespace only if something was created in it. An
+            // errored one counts: whatever failed happened outside the tasks, so teardown may not
+            // have run at all, and pointing the reader at a namespace that is gone beats leaving
+            // one they never look for.
+            namespace_kept: c.passed_and_kept()
+                || (namespace_kept
+                    && !c.namespace_deleted_empty
+                    && matches!(
+                        c.outcome,
+                        CombinationOutcome::Failed | CombinationOutcome::Errored(_)
+                    )),
             state_dump: c.state_dump.clone(),
             outcome: match c.outcome {
                 CombinationOutcome::Passed => "passed",

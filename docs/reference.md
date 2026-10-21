@@ -987,6 +987,7 @@ With `--cleanup on-success`, a failed namespace that holds nothing is deleted an
 Empty means jig applied nothing in the run and a listing of every namespaced kind finds nothing besides Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap, so a failure before anything was created, such as a chart repository that could not be reached, leaves nothing behind.
 Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
 `--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one.
+A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed, is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
 A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
@@ -1003,6 +1004,7 @@ what a killed CI job sends.
 Commands jig started for `run:`, `assert:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
 An interrupted run prints no failure report and exits with 130.
 It still writes `--report-json`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`.
+The teardown covers every namespace the run created that is still there, including those a failure or `--cleanup never` kept, and `--report-json` still marks those `namespace_kept`.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
 The tasks after it never start and do not appear in the report.
 Once the signal has arrived, any task that ends with an error counts as stopped by it, including one that would have failed anyway.
