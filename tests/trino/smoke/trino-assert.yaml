@@ -218,6 +218,8 @@ metadata:
       kind: TrinoCluster
       name: trino
 type: Opaque
+data:
+  INTERNAL_SECRET: {$jig/notEmpty: true}
 ---
 apiVersion: v1
 kind: Secret
@@ -232,6 +234,8 @@ metadata:
       kind: TrinoCluster
       name: trino
 type: Opaque
+data:
+  SPOOLING_SECRET: {$jig/notEmpty: true}
 ---
 apiVersion: v1
 kind: Service
