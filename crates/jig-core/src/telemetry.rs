@@ -38,6 +38,8 @@ mod attr {
     pub const STEP_ITEMS: &str = "jig.step.items";
     pub const RESOURCE_KIND: &str = "jig.resource.kind";
     pub const RESOURCE_NAME: &str = "jig.resource.name";
+    pub const RESOURCE_API_VERSION: &str = "jig.resource.api_version";
+    pub const WAIT_LIMIT_MS: &str = "jig.wait.limit_ms";
     pub const HELM_RELEASE: &str = "jig.helm.release";
     pub const HELM_CHART: &str = "jig.helm.chart";
     pub const SKIP_REASON: &str = "jig.skip.reason";
@@ -581,6 +583,39 @@ impl State {
                     vec![
                         KeyValue::new(attr::DETAIL, what.clone()),
                         KeyValue::new(attr::WINDOW_MS, window.as_millis() as i64),
+                    ],
+                );
+            }
+
+            Event::KindWaiting {
+                api_version,
+                kind,
+                limit,
+                ..
+            } => {
+                self.event(
+                    index,
+                    "kind.waiting",
+                    vec![
+                        KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
+                        KeyValue::new(attr::RESOURCE_API_VERSION, api_version.clone()),
+                        KeyValue::new(attr::WAIT_LIMIT_MS, limit.as_millis() as i64),
+                    ],
+                );
+            }
+            Event::KindServed {
+                api_version,
+                kind,
+                elapsed,
+                ..
+            } => {
+                self.event(
+                    index,
+                    "kind.served",
+                    vec![
+                        KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
+                        KeyValue::new(attr::RESOURCE_API_VERSION, api_version.clone()),
+                        KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
                     ],
                 );
             }

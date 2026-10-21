@@ -167,6 +167,25 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.resource = Some(target.clone());
         }
+        Event::KindWaiting {
+            task_id,
+            api_version,
+            kind,
+            limit,
+        } => {
+            record.task = Some(task_id.clone());
+            record.message = Some(format!("{kind} ({api_version}), for at most {limit:.0?}"));
+        }
+        Event::KindServed {
+            task_id,
+            api_version,
+            kind,
+            elapsed,
+        } => {
+            record.task = Some(task_id.clone());
+            record.message = Some(format!("{kind} ({api_version})"));
+            record.elapsed_ms = Some(elapsed.as_millis());
+        }
         Event::AssertionPolling {
             task_id,
             kind,
@@ -320,6 +339,8 @@ fn kind_of(event: &Event) -> &'static str {
         Event::ManifestApplied { .. } => "manifest_applied",
         Event::AssertionRetrying { .. } => "assertion_retrying",
         Event::Patched { .. } => "patched",
+        Event::KindWaiting { .. } => "kind_waiting",
+        Event::KindServed { .. } => "kind_served",
         Event::AssertionPolling { .. } => "assertion_polling",
         Event::AssertionMatched { .. } => "assertion_matched",
         Event::VarBound { .. } => "var_bound",

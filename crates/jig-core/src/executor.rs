@@ -909,6 +909,7 @@ impl Runner {
     /// Returns at once when discovery cannot answer, leaving the apply to report that error.
     async fn wait_until_served(
         &self,
+        task_id: &str,
         object: &yaml_serde::Value,
         deadline: Instant,
         ctx: &RunContext<'_>,
@@ -938,14 +939,25 @@ impl Runner {
         } else {
             deadline.min(start + UNEXPECTED_KIND_WAIT)
         };
-        poll_until(deadline, ctx.opts.poll_interval.min(INTERVAL), || async {
-            if matches!(self.reactor.serves(api_version, kind).await, Ok(false)) {
-                anyhow::bail!(
+        if !matches!(self.reactor.serves(api_version, kind).await, Ok(false)) {
+            return Ok(());
+        }
+        let _ = ctx.event_tx.send(Event::KindWaiting {
+            task_id: task_id.to_string(),
+            api_version: api_version.to_string(),
+            kind: kind.to_string(),
+            limit: deadline.saturating_duration_since(start),
+        });
+        // `false` is discovery failing mid-wait, which the apply reports.
+        let served = poll_until(deadline, ctx.opts.poll_interval.min(INTERVAL), || async {
+            match self.reactor.serves(api_version, kind).await {
+                Ok(false) => anyhow::bail!(
                     "the cluster does not serve {kind} ({api_version}), still after {:.1?}",
                     start.elapsed()
-                );
+                ),
+                Ok(true) => Ok(true),
+                Err(_) => Ok(false),
             }
-            Ok(())
         })
         .await
         .map_err(|e| {
@@ -954,7 +966,17 @@ impl Runner {
             } else {
                 e
             }
-        })
+        })?;
+        if !served {
+            return Ok(());
+        }
+        let _ = ctx.event_tx.send(Event::KindServed {
+            task_id: task_id.to_string(),
+            api_version: api_version.to_string(),
+            kind: kind.to_string(),
+            elapsed: start.elapsed(),
+        });
+        Ok(())
     }
 
     async fn execute_manifests_step(
@@ -1012,7 +1034,8 @@ impl Runner {
                     // assertions strip jig's own before matching.
                     let mut stamped = value.clone();
                     ctx.stamp.apply_to(&mut stamped, task_id, path);
-                    self.wait_until_served(&stamped, deadline, ctx).await?;
+                    self.wait_until_served(task_id, &stamped, deadline, ctx)
+                        .await?;
                     let owned = self.claim_ownership(&mut stamped, ctx).await?;
                     self.reactor.apply(ctx.namespace, &stamped).await?;
                     if owned {

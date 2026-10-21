@@ -529,6 +529,10 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
         Event::HelmInstalling { release, .. } => {
             running_step(unit, |step| step.detail = format!("installing {release}"));
         }
+        Event::KindWaiting { kind, limit, .. } => {
+            running_step(unit, |step| step.detail = kind_waiting_detail(kind, *limit));
+        }
+        Event::KindServed { .. } => running_step(unit, |step| step.detail.clear()),
         Event::VarBound { name, .. } => {
             running_step(unit, |step| step.detail = format!("read {name}"));
         }
@@ -589,6 +593,8 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
         }
         Event::AssertionRetrying { detail, .. } => row.detail.clone_from(detail),
         Event::HelmInstalling { release, .. } => row.detail = format!("installing {release}"),
+        Event::KindWaiting { kind, limit, .. } => row.detail = kind_waiting_detail(kind, *limit),
+        Event::KindServed { .. } => row.detail.clear(),
         Event::VarBound { name, .. } => row.detail = format!("read {name}"),
         Event::Holding { window, .. } => row.detail = format!("holding for {window:.0?}"),
         _ => {}
@@ -601,6 +607,10 @@ pub fn task_rows(task_ids: &[String]) -> Vec<StepState> {
         .iter()
         .map(|id| StepState::new(id.clone()))
         .collect()
+}
+
+fn kind_waiting_detail(kind: &str, limit: std::time::Duration) -> String {
+    format!("waiting up to {limit:.0?} for {kind} to be served")
 }
 
 fn running_step(unit: &mut UnitState, f: impl FnOnce(&mut StepState)) {

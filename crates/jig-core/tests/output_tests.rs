@@ -111,6 +111,28 @@ fn a_cleanup_warning_names_what_may_be_left_behind() {
 }
 
 #[test]
+fn an_apply_waiting_for_its_kind_names_the_kind_and_how_long_it_waits() {
+    let output = format_event(&Event::KindWaiting {
+        task_id: "install".to_string(),
+        api_version: "example.com/v1alpha1".to_string(),
+        kind: "Widget".to_string(),
+        limit: Duration::from_secs(30),
+    });
+    assert!(
+        output.contains("waiting up to 30s for the cluster to serve Widget (example.com/v1alpha1)"),
+        "{output}"
+    );
+
+    let output = format_event(&Event::KindServed {
+        task_id: "install".to_string(),
+        api_version: "example.com/v1alpha1".to_string(),
+        kind: "Widget".to_string(),
+        elapsed: Duration::from_millis(4200),
+    });
+    assert!(output.contains("Widget served after 4.2s"), "{output}");
+}
+
+#[test]
 fn a_retrying_assertion_says_what_is_wrong_without_calling_it_a_failure() {
     // Nothing has failed while this prints — the assertion may still come true. So it carries the
     // diagnosis but not the vocabulary of a failure, and it indents under the `assert` line above.

@@ -460,6 +460,25 @@ impl EventFormatter {
                     sanitize(detail)
                 )
             }
+            Event::KindWaiting {
+                task_id,
+                api_version,
+                kind,
+                limit,
+            } => format!(
+                "{ts} [{task_id}] {} waiting up to {limit:.0?} for the cluster to serve {kind} ({api_version})",
+                s.cyan("apply ")
+            ),
+            Event::KindServed {
+                task_id,
+                kind,
+                elapsed,
+                ..
+            } => format!(
+                "{ts} [{task_id}] {} {kind} served after {:.1}s",
+                s.cyan("apply "),
+                elapsed.as_secs_f64()
+            ),
             Event::Patched { task_id, target } => {
                 format!("{ts} [{task_id}] {} {target}", s.cyan("patch "))
             }

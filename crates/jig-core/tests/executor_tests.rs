@@ -3124,6 +3124,107 @@ async fn an_apply_waits_for_the_cluster_to_serve_its_kind() {
 }
 
 #[tokio::test]
+async fn an_apply_says_it_is_waiting_for_its_kind_and_when_the_kind_is_served() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.serve_after("Widget", 3);
+    let runner = Runner::new(reactor.clone());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("widget.yaml"),
+            &empty_config(),
+            Path::new("tests/fixtures"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    let waiting = events
+        .iter()
+        .position(|e| matches!(e, Event::KindWaiting { kind, .. } if kind == "Widget"))
+        .expect("the wait must be announced");
+    let served = events
+        .iter()
+        .position(|e| matches!(e, Event::KindServed { kind, .. } if kind == "Widget"))
+        .expect("the end of the wait must be announced");
+    assert!(waiting < served, "{events:?}");
+}
+
+#[tokio::test]
+async fn discovery_failing_mid_wait_is_not_reported_as_the_kind_being_served() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_not_served("Widget");
+    let runner = Runner::new(reactor.clone());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let breaker = reactor.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        breaker.mark_scope_unresolvable("Widget");
+    });
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("widget.yaml"),
+            &empty_config(),
+            Path::new("tests/fixtures"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let mut waited = false;
+    while let Ok(event) = rx.try_recv() {
+        waited |= matches!(event, Event::KindWaiting { .. });
+        assert!(!matches!(event, Event::KindServed { .. }), "{event:?}");
+    }
+    assert!(waited, "the wait must have started before discovery failed");
+}
+
+#[tokio::test]
+async fn an_apply_of_a_served_kind_announces_no_wait() {
+    let reactor = Arc::new(MockReactor::new());
+    let runner = Runner::new(reactor.clone());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("widget.yaml"),
+            &empty_config(),
+            Path::new("tests/fixtures"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(result.passed);
+    while let Ok(event) = rx.try_recv() {
+        assert!(
+            !matches!(event, Event::KindWaiting { .. } | Event::KindServed { .. }),
+            "{event:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_apply_fails_at_the_deadline_naming_the_kind_the_cluster_does_not_serve() {
     let reactor = Arc::new(MockReactor::new());
     reactor.mark_not_served("Widget");

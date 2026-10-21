@@ -735,6 +735,49 @@ fn a_retrying_assertion_replaces_the_waiting_text_with_the_reason() {
     );
 }
 
+/// An apply held for its kind reads "applying" otherwise, and a typo in an `apiVersion` would sit
+/// that way for thirty seconds.
+#[test]
+fn an_apply_waiting_for_its_kind_says_so_until_the_kind_is_served() {
+    let mut u = unit("a", UnitStatus::Running, "install");
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "install".to_string(),
+            index: 0,
+            label: "manifests widget.yaml".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::KindWaiting {
+            task_id: "install".to_string(),
+            api_version: "example.com/v1alpha1".to_string(),
+            kind: "Widget".to_string(),
+            limit: Duration::from_secs(30),
+        },
+    );
+
+    let lines = compose_block(&[u.clone()], None, 200, 100, &Style::plain());
+    assert!(
+        lines[1].contains("waiting up to 30s for Widget to be served"),
+        "{}",
+        lines[1]
+    );
+
+    apply_step_event(
+        &mut u,
+        &Event::KindServed {
+            task_id: "install".to_string(),
+            api_version: "example.com/v1alpha1".to_string(),
+            kind: "Widget".to_string(),
+            elapsed: Duration::from_secs(4),
+        },
+    );
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(!lines[1].contains("waiting"), "{}", lines[1]);
+}
+
 /// The block counts the rows it drew so the next redraw can erase exactly that many. A line that
 /// silently occupies two rows makes the count wrong, so the erase leaves debris — and the ticker
 /// repeats it several times a second.

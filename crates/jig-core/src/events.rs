@@ -91,6 +91,20 @@ pub enum Event {
         /// `Kind/name`, as the step labelled it.
         target: String,
     },
+    /// An apply is held until the cluster serves its kind, for at most `limit`. Sent only when
+    /// the first check finds the kind missing, and followed by `KindServed` unless the step fails.
+    KindWaiting {
+        task_id: String,
+        api_version: String,
+        kind: String,
+        limit: Duration,
+    },
+    KindServed {
+        task_id: String,
+        api_version: String,
+        kind: String,
+        elapsed: Duration,
+    },
     AssertionPolling {
         task_id: String,
         kind: String,
@@ -236,6 +250,8 @@ impl Event {
             | Self::ManifestApplied { task_id, .. }
             | Self::AssertionRetrying { task_id, .. }
             | Self::Patched { task_id, .. }
+            | Self::KindWaiting { task_id, .. }
+            | Self::KindServed { task_id, .. }
             | Self::AssertionPolling { task_id, .. }
             | Self::AssertionMatched { task_id, .. }
             | Self::AssertionFailed { task_id, .. }

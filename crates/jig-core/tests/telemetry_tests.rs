@@ -336,6 +336,24 @@ fn runner_actions_are_recorded_as_span_events() {
     );
     telemetry.record(
         None,
+        &Event::KindWaiting {
+            task_id: "install".into(),
+            api_version: "zookeeper.stackable.tech/v1alpha1".into(),
+            kind: "ZookeeperCluster".into(),
+            limit: std::time::Duration::from_secs(30),
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::KindServed {
+            task_id: "install".into(),
+            api_version: "zookeeper.stackable.tech/v1alpha1".into(),
+            kind: "ZookeeperCluster".into(),
+            elapsed: std::time::Duration::from_secs(4),
+        },
+    );
+    telemetry.record(
+        None,
         &Event::Patched {
             task_id: "install".into(),
             target: "ZookeeperCluster/test-zk".into(),
@@ -370,6 +388,33 @@ fn runner_actions_are_recorded_as_span_events() {
     );
     assert!(events.contains(&"patch.applied".to_string()), "{events:?}");
     assert!(events.contains(&"var.bound".to_string()), "{events:?}");
+    let event_attribute = |name: &str, key: &str| {
+        step.events
+            .iter()
+            .find(|e| e.name == name)
+            .and_then(|e| e.attributes.iter().find(|kv| kv.key.as_str() == key))
+            .map(|kv| kv.value.to_string())
+    };
+    for name in ["kind.waiting", "kind.served"] {
+        assert_eq!(
+            event_attribute(name, "jig.resource.kind").as_deref(),
+            Some("ZookeeperCluster"),
+            "{name}"
+        );
+        assert_eq!(
+            event_attribute(name, "jig.resource.api_version").as_deref(),
+            Some("zookeeper.stackable.tech/v1alpha1"),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        event_attribute("kind.waiting", "jig.wait.limit_ms").as_deref(),
+        Some("30000")
+    );
+    assert_eq!(
+        event_attribute("kind.served", "jig.elapsed_ms").as_deref(),
+        Some("4000")
+    );
 }
 
 /// A skipped task has no duration to measure, but it must still be visible: absent from the trace, it

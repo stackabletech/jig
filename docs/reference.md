@@ -528,6 +528,7 @@ A document whose kind the cluster does not serve yet is held until it is served.
 That is what lets a case apply a `CustomResourceDefinition` and then an object of its kind: the API server serves the kind only once the CRD is `Established`, a moment after the apply returns.
 The wait runs to the step's deadline for a kind the run expects to appear: one a CRD applied earlier in the same combination serves, or one listed under [`unserved_kinds.allow`](#unserved_kinds), such as a kind an operator registers once a previous task has deployed it.
 Any other kind gets 30 seconds, then fails the step naming the kind, so an `apiVersion` with a typo does not hold the step to its deadline.
+A held document says so, with the kind and how long it may wait, and says again once the kind is served.
 
 ### `run:` and `assert:`
 
@@ -1410,7 +1411,7 @@ Attributes use OpenTelemetry conventions where they exist — `test.suite.name`,
 `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`,
 `file.path`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`,
 `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.items`,
-`jig.resource.kind`/`jig.resource.name`, `jig.elapsed_ms`, `jig.diff`.
+`jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.diff`.
 
 **Every span below the case root names its case, its combination and its namespace.** Filtering on
 `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run
@@ -1420,7 +1421,7 @@ The case root carries neither: it is the parent of every combination, so it belo
 
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
 `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
-`remains.held`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`,
+`remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`,
 `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
 
 To look at one:
