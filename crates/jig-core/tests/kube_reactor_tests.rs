@@ -201,3 +201,29 @@ fn a_self_reference_is_entered_once() {
         "the self-reference must be entered once, not repeatedly: {keys:?}"
     );
 }
+
+/// The failure report keeps only events seen within the last minute, and a series written through
+/// events.k8s.io/v1 carries its first occurrence in `eventTime`, so an operator refusing on every
+/// reconcile reads as old unless the series is consulted.
+#[test]
+fn a_repeating_event_is_aged_by_its_latest_occurrence() {
+    let event: k8s_openapi::api::core::v1::Event = serde_json::from_value(serde_json::json!({
+        "metadata": {"name": "e", "creationTimestamp": "2026-10-21T00:44:50Z"},
+        "involvedObject": {"kind": "TrinoCluster", "name": "trino"},
+        "type": "Warning",
+        "reason": "BuildRoleGroupConfigMap",
+        "message": "Trino version 483 is not supported",
+        "eventTime": "2026-10-21T00:44:50.000000Z",
+        "series": {"count": 7, "lastObservedTime": "2026-10-21T00:46:20.000000Z"},
+    }))
+    .expect("the fixture must be a valid Event");
+    let now: k8s_openapi::jiff::Timestamp = "2026-10-21T00:46:30Z"
+        .parse()
+        .expect("the fixture must be a valid timestamp");
+
+    let reported = jig_core::kube_reactor::cluster_event(&event, now);
+
+    assert_eq!(reported.age, Some(std::time::Duration::from_secs(10)));
+    assert_eq!(reported.count, 7);
+    assert_eq!(reported.object, "TrinoCluster/trino");
+}

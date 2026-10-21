@@ -175,37 +175,51 @@ pub fn log_file(pod: &str, target: &LogTarget) -> PathBuf {
     Path::new("logs").join(pod).join(name)
 }
 
-/// One `events.txt` line, and the time it sorts by, which is `None` for an event with no timestamp
-/// at all.
+/// The latest occurrence, which is `None` for an event with no timestamp at all.
 ///
-/// The time is the latest occurrence, printed to the second. An event written through
-/// events.k8s.io/v1 as a series keeps it in `series.lastObservedTime` and leaves `lastTimestamp` and
-/// `count` null, so those are read first; the scheduler's events carry only `eventTime`.
-pub fn event_line(event: &Event) -> (Option<Timestamp>, String) {
-    let last_seen = event
+/// An event written through events.k8s.io/v1 as a series keeps it in `series.lastObservedTime` and
+/// leaves `lastTimestamp` null, while its `eventTime` is the first occurrence, so the series is read
+/// first. The scheduler's events carry only `eventTime`.
+pub fn last_seen(event: &Event) -> Option<Timestamp> {
+    event
         .series
         .as_ref()
         .and_then(|series| series.last_observed_time.as_ref())
         .map(|t| t.0)
         .or_else(|| event.last_timestamp.as_ref().map(|t| t.0))
         .or_else(|| event.event_time.as_ref().map(|t| t.0))
-        .or_else(|| event.metadata.creation_timestamp.as_ref().map(|t| t.0));
-    let when = last_seen.map_or_else(
-        || "-".to_string(),
-        |t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
-    );
-    let count = event
+        .or_else(|| event.metadata.creation_timestamp.as_ref().map(|t| t.0))
+}
+
+/// How many times the event occurred. A series leaves the legacy `count` null.
+pub fn occurrences(event: &Event) -> i32 {
+    event
         .series
         .as_ref()
         .and_then(|series| series.count)
         .or(event.count)
-        .unwrap_or(1);
+        .unwrap_or(1)
+}
+
+/// `Kind/name` of the object the event is about.
+pub fn involved_object(event: &Event) -> String {
     let involved = &event.involved_object;
-    let object = match (&involved.kind, &involved.name) {
+    match (&involved.kind, &involved.name) {
         (Some(kind), Some(name)) => format!("{kind}/{name}"),
         (None, Some(name)) => name.clone(),
         _ => "<unknown>".to_string(),
-    };
+    }
+}
+
+/// One `events.txt` line, and the time it sorts by: [`last_seen`], printed to the second.
+pub fn event_line(event: &Event) -> (Option<Timestamp>, String) {
+    let last_seen = last_seen(event);
+    let when = last_seen.map_or_else(
+        || "-".to_string(),
+        |t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+    );
+    let count = occurrences(event);
+    let object = involved_object(event);
     let mut line = format!(
         "{when}  {}  {object}  {}: {}",
         event.type_.as_deref().unwrap_or("-"),

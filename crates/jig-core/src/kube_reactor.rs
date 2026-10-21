@@ -6,10 +6,7 @@ use std::{path::Path, process::Stdio, sync::Arc};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use k8s_openapi::{
-    api::core::v1::{Event, Namespace, Pod},
-    apimachinery::pkg::apis::meta::v1 as metav1,
-};
+use k8s_openapi::api::core::v1::{Event, Namespace, Pod};
 use kube::{
     Client, Resource,
     api::{
@@ -745,49 +742,15 @@ impl Reactor for KubeReactor {
             .await
             .with_context(|| format!("failed to list events in {namespace}"))?;
 
-        let mut collected: Vec<(Option<String>, ClusterEvent)> = events
-            .into_iter()
-            .map(|event| {
-                let involved = event.involved_object;
-                let object = match (involved.kind, involved.name) {
-                    (Some(kind), Some(name)) => format!("{kind}/{name}"),
-                    (None, Some(name)) => name,
-                    _ => "<unknown>".to_string(),
-                };
-                // Three sources on purpose: the legacy `lastTimestamp` is null on events written
-                // through events.k8s.io/v1, which is what the scheduler uses — measured, a
-                // FailedScheduling event carries only `eventTime`.
-                let when = event
-                    .last_timestamp
-                    .or_else(|| event.event_time.map(|t| metav1::Time(t.0)))
-                    .or_else(|| event.metadata.creation_timestamp.clone());
-                // k8s-openapi 0.28 moved `Time` from chrono to jiff, so the arithmetic uses its
-                // own re-exported jiff rather than a second copy of the crate. A negative age is
-                // an event stamped in the future, which `try_from` rejects and which should not
-                // count as recent.
-                let age = when.as_ref().and_then(|t| {
-                    std::time::Duration::try_from(
-                        k8s_openapi::jiff::Timestamp::now().duration_since(t.0),
-                    )
-                    .ok()
-                });
-                (
-                    when.map(|t| t.0.to_string()),
-                    ClusterEvent {
-                        event_type: event.type_.unwrap_or_default(),
-                        reason: event.reason.unwrap_or_default(),
-                        object,
-                        message: event.message.unwrap_or_default(),
-                        count: event.count.unwrap_or(1),
-                        age,
-                    },
-                )
-            })
+        let now = k8s_openapi::jiff::Timestamp::now();
+        let mut collected: Vec<_> = events
+            .iter()
+            .map(|event| (dump::last_seen(event), cluster_event(event, now)))
             .collect();
 
         // The API does not promise an order, and an unordered list of complaints is much harder to
         // read than a timeline.
-        collected.sort_by(|a, b| a.0.cmp(&b.0));
+        collected.sort_by_key(|(when, _)| *when);
         Ok(collected.into_iter().map(|(_, event)| event).collect())
     }
 
@@ -968,6 +931,24 @@ impl Reactor for KubeReactor {
             Ok(namespace) => Ok(namespace.is_some()),
             Err(e) => Err(e).with_context(|| format!("failed to check namespace: {name}")),
         }
+    }
+}
+
+/// The report's view of `event`, aged against `now` by its latest occurrence.
+///
+/// A negative age is an event stamped in the future, which counts as undatable rather than recent.
+pub fn cluster_event(event: &Event, now: k8s_openapi::jiff::Timestamp) -> ClusterEvent {
+    // k8s-openapi 0.28 moved `Time` from chrono to jiff, so the arithmetic uses its own re-exported
+    // jiff rather than a second copy of the crate.
+    let age = dump::last_seen(event)
+        .and_then(|t| std::time::Duration::try_from(now.duration_since(t)).ok());
+    ClusterEvent {
+        event_type: event.type_.clone().unwrap_or_default(),
+        reason: event.reason.clone().unwrap_or_default(),
+        object: dump::involved_object(event),
+        message: event.message.clone().unwrap_or_default(),
+        count: dump::occurrences(event),
+        age,
     }
 }
 

@@ -1309,9 +1309,9 @@ A failed assertion appends two things, and only when there is something to say:
 - **`pods that are not ready`**, read off each pod's `containerStatuses`. Current state, so it
   cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
   pod stuck for ten has no recent events at all.
-- **`what the cluster reported`**: Warning events from the last 60 seconds, for anything the pod
-  list does not already cover. An operator refusing to reconcile creates no pod, so its complaint has
-  nothing else to point at.
+- **`what the cluster reported`**: Warning events that last occurred within the past 60 seconds, for anything the pod list does not already cover.
+  A complaint repeated on every reconcile stays, however long ago it first appeared.
+  An operator refusing to reconcile creates no pod, so its complaint has nothing else to point at.
 
 Older events are dropped, and so are events about a pod already listed above. An assertion only
 fails at its deadline, so by then a namespace that came up normally is carrying minutes-old startup
