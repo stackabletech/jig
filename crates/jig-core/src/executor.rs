@@ -24,8 +24,8 @@ use crate::{
     events::{Event, StepOutcome},
     interrupt::Interrupted,
     manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
-    poll::{hold_for, poll_until, poll_until_reporting, with_deadline},
-    reactor::{CommandOutput, KindRef, Reactor, ResourceRef, ResourceScope},
+    poll::{hold_for, poll_until, poll_until_reporting},
+    reactor::{CommandCutOff, CommandOutput, KindRef, Reactor, ResourceRef, ResourceScope},
     teardown::{Applied, StillTerminating, ordered_teardown},
     template::TemplateRenderer,
 };
@@ -731,7 +731,10 @@ impl Runner {
             pod = crate::reactor::shell_quote(&pod),
             remote = crate::reactor::shell_quote(&remote),
         );
-        let output = self.reactor.run_command(&copy, ctx.case_dir, None).await?;
+        let output = self
+            .reactor
+            .run_command(&copy, ctx.case_dir, None, None)
+            .await?;
         if output.exit_code != 0 {
             if crate::interrupt::is_interrupted() {
                 return Err(
@@ -1317,7 +1320,7 @@ impl Runner {
         let started = Instant::now();
         let output = self
             .reactor
-            .run_command(&command, ctx.case_dir, values.as_deref())
+            .run_command(&command, ctx.case_dir, values.as_deref(), None)
             .await?;
         if output.exit_code != 0 {
             // An interrupt terminates the install, which is a cancellation, not a failed test.
@@ -1375,28 +1378,37 @@ impl Runner {
 
         // Bounded by the task deadline, which is the only thing standing between a command that
         // never returns and a run that never ends.
-        let output = match with_deadline(
-            deadline,
-            &format!("command '{rendered_command}'"),
-            self.reactor
-                .run_command(&rendered_command, ctx.case_dir, None),
-        )
-        .await
+        let output = match self
+            .reactor
+            .run_command(&rendered_command, ctx.case_dir, None, Some(deadline))
+            .await
         {
             Ok(output) => output,
             Err(_) if crate::interrupt::is_interrupted() => {
                 return Err(Interrupted(format!("interrupted while running '{described}'")).into());
             }
             Err(e) => {
-                let error = format!("{e:#}");
-                // A timeout produces no output at all — the command never returned.
+                let error = format!("command '{rendered_command}' {e:#}");
+                let Some(cut_off) = e.downcast_ref::<CommandCutOff>() else {
+                    let _ = ctx.event_tx.send(Event::RunFailed {
+                        task_id: task_id.to_string(),
+                        error: error.clone(),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    });
+                    anyhow::bail!(error);
+                };
                 let _ = ctx.event_tx.send(Event::RunFailed {
                     task_id: task_id.to_string(),
                     error: error.clone(),
-                    stdout: String::new(),
-                    stderr: String::new(),
+                    stdout: cut_off.stdout.clone(),
+                    stderr: cut_off.stderr.clone(),
                 });
-                anyhow::bail!(error);
+                anyhow::bail!(
+                    "{error}\nstdout: {}\nstderr: {}",
+                    cut_off.stdout,
+                    cut_off.stderr
+                );
             }
         };
 
@@ -1463,13 +1475,10 @@ impl Runner {
             deadline,
             interval,
             || async {
-                let output = with_deadline(
-                    deadline,
-                    &format!("assert command '{rendered_command}'"),
-                    self.reactor
-                        .run_command(&rendered_command, ctx.case_dir, None),
-                )
-                .await?;
+                let output = self
+                    .reactor
+                    .run_command(&rendered_command, ctx.case_dir, None, Some(deadline))
+                    .await?;
 
                 *last_attempt.lock().expect("the lock must not be poisoned") = Some(output.clone());
 
@@ -1509,9 +1518,10 @@ impl Runner {
         )
         .await;
 
+        let last_attempt = last_attempt
+            .into_inner()
+            .expect("the lock must not be poisoned");
         let (stdout, stderr) = last_attempt
-            .lock()
-            .expect("the lock must not be poisoned")
             .clone()
             .map(|output| (output.stdout, output.stderr))
             .unwrap_or_default();
@@ -1529,7 +1539,7 @@ impl Runner {
                     if let Err(e) = hold_for(window, deadline, interval, &holding, || async {
                         let output = self
                             .reactor
-                            .run_command(&rendered_command, ctx.case_dir, None)
+                            .run_command(&rendered_command, ctx.case_dir, None, None)
                             .await?;
                         if output.exit_code == 0 {
                             Ok(())
@@ -1579,6 +1589,31 @@ impl Runner {
                 last_reported.as_deref(),
             )),
             Err(e) => {
+                // An attempt the deadline ended is reported as such. When none finished, its partial
+                // output is all there is; otherwise the last finished attempt's is complete.
+                let (e, stdout, stderr) = match (e.downcast_ref::<CommandCutOff>(), last_attempt) {
+                    (Some(cut_off), None) => (
+                        anyhow::anyhow!(
+                            "assert command '{rendered_command}' did not finish: the deadline \
+                             ended its only attempt after {:.1}s",
+                            cut_off.ran_for.as_secs_f64()
+                        ),
+                        cut_off.stdout.clone(),
+                        cut_off.stderr.clone(),
+                    ),
+                    (Some(cut_off), Some(finished)) => (
+                        anyhow::anyhow!(
+                            "assert command '{rendered_command}' did not pass: the deadline ended \
+                             the attempt in progress after {:.1}s; the one before it exited with \
+                             code {}, and its output is below",
+                            cut_off.ran_for.as_secs_f64(),
+                            finished.exit_code
+                        ),
+                        stdout,
+                        stderr,
+                    ),
+                    (None, _) => (e, stdout, stderr),
+                };
                 // Same reasoning as a failed manifest assertion: an `assert:` that never went green
                 // is usually waiting on something the cluster has already explained.
                 let error = format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);

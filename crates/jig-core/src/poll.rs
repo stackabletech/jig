@@ -81,6 +81,11 @@ where
                 if interruptible && crate::interrupt::is_interrupted() {
                     anyhow::bail!("interrupted while waiting: {error:#}");
                 }
+                // An attempt started past the deadline is cut off at once, and its report would
+                // replace this error.
+                if Instant::now() >= deadline {
+                    return Err(error);
+                }
             }
         }
     }

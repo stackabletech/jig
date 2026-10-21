@@ -76,6 +76,24 @@ async fn makes_one_attempt_even_if_the_deadline_already_passed() {
     );
 }
 
+/// An attempt started after the deadline is ended at once, and its "cut off after 0.0s" would
+/// replace the previous attempt's real error.
+#[tokio::test]
+async fn starts_no_attempt_once_the_wait_between_attempts_passes_the_deadline() {
+    let attempts = AtomicUsize::new(0);
+    let deadline = Instant::now() + Duration::from_millis(30);
+
+    let err = poll_until(deadline, Duration::from_millis(100), || async {
+        let n = attempts.fetch_add(1, Ordering::SeqCst) + 1;
+        Err::<(), _>(anyhow::anyhow!("attempt {n} exited with code 3"))
+    })
+    .await
+    .expect_err("an attempt that never succeeds must fail");
+
+    assert_eq!(attempts.load(Ordering::SeqCst), 1, "{err}");
+    assert_eq!(err.to_string(), "attempt 1 exited with code 3");
+}
+
 #[tokio::test]
 async fn with_deadline_passes_through_a_prompt_result() {
     let deadline = Instant::now() + Duration::from_secs(5);

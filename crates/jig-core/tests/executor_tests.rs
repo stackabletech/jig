@@ -690,6 +690,112 @@ async fn run_step_is_bounded_by_the_deadline() {
     assert!(has_event(&events, |e| matches!(e, Event::RunFailed { .. })));
 }
 
+/// One task with one step, run under a 300ms deadline.
+async fn run_under_short_deadline(reactor: MockReactor, step: Step) -> Vec<Event> {
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(300);
+    opts.poll_interval = Duration::from_millis(50);
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "slow".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![step],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+    let result = runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .expect("a failing step must fail its task, not the run");
+    assert!(!result.passed, "a step the deadline ended must not pass");
+    collect_events(rx)
+}
+
+/// With no attempt finished, the one the deadline ended is all there is to report, so blank
+/// streams would read as a program that printed nothing.
+#[tokio::test]
+async fn an_assert_whose_only_attempt_the_deadline_ends_says_so_with_its_output() {
+    let reactor = MockReactor::new();
+    reactor.hang_command_printing("connect", "connecting to 9084\n", "no answer yet\n");
+
+    let events = run_under_short_deadline(reactor, assert_step("connect")).await;
+    let (error, stdout, stderr) = events
+        .iter()
+        .find_map(|e| match e {
+            Event::AssertFailed {
+                error,
+                stdout,
+                stderr,
+                ..
+            } => Some((error.clone(), stdout.clone(), stderr.clone())),
+            _ => None,
+        })
+        .expect("the assert must fail");
+    assert!(
+        error.contains("did not finish: the deadline ended its only attempt after"),
+        "{error}"
+    );
+    assert_eq!(stdout, "connecting to 9084\n");
+    assert_eq!(stderr, "no answer yet\n");
+}
+
+#[tokio::test]
+async fn an_assert_cut_off_after_a_finished_attempt_reports_the_finished_one() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("connect", 2, "", "connection refused\n");
+    reactor.hang_command_after("connect", 1);
+
+    let events = run_under_short_deadline(reactor, assert_step("connect")).await;
+    let (error, stderr) = events
+        .iter()
+        .find_map(|e| match e {
+            Event::AssertFailed { error, stderr, .. } => Some((error.clone(), stderr.clone())),
+            _ => None,
+        })
+        .expect("the assert must fail");
+    assert!(
+        error.contains("the deadline ended the attempt in progress after")
+            && error.contains("the one before it exited with code 2"),
+        "{error}"
+    );
+    assert_eq!(stderr, "connection refused\n");
+}
+
+#[tokio::test]
+async fn a_run_step_the_deadline_ends_reports_what_it_wrote() {
+    let reactor = MockReactor::new();
+    reactor.hang_command_printing("install", "step 1 of 3\n", "");
+
+    let events = run_under_short_deadline(reactor, run_step("install")).await;
+    let (error, stdout) = events
+        .iter()
+        .find_map(|e| match e {
+            Event::RunFailed { error, stdout, .. } => Some((error.clone(), stdout.clone())),
+            _ => None,
+        })
+        .expect("the run must fail");
+    assert!(
+        error.contains("command 'install' was still running at the deadline, which ended it after"),
+        "{error}"
+    );
+    assert_eq!(stdout, "step 1 of 3\n");
+}
+
 #[tokio::test]
 async fn assert_step_retries_until_the_command_succeeds() {
     let reactor = MockReactor::new();

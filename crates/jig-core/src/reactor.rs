@@ -21,6 +21,29 @@ pub struct CommandOutput {
     pub stderr: String,
 }
 
+/// A command `run_command` ended at its deadline, before it exited.
+///
+/// Its whole process group is terminated by then. `stdout` and `stderr` are what it had written
+/// when it was ended.
+#[derive(Debug, Clone)]
+pub struct CommandCutOff {
+    pub ran_for: Duration,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl std::fmt::Display for CommandCutOff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "was still running at the deadline, which ended it after {:.1}s",
+            self.ran_for.as_secs_f64()
+        )
+    }
+}
+
+impl std::error::Error for CommandCutOff {}
+
 /// A resource kind, without a specific object.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct KindRef {
@@ -185,11 +208,16 @@ pub trait Reactor: Send + Sync {
     ///
     /// `cwd` is a parameter and never inherited from jig's own process, so `./check.sh` resolves
     /// against the case directory. `None` for `stdin` leaves the child's stdin closed.
+    ///
+    /// A command still running at `deadline` is ended and fails with [`CommandCutOff`]. With no
+    /// deadline it runs until it exits, unless the caller drops the future, which ends it too but
+    /// loses its output.
     async fn run_command(
         &self,
         command: &str,
         cwd: &Path,
         stdin: Option<&str>,
+        deadline: Option<Instant>,
     ) -> Result<CommandOutput>;
 
     /// Deletable, namespaced kinds whose API group ends with `group_suffix`. Lets teardown find
@@ -300,6 +328,7 @@ pub struct MockReactor {
     command_successes: Arc<Mutex<HashMap<String, usize>>>,
     /// Command to the attempt number from which it stops returning.
     hanging_commands: Arc<Mutex<HashMap<String, usize>>>,
+    hanging_output: Arc<Mutex<HashMap<String, (String, String)>>>,
     interrupting_commands: Arc<Mutex<HashSet<String>>>,
     /// `Kind/name` of objects whose `get` sets the interrupt flag.
     interrupting_gets: Arc<Mutex<HashSet<String>>>,
@@ -374,6 +403,7 @@ impl MockReactor {
             command_failures: Arc::new(Mutex::new(HashMap::new())),
             command_successes: Arc::new(Mutex::new(HashMap::new())),
             hanging_commands: Arc::new(Mutex::new(HashMap::new())),
+            hanging_output: Arc::new(Mutex::new(HashMap::new())),
             interrupting_commands: Arc::new(Mutex::new(HashSet::new())),
             interrupting_gets: Arc::new(Mutex::new(HashSet::new())),
             unknown_commands_pass: Arc::new(Mutex::new(false)),
@@ -669,12 +699,26 @@ impl MockReactor {
             .insert(command.to_string(), times);
     }
 
-    /// Make `command` never return.
+    /// Make `command` never exit: it fails with [`CommandCutOff`] at the caller's deadline, and
+    /// without one it never returns.
     pub fn hang_command(&self, command: &str) {
         self.hang_command_after(command, 0);
     }
 
-    /// Make `command` return normally `attempts` times and then never return again.
+    /// [`Self::hang_command`], with `stdout` and `stderr` as what it wrote before the deadline.
+    pub fn hang_command_printing(&self, command: &str, stdout: &str, stderr: &str) {
+        self.hang_command(command);
+        self.hanging_output
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(
+                command.to_string(),
+                (stdout.to_string(), stderr.to_string()),
+            );
+    }
+
+    /// Make `command` return normally `attempts` times and then hang as [`Self::hang_command`]
+    /// does.
     ///
     /// A `remains:` hold is only entered once the assertion has succeeded, so a command that hangs
     /// from the first call never reaches one.
@@ -1314,7 +1358,9 @@ impl Reactor for MockReactor {
         command: &str,
         cwd: &Path,
         stdin: Option<&str>,
+        deadline: Option<Instant>,
     ) -> Result<CommandOutput> {
+        let started = Instant::now();
         self.command_stdins
             .lock()
             .expect("the lock must not be poisoned")
@@ -1344,7 +1390,23 @@ impl Reactor for MockReactor {
             .get(command)
             .copied();
         if hangs_from.is_some_and(|from| attempts >= from) {
-            std::future::pending::<()>().await;
+            let Some(deadline) = deadline else {
+                return std::future::pending().await;
+            };
+            tokio::time::sleep_until(deadline.into()).await;
+            let (stdout, stderr) = self
+                .hanging_output
+                .lock()
+                .expect("the lock must not be poisoned")
+                .get(command)
+                .cloned()
+                .unwrap_or_default();
+            return Err(CommandCutOff {
+                ran_for: started.elapsed(),
+                stdout,
+                stderr,
+            }
+            .into());
         }
         if self
             .interrupting_commands

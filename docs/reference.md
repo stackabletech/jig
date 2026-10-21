@@ -534,6 +534,10 @@ A held document says so, with the kind and how long it may wait, and says again 
 
 `run:` executes once; exit 0 passes. `assert:` retries until it exits 0 or the deadline passes.
 
+A command still running at the deadline is ended, with every process it started.
+The failure says how long it had run and shows what it had written by then.
+An `assert:` with an earlier attempt that finished shows that attempt's output instead, because it is complete, and its exit code.
+
 Both run with the case directory as the working directory, under `bash -euo pipefail`. So a script
 next to the scenario file is `./check.sh`, and one shared with a sibling case is
 `{{ test_dir }}/check.sh`.
@@ -1463,6 +1467,7 @@ jig run --case regex-drift --test-directory examples/failing/tests   # $jig/rege
 jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
 jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # what --dump-dir keeps
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
+jig run --case cut-off     --test-directory examples/failing/tests   # an assert: the deadline ends
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check

@@ -24,8 +24,8 @@ use crate::{
     assertion::ListKeys,
     dump,
     reactor::{
-        ClusterEvent, CommandOutput, DeleteGrace, KindRef, NamespaceCondition, PodTrouble, Reactor,
-        ResourceRef, ResourceScope,
+        ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, KindRef, NamespaceCondition,
+        PodTrouble, Reactor, ResourceRef, ResourceScope,
     },
 };
 
@@ -327,6 +327,9 @@ fn describe_cluster(config: &kube::Config) -> String {
     }
 }
 
+/// How long a finished command's pipes are read once it has exited.
+const PIPE_GRACE: Duration = Duration::from_secs(1);
+
 #[async_trait]
 impl Reactor for KubeReactor {
     async fn apply(&self, namespace: &str, resource: &Value) -> Result<()> {
@@ -498,7 +501,9 @@ impl Reactor for KubeReactor {
         command: &str,
         cwd: &std::path::Path,
         stdin: Option<&str>,
+        deadline: Option<std::time::Instant>,
     ) -> Result<CommandOutput> {
+        let started = std::time::Instant::now();
         let mut builder = tokio::process::Command::new("bash");
         builder
             .args(["-euo", "pipefail", "-c", command])
@@ -538,16 +543,69 @@ impl Reactor for KubeReactor {
                 .context("failed to write stdin to command")?;
             drop(pipe);
         }
-        let output = child
-            .wait_with_output()
-            .await
-            .context("failed to execute command")?;
+
+        // Read here rather than by `wait_with_output`, so what the command wrote survives the
+        // deadline ending it: `read_to_end` grows the buffer as bytes arrive.
+        let mut stdout_pipe = child
+            .stdout
+            .take()
+            .expect("stdout must be piped, as set above");
+        let mut stderr_pipe = child
+            .stderr
+            .take()
+            .expect("stderr must be piped, as set above");
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let exited = async {
+            use tokio::io::AsyncReadExt;
+            let reads = async {
+                let (out, err) = tokio::join!(
+                    stdout_pipe.read_to_end(&mut stdout),
+                    stderr_pipe.read_to_end(&mut stderr),
+                );
+                out.and(err).map(|_| ())
+            };
+            tokio::pin!(reads);
+            let (status, read) = tokio::select! {
+                status = child.wait() => (status, None),
+                read = &mut reads => (child.wait().await, Some(read)),
+            };
+            let status = status.context("failed to execute command")?;
+            // A process the command left in the background can hold the pipes open for as long as
+            // it runs. Its group is left alone, as for any finished command, and only the reading
+            // stops.
+            let read = match read {
+                Some(read) => read,
+                None => tokio::time::timeout(PIPE_GRACE, &mut reads)
+                    .await
+                    .unwrap_or(Ok(())),
+            };
+            read.context("failed to read the command's output")?;
+            Ok::<_, anyhow::Error>(status)
+        };
+        let status = match deadline {
+            Some(deadline) => {
+                match tokio::time::timeout_at(deadline.into(), exited).await {
+                    Ok(status) => status?,
+                    // `group` is dropped unfinished on return, which terminates the process group.
+                    Err(_) => {
+                        return Err(CommandCutOff {
+                            ran_for: started.elapsed(),
+                            stdout: String::from_utf8_lossy(&stdout).to_string(),
+                            stderr: String::from_utf8_lossy(&stderr).to_string(),
+                        }
+                        .into());
+                    }
+                }
+            }
+            None => exited.await?,
+        };
         group.finished();
 
         Ok(CommandOutput {
-            exit_code: output.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+            exit_code: status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&stdout).to_string(),
+            stderr: String::from_utf8_lossy(&stderr).to_string(),
         })
     }
 
@@ -556,7 +614,7 @@ impl Reactor for KubeReactor {
         // is not reported as a teardown failure.
         let command = helm_uninstall_command(release, namespace);
         let output = self
-            .run_command(&command, std::path::Path::new("."), None)
+            .run_command(&command, std::path::Path::new("."), None, None)
             .await?;
         if output.exit_code != 0 {
             anyhow::bail!("helm uninstall {release} failed: {}", output.stderr.trim());
