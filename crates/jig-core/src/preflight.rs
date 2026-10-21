@@ -251,8 +251,8 @@ pub async fn check_kinds_served(
             let mut applies: Vec<(Position, String, String, String)> = Vec::new();
 
             for (task_index, task) in scenario.tasks.iter().enumerate() {
-                // An `if:` that fails to evaluate aborts the whole case when the executor reaches it,
-                // so its documents are never applied; its steps still count as installers.
+                // An `if:` that fails to evaluate fails its task when the executor reaches it, so its
+                // documents are never applied; its steps still count as installers.
                 let runs = match &task.if_condition {
                     Some(condition) => renderer
                         .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))

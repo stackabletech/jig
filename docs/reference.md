@@ -447,6 +447,8 @@ The task timeout is the deadline for everything inside it: every assertion, ever
 `if:` is the body of a Tera `{% if %}`, so it sees the whole template context. Most often a fact:
 `if: facts.cluster.openshift`. A task skipped by its condition does **not** skip its dependents. A
 task that fails does.
+A condition that cannot be evaluated, such as `dimensions.nosuch | length > 0`, fails its task, and teardown follows `--cleanup` as for any other failure.
+Comparing an undefined name is not an error: `dimensions.nosuch == "x"` is false, and the task is skipped.
 
 The output says which way the condition went, both ways: `Skipped: condition '...' is false`, or
 `running: condition '...' is true`.

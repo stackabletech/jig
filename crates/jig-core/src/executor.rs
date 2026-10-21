@@ -203,11 +203,33 @@ impl Runner {
 
                 // Evaluate if: condition
                 if let Some(condition) = &task.if_condition {
-                    let verdict = renderer
+                    let verdict = match renderer
                         .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
                         .with_context(|| {
                             format!("failed to evaluate if condition for task '{task_id}'")
-                        })?;
+                        }) {
+                        Ok(verdict) => verdict,
+                        // The namespace exists by now, so returning the error would skip teardown.
+                        Err(e) => {
+                            any_failed = true;
+                            dag.mark_running(task_id);
+                            let _ = event_tx.send(Event::TaskStarted {
+                                task_id: task_id.clone(),
+                            });
+                            fail_task(
+                                &mut dag,
+                                scenario,
+                                &mut reported_skips,
+                                &event_tx,
+                                task_id,
+                                &e,
+                            );
+                            if opts.fail_fast {
+                                break 'dag;
+                            }
+                            continue;
+                        }
+                    };
 
                     if verdict.trim() != "true" {
                         dag.mark_skipped_conditional(task_id);
@@ -260,21 +282,14 @@ impl Runner {
                         }
                         Err(e) => {
                             any_failed = true;
-                            dag.mark_failed(task_id);
-                            let _ = event_tx.send(Event::TaskFailed {
-                                task_id: task_id.clone(),
-                                error: format!("{e:#}"),
-                            });
-                            for task in &scenario.tasks {
-                                if dag.is_skipped(&task.id)
-                                    && reported_skips.insert(task.id.clone())
-                                {
-                                    let _ = event_tx.send(Event::TaskSkipped {
-                                        task_id: task.id.clone(),
-                                        reason: format!("dependency '{task_id}' failed"),
-                                    });
-                                }
-                            }
+                            fail_task(
+                                &mut dag,
+                                scenario,
+                                &mut reported_skips,
+                                &event_tx,
+                                task_id,
+                                &e,
+                            );
                             if opts.fail_fast {
                                 break 'dag;
                             }
@@ -310,23 +325,14 @@ impl Runner {
                         {
                             environmental = Some(failure.reason.clone());
                         }
-                        dag.mark_failed(task_id);
-                        let _ = event_tx.send(Event::TaskFailed {
-                            task_id: task_id.clone(),
-                            error: format!("{e:#}"),
-                        });
-
-                        // Report each skip once. A task skipped by its own `if:` is also in the
-                        // Skipped state, so without this it gets re-reported here with the wrong
-                        // reason — and shows up twice in the failure report's task timeline.
-                        for task in &scenario.tasks {
-                            if dag.is_skipped(&task.id) && reported_skips.insert(task.id.clone()) {
-                                let _ = event_tx.send(Event::TaskSkipped {
-                                    task_id: task.id.clone(),
-                                    reason: format!("dependency '{task_id}' failed"),
-                                });
-                            }
-                        }
+                        fail_task(
+                            &mut dag,
+                            scenario,
+                            &mut reported_skips,
+                            &event_tx,
+                            task_id,
+                            &e,
+                        );
 
                         if opts.fail_fast {
                             break 'dag;
@@ -1502,6 +1508,31 @@ fn format_scalar(value: &yaml_serde::Value) -> String {
             .unwrap_or_default()
             .trim_end()
             .to_string(),
+    }
+}
+
+/// Marks `task_id` failed, which skips its dependents, and reports both. A task already reported
+/// as skipped, by its own `if:` or an earlier failure, is not reported again.
+fn fail_task(
+    dag: &mut TaskDag,
+    scenario: &Scenario,
+    reported_skips: &mut std::collections::HashSet<String>,
+    event_tx: &mpsc::UnboundedSender<Event>,
+    task_id: &str,
+    error: &anyhow::Error,
+) {
+    dag.mark_failed(task_id);
+    let _ = event_tx.send(Event::TaskFailed {
+        task_id: task_id.to_string(),
+        error: format!("{error:#}"),
+    });
+    for task in &scenario.tasks {
+        if dag.is_skipped(&task.id) && reported_skips.insert(task.id.clone()) {
+            let _ = event_tx.send(Event::TaskSkipped {
+                task_id: task.id.clone(),
+                reason: format!("dependency '{task_id}' failed"),
+            });
+        }
     }
 }
 

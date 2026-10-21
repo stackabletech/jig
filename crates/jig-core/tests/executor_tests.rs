@@ -2815,3 +2815,62 @@ async fn an_object_declaring_its_own_owner_keeps_it() {
         Some("Namespace")
     );
 }
+
+/// An `if:` is rendered after the namespace exists, so an error there has to reach teardown like
+/// any other task failure.
+#[tokio::test]
+async fn an_if_that_cannot_be_evaluated_fails_its_task_and_still_tears_down() {
+    let reactor = Arc::new(MockReactor::new());
+    let runner = Runner::new(reactor.clone());
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let task = |id: &str, needs: &[&str], if_condition: Option<&str>| Task {
+        id: id.to_string(),
+        needs: needs.iter().map(|n| (*n).to_string()).collect(),
+        timeout: None,
+        steps: vec![],
+        if_condition: if_condition.map(str::to_string),
+        vars: HashMap::default(),
+    };
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![
+            task("setup", &[], None),
+            task(
+                "conditional",
+                &["setup"],
+                Some("dimensions.nosuch | length > 0"),
+            ),
+            task("after", &["conditional"], None),
+        ],
+    };
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .expect("an `if:` error is the task's failure, not the run's");
+
+    assert!(!result.passed);
+    assert_eq!(result.tasks_failed, 1);
+    assert_eq!(reactor.deleted_namespaces().len(), 1, "--cleanup always");
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::TaskFailed { task_id, error }
+            if task_id == "conditional" && error.contains("failed to evaluate if condition")
+    )));
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::TaskSkipped { task_id, .. } if task_id == "after"
+    )));
+}
