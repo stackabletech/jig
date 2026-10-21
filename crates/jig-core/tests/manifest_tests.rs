@@ -417,7 +417,10 @@ data:
   conf:
     $jig/lines: []
 ";
-    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    let err = format!(
+        "{:#}",
+        parse_manifest_documents(yaml).expect_err("the manifest should be rejected")
+    );
     assert!(err.contains("asserts nothing"), "{err}");
 }
 
@@ -436,7 +439,10 @@ data:
   conf:
     $jig/lines: ["alpha\nbeta"]
 "#;
-    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    let err = format!(
+        "{:#}",
+        parse_manifest_documents(yaml).expect_err("the manifest should be rejected")
+    );
     assert!(err.contains("newline"), "{err}");
 }
 
@@ -454,7 +460,10 @@ data:
     $jig/lines: ["alpha"]
     other: value
 "#;
-    let err = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    let err = format!(
+        "{:#}",
+        parse_manifest_documents(yaml).expect_err("the manifest should be rejected")
+    );
     assert!(err.contains("only key"), "{err}");
 }
 
@@ -693,4 +702,323 @@ fn a_well_formed_parse_directive_loads() {
         "  f.xml:\n    $jig/xml:\n      configuration:\n        property[name=a]:\n          value: v\n",
     ))
     .expect("this must be the shape the ports use");
+}
+
+// A directive is only ever a mapping key, so a string spelling one is a mistake that would
+// otherwise apply literal text or compare against it.
+
+fn parse_error(yaml: &str) -> String {
+    format!(
+        "{:#}",
+        parse_manifest_documents(yaml).expect_err("the manifest should be rejected")
+    )
+}
+
+#[test]
+fn a_matcher_written_as_a_string_is_rejected_with_the_mapping_form() {
+    let msg = parse_error(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key: "$jig/regex: ^abc"
+"#,
+    );
+    assert!(
+        msg.contains("'key'") && msg.contains("key: {$jig/regex: '^abc'}"),
+        "should name the key and show the mapping form: {msg}"
+    );
+}
+
+#[test]
+fn a_bare_directive_string_shows_the_value_it_takes() {
+    let msg = parse_error(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key: "$jig/notEmpty"
+"#,
+    );
+    assert!(
+        msg.contains("key: {$jig/notEmpty: true}"),
+        "should show the mapping form: {msg}"
+    );
+}
+
+#[test]
+fn from_file_written_as_a_string_is_rejected_in_an_applied_document() {
+    let msg = parse_error(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+data:
+  licence: "$jig/fromFile: licence.txt"
+"#,
+    );
+    assert!(
+        msg.contains("licence: {$jig/fromFile: 'licence.txt'}"),
+        "should show the mapping form: {msg}"
+    );
+}
+
+#[test]
+fn a_directive_string_in_a_list_is_rejected() {
+    let msg = parse_error(
+        r#"
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  containers:
+    - name: main
+      args:
+        - "$jig/regex: --port=[0-9]+"
+"#,
+    );
+    assert!(msg.contains("- {$jig/regex: '--port=[0-9]+'}"), "{msg}");
+}
+
+#[test]
+fn an_unknown_directive_string_lists_the_known_ones() {
+    let msg = parse_error(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key: "$jig/glob: abc*"
+"#,
+    );
+    assert!(
+        msg.contains("'$jig/glob'") && msg.contains("'$jig/regex'"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn a_string_mentioning_a_directive_after_its_start_is_left_alone() {
+    let yaml = r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scripts
+data:
+  run.sh: |
+    #!/bin/sh
+    $jig/bin/start --config "$jig/conf"
+  note: "see $jig/regex in the reference"
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
+}
+
+#[test]
+fn a_directive_name_in_the_wrong_case_suggests_the_right_one() {
+    let msg = parse_error(
+        r"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key:
+    $jig/notempty: true
+",
+    );
+    assert!(msg.contains("did you mean '$jig/notEmpty'"), "{msg}");
+}
+
+#[test]
+fn a_misspelled_directive_prefix_is_rejected() {
+    for key in ["$JIG/regex", "$jig.regex", "$jig:regex", "$Jig/regex"] {
+        let yaml = format!(
+            r"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  key:
+    '{key}': '^ok$'
+"
+        );
+        let msg = parse_error(&yaml);
+        assert!(
+            msg.contains(&format!("'{key}'")) && msg.contains("did you mean '$jig/regex'"),
+            "{key}: {msg}"
+        );
+    }
+}
+
+#[test]
+fn the_assertion_label_outside_metadata_labels_is_rejected() {
+    for placement in [
+        "metadata:\n  name: my-config\n  annotations:\n    jig.stackable.tech/assertion: exists\n",
+        "metadata:\n  name: my-config\nlabels:\n  jig.stackable.tech/assertion: exists\n",
+        "metadata:\n  name: my-config\njig.stackable.tech/assertion: exists\n",
+    ] {
+        let yaml = format!("apiVersion: v1\nkind: ConfigMap\n{placement}data:\n  key: value\n");
+        let msg = parse_error(&yaml);
+        assert!(
+            msg.contains("metadata.labels"),
+            "should say where the label goes: {msg}"
+        );
+    }
+}
+
+#[test]
+fn keys_that_only_start_like_a_directive_are_left_alone() {
+    let yaml = r#"
+apiVersion: example.com/v1
+kind: Thing
+metadata:
+  name: thing
+spec:
+  vars:
+    $jig_home: /opt
+  $jigsaw: "1"
+"#;
+    let docs = parse_manifest_documents(yaml).unwrap();
+    assert!(matches!(&docs[0], ManifestDocument::Apply(_)));
+}
+
+#[test]
+fn a_directive_name_with_a_separator_suggests_the_right_one() {
+    for (key, meant) in [
+        ("$jig/not_empty", "$jig/notEmpty"),
+        ("$jig/from-file", "$jig/fromFile"),
+        ("$jig_not_empty", "$jig/notEmpty"),
+    ] {
+        let yaml = format!(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  key:\n    {key}: x\n"
+        );
+        let msg = parse_error(&yaml);
+        assert!(
+            msg.contains(&format!("did you mean '{meant}'")),
+            "{key}: {msg}"
+        );
+    }
+}
+
+#[test]
+fn an_embedded_document_directive_as_a_string_shows_a_valid_mapping_form() {
+    let msg = parse_error(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  config.yaml: "$jig/yaml: a: b"
+"#,
+    );
+    assert!(msg.contains("config.yaml: {$jig/yaml: ...}"), "{msg}");
+}
+
+#[test]
+fn exact_as_a_string_says_it_is_a_sibling_key() {
+    let msg = parse_error(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data: "$jig/exact"
+"#,
+    );
+    assert!(
+        msg.contains("add '$jig/exact: true' to that mapping"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn a_line_that_really_starts_with_the_prefix_points_at_regex() {
+    let msg = parse_error(
+        r#"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  run.sh:
+    $jig/lines:
+      - "$jig/foo is the path"
+"#,
+    );
+    assert!(msg.contains(r"{$jig/regex: '\$jig/...'}"), "{msg}");
+}
+
+#[test]
+fn the_assertion_label_below_the_top_level_metadata_is_content() {
+    for yaml in [
+        // A pod template's labels belong to the pods.
+        r"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: d
+spec:
+  template:
+    metadata:
+      labels:
+        jig.stackable.tech/assertion: exists
+",
+        // Each item of a List has metadata of its own.
+        r"
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: c
+      labels:
+        jig.stackable.tech/assertion: exists
+",
+        // An embedded manifest asserted as parsed content.
+        r"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: c
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  manifest.yaml:
+    $jig/yaml:
+      metadata:
+        labels:
+          jig.stackable.tech/assertion: exists
+",
+    ] {
+        parse_manifest_documents(yaml).unwrap();
+    }
 }

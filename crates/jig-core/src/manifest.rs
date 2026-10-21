@@ -100,6 +100,8 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
         if value.is_null() {
             continue;
         }
+        reject_misplaced_assertion_label(&value)
+            .with_context(|| format!("in YAML document {}", index + 1))?;
         let mode =
             assertion_mode(&value).with_context(|| format!("in YAML document {}", index + 1))?;
         validate_directives(&value, mode.is_some())
@@ -145,6 +147,147 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
     }
 }
 
+/// The assertion label is read from `metadata.labels` only. At the document root, or anywhere else
+/// in the top-level `metadata`, it is an ordinary key, and the document would be applied rather
+/// than asserted.
+///
+/// Deeper levels are not checked: a pod template, a `List` item or an embedded manifest carries
+/// labels of its own, and the assertion label there is legitimate content.
+fn reject_misplaced_assertion_label(value: &Value) -> Result<()> {
+    let Some(root) = value.as_mapping() else {
+        return Ok(());
+    };
+    let mut places = vec![("the top level".to_string(), root)];
+    for (key, val) in root {
+        let (Some(name), Some(map)) = (key.as_str(), val.as_mapping()) else {
+            continue;
+        };
+        places.push((name.to_string(), map));
+        if name == "metadata" {
+            for (inner, inner_val) in map {
+                if let (Some(inner), Some(inner_map)) = (inner.as_str(), inner_val.as_mapping())
+                    && inner != "labels"
+                {
+                    places.push((format!("metadata.{inner}"), inner_map));
+                }
+            }
+        }
+    }
+
+    for (place, map) in places {
+        if map.contains_key(ASSERTION_LABEL_KEY) {
+            bail!(
+                "'{ASSERTION_LABEL_KEY}' is set under {place}, but jig reads it from \
+                 metadata.labels only, so this document would be applied, not asserted. Move it \
+                 to metadata.labels"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A directive name with case and separators dropped, so `not_empty` and `notEmpty` compare equal.
+fn normalize_directive_name(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Whether `key` is meant as a directive: it starts with `$jig/` in any case, or with `$jig` and a
+/// separator followed by a known directive name. `$jig_home` and `$jigsaw` are ordinary keys.
+fn is_directive_key(key: &str) -> bool {
+    let Some(rest) = key
+        .get(..4)
+        .filter(|start| start.eq_ignore_ascii_case("$jig"))
+        .map(|_| &key[4..])
+    else {
+        return false;
+    };
+    if rest.starts_with('/') {
+        return true;
+    }
+    let Some(name) = rest.strip_prefix(['.', ':', '_', '-']) else {
+        return false;
+    };
+    let name = normalize_directive_name(name);
+    crate::assertion::KNOWN_DIRECTIVES
+        .iter()
+        .any(|(directive, _)| {
+            normalize_directive_name(&directive[JIG_DIRECTIVE_PREFIX.len()..]) == name
+        })
+}
+
+/// The directive `key` names, or an error naming the closest one.
+///
+/// `key` starts with `$jig` in any case, so byte 4 is a char boundary.
+fn known_directive(key: &str) -> Result<(&'static str, crate::assertion::DirectiveScope)> {
+    let known = crate::assertion::KNOWN_DIRECTIVES;
+    if let Some(found) = known.iter().find(|(directive, _)| *directive == key) {
+        return Ok(*found);
+    }
+
+    let name = normalize_directive_name(&key[4..]);
+    let nearest = known.iter().find(|(directive, _)| {
+        normalize_directive_name(&directive[JIG_DIRECTIVE_PREFIX.len()..]) == name
+    });
+    if let Some((directive, _)) = nearest {
+        bail!("unknown directive '{key}' — did you mean '{directive}'?");
+    }
+    bail!(
+        "unknown directive '{key}' — known directives are {}",
+        known
+            .iter()
+            .map(|(d, _)| format!("'{d}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+/// A string whose text starts with `$jig/` is a directive written where a mapping was meant.
+///
+/// Read as a string it is applied, or compared, as literal text, and nothing says so. Only the
+/// start counts: a script or a sentence mentioning `$jig/` further in is left alone. `key` is the
+/// mapping key holding the string, or `None` for a list entry.
+fn reject_directive_string(text: &str, key: Option<&str>) -> Result<()> {
+    let Some(rest) = text.trim_start().strip_prefix(JIG_DIRECTIVE_PREFIX) else {
+        return Ok(());
+    };
+    let (name, argument) = match rest.split_once(':') {
+        Some((name, argument)) => (name.trim(), argument.trim()),
+        None => (rest.trim(), ""),
+    };
+    let (subject, form) = match key {
+        Some(key) => (format!("'{key}'"), format!("{key}:")),
+        None => ("a list entry".to_string(), "-".to_string()),
+    };
+    let (directive, _) =
+        known_directive(&format!("{JIG_DIRECTIVE_PREFIX}{name}")).with_context(|| {
+            format!(
+                "{subject} is the string {text:?}, and a string starting with \
+                 '{JIG_DIRECTIVE_PREFIX}' is read as a directive. To assert a value that really \
+                 starts with it, write {{{REGEX_KEY}: '\\$jig/...'}}"
+            )
+        })?;
+
+    let mapping_form = match directive {
+        EXACT_KEY => bail!(
+            "{subject} is the string {text:?}, which is applied or compared as literal text. \
+             '{EXACT_KEY}' is a key flagging the mapping it sits in: add '{EXACT_KEY}: true' to \
+             that mapping"
+        ),
+        NOT_EMPTY_KEY => format!("{{{directive}: true}}"),
+        REGEX_KEY | FROM_FILE_KEY => {
+            format!("{{{directive}: '{}'}}", argument.replace('\'', "''"))
+        }
+        _ => format!("{{{directive}: ...}}"),
+    };
+    bail!(
+        "{subject} is the string {text:?}, which is applied or compared as literal text. A \
+         directive is a mapping key: write {form} {mapping_form}"
+    )
+}
+
 /// Reject near-misses on the `$jig/` directive prefix, wherever they appear in a document body.
 ///
 /// Unchecked, a typo would be a declared field in an assertion, or would reach the API server in a
@@ -153,38 +296,27 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
     match value {
         Value::Mapping(map) => {
             for (key, val) in map {
-                if let Some(name) = key
-                    .as_str()
-                    .and_then(|k| k.strip_prefix(JIG_DIRECTIVE_PREFIX))
-                {
-                    let full = format!("{JIG_DIRECTIVE_PREFIX}{name}");
-                    let scope = crate::assertion::KNOWN_DIRECTIVES
-                        .iter()
-                        .find(|(directive, _)| *directive == full)
-                        .map(|(_, scope)| *scope);
+                if let Some(text) = val.as_str() {
+                    reject_directive_string(text, Some(key.as_str().unwrap_or("?")))?;
+                }
+                if let Some(full) = key.as_str().filter(|k| is_directive_key(k)) {
+                    let (_, scope) = known_directive(full)?;
+                    let name = &full[JIG_DIRECTIVE_PREFIX.len()..];
 
                     match scope {
-                        None => bail!(
-                            "unknown directive '{full}' — known directives are {}",
-                            crate::assertion::KNOWN_DIRECTIVES
-                                .iter()
-                                .map(|(d, _)| format!("'{d}'"))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                        Some(crate::assertion::DirectiveScope::Assertion) if !is_assertion => {
+                        crate::assertion::DirectiveScope::Assertion if !is_assertion => {
                             bail!(
                                 "'{full}' is an assertion directive, but this document is not \
                              labelled as an assertion and would be applied to the cluster. Add \
                              '{ASSERTION_LABEL_KEY}: exists' or remove the directive"
                             )
                         }
-                        Some(crate::assertion::DirectiveScope::Applied) if is_assertion => bail!(
+                        crate::assertion::DirectiveScope::Applied if is_assertion => bail!(
                             "'{full}' builds a value to apply, so it has no meaning in an \
                              assertion — an assertion says what a field must be, and reading it \
                              from a file would be asserting the file against itself"
                         ),
-                        Some(_) => {}
+                        _ => {}
                     }
 
                     match name {
@@ -211,6 +343,9 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
         }
         Value::Sequence(seq) => {
             for item in seq {
+                if let Some(text) = item.as_str() {
+                    reject_directive_string(text, None)?;
+                }
                 validate_directives(item, is_assertion)?;
             }
         }

@@ -720,6 +720,9 @@ Any other value fails the task before anything in the file is applied, and `jig 
 
 Any other label under `jig.stackable.tech/` is rejected. A near-miss would otherwise be
 server-side applied against live resources.
+The label is read from `metadata.labels` only.
+Set at the document root or elsewhere in its top-level `metadata`, such as `metadata.annotations`, it is an error, because the document would be applied rather than asserted.
+Deeper down, such as in a pod template, it is ordinary content.
 
 ### Subset matching
 
@@ -737,6 +740,19 @@ three. The first failure normally spends the deadline, so the ones after it get 
 ## Matchers and directives
 
 `$jig/` is a reserved prefix, and an unknown directive is an error.
+A key starting with `$jig/` in any case counts, and so does `$jig` with a separator before a directive's name: `$JIG/regex` and `$jig.regex` are errors that name the directive meant, while `$jig_home` is an ordinary key.
+
+A directive is always a mapping key, never a string.
+A string value starting with `$jig/` is an error, because it would be applied or compared as literal text:
+
+```yaml
+data:
+  key: "$jig/regex: ^abc"   # error
+  key: {$jig/regex: '^abc'} # a matcher
+```
+
+Only the start of the string counts, so a script or a sentence that mentions `$jig/` further in is left alone.
+A value that really starts with `$jig/` is applied with [`$jig/fromFile`](#jigfromfile--take-the-value-from-a-file) and asserted with `$jig/regex`.
 
 Each one belongs in one kind of document. `$jig/exact`, `$jig/regex` and `$jig/lines` say what a
 value must be, so they belong in an assertion; in a document that would be applied they are an
@@ -1160,7 +1176,7 @@ run. Errors come before warnings.
 | a `needs:` naming a task nothing declares, or a cycle |
 | a `manifests:`, `program:` or helm `values:` file that is not there |
 | a scenario using a dimension `jig.yaml` does not declare |
-| a manifest that does not render, or does not survive the parser |
+| a manifest that does not render, or does not survive the parser, including a `$jig/` directive written as a string |
 | an assertion declaring a namespace other than `{{ namespace }}` |
 | a const, dimension or `vars:` name a template cannot read, such as `coordinator-heap` |
 | a `jig.yaml` that does not load, reported alone, since no case can be checked without it |
