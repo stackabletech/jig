@@ -1019,6 +1019,7 @@ For a local cluster, unset it for the jig process.
 | `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
 | `--verbose` | off | keep output from passing tasks in the failure report |
 | `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output |
+| `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view; see [JUnit XML](#junit-xml) |
 | `--log-json <path>` | | one JSON object per event (NDJSON), for `jq` and lnav |
 | `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](#saving-a-failed-namespace) |
 | `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
@@ -1056,7 +1057,7 @@ since teardown can hang on the namespace you are trying to escape. SIGTERM does 
 what a killed CI job sends.
 Commands jig started for `run:`, `assert:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
 An interrupted run prints no failure report and exits with 130.
-It still writes `--report-json`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`.
+It still writes `--report-json` and `--report-junit`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`.
 The teardown covers every namespace the run created that is still there, including those a failure or `--cleanup never` kept, and `--report-json` still marks those `namespace_kept`.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
 The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.
@@ -1416,6 +1417,32 @@ The failure report prints it as `state` under the namespace.
 - When the directory cannot be created, the output says so and the report has no `state` line, and `state_dump` is `null`.
 
 Only the test's namespace is saved. The operator's own log lives in the operator's namespace, and jig does not know which operator a case tests.
+
+### JUnit XML
+
+`--report-junit <path>` writes the run as JUnit XML for a CI system that shows test results as rows, such as a GitHub Actions test reporter, GitLab's test report or Jenkins.
+It is written wherever `--report-json` is: after an interrupt or a stop too, but not for a run that ended before it started anything, which includes a cluster that did not answer at startup.
+
+Each case is a `<testsuite>` and each combination a `<testcase>`, named by its dimensions as `name=value, name=value`, or by the case when it has none, with the case as its `classname`.
+A task is not a testcase: tasks depend on each other, so one failure would show as a failed row followed by rows skipped because of it, and `--set` reproduces a combination, not a task.
+The tasks are in the failure text instead.
+
+| Combination | JUnit |
+| --- | --- |
+| `passed` | no child element |
+| `failed` | `<failure>`, its `message` the first failed task and the first line of its error |
+| `errored` | `<error>`, its `message` the first line of the error |
+| `skipped` | `<skipped>`, its `message` the reason: `fail-fast`, `interrupted`, or `run stopped:` and why; its text is the task timeline when the combination had started, so an interrupted one shows what its cancelled task was waiting for |
+| no outcome | `<error>` with the `message` `no outcome recorded`, so it never reads as a pass |
+
+The text of a `<failure>` or `<error>` is the combination's section of the failure report without colour: the task timeline, every failed task's error and output, the namespace and whether it was kept, `state` under `--dump-dir`, and the `reproduce` command.
+A passed combination whose namespace is still there names it in `<system-out>`, as the failure report does after the run.
+`time` is the combination's `elapsed_seconds` from `--report-json`, and `0.000` for one that never finished, such as an errored or skipped combination.
+A `<testsuite>` and `<testsuites>` carry the sum of their testcases' `time`, which exceeds the wall clock when combinations ran in parallel.
+When `--report-junit` and `--report-json` are both given and one cannot be written, the other is still written, and the error names every file that could not be.
+
+A case a [stopped run](#a-failure-that-is-not-the-tests) never reached is a `<testsuite>` with one skipped `<testcase>` named after the case, where `--report-json` lists it under `stopped.cases_not_started`.
+A character XML 1.0 does not allow, such as U+FFFF or a control character in a dimension value, is written as U+FFFD, since XML cannot carry it even as a character reference.
 
 ### Traces / OpenTelemetry
 

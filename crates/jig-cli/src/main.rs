@@ -103,6 +103,11 @@ enum Commands {
         #[arg(long, value_name = "PATH")]
         report_json: Option<PathBuf>,
 
+        /// Write the results as JUnit XML to this path, one testcase per combination, for CI
+        /// systems that show test results natively.
+        #[arg(long, value_name = "PATH")]
+        report_junit: Option<PathBuf>,
+
         /// When a combination fails, write its namespace's objects, events and container logs to
         /// <PATH>/<namespace>/ before teardown. Secrets are written without their values.
         #[arg(long, value_name = "PATH")]
@@ -411,26 +416,41 @@ impl From<ColorArg> for ColorChoice {
     }
 }
 
-/// Machine-readable results, written to a file rather than stdout so it cannot interleave with
-/// the live output of a parallel run.
-fn write_json_report(
-    path: Option<&std::path::Path>,
+/// `--report-json` and `--report-junit`, written to files rather than stdout so they cannot
+/// interleave with the live output of a parallel run.
+///
+/// Both are attempted before either failure is returned, so a bad path for one does not cost the
+/// other.
+fn write_reports(
+    json: Option<&std::path::Path>,
+    junit: Option<&std::path::Path>,
     reports: &[RunReport],
     opts: &RunOptions,
     stopped: Option<StopSummary>,
 ) -> anyhow::Result<()> {
-    let Some(path) = path else {
-        return Ok(());
-    };
-
-    let mut summary =
-        RunSummary::from_reports(reports, !matches!(opts.cleanup, CleanupMode::Always));
-    summary.stopped = stopped;
-    let json = serde_json::to_string_pretty(&summary)?;
-    std::fs::write(path, json + "\n")
-        .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
-    outln!("\n  results written to {}", path.display());
-    Ok(())
+    let namespace_kept = !matches!(opts.cleanup, CleanupMode::Always);
+    let mut failures = Vec::new();
+    if let Some(path) = junit {
+        let xml = jig_core::junit::render(reports, namespace_kept, stopped.as_ref());
+        match std::fs::write(path, xml) {
+            Ok(()) => outln!("\n  JUnit XML written to {}", path.display()),
+            Err(e) => failures.push(format!("failed to write {}: {e}", path.display())),
+        }
+    }
+    if let Some(path) = json {
+        let mut summary = RunSummary::from_reports(reports, namespace_kept);
+        summary.stopped = stopped;
+        let json = serde_json::to_string_pretty(&summary)?;
+        match std::fs::write(path, json + "\n") {
+            Ok(()) => outln!("\n  results written to {}", path.display()),
+            Err(e) => failures.push(format!("failed to write {}: {e}", path.display())),
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow::anyhow!(failures.join("\n")))
+    }
 }
 
 /// Why the run ended before everything ran, and what it did not run.
@@ -624,6 +644,7 @@ async fn run_command() -> anyhow::Result<()> {
             verbose,
             progress,
             report_json,
+            report_junit,
             log_json,
             dump_dir,
             otlp,
@@ -1180,7 +1201,13 @@ async fn run_command() -> anyhow::Result<()> {
                     stopped.is_some(),
                     all_passed,
                 );
-                write_json_report(report_json.as_deref(), &reports, &opts, stopped)?;
+                write_reports(
+                    report_json.as_deref(),
+                    report_junit.as_deref(),
+                    &reports,
+                    &opts,
+                    stopped,
+                )?;
                 exit_if_interrupted().await;
 
                 if code != 0 {
@@ -1457,7 +1484,13 @@ async fn run_command() -> anyhow::Result<()> {
                     stopped.is_some(),
                     all_passed,
                 );
-                write_json_report(report_json.as_deref(), &reports, &opts, stopped)?;
+                write_reports(
+                    report_json.as_deref(),
+                    report_junit.as_deref(),
+                    &reports,
+                    &opts,
+                    stopped,
+                )?;
                 exit_if_interrupted().await;
 
                 if code != 0 {

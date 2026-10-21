@@ -160,7 +160,7 @@ impl CombinationReport {
 
     /// A combination that passed and whose namespace is still there: `--cleanup never`, or a
     /// teardown that failed, possibly after deleting it.
-    fn passed_and_left(&self) -> bool {
+    pub(crate) fn passed_and_left(&self) -> bool {
         self.outcome == CombinationOutcome::Passed
             && self.namespace.is_some()
             && !matches!(self.teardown, Teardown::Completed)
@@ -178,7 +178,7 @@ impl CombinationReport {
     }
 
     /// The conditions holding the namespace, when teardown deleted it and it was still there.
-    fn terminating(&self) -> Option<&[NamespaceCondition]> {
+    pub(crate) fn terminating(&self) -> Option<&[NamespaceCondition]> {
         match &self.teardown {
             Teardown::Terminating(conditions) => Some(conditions),
             _ => None,
@@ -370,71 +370,81 @@ impl RunReport {
     /// The full report for every failed combination, then the namespaces of passed combinations
     /// that were kept. Empty when everything passed and was torn down.
     pub fn render(&self, style: &Style, namespace_kept: bool) -> String {
-        let failures = self.failures();
+        let mut out = String::new();
+        for combination in self.failures() {
+            out.push_str(&self.render_combination(combination, *style, namespace_kept));
+        }
+
+        out.push_str(&self.render_kept(*style));
+        out
+    }
+
+    /// One failed or errored combination's section of the failure report.
+    pub(crate) fn render_combination(
+        &self,
+        combination: &CombinationReport,
+        style: Style,
+        namespace_kept: bool,
+    ) -> String {
         let total = self.combinations.len();
         let mut out = String::new();
+        out.push('\n');
+        // A case with no dimensions has no combination label, and the trailing separator around
+        // an empty one reads as a value that failed to render.
+        let label = combination.label();
+        // ERRORED rather than FAILED, because the two want different first moves from the
+        // reader: a failure is the product's, an error is usually the suite's or the cluster's.
+        let verdict = match combination.outcome {
+            CombinationOutcome::Errored(_) => "ERRORED",
+            _ => "FAILED",
+        };
+        let heading = if label.is_empty() {
+            format!("━━━ [{}/{}] {verdict} ━━━\n", combination.index + 1, total)
+        } else {
+            format!(
+                "━━━ [{}/{}] {verdict} ━━━ {label} ━━━\n",
+                combination.index + 1,
+                total
+            )
+        };
+        out.push_str(&style.red(&heading));
+        out.push('\n');
+        out.push_str(&Self::render_timeline(combination, style));
 
-        for combination in failures {
-            out.push('\n');
-            // A case with no dimensions has no combination label, and the trailing separator around
-            // an empty one reads as a value that failed to render.
-            let label = combination.label();
-            // ERRORED rather than FAILED, because the two want different first moves from the
-            // reader: a failure is the product's, an error is usually the suite's or the cluster's.
-            let verdict = match combination.outcome {
-                CombinationOutcome::Errored(_) => "ERRORED",
-                _ => "FAILED",
-            };
-            let heading = if label.is_empty() {
-                format!("━━━ [{}/{}] {verdict} ━━━\n", combination.index + 1, total)
-            } else {
-                format!(
-                    "━━━ [{}/{}] {verdict} ━━━ {label} ━━━\n",
-                    combination.index + 1,
-                    total
-                )
-            };
-            out.push_str(&style.red(&heading));
-            out.push('\n');
-            out.push_str(&Self::render_timeline(combination, *style));
+        // An errored combination has no failed task to point at, so the error is the report.
+        if let CombinationOutcome::Errored(error) = &combination.outcome {
+            let _ = write!(out, "\n  {}\n", style.bold("error:"));
+            for line in error.lines() {
+                let _ = writeln!(out, "  {line}");
+            }
+        }
 
-            // An errored combination has no failed task to point at, so the error is the report.
-            if let CombinationOutcome::Errored(error) = &combination.outcome {
-                let _ = write!(out, "\n  {}\n", style.bold("error:"));
+        for task in combination.failed_tasks() {
+            if let TaskOutcome::Failed(error) = &task.outcome {
+                let _ = write!(out, "\n  {}\n", style.bold(&format!("{}:", task.id)));
                 for line in error.lines() {
                     let _ = writeln!(out, "  {line}");
                 }
             }
 
-            for task in combination.failed_tasks() {
-                if let TaskOutcome::Failed(error) = &task.outcome {
-                    let _ = write!(out, "\n  {}\n", style.bold(&format!("{}:", task.id)));
-                    for line in error.lines() {
-                        let _ = writeln!(out, "  {line}");
-                    }
-                }
-
-                if !task.log.is_empty() {
-                    let _ = writeln!(out, "\n  {}", style.dim("output before failure:"));
-                    for (kind, entry) in task.log.entries() {
-                        // Indent every line, not only the entry's first: one entry is one event's
-                        // detail, and an assertion diff is many lines.
-                        for line in entry.lines() {
-                            let rendered = match (kind, line.trim_start().chars().next()) {
-                                (Detail::Diff, Some('-')) => style.red(line),
-                                (Detail::Diff, Some('+')) => style.green(line),
-                                _ => line.to_string(),
-                            };
-                            let _ = writeln!(out, "    {rendered}");
-                        }
+            if !task.log.is_empty() {
+                let _ = writeln!(out, "\n  {}", style.dim("output before failure:"));
+                for (kind, entry) in task.log.entries() {
+                    // Indent every line, not only the entry's first: one entry is one event's
+                    // detail, and an assertion diff is many lines.
+                    for line in entry.lines() {
+                        let rendered = match (kind, line.trim_start().chars().next()) {
+                            (Detail::Diff, Some('-')) => style.red(line),
+                            (Detail::Diff, Some('+')) => style.green(line),
+                            _ => line.to_string(),
+                        };
+                        let _ = writeln!(out, "    {rendered}");
                     }
                 }
             }
-
-            out.push_str(&self.render_footer(combination, *style, namespace_kept));
         }
 
-        out.push_str(&self.render_kept(*style));
+        out.push_str(&self.render_footer(combination, style, namespace_kept));
         out
     }
 
@@ -494,7 +504,7 @@ impl RunReport {
         out
     }
 
-    fn render_timeline(combination: &CombinationReport, style: Style) -> String {
+    pub(crate) fn render_timeline(combination: &CombinationReport, style: Style) -> String {
         let mut out = String::new();
         for task in &combination.tasks {
             let line = match &task.outcome {

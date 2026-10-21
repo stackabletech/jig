@@ -63,6 +63,7 @@ jig/
 │   │   │   ├── eventlog.rs     # --log-json (NDJSON)
 │   │   │   ├── telemetry.rs    # --otlp spans
 │   │   │   ├── report.rs       # The failure report and --report-json
+│   │   │   ├── junit.rs        # --report-junit, from the same report
 │   │   │   └── style.rs        # Colour, and whether to use it
 │   │   └── tests/              # Every test is an integration test against the public API
 │   └── jig-cli/                # binary crate — CLI only

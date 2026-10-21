@@ -14,6 +14,7 @@ pub mod events;
 pub mod executor;
 pub mod facts;
 pub mod interrupt;
+pub mod junit;
 pub mod kube_reactor;
 pub mod lint;
 pub mod live;
