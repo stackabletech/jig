@@ -1,4 +1,4 @@
-//! What `jig run` refuses before it reaches for a cluster.
+//! What `jig run` decides before it can use a cluster.
 
 use std::process::Command;
 
@@ -45,4 +45,13 @@ fn an_image_on_an_expanded_dimension_is_refused_without_a_cluster() {
         stderr.contains("Run one version with --set zookeeper_version=<version>"),
         "{stderr}"
     );
+}
+
+#[test]
+fn a_cluster_that_does_not_answer_exits_3_rather_than_as_a_red_run() {
+    let output = run_without_a_cluster(&["--case", "znode"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(3), "stderr: {stderr}");
+    assert!(stderr.contains("cannot use the cluster"), "{stderr}");
 }

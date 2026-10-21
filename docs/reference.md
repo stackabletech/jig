@@ -1187,6 +1187,21 @@ dimension shows its custom image beside the version when it has one.
 
 Takes `--config`, `--test-directory`.
 
+### Exit codes
+
+| Code | |
+| --- | --- |
+| `0` | everything passed; for `jig lint`, no errors, and no warnings under `--deny-warnings` |
+| `1` | a combination failed, `jig lint` or `jig render` found a problem, or jig refused to start, for example on a case that does not exist or a kubeconfig it cannot read |
+| `2` | the command line could not be parsed |
+| `3` | `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests), or the API server did not answer when the run started |
+| `130` | `jig run` was interrupted by Ctrl+C or SIGTERM |
+
+`3` is for a CI job that retries a run the environment broke and reports a red one.
+At startup the API server is asked for `/version` the same way as after a failed combination, so a server that answers but whose discovery fails, for example on an APIService whose backend is down, exits `1`, because a retry would fail the same way.
+A run that stopped after some combinations had already failed exits `3`, because the combinations it did not start have no result.
+An interrupt exits `130` whatever else happened.
+
 ## Reading the output
 
 ### The startup block
@@ -1260,9 +1275,9 @@ That includes an HTTP answer from a chart repository, such as a 404 or a chart v
 
 Combinations already running when the run stops finish and are reported as usual.
 Those not yet started are `skipped` with the reason `run stopped`, and cases not yet started do not run.
-The run exits 1, and `--report-json` has a top-level `stopped`: `null` on a run that did not stop, otherwise its `reason` and `cases_not_started`, the cases that have no entry under `cases` because the run never reached them.
+The run exits 3 (see [Exit codes](#exit-codes)), and `--report-json` has a top-level `stopped`: `null` on a run that did not stop, otherwise its `reason` and `cases_not_started`, the cases that have no entry under `cases` because the run never reached them.
 
-A cluster that cannot be reached when the run starts stops it before anything is created, naming the cluster from the startup block.
+A cluster that cannot be reached when the run starts stops it before anything is created, naming the cluster from the startup block, and also exits 3.
 
 ### While an assertion is still waiting
 

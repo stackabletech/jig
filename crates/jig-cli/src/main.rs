@@ -702,9 +702,25 @@ async fn main() -> anyhow::Result<()> {
             // the test, so they do not vary by case or combination. Printed rather than applied
             // silently — a run that behaves differently for a reason it never mentioned is the
             // failure mode this feature would otherwise introduce.
-            let groups = jig_core::reactor::Reactor::api_groups(reactor.as_ref())
+            let groups = match jig_core::reactor::Reactor::api_groups(reactor.as_ref())
                 .await
-                .with_context(|| format!("cannot use the cluster {}", reactor.cluster()))?;
+                .with_context(|| format!("cannot use the cluster {}", reactor.cluster()))
+            {
+                Ok(groups) => groups,
+                // Discovery fails on any one group that does not answer, such as an APIService
+                // whose backend is down, and no retry fixes that. Only the server not answering
+                // is the environment's.
+                Err(error) => {
+                    if jig_core::reactor::Reactor::check_reachable(reactor.as_ref())
+                        .await
+                        .is_ok()
+                    {
+                        return Err(error);
+                    }
+                    errln!("Error: {error:?}");
+                    std::process::exit(jig_core::environment::EXIT_STOPPED);
+                }
+            };
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
@@ -1106,11 +1122,16 @@ async fn main() -> anyhow::Result<()> {
                     }
                 }
 
+                let code = jig_core::environment::run_exit_code(
+                    jig_core::interrupt::is_interrupted(),
+                    stopped.is_some(),
+                    all_passed,
+                );
                 write_json_report(report_json.as_deref(), &reports, &opts, stopped)?;
                 exit_if_interrupted().await;
 
-                if !all_passed {
-                    std::process::exit(1);
+                if code != 0 {
+                    std::process::exit(code);
                 }
             } else {
                 let runner = Runner::new(reactor.clone());
@@ -1378,11 +1399,16 @@ async fn main() -> anyhow::Result<()> {
                     }
                 }
 
+                let code = jig_core::environment::run_exit_code(
+                    jig_core::interrupt::is_interrupted(),
+                    stopped.is_some(),
+                    all_passed,
+                );
                 write_json_report(report_json.as_deref(), &reports, &opts, stopped)?;
                 exit_if_interrupted().await;
 
-                if !all_passed {
-                    std::process::exit(1);
+                if code != 0 {
+                    std::process::exit(code);
                 }
             }
         }

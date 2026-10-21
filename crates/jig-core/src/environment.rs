@@ -7,6 +7,23 @@ use anyhow::Result;
 
 use crate::{executor::RunResult, reactor::Reactor};
 
+/// The exit code of a run the environment stopped, or of one whose cluster did not answer at the
+/// start.
+pub const EXIT_STOPPED: i32 = 3;
+
+/// The exit code of a `jig run` that got as far as running something.
+///
+/// An interrupt (130) wins over a stop, and a stop over failed combinations (1), because the
+/// combinations a stop skipped have no result.
+pub fn run_exit_code(interrupted: bool, stopped: bool, all_passed: bool) -> i32 {
+    match (interrupted, stopped, all_passed) {
+        (true, _, _) => 130,
+        (false, true, _) => EXIT_STOPPED,
+        (false, false, true) => 0,
+        (false, false, false) => 1,
+    }
+}
+
 /// A step failure whose cause is outside the test.
 ///
 /// Displays as the step's own error, so the task's failure reads as it would without the

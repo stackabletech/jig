@@ -368,3 +368,21 @@ fn helm_names_a_chart_source_it_could_not_reach(
         expected
     );
 }
+
+#[rstest::rstest]
+#[case::passed(false, false, true, 0)]
+#[case::red(false, false, false, 1)]
+#[case::stopped_after_a_failure(false, true, false, jig_core::environment::EXIT_STOPPED)]
+#[case::interrupted_after_a_stop(true, true, false, 130)]
+#[case::interrupted_while_passing(true, false, true, 130)]
+fn an_interrupt_wins_over_a_stop_and_a_stop_over_failures(
+    #[case] interrupted: bool,
+    #[case] stopped: bool,
+    #[case] all_passed: bool,
+    #[case] code: i32,
+) {
+    assert_eq!(
+        jig_core::environment::run_exit_code(interrupted, stopped, all_passed),
+        code
+    );
+}
