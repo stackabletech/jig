@@ -1,0 +1,97 @@
+# Migrated from hive-operator tests/templates/kuttl/cluster-operation.
+#
+# Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
+# conditions and what actually happened to the StatefulSet. Then deletes every object the operator
+# applied and requires each back, which is how a kind the operator applies but does not watch shows
+# up.
+#
+# kuttl re-declared the whole HiveCluster for each transition. Here the cluster is declared once and
+# each transition is a `patch:` step, so what changes between states is the only thing written down.
+dimensions:
+  # Newest only, as upstream's `hive-latest` does for this case: it tests operator behaviour, which
+  # does not vary by Hive version.
+  - hive_version: last
+
+tasks:
+
+  - id: install-hive
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+      # --timeout=0 means "check once": jig's assert: owns the retrying and the deadline, so the
+      # timeout is not declared twice.
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          hivecluster/test-hive --timeout=0
+
+  - id: stop-hive
+    needs: [install-hive]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: hive.stackable.tech/v1alpha1
+          kind: HiveCluster
+          metadata:
+            name: test-hive
+          spec:
+            clusterOperation:
+              stopped: true
+              reconciliationPaused: false
+      - manifests: stopped-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=stopped
+          hivecluster/test-hive --timeout=0
+
+  - id: pause-hive
+    needs: [stop-hive]
+    timeout: 10m
+    steps:
+      # Note `stopped: false` alongside the pause. That is the actual experiment: the CR now says
+      # "run", and the only reason the cluster must stay down is that reconciliation is paused.
+      - patch:
+          apiVersion: hive.stackable.tech/v1alpha1
+          kind: HiveCluster
+          metadata:
+            name: test-hive
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: true
+      # Zero replicas is already true when this assertion is made, so without `remains:` it matches
+      # on the first poll and an operator that ignored `reconciliationPaused` would pass. Thirty
+      # seconds is comfortably longer than the operator's reconcile loop.
+      - manifests: paused-assert.yaml
+        remains: 30s
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
+          hivecluster/test-hive --timeout=0
+
+  - id: restart-hive
+    needs: [pause-hive]
+    timeout: 15m
+    steps:
+      - patch:
+          apiVersion: hive.stackable.tech/v1alpha1
+          kind: HiveCluster
+          metadata:
+            name: test-hive
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: false
+      - manifests: running-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          hivecluster/test-hive --timeout=0
+
+  - id: delete-owned-resources
+    needs: [restart-hive]
+    timeout: 15m
+    steps:
+      # Shell, because jig has no step that deletes an object, no assertion that an object was
+      # recreated rather than still there, and no assertion over every object matching a selector.
+      - run: ./delete_owned_resources.sh {{ namespace }}
+      - manifests: recreated-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          hivecluster/test-hive --timeout=0

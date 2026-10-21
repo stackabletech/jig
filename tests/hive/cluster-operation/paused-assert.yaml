@@ -1,0 +1,12 @@
+# Identical to stopped-assert.yaml, and that is the point rather than an oversight: the CR now says
+# `stopped: false`, so "still zero" is the only observable difference between a paused operator and
+# one that ignored the pause.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  replicas: 0

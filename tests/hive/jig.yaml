@@ -1,3 +1,6 @@
+# Level with stackabletech/hive-operator `tests/` at commit a9a1e207aa (2026-10-20), so a sync with
+# upstream starts from there.
+#
 # Hive's equivalent of tests/test-definition.yaml. Third operator ported, after ZooKeeper and Trino.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hive_version`).
@@ -7,18 +10,18 @@
 # them. They do not.
 consts:
   postgres_chart_version: "12.5.6"
-  opa_version: "1.16.2"
+  opa_version: "1.20.2"
 
 dimensions:
   # Upstream carries `hive` (four versions), `hive-latest`, `hive-old` and `hive-new` because beku
   # cannot express "newest only" per case. Here it is one dimension and a case selects: `smoke` takes
-  # all four, `orphaned-resources` and `cluster-operation` would say `- hive_version: last`, and
+  # all four, `cluster-operation` says `- hive_version: last` as `orphaned-resources` would, and
   # `upgrade` wants first and last, which is the one selector jig does not have yet.
   # Keep in version order — `last` is positional, not semver.
   hive_version:
     type: image
-    values: ["3.1.3", "4.0.0", "4.0.1", "4.2.0"]
-    default: "4.2.0"
+    values: ["3.1.3", "4.0.0", "4.2.0", "4.2.1"]
+    default: "4.2.1"
 
   # Whether the metastore reaches MinIO and OPA over TLS. Both change the pod: a CA cert volume, a
   # mount, and a `cert-tools generate-pkcs12-truststore` line in the entrypoint.
