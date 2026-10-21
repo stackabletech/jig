@@ -100,6 +100,13 @@ if __name__ == "__main__":
     all_args.add_argument(
         "-m", "--metastore", help="The host or service to connect to", required=True
     )
+    # Not upstream's. `cluster-operation` runs the metastore on Derby with no S3 connection, so it
+    # can check only the tables in local storage.
+    all_args.add_argument(
+        "--local-only",
+        action="store_true",
+        help="Skip the tables at S3 locations",
+    )
     args = vars(all_args.parse_args())
 
     database_name = args["database"]
@@ -125,6 +132,10 @@ if __name__ == "__main__":
         )
 
         check_legacy_get_table(hive_client, database_name, local_test_table_name)
+
+        if args["local_only"]:
+            print("[SUCCESS] Test finished successfully!")
+            exit(0)
 
         # S3 access
         check_table(

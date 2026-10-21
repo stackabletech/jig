@@ -82,7 +82,7 @@ tasks:
     needs: [install-hive]
     timeout: 5m
     steps:
-      - manifests: test-metastore.yaml
+      - manifests: ../test-metastore.yaml
 
   # Upstream copies both scripts in with `kubectl cp` as their own step, then execs them from an
   # assert. `program:` is both halves.
@@ -93,11 +93,11 @@ tasks:
       # Once through the cluster Service and once through the headless one, because clients use
       # both and a listener that published only one would still satisfy every object assertion.
       - run:
-          program: test_metastore.py
+          program: ../test_metastore.py
           pod: test-metastore-0
           args: ["-d", "test_metastore", "-m", "hive-metastore.{{ namespace }}.svc.cluster.local"]
       - run:
-          program: test_metastore.py
+          program: ../test_metastore.py
           pod: test-metastore-0
           args: ["-d", "test_metastore", "-m", "hive-metastore-default-headless.{{ namespace }}.svc.cluster.local"]
 

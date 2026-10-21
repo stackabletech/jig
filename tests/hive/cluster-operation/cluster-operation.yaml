@@ -5,6 +5,13 @@
 # applied and requires each back, which is how a kind the operator applies but does not watch shows
 # up.
 #
+# Not upstream's: after the restart and after the sweep, `test_metastore.py --local-only` creates a
+# table and reads its schema back over Thrift. Upstream stops at `readyReplicas: 1` after both,
+# including the sweep stackabletech/hive-operator#754 added, which says only that the readiness
+# probe reached the Thrift port, not that the metastore answers a call. The same check runs once
+# before the first transition, so a failure later is not a check that never worked. Each is an
+# `assert:`, because a Service's endpoints and DNS record can trail the pod's readiness.
+#
 # kuttl re-declared the whole HiveCluster for each transition. Here the cluster is declared once and
 # each transition is a `patch:` step, so what changes between states is the only thing written down.
 dimensions:
@@ -13,6 +20,11 @@ dimensions:
   - hive_version: last
 
 tasks:
+
+  - id: install-test-metastore
+    timeout: 5m
+    steps:
+      - manifests: ../test-metastore.yaml
 
   - id: install-hive
     timeout: 15m
@@ -24,8 +36,25 @@ tasks:
           kubectl -n {{ namespace }} wait --for=condition=available
           hivecluster/test-hive --timeout=0
 
+  - id: check-metastore
+    needs: [install-hive, install-test-metastore]
+    timeout: 5m
+    steps:
+      # Through the Listener's Service and through the headless one, as `smoke` does.
+      - assert:
+          program: ../test_metastore.py
+          pod: test-metastore-0
+          args: ["--local-only", "-m", "test-hive-metastore.{{ namespace }}.svc.cluster.local"]
+      - assert:
+          program: ../test_metastore.py
+          pod: test-metastore-0
+          args:
+            - --local-only
+            - -m
+            - test-hive-metastore-default-headless.{{ namespace }}.svc.cluster.local
+
   - id: stop-hive
-    needs: [install-hive]
+    needs: [check-metastore]
     timeout: 10m
     steps:
       - patch:
@@ -83,6 +112,18 @@ tasks:
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=available
           hivecluster/test-hive --timeout=0
+      # Through the Listener's Service and through the headless one, as `smoke` does.
+      - assert:
+          program: ../test_metastore.py
+          pod: test-metastore-0
+          args: ["--local-only", "-m", "test-hive-metastore.{{ namespace }}.svc.cluster.local"]
+      - assert:
+          program: ../test_metastore.py
+          pod: test-metastore-0
+          args:
+            - --local-only
+            - -m
+            - test-hive-metastore-default-headless.{{ namespace }}.svc.cluster.local
 
   - id: delete-owned-resources
     needs: [restart-hive]
@@ -95,3 +136,14 @@ tasks:
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=available
           hivecluster/test-hive --timeout=0
+      # Through the headless Service only. The pod mounted the Listener before the sweep deleted it,
+      # and listener-operator selects a Listener's pods by a label carrying the Listener's UID, so
+      # the recreated Listener's Service has no endpoints until the pod restarts. The metastore is
+      # unreachable through it, which is a product defect this case does not assert.
+      - assert:
+          program: ../test_metastore.py
+          pod: test-metastore-0
+          args:
+            - --local-only
+            - -m
+            - test-hive-metastore-default-headless.{{ namespace }}.svc.cluster.local

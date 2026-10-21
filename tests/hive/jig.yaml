@@ -1,6 +1,9 @@
 # Level with stackabletech/hive-operator `tests/` at commit a9a1e207aa (2026-10-20), so a sync with
 # upstream starts from there.
 #
+# `test_metastore.py` and `test-metastore.yaml` sit here rather than in `smoke/`, where upstream
+# keeps them, because `cluster-operation` runs the same client.
+#
 # Hive's equivalent of tests/test-definition.yaml. Third operator ported, after ZooKeeper and Trino.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hive_version`).
