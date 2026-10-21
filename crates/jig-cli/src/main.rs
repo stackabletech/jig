@@ -100,6 +100,11 @@ enum Commands {
         #[arg(long, value_name = "PATH")]
         report_json: Option<PathBuf>,
 
+        /// When a combination fails, write its namespace's objects, events and container logs to
+        /// <PATH>/<namespace>/ before teardown. Secrets are written without their values.
+        #[arg(long, value_name = "PATH")]
+        dump_dir: Option<PathBuf>,
+
         /// Append one JSON object per event to this path (NDJSON). Readable by lnav and jq, and
         /// unlike the in-memory failure report it keeps everything.
         #[arg(long, value_name = "PATH")]
@@ -562,6 +567,7 @@ async fn main() -> anyhow::Result<()> {
             progress,
             report_json,
             log_json,
+            dump_dir,
             otlp,
             no_assertions,
             sets,
@@ -642,6 +648,7 @@ async fn main() -> anyhow::Result<()> {
                 cleanup: cleanup.into(),
                 fail_fast,
                 cleanup_timeout: parse_duration_str(&cleanup_timeout)?,
+                dump: dump_dir.map(jig_core::dump::StateDump::new),
                 timeout: parse_duration_str(&timeout)?,
                 poll_interval: parse_duration_str(&poll_interval)?,
                 max_timeout: max_timeout.as_deref().map(parse_duration_str).transpose()?,
@@ -883,6 +890,9 @@ async fn main() -> anyhow::Result<()> {
                                     // Anything finer belongs to the step rows below.
                                     let detail = match event {
                                         Event::TaskStarted { task_id } => Some(task_id.clone()),
+                                        Event::StateDumpStarted { .. } => {
+                                            Some("saving state".to_string())
+                                        }
                                         Event::CleanupStarted => Some("cleaning up".to_string()),
                                         _ => None,
                                     };
@@ -1187,6 +1197,9 @@ async fn main() -> anyhow::Result<()> {
                                 // The reason this exists: teardown runs after every task row has
                                 // finished, so without a phase on the summary line the block sits
                                 // at "7/7 done" for the 10-30s it takes and reads as a hang.
+                                Event::StateDumpStarted { .. } => {
+                                    live.set_phase(jig_core::live::Phase::SavingState);
+                                }
                                 Event::CleanupStarted => {
                                     live.set_phase(jig_core::live::Phase::CleaningUp);
                                 }

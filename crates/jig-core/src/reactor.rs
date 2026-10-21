@@ -260,6 +260,14 @@ pub trait Reactor: Send + Sync {
     /// Fails when any namespaced kind cannot be listed, because a kind that was not read cannot be
     /// shown to be empty.
     async fn namespace_contents(&self, namespace: &str) -> Result<Vec<String>>;
+
+    /// Writes the namespace's state under `dir`, creating it: the namespace object, every event,
+    /// every object except the values in Secrets, and container logs. See [`crate::dump`].
+    ///
+    /// Returns what could not be written, since one part failing does not stop the rest. Fails
+    /// only when `dir` cannot be created. Each part is on disk once it has been fetched, so a caller
+    /// that drops the future at a deadline keeps what was written up to then.
+    async fn dump_namespace(&self, namespace: &str, dir: &Path) -> Result<Vec<String>>;
 }
 
 // -- Mock Reactor for testing --
@@ -320,6 +328,8 @@ pub struct MockReactor {
     /// The API server does not answer: `check_reachable` and `create_namespace` fail.
     unreachable: Arc<Mutex<bool>>,
     namespace_contents_error: Arc<Mutex<Option<String>>>,
+    /// How long `dump_namespace` takes, and what it reports as not written.
+    dump: Arc<Mutex<(Duration, Vec<String>)>>,
 }
 
 #[derive(Debug, Clone)]
@@ -369,7 +379,14 @@ impl MockReactor {
             unserved_kinds: Arc::new(Mutex::new(HashSet::new())),
             unreachable: Arc::new(Mutex::new(false)),
             namespace_contents_error: Arc::new(Mutex::new(None)),
+            dump: Arc::new(Mutex::new((Duration::ZERO, Vec::new()))),
         }
+    }
+
+    /// Make `dump_namespace` take `delay` and then report `problems`.
+    pub fn set_dump(&self, delay: Duration, problems: &[&str]) {
+        *self.dump.lock().expect("the lock must not be poisoned") =
+            (delay, problems.iter().map(ToString::to_string).collect());
     }
 
     /// Make the API server stop answering, from the next call on.
@@ -1125,6 +1142,23 @@ impl Reactor for MockReactor {
             anyhow::bail!("the Kubernetes API server at mock does not answer: connection refused");
         }
         Ok(())
+    }
+
+    /// Creates `dir` and writes nothing into it. Recorded in the teardown log as
+    /// `dump_namespace <dir>`, so a test can check it ran before the teardown.
+    async fn dump_namespace(&self, _namespace: &str, dir: &Path) -> Result<Vec<String>> {
+        std::fs::create_dir_all(dir)?;
+        self.teardown_log
+            .lock()
+            .expect("the lock must not be poisoned")
+            .push(format!("dump_namespace {}", dir.display()));
+        let (delay, problems) = self
+            .dump
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone();
+        tokio::time::sleep(delay).await;
+        Ok(problems)
     }
 
     /// The objects added with `add_object`, of every kind. What `apply` received is not among

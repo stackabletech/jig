@@ -640,3 +640,41 @@ fn an_empty_namespace_whose_teardown_failed_is_still_kept() {
         "{rendered}"
     );
 }
+
+#[test]
+fn a_dumped_combination_says_where_its_state_is() {
+    let mut report = failed_in("jig-c-1");
+    report.observe(
+        0,
+        &Event::StateDumped {
+            path: Some("dump/jig-c-1".into()),
+            elapsed: Duration::from_secs(2),
+            problems: vec![],
+        },
+    );
+    report.finish(0, false, Duration::from_secs(2));
+
+    let rendered = report.render(&Style::plain(), false);
+    assert!(
+        rendered.contains("  state      dump/jig-c-1\n"),
+        "{rendered}"
+    );
+}
+
+/// A directory that could not be created is no place to send the reader.
+#[test]
+fn a_dump_that_wrote_nothing_is_not_pointed_at() {
+    let mut report = failed_in("jig-c-1");
+    report.observe(
+        0,
+        &Event::StateDumped {
+            path: None,
+            elapsed: Duration::from_secs(0),
+            problems: vec!["failed to create dump/jig-c-1: permission denied".into()],
+        },
+    );
+    report.finish(0, false, Duration::from_secs(2));
+
+    let rendered = report.render(&Style::plain(), false);
+    assert!(!rendered.contains("state "), "{rendered}");
+}

@@ -88,7 +88,7 @@ cargo run -- list cases --test-directory tests/zookeeper               # list te
 
 **Run the deliberately-failing examples after touching anything that renders output.** The commands
 are in [the reference](docs/reference.md#seeing-the-failure-output-without-breaking-something). Each
-fails in 15-30s and needs a cluster but no CRDs.
+fails in 15-45s and needs a cluster but no CRDs.
 
 Four separate defects reached the failure report before anyone noticed: a path split on `.`, whole
 files dumped instead of diffed, repeated parent keys, and missing colour. Each was found by running

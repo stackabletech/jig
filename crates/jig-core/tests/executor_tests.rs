@@ -57,6 +57,7 @@ fn default_opts() -> RunOptions {
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
         cleanup_timeout: Duration::from_mins(1),
+        dump: None,
     }
 }
 
@@ -2873,4 +2874,222 @@ async fn an_if_that_cannot_be_evaluated_fails_its_task_and_still_tears_down() {
         e,
         Event::TaskSkipped { task_id, .. } if task_id == "after"
     )));
+}
+
+/// A task that fails, for the state dump tests.
+fn failing_scenario() -> Scenario {
+    Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "broken".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("exit 1")],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    }
+}
+
+/// A directory of its own per test, since the tests in this binary run concurrently.
+fn dump_dir(test: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("jig-dump-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+async fn run_with_dump(
+    reactor: &Arc<MockReactor>,
+    scenario: &Scenario,
+    opts: &RunOptions,
+) -> (jig_core::executor::RunResult, Vec<Event>) {
+    let runner = Runner::new(reactor.clone());
+    let (tx, rx) = mpsc::unbounded_channel();
+    let result = runner
+        .run_scenario(
+            "test",
+            scenario,
+            &empty_config(),
+            Path::new("."),
+            opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .expect("the scenario runs");
+    (result, collect_events(rx))
+}
+
+fn namespace_of(events: &[Event]) -> String {
+    events
+        .iter()
+        .find_map(|e| match e {
+            Event::ScenarioStarted { namespace, .. } => Some(namespace.clone()),
+            _ => None,
+        })
+        .expect("the scenario started")
+}
+
+#[tokio::test]
+async fn a_failed_scenario_is_dumped_into_its_namespace_directory_before_teardown() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("exit 1", 1, "", "boom");
+    let dir = dump_dir("before-teardown");
+    let mut opts = default_opts();
+    opts.dump = Some(jig_core::dump::StateDump::new(dir.clone()));
+
+    let (result, events) = run_with_dump(&reactor, &failing_scenario(), &opts).await;
+
+    assert!(!result.passed);
+    let namespace = namespace_of(&events);
+    let expected = dir.join(&namespace);
+    let log = reactor.teardown_log();
+    assert_eq!(
+        log.first(),
+        Some(&format!("dump_namespace {}", expected.display())),
+        "the dump comes before anything teardown deletes: {log:?}"
+    );
+    assert!(log.contains(&"delete_namespace".to_string()), "{log:?}");
+    assert!(events.iter().any(|e| matches!(
+        e,
+        Event::StateDumped { path, problems, .. }
+            if path.as_deref() == Some(expected.display().to_string().as_str()) && problems.is_empty()
+    )));
+    assert!(
+        !expected.join("problems.txt").exists(),
+        "nothing went wrong, so there is no problems file"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_passing_scenario_is_not_dumped() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("true", 0, "", "");
+    let dir = dump_dir("passing");
+    let mut opts = default_opts();
+    opts.dump = Some(jig_core::dump::StateDump::new(dir.clone()));
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "fine".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("true")],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    let (result, events) = run_with_dump(&reactor, &scenario, &opts).await;
+
+    assert!(result.passed);
+    assert!(!has_event(&events, |e| matches!(
+        e,
+        Event::StateDumpStarted { .. }
+    )));
+    assert!(!dir.exists());
+}
+
+/// `--cleanup never` keeps the namespace, and the dump is still written: the cluster it is kept on
+/// usually goes with the CI job.
+#[tokio::test]
+async fn a_kept_namespace_is_dumped_too() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("exit 1", 1, "", "boom");
+    let dir = dump_dir("kept");
+    let mut opts = default_opts();
+    opts.cleanup = CleanupMode::Never;
+    opts.dump = Some(jig_core::dump::StateDump::new(dir.clone()));
+
+    let (_, events) = run_with_dump(&reactor, &failing_scenario(), &opts).await;
+
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::StateDumped { .. }
+    )));
+    assert!(!has_event(&events, |e| matches!(e, Event::CleanupStarted)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_dump_past_its_time_limit_is_cut_short_and_teardown_goes_ahead() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("exit 1", 1, "", "boom");
+    reactor.set_dump(Duration::from_mins(1), &[]);
+    let dir = dump_dir("time-limit");
+    let mut opts = default_opts();
+    opts.dump = Some(jig_core::dump::StateDump {
+        dir: dir.clone(),
+        time_limit: Duration::from_millis(100),
+    });
+
+    let started = std::time::Instant::now();
+    let (_, events) = run_with_dump(&reactor, &failing_scenario(), &opts).await;
+
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let problems = events
+        .iter()
+        .find_map(|e| match e {
+            Event::StateDumped { problems, .. } => Some(problems.clone()),
+            _ => None,
+        })
+        .expect("the dump finished, cut short");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].starts_with("stopped after"), "{problems:?}");
+    assert!(
+        reactor
+            .teardown_log()
+            .contains(&"delete_namespace".to_string())
+    );
+    let written = std::fs::read_to_string(dir.join(namespace_of(&events)).join("problems.txt"))
+        .expect("the directory says the dump is incomplete");
+    assert!(written.contains("stopped after"), "{written}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn what_the_dump_could_not_write_is_reported() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("exit 1", 1, "", "boom");
+    reactor.set_dump(Duration::ZERO, &["failed to list Widget in ns: forbidden"]);
+    let dir = dump_dir("problems");
+    let mut opts = default_opts();
+    opts.dump = Some(jig_core::dump::StateDump::new(dir.clone()));
+
+    let (_, events) = run_with_dump(&reactor, &failing_scenario(), &opts).await;
+
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::StateDumped { problems, .. } if problems == &["failed to list Widget in ns: forbidden"]
+    )));
+    let written = std::fs::read_to_string(dir.join(namespace_of(&events)).join("problems.txt"))
+        .expect("problems.txt is written");
+    assert_eq!(written, "failed to list Widget in ns: forbidden\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_dump_directory_that_cannot_be_created_is_not_reported_as_written() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("exit 1", 1, "", "boom");
+    // A file where the directory should go.
+    let blocker = dump_dir("uncreatable");
+    std::fs::write(&blocker, "").expect("the blocking file is written");
+    let mut opts = default_opts();
+    opts.dump = Some(jig_core::dump::StateDump::new(blocker.clone()));
+
+    let (_, events) = run_with_dump(&reactor, &failing_scenario(), &opts).await;
+
+    assert!(
+        has_event(&events, |e| matches!(
+            e,
+            Event::StateDumped { path: None, problems, .. } if problems.len() == 1
+        )),
+        "{events:?}"
+    );
+    let _ = std::fs::remove_file(&blocker);
 }

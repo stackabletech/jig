@@ -973,6 +973,7 @@ For a local cluster, unset it for the jig process.
 | `--verbose` | off | keep output from passing tasks in the failure report |
 | `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output |
 | `--log-json <path>` | | one JSON object per event (NDJSON), for `jq` and lnav |
+| `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](#saving-a-failed-namespace) |
 | `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
 | `--config <path>` | `<test-directory>/jig.yaml` | |
@@ -1258,6 +1259,35 @@ converged namespace with a wrong value in it now adds nothing here: the diff is 
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
 assertion.
 
+### Saving a failed namespace
+
+`--dump-dir <path>` writes what a failed combination's namespace held before teardown can delete it.
+Point CI's artifact upload at the directory, since a CI job usually deletes the cluster whatever `--cleanup` kept.
+
+```text
+<path>/<namespace>/
+  namespace.yaml                        the case, run and dimensions, as the namespace's labels
+  events.txt                            every event, Normal and Warning, oldest first
+  resources/<Kind>.<group>.yaml         every object of every kind the namespace can hold
+  logs/<pod>/<container>.log
+  logs/<pod>/<container>.previous.log   only for a container that has restarted
+  problems.txt                          only when something could not be saved
+```
+
+Each combination writes to its own namespace's directory, so `--all --parallel` needs nothing extra, and `--report-json` names the directory as `state_dump`, beside its `namespace`.
+The failure report prints it as `state` under the namespace.
+
+- It runs only when a task failed, and under every `--cleanup` mode, before the namespace is kept or deleted.
+- An interrupted run saves nothing, because Ctrl+C starts teardown at once.
+- **The directory can hold credentials.** Only Secrets are redacted: a Secret keeps its keys and loses its values, its `stringData` and every annotation except jig's own. Everything else is written as the cluster holds it, including env values in Pods and StatefulSets, ConfigMaps, custom resources, and whatever a container prints. Before uploading it anywhere others can read, make sure the tests keep credentials in Secrets and the product does not log them.
+- `managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are left out of every object.
+- A log is the last 10,000 lines, and at most 4 MiB of them; past that the newest lines are missing and `problems.txt` says so. Init containers are included. A container that never started has no log and gets no file, and a previous log the kubelet has already discarded is named in `problems.txt` instead.
+- Saving stops after 60 seconds and teardown goes ahead. What was written by then stays, and `problems.txt` says the rest is missing. The namespace, events and objects are written before the logs, so they are the parts most likely to be there.
+- A kind that cannot be listed, or a log that cannot be read, is named in `problems.txt` and the output, and does not stop the rest.
+- When the directory cannot be created, the output says so and the report has no `state` line, and `state_dump` is `null`.
+
+Only the test's namespace is saved. The operator's own log lives in the operator's namespace, and jig does not know which operator a case tests.
+
 ### Traces / OpenTelemetry
 
 `--otlp` exports the run as OpenTelemetry spans, so a failure can be read as a waterfall instead of scrollback.
@@ -1319,7 +1349,7 @@ closed on the way out, so Ctrl+C still produces a usable trace. Export problems 
 
 ### Seeing the failure output without breaking something
 
-These cases fail on purpose, in 15-30s — except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
+These cases fail on purpose, in 15-45s — except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
 They need a cluster but no CRDs, and they live outside `tests/` so a normal run never picks them up.
 `unreachable-repo` also needs `helm`.
 
@@ -1328,6 +1358,7 @@ jig run --case broken      --test-directory examples/failing/tests   # report, s
 jig run --case exact-drift --test-directory examples/failing/tests   # $jig/exact, two failures
 jig run --case regex-drift --test-directory examples/failing/tests   # $jig/regex diff
 jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
+jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # what --dump-dir keeps
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document

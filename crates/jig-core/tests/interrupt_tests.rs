@@ -55,6 +55,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
         cleanup_timeout: Duration::from_mins(1),
+        dump: None,
     };
 
     jig_core::interrupt::mark_interrupted();

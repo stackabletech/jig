@@ -259,3 +259,19 @@ fn a_stopped_run_says_why_under_the_combination_that_stopped_it() {
          combination starts"
     );
 }
+
+#[test]
+fn a_state_dump_says_where_it_went_and_what_it_could_not_save() {
+    let output = format_event(&Event::StateDumped {
+        path: Some("dump/jig-c-1".to_string()),
+        elapsed: Duration::from_secs_f64(2.4),
+        problems: vec![
+            "failed to read the log of p/main: container is waiting to start".to_string(),
+        ],
+    });
+    assert!(output.contains("dump/jig-c-1 (2.4s)"), "{output}");
+    assert!(
+        output.contains("not saved: failed to read the log of p/main"),
+        "{output}"
+    );
+}

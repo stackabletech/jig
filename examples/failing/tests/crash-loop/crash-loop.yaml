@@ -1,0 +1,15 @@
+# Shows what `--dump-dir` keeps from a failed run: a container that starts, says why it gives up,
+# and exits, over and over.
+#
+#   jig run --case crash-loop --test-directory examples/failing/tests --dump-dir /tmp/jig-dump
+#
+# The reason is only in the container's own output, in `logs/crashing-0/main.log`, which is gone
+# with the namespace. The container has restarted by then, so there is a `main.previous.log` too,
+# unless the kubelet has already discarded that instance, in which case `problems.txt` says so.
+# Fails in ~45s. Needs a cluster, pulls only busybox, and no CRDs.
+tasks:
+  - id: never-ready
+    # Long enough for several restarts.
+    timeout: 45s
+    steps:
+      - manifests: crashing.yaml

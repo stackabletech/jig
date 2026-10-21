@@ -69,6 +69,7 @@ tasks:
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
         cleanup_timeout: Duration::from_mins(1),
+        dump: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -187,6 +188,7 @@ tasks:
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
         cleanup_timeout: Duration::from_mins(1),
+        dump: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -256,6 +258,7 @@ tasks:
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
         cleanup_timeout: Duration::from_mins(1),
+        dump: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
@@ -324,6 +327,7 @@ tasks:
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
         cleanup_timeout: Duration::from_mins(1),
+        dump: None,
     };
 
     let test_dir = Path::new("tests/fixtures/simple/tests/smoke");

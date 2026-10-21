@@ -245,3 +245,24 @@ fn a_stopped_run_names_the_cases_it_never_reached() {
         serde_json::json!(["logging", "tls"])
     );
 }
+
+#[test]
+fn json_names_the_state_dump_and_null_without_one() {
+    let json = serde_json::to_value(RunSummary::from_reports(&[failed_report()], true)).unwrap();
+    assert!(json["cases"][0]["combinations"][0]["state_dump"].is_null());
+
+    let mut report = failed_report();
+    report.observe(
+        0,
+        &Event::StateDumped {
+            path: Some("dump/jig-zk-smoke-868b0000".into()),
+            elapsed: Duration::from_secs(2),
+            problems: vec![],
+        },
+    );
+    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    assert_eq!(
+        json["cases"][0]["combinations"][0]["state_dump"],
+        "dump/jig-zk-smoke-868b0000"
+    );
+}

@@ -63,6 +63,7 @@ async fn no_step_starts_after_the_interrupt() {
         poll_interval: Duration::from_millis(5),
         max_timeout: None,
         cleanup_timeout: Duration::from_secs(5),
+        dump: None,
     };
 
     let result = runner

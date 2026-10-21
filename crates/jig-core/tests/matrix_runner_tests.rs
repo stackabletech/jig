@@ -18,6 +18,7 @@ fn default_opts() -> RunOptions {
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
         cleanup_timeout: Duration::from_mins(1),
+        dump: None,
     }
 }
 

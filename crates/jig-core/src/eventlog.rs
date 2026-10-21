@@ -266,6 +266,22 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.message = Some(format!("condition '{condition}' is true"));
         }
+        Event::StateDumpStarted { path } => {
+            record.message = Some(path.clone());
+        }
+        Event::StateDumped {
+            path,
+            elapsed,
+            problems,
+        } => {
+            let mut message = path.clone().unwrap_or_default();
+            for problem in problems {
+                message.push('\n');
+                message.push_str(problem);
+            }
+            record.message = Some(message);
+            record.elapsed_ms = Some(elapsed.as_millis());
+        }
         Event::NamespaceEmpty | Event::CleanupStarted => {}
     }
 
@@ -317,6 +333,8 @@ fn kind_of(event: &Event) -> &'static str {
         Event::AssertPassed { .. } => "assert_passed",
         Event::AssertFailed { .. } => "assert_failed",
         Event::NamespaceEmpty => "namespace_empty",
+        Event::StateDumpStarted { .. } => "state_dump_started",
+        Event::StateDumped { .. } => "state_dumped",
         Event::CleanupStarted => "cleanup_started",
         Event::TaskConditionMet { .. } => "task_condition_met",
         Event::CleanupCompleted { .. } => "cleanup_completed",
@@ -335,6 +353,7 @@ fn level_of(event: &Event) -> &'static str {
         Event::TaskSkipped { .. } | Event::TaskCancelled { .. } | Event::CleanupWarning { .. } => {
             "warning"
         }
+        Event::StateDumped { problems, .. } if !problems.is_empty() => "warning",
         _ => "info",
     }
 }

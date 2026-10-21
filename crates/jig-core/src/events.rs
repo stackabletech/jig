@@ -179,6 +179,18 @@ pub enum Event {
     /// The scenario failed and its namespace holds nothing the run created, so `--cleanup
     /// on-success` deletes it rather than keeping it. Always followed by `CleanupStarted`.
     NamespaceEmpty,
+    /// The scenario failed and `--dump-dir` is set, so the namespace's state is being written to
+    /// `path` before teardown. Always followed by `StateDumped`.
+    StateDumpStarted {
+        path: String,
+    },
+    /// `problems` names what could not be written, including a dump stopped by its time limit. The
+    /// rest is in `path`, which is `None` when the directory could not be created at all.
+    StateDumped {
+        path: Option<String>,
+        elapsed: Duration,
+        problems: Vec<String>,
+    },
     CleanupStarted,
     /// Timed separately from the scenario: `ScenarioCompleted.elapsed` is how long the *test* took
     /// and stays comparable between runs, but teardown is a large enough share of the wall clock
@@ -232,6 +244,8 @@ impl Event {
             Self::ScenarioStarted { .. }
             | Self::ScenarioCompleted { .. }
             | Self::NamespaceEmpty
+            | Self::StateDumpStarted { .. }
+            | Self::StateDumped { .. }
             | Self::CleanupStarted
             | Self::CleanupCompleted { .. }
             | Self::CleanupFailed { .. }

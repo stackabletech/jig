@@ -738,3 +738,34 @@ fn an_empty_namespace_is_an_event_on_the_combination() {
         combination.events
     );
 }
+
+#[test]
+fn a_state_dump_is_its_own_span_with_what_it_could_not_save() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(
+        None,
+        &Event::StateDumpStarted {
+            path: "dump/jig-c-1".to_string(),
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::StateDumped {
+            path: Some("dump/jig-c-1".to_string()),
+            elapsed: Duration::from_millis(2400),
+            problems: vec!["stopped after 60s".to_string()],
+        },
+    );
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let dump = named(&spans, "state_dump");
+    let combination = named(&spans, "combination");
+    assert_eq!(dump.parent_span_id, combination.span_context.span_id());
+    assert_eq!(
+        attribute(dump, "file.directory").as_deref(),
+        Some("dump/jig-c-1")
+    );
+    assert_eq!(attribute(dump, "jig.elapsed_ms").as_deref(), Some("2400"));
+    assert!(dump.events.iter().any(|e| e.name == "state_dump.not_saved"));
+}

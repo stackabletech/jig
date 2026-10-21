@@ -65,6 +65,7 @@ struct Open {
     steps: HashMap<usize, Context>,
     /// One per asserted object, opened by `AssertionPolling` and closed when it matches or fails.
     assertions: HashMap<String, Context>,
+    state_dump: Option<Context>,
     cleanup: Option<Context>,
     /// The task whose step subtree is open, so a step event with no index still attaches to
     /// the right place.
@@ -207,6 +208,9 @@ impl Telemetry {
                         cx.span().end();
                     }
                     for (_, cx) in open.tasks.drain() {
+                        cx.span().end();
+                    }
+                    if let Some(cx) = open.state_dump.take() {
                         cx.span().end();
                     }
                     if let Some(cx) = open.cleanup.take() {
@@ -654,6 +658,39 @@ impl State {
             }
 
             Event::NamespaceEmpty => self.event(index, "namespace.empty", Vec::new()),
+
+            // A span, because it holds up teardown and its duration is the question.
+            Event::StateDumpStarted { path } => {
+                let parent = self.combination(index);
+                let mut attributes = self.standing_attributes(index);
+                attributes.push(KeyValue::new(semconv::FILE_DIRECTORY, path.clone()));
+                let tracer = self.tracer.clone();
+                let span = tracer
+                    .span_builder("state_dump")
+                    .with_attributes(attributes)
+                    .start_with_context(&tracer, &parent);
+                self.combinations.entry(index).or_default().state_dump =
+                    Some(parent.with_span(span));
+            }
+            Event::StateDumped {
+                elapsed, problems, ..
+            } => {
+                if let Some(cx) = self
+                    .combinations
+                    .get_mut(&index)
+                    .and_then(|open| open.state_dump.take())
+                {
+                    let span = cx.span();
+                    span.set_attribute(KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64));
+                    for problem in problems {
+                        span.add_event(
+                            "state_dump.not_saved",
+                            vec![KeyValue::new(attr::DETAIL, problem.clone())],
+                        );
+                    }
+                    span.end();
+                }
+            }
 
             // Teardown is the most Kubernetes-heavy phase of a run and the one that surprises people
             // with its duration, so it gets a span rather than a pair of events.

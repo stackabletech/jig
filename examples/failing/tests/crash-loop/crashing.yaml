@@ -1,0 +1,36 @@
+# Applied: a workload that starts and exits on every attempt.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: crashing
+  namespace: "{{ namespace }}"
+spec:
+  replicas: 1
+  serviceName: crashing
+  selector:
+    matchLabels:
+      app: crashing
+  template:
+    metadata:
+      labels:
+        app: crashing
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: main
+          image: busybox:latest
+          command:
+            - sh
+            - -c
+            - echo "starting at $(date -u +%H:%M:%S)"; echo "cannot open /config/server.properties" >&2; exit 1
+---
+# Asserted: readiness that cannot arrive.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: crashing
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1

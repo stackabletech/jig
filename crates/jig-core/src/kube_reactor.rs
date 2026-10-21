@@ -2,7 +2,7 @@
 //!
 //! Dynamic throughout: objects are `DynamicObject` and every kind is resolved against the cluster's
 //! own discovery, since a test asserts on kinds this crate has never heard of.
-use std::process::Stdio;
+use std::{path::Path, process::Stdio, sync::Arc};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -11,14 +11,19 @@ use k8s_openapi::{
     apimachinery::pkg::apis::meta::v1 as metav1,
 };
 use kube::{
-    Client,
-    api::{Api, DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams},
+    Client, Resource,
+    api::{
+        Api, ApiResource, DeleteParams, DynamicObject, ListParams, LogParams, Patch, PatchParams,
+        PostParams,
+    },
     discovery::{self, Discovery, Scope, verbs},
 };
+use tokio::sync::Semaphore;
 use yaml_serde::Value;
 
 use crate::{
     assertion::ListKeys,
+    dump,
     reactor::{
         ClusterEvent, CommandOutput, DeleteGrace, KindRef, PodTrouble, Reactor, ResourceRef,
         ResourceScope,
@@ -61,6 +66,236 @@ impl KubeReactor {
     pub fn cluster(&self) -> &str {
         &self.cluster
     }
+
+    /// Every kind a namespace can hold that can be listed, except Events, which are read on their
+    /// own.
+    async fn namespaced_kinds(&self) -> Result<Vec<ApiResource>> {
+        // Aggregated discovery is two requests where the classic walk is one per group/version,
+        // about five seconds on k3d. Servers older than 1.26 only have the walk.
+        let discovery = match Discovery::new(self.client.clone()).run_aggregated().await {
+            Ok(discovery) => discovery,
+            Err(_) => Discovery::new(self.client.clone())
+                .run()
+                .await
+                .map_err(|e| readable(e, "failed to run API discovery".to_string()))?,
+        };
+        let mut kinds = Vec::new();
+        for group in discovery.groups() {
+            for (ar, caps) in group.recommended_resources() {
+                if caps.scope == Scope::Namespaced
+                    && caps.supports_operation(verbs::LIST)
+                    && ar.kind != "Event"
+                {
+                    kinds.push(ar);
+                }
+            }
+        }
+        Ok(kinds)
+    }
+
+    async fn dump_namespace_object(&self, namespace: &str, dir: &Path) -> Result<()> {
+        let api: Api<Namespace> = Api::all(self.client.clone());
+        let object = api
+            .get(namespace)
+            .await
+            .map_err(|e| readable(e, format!("failed to read namespace {namespace}")))?;
+        let mut value = serde_json::to_value(&object)?;
+        dump::redact(&mut value);
+        write_yaml(&dir.join("namespace.yaml"), &[value]).await
+    }
+
+    async fn dump_events(&self, namespace: &str, dir: &Path) -> Result<()> {
+        let api: Api<Event> = Api::namespaced(self.client.clone(), namespace);
+        let events = api
+            .list(&ListParams::default())
+            .await
+            .map_err(|e| readable(e, format!("failed to list events in {namespace}")))?;
+        let mut lines: Vec<_> = events.iter().map(dump::event_line).collect();
+        lines.sort();
+        let text: String = lines.into_iter().map(|(_, line)| line + "\n").collect();
+        let path = dir.join("events.txt");
+        tokio::fs::write(&path, text)
+            .await
+            .with_context(|| format!("failed to write {}", path.display()))
+    }
+
+    /// Returns what could not be written. A kind with no objects gets no file.
+    async fn dump_resources(
+        &self,
+        namespace: &str,
+        dir: &Path,
+        permits: &Arc<Semaphore>,
+    ) -> Vec<String> {
+        let kinds = match self.namespaced_kinds().await {
+            Ok(kinds) => kinds,
+            Err(e) => return vec![format!("{e:#}")],
+        };
+        let resources = dir.join("resources");
+        if let Err(e) = tokio::fs::create_dir_all(&resources).await {
+            return vec![format!("failed to create {}: {e}", resources.display())];
+        }
+
+        let mut lists = tokio::task::JoinSet::new();
+        for ar in kinds {
+            let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
+            let path = resources.join(dump::resource_file(&ar.group, &ar.kind));
+            let namespace = namespace.to_string();
+            let permits = permits.clone();
+            lists.spawn(async move {
+                let _permit = permits.acquire_owned().await?;
+                let list = api.list(&ListParams::default()).await.map_err(|e| {
+                    readable(e, format!("failed to list {} in {namespace}", ar.kind))
+                })?;
+                if list.items.is_empty() {
+                    return Ok(());
+                }
+                let mut objects = Vec::new();
+                for item in list.items {
+                    let mut value = serde_json::to_value(&item)?;
+                    // A list of a built-in kind leaves the type off each item, and a document
+                    // without one cannot be read back or applied.
+                    value["apiVersion"] = serde_json::Value::String(ar.api_version.clone());
+                    value["kind"] = serde_json::Value::String(ar.kind.clone());
+                    dump::redact(&mut value);
+                    objects.push(value);
+                }
+                objects.sort_by(|a, b| {
+                    a["metadata"]["name"]
+                        .as_str()
+                        .cmp(&b["metadata"]["name"].as_str())
+                });
+                write_yaml(&path, &objects).await
+            });
+        }
+
+        let mut problems = Vec::new();
+        while let Some(joined) = lists.join_next().await {
+            match joined {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => problems.push(format!("{e:#}")),
+                Err(e) => problems.push(format!("listing a kind panicked: {e}")),
+            }
+        }
+        problems
+    }
+
+    /// Returns what could not be written, and every log cut short by [`dump::LOG_LIMIT_BYTES`].
+    async fn dump_logs(
+        &self,
+        namespace: &str,
+        dir: &Path,
+        permits: &Arc<Semaphore>,
+    ) -> Vec<String> {
+        let api: Api<Pod> = Api::namespaced(self.client.clone(), namespace);
+        let pods = match api.list(&ListParams::default()).await {
+            Ok(pods) => pods,
+            Err(e) => {
+                return vec![format!(
+                    "{:#}",
+                    readable(e, format!("failed to list pods in {namespace}"))
+                )];
+            }
+        };
+
+        let mut fetches = tokio::task::JoinSet::new();
+        for pod in pods {
+            let name = pod.metadata.name.clone().unwrap_or_default();
+            for target in dump::log_targets(&pod) {
+                let path = dir.join(dump::log_file(&name, &target));
+                let client = self.client.clone();
+                let namespace = namespace.to_string();
+                let name = name.clone();
+                let permits = permits.clone();
+                fetches.spawn(async move {
+                    let _permit = permits.acquire_owned().await?;
+                    let which = if target.previous {
+                        "previous log"
+                    } else {
+                        "log"
+                    };
+                    let log = container_log(&client, &namespace, &name, &target)
+                        .await
+                        .with_context(|| {
+                            format!("failed to read the {which} of {name}/{}", target.container)
+                        })?;
+                    if let Some(parent) = path.parent() {
+                        tokio::fs::create_dir_all(parent).await?;
+                    }
+                    let cut_short = i64::try_from(log.len()).is_ok_and(|len| len >= dump::LOG_LIMIT_BYTES);
+                    tokio::fs::write(&path, log)
+                        .await
+                        .with_context(|| format!("failed to write {}", path.display()))?;
+                    Ok::<_, anyhow::Error>(cut_short.then(|| {
+                        format!(
+                            "the {which} of {name}/{} stops at {} MiB, so its newest lines are missing",
+                            target.container,
+                            dump::LOG_LIMIT_BYTES / 1024 / 1024
+                        )
+                    }))
+                });
+            }
+        }
+
+        let mut problems = Vec::new();
+        while let Some(joined) = fetches.join_next().await {
+            match joined {
+                Ok(Ok(None)) => {}
+                Ok(Ok(Some(cut_short))) => problems.push(cut_short),
+                Ok(Err(e)) => problems.push(format!("{e:#}")),
+                Err(e) => problems.push(format!("reading a log panicked: {e}")),
+            }
+        }
+        problems
+    }
+}
+
+/// Multi-document YAML, one document per object.
+async fn write_yaml(path: &Path, objects: &[serde_json::Value]) -> Result<()> {
+    let mut text = String::new();
+    for object in objects {
+        if !text.is_empty() {
+            text.push_str("---\n");
+        }
+        text.push_str(&yaml_serde::to_string(object)?);
+    }
+    tokio::fs::write(path, text)
+        .await
+        .with_context(|| format!("failed to write {}", path.display()))
+}
+
+/// The raw bytes, because a log is whatever the container wrote and `Api::logs` refuses one that
+/// is not UTF-8.
+async fn container_log(
+    client: &Client,
+    namespace: &str,
+    pod: &str,
+    target: &dump::LogTarget,
+) -> Result<Vec<u8>> {
+    let params = LogParams {
+        container: Some(target.container.clone()),
+        previous: target.previous,
+        tail_lines: Some(dump::LOG_TAIL_LINES),
+        limit_bytes: Some(dump::LOG_LIMIT_BYTES),
+        ..LogParams::default()
+    };
+    let request =
+        kube::core::Request::new(Pod::url_path(&(), Some(namespace))).logs(pod, &params)?;
+    let response = client.send(request.map(kube::client::Body::from)).await?;
+    let status = response.status();
+    let body = response.into_body().collect_bytes().await?;
+    if !status.is_success() {
+        // A refusal is a `Status` object, whose message says why, such as "container is waiting
+        // to start".
+        let message = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|status| status.get("message")?.as_str().map(str::to_string))
+            .unwrap_or_else(|| status.to_string());
+        anyhow::bail!(message);
+    }
+    if let Some(refusal) = dump::kubelet_refusal(&body) {
+        anyhow::bail!(refusal);
+    }
+    Ok(body.to_vec())
 }
 
 /// The context name is what a human recognises; the URL is what jig actually talks to, and the two
@@ -594,39 +829,20 @@ impl Reactor for KubeReactor {
     }
 
     async fn namespace_contents(&self, namespace: &str) -> Result<Vec<String>> {
-        // Aggregated discovery is two requests where the classic walk is one per group/version,
-        // about five seconds on k3d. Servers older than 1.26 only have the walk.
-        let discovery = match Discovery::new(self.client.clone()).run_aggregated().await {
-            Ok(discovery) => discovery,
-            Err(_) => Discovery::new(self.client.clone())
-                .run()
-                .await
-                .map_err(|e| readable(e, "failed to run API discovery".to_string()))?,
-        };
-
-        // One list per kind, all at once, for the same reason.
+        // One list per kind, all at once, since a cluster with operators installed has dozens.
         let mut lists = tokio::task::JoinSet::new();
-        for group in discovery.groups() {
-            for (ar, caps) in group.recommended_resources() {
-                if caps.scope != Scope::Namespaced
-                    || !caps.supports_operation(verbs::LIST)
-                    || ar.kind == "Event"
-                {
-                    continue;
-                }
-                let api: Api<DynamicObject> =
-                    Api::namespaced_with(self.client.clone(), namespace, &ar);
-                let namespace = namespace.to_string();
-                lists.spawn(async move {
-                    let list = api
-                        .list_metadata(&ListParams::default())
-                        .await
-                        .map_err(|e| {
-                            readable(e, format!("failed to list {} in {namespace}", ar.kind))
-                        })?;
-                    Ok::<_, anyhow::Error>((ar, list.items))
-                });
-            }
+        for ar in self.namespaced_kinds().await? {
+            let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
+            let namespace = namespace.to_string();
+            lists.spawn(async move {
+                let list = api
+                    .list_metadata(&ListParams::default())
+                    .await
+                    .map_err(|e| {
+                        readable(e, format!("failed to list {} in {namespace}", ar.kind))
+                    })?;
+                Ok::<_, anyhow::Error>((ar, list.items))
+            });
         }
 
         let mut contents = Vec::new();
@@ -726,6 +942,24 @@ impl Reactor for KubeReactor {
             }
         }
         Ok(troubled)
+    }
+
+    /// Cheapest and most telling first, so a dump stopped by its time limit still has them.
+    async fn dump_namespace(&self, namespace: &str, dir: &Path) -> Result<Vec<String>> {
+        tokio::fs::create_dir_all(dir)
+            .await
+            .with_context(|| format!("failed to create {}", dir.display()))?;
+        let mut problems = Vec::new();
+        if let Err(e) = self.dump_namespace_object(namespace, dir).await {
+            problems.push(format!("{e:#}"));
+        }
+        if let Err(e) = self.dump_events(namespace, dir).await {
+            problems.push(format!("{e:#}"));
+        }
+        let permits = Arc::new(Semaphore::new(dump::CONCURRENT_REQUESTS));
+        problems.extend(self.dump_resources(namespace, dir, &permits).await);
+        problems.extend(self.dump_logs(namespace, dir, &permits).await);
+        Ok(problems)
     }
 
     async fn namespace_exists(&self, name: &str) -> Result<bool> {

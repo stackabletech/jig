@@ -58,6 +58,7 @@ async fn an_interrupted_scenario_tears_down_under_on_success() {
         poll_interval: Duration::from_millis(5),
         max_timeout: None,
         cleanup_timeout: Duration::from_secs(5),
+        dump: None,
     };
 
     let result = runner

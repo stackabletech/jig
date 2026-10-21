@@ -132,6 +132,8 @@ pub struct CombinationReport {
     /// The namespace was found empty after a failure and torn down, so it is not kept.
     pub namespace_deleted_empty: bool,
     namespace_found_empty: bool,
+    /// Where `--dump-dir` wrote the namespace's state.
+    pub state_dump: Option<String>,
 }
 
 impl CombinationReport {
@@ -187,6 +189,7 @@ impl RunReport {
                 elapsed: None,
                 namespace_deleted_empty: false,
                 namespace_found_empty: false,
+                state_dump: None,
             },
         );
     }
@@ -201,6 +204,7 @@ impl RunReport {
             elapsed: None,
             namespace_deleted_empty: false,
             namespace_found_empty: false,
+            state_dump: None,
         });
 
         match event {
@@ -208,6 +212,7 @@ impl RunReport {
                 entry.namespace = Some(namespace.clone());
             }
             Event::NamespaceEmpty => entry.namespace_found_empty = true,
+            Event::StateDumped { path, .. } => entry.state_dump.clone_from(path),
             // Only a teardown that finished deleted it. One that failed leaves it there.
             Event::CleanupCompleted { .. } if entry.namespace_found_empty => {
                 entry.namespace_deleted_empty = true;
@@ -430,6 +435,9 @@ impl RunReport {
             };
             let _ = writeln!(out, "\n  {}  {note}", style.dim("namespace"));
         }
+        if let Some(path) = &combination.state_dump {
+            let _ = writeln!(out, "  {}      {path}", style.dim("state"));
+        }
 
         // Re-running one combination out of N is otherwise a matter of working out which --set
         // flags reproduce it. One comma-separated value, the same spelling `jig list` prints, so what
@@ -500,6 +508,8 @@ pub struct CombinationSummary {
     pub dimensions: BTreeMap<String, String>,
     pub namespace: Option<String>,
     pub namespace_kept: bool,
+    /// The directory `--dump-dir` wrote this combination's state to.
+    pub state_dump: Option<String>,
     pub outcome: &'static str,
     pub elapsed_seconds: Option<f64>,
     pub failed_task: Option<String>,
@@ -565,6 +575,7 @@ impl RunReport {
                     c.outcome,
                     CombinationOutcome::Failed | CombinationOutcome::Errored(_)
                 ),
+            state_dump: c.state_dump.clone(),
             outcome: match c.outcome {
                 CombinationOutcome::Passed => "passed",
                 CombinationOutcome::Failed => "failed",

@@ -70,6 +70,8 @@ pub struct RunOptions {
     pub poll_interval: Duration,
     /// Bounds the whole ordered teardown, including waiting for the namespace to actually go.
     pub cleanup_timeout: Duration,
+    /// Where a failed scenario's state is written before teardown. `None` writes nothing.
+    pub dump: Option<crate::dump::StateDump>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -345,6 +347,15 @@ impl Runner {
         let (passed, failed, skipped) = dag.summary();
         let elapsed = start.elapsed();
 
+        // Under every cleanup mode, because a CI job deletes the cluster after the run whatever jig
+        // kept. Not after an interrupt: the signal handler is already tearing the namespace down.
+        if any_failed
+            && !crate::interrupt::is_interrupted()
+            && let Some(dump) = &opts.dump
+        {
+            self.dump_state(&namespace, dump, &event_tx).await;
+        }
+
         let should_cleanup = match opts.cleanup {
             CleanupMode::Always => true,
             // An interrupted run tears down here too, although the signal handler also does: a
@@ -439,6 +450,46 @@ impl Runner {
                 false
             }
         }
+    }
+
+    /// Never fails, and never takes longer than `dump.time_limit`: a dump that cannot be written is
+    /// reported and teardown goes ahead.
+    async fn dump_state(
+        &self,
+        namespace: &str,
+        dump: &crate::dump::StateDump,
+        event_tx: &mpsc::UnboundedSender<Event>,
+    ) {
+        let dir = dump.dir.join(namespace);
+        let path = dir.display().to_string();
+        let _ = event_tx.send(Event::StateDumpStarted { path: path.clone() });
+        let started = Instant::now();
+        let problems = match tokio::time::timeout(
+            dump.time_limit,
+            self.reactor.dump_namespace(namespace, &dir),
+        )
+        .await
+        {
+            Ok(Ok(problems)) => problems,
+            Ok(Err(e)) => vec![format!("{e:#}")],
+            Err(_) => vec![format!(
+                "stopped after {}s, so whatever was still being read is missing",
+                dump.time_limit.as_secs()
+            )],
+        };
+        if !problems.is_empty() {
+            let mut text = problems.join("\n");
+            text.push('\n');
+            // Best effort: when the directory could not be created, this fails the same way, and
+            // the event below still says so.
+            let _ = tokio::fs::write(dir.join("problems.txt"), text).await;
+        }
+        let written = tokio::fs::try_exists(&dir).await.unwrap_or(false);
+        let _ = event_tx.send(Event::StateDumped {
+            path: written.then_some(path),
+            elapsed: started.elapsed(),
+            problems,
+        });
     }
 
     /// What Kubernetes was complaining about in this namespace, ready to append to a failure.

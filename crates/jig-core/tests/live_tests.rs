@@ -946,3 +946,18 @@ fn the_summary_label_yields_before_the_counts_do() {
     assert!(tiny.ends_with("1m 05s"), "{tiny:?}");
     assert!(tiny.chars().count() <= 48, "{tiny:?}");
 }
+
+/// Where the dump went is in the failure report. What it could not save is said nowhere else.
+#[test]
+fn a_state_dump_is_notable_only_when_something_was_not_saved() {
+    assert!(!jig_core::live::is_notable(&Event::StateDumped {
+        path: Some("dump/jig-c-1".to_string()),
+        elapsed: Duration::from_secs(2),
+        problems: vec![],
+    }));
+    assert!(jig_core::live::is_notable(&Event::StateDumped {
+        path: Some("dump/jig-c-1".to_string()),
+        elapsed: Duration::from_mins(1),
+        problems: vec!["stopped after 60s".to_string()],
+    }));
+}

@@ -593,6 +593,27 @@ impl EventFormatter {
             Event::NamespaceEmpty => {
                 format!("{ts} Nothing was created in the namespace, so it is not kept")
             }
+            Event::StateDumpStarted { path } => {
+                format!("{ts} Saving the namespace's state to {path}...")
+            }
+            Event::StateDumped {
+                path,
+                elapsed,
+                problems,
+            } => {
+                let mut line = match path {
+                    Some(path) => format!(
+                        "{ts} Saved the namespace's state to {path} ({:.1}s)",
+                        elapsed.as_secs_f64()
+                    ),
+                    None => format!("{ts} Could not save the namespace's state"),
+                };
+                for problem in problems {
+                    // The cluster's own error messages, which jig did not write.
+                    let _ = write!(line, "\n  {}: {}", s.yellow("not saved"), sanitize(problem));
+                }
+                line
+            }
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
             Event::CleanupCompleted { elapsed } => {
                 format!("{ts} Cleanup done ({:.1}s)", elapsed.as_secs_f64())

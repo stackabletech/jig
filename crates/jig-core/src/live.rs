@@ -548,7 +548,7 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
     use crate::events::Event;
     let Some(task_id) = event.task_id() else {
         match event {
-            Event::CleanupStarted => unit.steps.clear(),
+            Event::StateDumpStarted { .. } | Event::CleanupStarted => unit.steps.clear(),
             Event::ScenarioStarted { namespace, .. } => unit.namespace = Some(namespace.clone()),
             _ => {}
         }
@@ -626,7 +626,7 @@ pub fn is_notable(event: &crate::events::Event) -> bool {
             | Event::AssertFailed { .. }
             | Event::CleanupFailed { .. }
             | Event::CleanupWarning { .. }
-    )
+    ) || matches!(event, Event::StateDumped { problems, .. } if !problems.is_empty())
 }
 
 /// Which part of a run's lifecycle is happening now.
@@ -639,6 +639,8 @@ pub enum Phase {
     SettingUp,
     /// Walking the DAG.
     Running,
+    /// Writing a failed scenario's state for `--dump-dir`, before teardown.
+    SavingState,
     /// Ordered teardown. On a passing run this is a third of the wall clock.
     CleaningUp,
 }
@@ -648,6 +650,7 @@ impl Phase {
         match self {
             Self::SettingUp => "setting up",
             Self::Running => "running",
+            Self::SavingState => "saving state",
             Self::CleaningUp => "cleaning up",
         }
     }

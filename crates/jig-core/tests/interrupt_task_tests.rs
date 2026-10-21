@@ -81,6 +81,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
         poll_interval: Duration::from_millis(50),
         max_timeout: None,
         cleanup_timeout: Duration::from_mins(1),
+        dump: None,
     };
 
     tokio::spawn(async {
