@@ -10,6 +10,8 @@ use std::collections::HashMap;
 
 use yaml_serde::{Mapping, Value};
 
+use crate::config::CommandLineValues;
+
 /// The domain jig owns on the objects it touches.
 ///
 /// `assertion.rs` strips this prefix from a live object before matching.
@@ -40,6 +42,7 @@ pub struct Stamp {
     dimensions: Vec<(String, String)>,
     /// Every dimension, exactly as declared, for the annotation.
     dimensions_exact: Vec<(String, String)>,
+    command_line: CommandLineValues,
 }
 
 impl Stamp {
@@ -69,7 +72,15 @@ impl Stamp {
             combination: namespace.to_string(),
             dimensions: selectable,
             dimensions_exact: exact,
+            command_line: CommandLineValues::default(),
         }
+    }
+
+    /// Marks the values `--add` and `--image` supplied, in the annotations that name them.
+    #[must_use]
+    pub fn with_command_line(mut self, command_line: &CommandLineValues) -> Self {
+        self.command_line = command_line.clone();
+        self
     }
 
     /// Labels for an object, including the task that applied it when there is one.
@@ -112,7 +123,10 @@ impl Stamp {
                 format!("{PREFIX}dimensions"),
                 self.dimensions_exact
                     .iter()
-                    .map(|(name, value)| format!("{name}={value}"))
+                    .map(|(name, value)| match self.command_line.note(name) {
+                        Some(note) => format!("{name}={value} ({note})"),
+                        None => format!("{name}={value}"),
+                    })
                     .collect::<Vec<_>>()
                     .join(", "),
             ));
@@ -121,12 +135,13 @@ impl Stamp {
             out.push((
                 format!("{PREFIX}reproduce"),
                 format!(
-                    "--set {}",
+                    "--set {}{}",
                     self.dimensions_exact
                         .iter()
                         .map(|(name, value)| format!("{name}={value}"))
                         .collect::<Vec<_>>()
-                        .join(",")
+                        .join(","),
+                    self.command_line.flags(&self.dimensions_exact)
                 ),
             ));
         }

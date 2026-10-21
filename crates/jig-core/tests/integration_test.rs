@@ -156,6 +156,7 @@ async fn end_to_end_assertion_failure_skips_dependents() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
+        command_line: jig_core::config::CommandLineValues::default(),
     };
 
     let scenario: Scenario = yaml_serde::from_str(
@@ -232,6 +233,7 @@ async fn end_to_end_demo_mode_skips_assertions() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
+        command_line: jig_core::config::CommandLineValues::default(),
     };
 
     let scenario: Scenario = yaml_serde::from_str(

@@ -69,6 +69,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
+        command_line: jig_core::config::CommandLineValues::default(),
     };
 
     // A deadline far beyond the interrupt, so the task can only end because of it.

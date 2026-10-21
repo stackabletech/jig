@@ -3,7 +3,11 @@
 //! Dimension resolution is the substantial part: a value comes from a `--set`, else the case's own
 //! selector, else the dimension's default, and an `image` dimension is two fields rather than one
 //! packed string.
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -42,6 +46,11 @@ pub struct Config {
     /// [`UnservedKindsConfig`].
     #[serde(default)]
     pub unserved_kinds: UnservedKindsConfig,
+
+    /// What `--add` and `--image` changed in `dimensions`, so that anything reporting a
+    /// combination can say which of its values the file does not declare. Never read from the file.
+    #[serde(skip)]
+    pub command_line: CommandLineValues,
 }
 
 /// Kinds something in the run installs in a way the startup check cannot see, such as an operator
@@ -341,7 +350,191 @@ pub fn pin_string(value: &yaml_serde::Value) -> Option<String> {
     }
 }
 
+/// Dimension values supplied by `--add` and `--image` rather than declared in `jig.yaml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommandLineValues {
+    /// Dimension name to the value `--add` declared for it.
+    pub added: BTreeMap<String, String>,
+    /// Dimension name to the custom image `--image` gave every one of its values.
+    pub images: BTreeMap<String, String>,
+}
+
+impl CommandLineValues {
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.images.is_empty()
+    }
+
+    /// `sets` with every added dimension pinned to its added value.
+    ///
+    /// A `--set` naming a different value for an added dimension is an error, because the added
+    /// value would be declared and never run. `last` is the added value, which is appended.
+    pub fn pin_added(&self, sets: &HashMap<String, String>) -> Result<HashMap<String, String>> {
+        let mut pins = sets.clone();
+        for (name, value) in &self.added {
+            match sets.get(name) {
+                Some(set) if set != value && set != "last" => anyhow::bail!(
+                    "--set {name}={set} and --add {name}={value} pin the same dimension to \
+                     different values. --add already pins it, so drop one of the two"
+                ),
+                _ => {
+                    pins.insert(name.clone(), value.clone());
+                }
+            }
+        }
+        Ok(pins)
+    }
+
+    /// The `--add` and `--image` flags a combination with these dimensions needs on top of its
+    /// `--set`, each with a leading space. Empty when it needs none.
+    pub fn flags(&self, dimensions: &[(String, String)]) -> String {
+        let used = |name: &String| dimensions.iter().any(|(dimension, _)| dimension == name);
+        let added = self
+            .added
+            .iter()
+            .filter(|(name, _)| used(name))
+            .map(|(name, value)| format!(" --add {name}={value}"));
+        let images = self
+            .images
+            .iter()
+            .filter(|(name, _)| used(name))
+            .map(|(name, image)| format!(" --image {name}={image}"));
+        added.chain(images).collect()
+    }
+
+    /// What the command line changed about this dimension's value, as the flags that did it, or
+    /// `None` when its value is the one `jig.yaml` declares.
+    pub fn note(&self, name: &str) -> Option<String> {
+        let added = self.added.contains_key(name).then(|| "--add".to_string());
+        let image = self
+            .images
+            .get(name)
+            .map(|image| format!("--image {image}"));
+        match (added, image) {
+            (None, None) => None,
+            (added, image) => Some(
+                added
+                    .into_iter()
+                    .chain(image)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        }
+    }
+}
+
+/// The dimension a `--add` or `--image` names, or an error listing the declared ones.
+fn flagged_dimension<'a>(
+    dimensions: &'a mut HashMap<String, DimensionDef>,
+    flag: &str,
+    name: &str,
+) -> Result<&'a mut DimensionDef> {
+    let mut declared: Vec<String> = dimensions.keys().cloned().collect();
+    declared.sort_unstable();
+    dimensions.get_mut(name).ok_or_else(|| {
+        anyhow::anyhow!(
+            "{flag} names '{name}', which is not a dimension declared in jig.yaml. Declared \
+             dimensions: {}",
+            declared.join(", ")
+        )
+    })
+}
+
+fn is_image_dimension(def: &DimensionDef) -> bool {
+    def.values.iter().any(yaml_serde::Value::is_mapping)
+}
+
 impl Config {
+    /// Applies `--add` and `--image` to `dimensions`, and records them in `command_line`.
+    ///
+    /// `--add` appends a value the dimension does not declare. Pinning the run to it is
+    /// [`CommandLineValues::pin_added`]'s job. `--image` gives every value of an `image` dimension
+    /// the custom image, so a run must select one value of it per case, which
+    /// [`plan`](crate::plan::plan) checks.
+    pub fn add_command_line_values(
+        &mut self,
+        adds: &[(String, String)],
+        images: &[(String, String)],
+    ) -> Result<()> {
+        for (name, value) in adds {
+            let def = flagged_dimension(&mut self.dimensions, "--add", name)?;
+            if self.command_line.added.contains_key(name) {
+                anyhow::bail!(
+                    "--add names '{name}' twice. It pins the dimension, so a second value would \
+                     never run"
+                );
+            }
+            if def.values.iter().any(yaml_serde::Value::is_bool) {
+                anyhow::bail!(
+                    "'{name}' is a bool dimension, so its values are true and false and there is \
+                     nothing to add"
+                );
+            }
+            if value.is_empty() || value.chars().any(char::is_whitespace) {
+                anyhow::bail!(
+                    "--add {name}={value:?}: a value must be non-empty and contain no whitespace"
+                );
+            }
+            if value == "last" {
+                anyhow::bail!("--add {name}=last: 'last' is a selector, so it cannot be a value");
+            }
+            if def
+                .values
+                .iter()
+                .any(|declared| pin_string(declared).as_deref() == Some(value))
+            {
+                anyhow::bail!(
+                    "'{value}' is already declared for dimension '{name}', so it needs no --add. \
+                     Use --set {name}={value}"
+                );
+            }
+            let image = is_image_dimension(def);
+            if value.contains(',') {
+                anyhow::bail!(
+                    "--add {name}={value}: one value per --add{}",
+                    if image {
+                        ", and a custom image goes in --image"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            let added = if image {
+                parse_image_value(&yaml_serde::Value::String(value.clone()))?
+            } else {
+                yaml_serde::Value::String(value.clone())
+            };
+            def.values.push(added);
+            self.command_line.added.insert(name.clone(), value.clone());
+        }
+
+        for (name, image) in images {
+            let def = flagged_dimension(&mut self.dimensions, "--image", name)?;
+            if !is_image_dimension(def) {
+                anyhow::bail!(
+                    "--image names '{name}', which is not a `type: image` dimension, so it has no \
+                     custom image to set"
+                );
+            }
+            if self.command_line.images.contains_key(name) {
+                anyhow::bail!("--image names '{name}' twice");
+            }
+            if image.is_empty() || image.contains(',') || image.chars().any(char::is_whitespace) {
+                anyhow::bail!("--image {name}={image:?} is not an image reference");
+            }
+            for value in def
+                .values
+                .iter_mut()
+                .chain(std::iter::once(&mut def.default))
+            {
+                if let yaml_serde::Value::Mapping(mapping) = value {
+                    mapping.insert("custom_image".into(), image.as_str().into());
+                }
+            }
+            self.command_line.images.insert(name.clone(), image.clone());
+        }
+        Ok(())
+    }
+
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config file: {}", path.display()))?;
@@ -367,6 +560,32 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// Applies `--add` and `--image` to `config`, then returns the run's pins: `--set` and `--add` over
+/// the named preset's `set:`, resolved by [`resolve_overrides`].
+pub fn command_line_pins(
+    config: &mut Config,
+    sets: &[(String, String)],
+    adds: &[(String, String)],
+    images: &[(String, String)],
+    preset: Option<&str>,
+) -> Result<HashMap<String, String>> {
+    config.add_command_line_values(adds, images)?;
+    let cli = config
+        .command_line
+        .pin_added(&sets.iter().cloned().collect())?;
+    let raw = match preset {
+        Some(name) => {
+            let preset = config
+                .presets
+                .get(name)
+                .ok_or_else(|| anyhow::anyhow!("preset '{name}' not found in config"))?;
+            merge_preset_overrides(preset, &cli)
+        }
+        None => cli,
+    };
+    resolve_overrides(&config.dimensions, &raw)
 }
 
 /// Resolves every override against the declared dimensions, expanding `last` to the value it

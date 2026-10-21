@@ -8,7 +8,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        Config, Scenario, discover_test_cases, matrix_combinations, merge_preset_overrides,
+        Config, Scenario, command_line_pins, discover_test_cases, matrix_combinations,
         parse_duration_str, resolve_dimensions, resolve_overrides, run_combinations,
     },
     errln,
@@ -126,6 +126,16 @@ enum Commands {
         #[arg(long = "set", value_parser = parse_key_value, value_delimiter = ',')]
         sets: Vec<(String, String)>,
 
+        /// Add a value jig.yaml does not declare to a dimension, and pin the dimension to it.
+        /// Repeatable, one dimension each: --add zookeeper_version=3.9.7
+        #[arg(long = "add", value_parser = parse_key_value)]
+        adds: Vec<(String, String)>,
+
+        /// Give a `type: image` dimension a custom image. Repeatable, one dimension each:
+        /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev
+        #[arg(long = "image", value_parser = parse_key_value)]
+        images: Vec<(String, String)>,
+
         /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
         #[arg(long = "fact", value_parser = parse_key_value)]
         facts: Vec<(String, String)>,
@@ -185,6 +195,16 @@ enum Commands {
         /// --set use_server_tls=true,zookeeper_version=3.9.4
         #[arg(long = "set", value_parser = parse_key_value, value_delimiter = ',')]
         sets: Vec<(String, String)>,
+
+        /// Add a value jig.yaml does not declare to a dimension, and pin the dimension to it.
+        /// Repeatable, one dimension each: --add zookeeper_version=3.9.7
+        #[arg(long = "add", value_parser = parse_key_value)]
+        adds: Vec<(String, String)>,
+
+        /// Give a `type: image` dimension a custom image. Repeatable, one dimension each:
+        /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev
+        #[arg(long = "image", value_parser = parse_key_value)]
+        images: Vec<(String, String)>,
     },
 }
 
@@ -571,11 +591,13 @@ async fn main() -> anyhow::Result<()> {
             otlp,
             no_assertions,
             sets,
+            adds,
+            images,
             all,
             preset,
             parallel,
         } => {
-            let config = Config::from_file(&config_path(config, &test_directory))?;
+            let mut config = Config::from_file(&config_path(config, &test_directory))?;
 
             // Resolve preset: explicit --preset > default_preset (unless --all)
             let effective_preset = if preset.is_some() {
@@ -594,29 +616,32 @@ async fn main() -> anyhow::Result<()> {
                 }
             });
 
-            let cli_overrides: HashMap<String, String> = sets.into_iter().collect();
+            let overrides = command_line_pins(
+                &mut config,
+                &sets,
+                &adds,
+                &images,
+                effective_preset.as_deref(),
+            )?;
             let preset_default = effective_preset
                 .as_ref()
                 .and_then(|name| config.presets.get(name))
                 .and_then(|p| p.default.clone());
-            let (preset_cases, raw_overrides) = if let Some(ref preset_name) = effective_preset {
-                let p = config
-                    .presets
-                    .get(preset_name)
-                    .ok_or_else(|| anyhow::anyhow!("preset '{preset_name}' not found in config"))?;
-                if p.cases.is_some() && case.is_some() {
-                    anyhow::bail!(
-                        "cannot use --case with a preset that has cases:. \
-                         Use --set to override individual dimensions instead."
-                    );
+            let preset_cases = match effective_preset
+                .as_ref()
+                .and_then(|name| config.presets.get(name))
+            {
+                Some(p) => {
+                    if p.cases.is_some() && case.is_some() {
+                        anyhow::bail!(
+                            "cannot use --case with a preset that has cases:. \
+                             Use --set to override individual dimensions instead."
+                        );
+                    }
+                    p.cases.clone()
                 }
-                let merged = merge_preset_overrides(p, &cli_overrides);
-                (p.cases.clone(), merged)
-            } else {
-                (None, cli_overrides)
+                None => None,
             };
-
-            let overrides = resolve_overrides(&config.dimensions, &raw_overrides)?;
 
             let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
@@ -691,6 +716,12 @@ async fn main() -> anyhow::Result<()> {
             outln!("plan           {}", planned.summary());
             if let Some(preset_line) = preset_line {
                 outln!("preset         {preset_line}");
+            }
+            for (name, value) in &config.command_line.added {
+                outln!("added          {name}={value} (--add, not declared in jig.yaml)");
+            }
+            for (name, image) in &config.command_line.images {
+                outln!("custom image   {name}={image} (--image)");
             }
             if !opts.assertions_enabled {
                 outln!("assertions     disabled (--no-assertions)");
@@ -819,9 +850,11 @@ async fn main() -> anyhow::Result<()> {
                     };
                     let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
+                    let command_line = config.command_line.clone();
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
-                        let mut report = RunReport::new(&case_name, &report_dir, verbose);
+                        let mut report = RunReport::new(&case_name, &report_dir, verbose)
+                            .with_command_line(&command_line);
                         let mut live = LiveDisplay::new(live_enabled, style);
                         let started = std::time::Instant::now();
                         live.set_context(&case_name, started);
@@ -1115,8 +1148,10 @@ async fn main() -> anyhow::Result<()> {
                     };
                     let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
+                    let command_line = config.command_line.clone();
                     let printer = tokio::spawn(async move {
-                        let mut report = RunReport::new(&case_name, &report_dir, verbose);
+                        let mut report = RunReport::new(&case_name, &report_dir, verbose)
+                            .with_command_line(&command_line);
                         report.plan(0, report_dims);
                         let mut live = LiveDisplay::new(live_enabled, style);
                         live.set_units(
@@ -1565,8 +1600,10 @@ async fn main() -> anyhow::Result<()> {
             config,
             test_directory,
             sets,
+            adds,
+            images,
         } => {
-            let config = Config::from_file(&config_path(config, &test_directory))?;
+            let mut config = Config::from_file(&config_path(config, &test_directory))?;
             let cases = discover_test_cases(&test_directory)?;
             let tc = cases
                 .iter()
@@ -1577,8 +1614,7 @@ async fn main() -> anyhow::Result<()> {
             // The same resolution the run path uses, so `--set` means one thing across subcommands:
             // `last` expands here too, and a key naming no dimension is an error rather than a
             // preview of something else.
-            let raw_overrides: HashMap<String, String> = sets.into_iter().collect();
-            let overrides = resolve_overrides(&config.dimensions, &raw_overrides)?;
+            let overrides = command_line_pins(&mut config, &sets, &adds, &images, None)?;
             let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
             // `render` never touches a cluster, so nothing can be detected: facts default to their
             // undetected values. A case whose `if:` reads a fact renders its false branch here.
@@ -1596,6 +1632,10 @@ async fn main() -> anyhow::Result<()> {
 
             outln!("# Scenario: {}", tc.name);
             outln!("# Tasks: {}", scenario.tasks.len());
+            let supplied = config.command_line.flags(&dimension_pairs(&dims));
+            if !supplied.is_empty() {
+                outln!("# Not declared in jig.yaml:{supplied}");
+            }
             outln!();
 
             for task in &scenario.tasks {

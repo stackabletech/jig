@@ -51,6 +51,7 @@ async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
+        command_line: jig_core::config::CommandLineValues::default(),
     };
     let dir = std::env::temp_dir().join(format!("jig-dump-interrupted-{}", std::process::id()));
     let opts = RunOptions {

@@ -134,7 +134,8 @@ impl Runner {
             namespace: namespace.clone(),
         });
 
-        let stamp = crate::stamp::Stamp::new(name, &opts.run_id, &namespace, dimensions);
+        let stamp = crate::stamp::Stamp::new(name, &opts.run_id, &namespace, dimensions)
+            .with_command_line(&config.command_line);
 
         // The case's own consts join jig.yaml's, so a table declared beside the tasks that use it
         // is visible to every manifest, assertion and `run:` step in the case.

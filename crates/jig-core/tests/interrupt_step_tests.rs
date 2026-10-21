@@ -53,6 +53,7 @@ async fn no_step_starts_after_the_interrupt() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
+        command_line: jig_core::config::CommandLineValues::default(),
     };
     let opts = RunOptions {
         run_id: "testrun".to_string(),

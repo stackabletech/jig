@@ -17,7 +17,7 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{events::Event, style::Style};
+use crate::{config::CommandLineValues, events::Event, style::Style};
 
 /// Matches the CLI's `--test-directory` default, so the reproduce command can leave it out when
 /// it would say nothing.
@@ -164,6 +164,7 @@ pub struct RunReport {
     pub(crate) case: String,
     test_directory: PathBuf,
     verbose: bool,
+    command_line: CommandLineValues,
     pub(crate) combinations: BTreeMap<usize, CombinationReport>,
 }
 
@@ -173,8 +174,17 @@ impl RunReport {
             case: case.to_string(),
             test_directory: test_directory.to_path_buf(),
             verbose,
+            command_line: CommandLineValues::default(),
             combinations: BTreeMap::new(),
         }
+    }
+
+    /// Puts the `--add` and `--image` flags into every reproduce command, and lists what they
+    /// supplied under each combination in the JSON report.
+    #[must_use]
+    pub fn with_command_line(mut self, command_line: &CommandLineValues) -> Self {
+        self.command_line = command_line.clone();
+        self
     }
 
     pub fn plan(&mut self, index: usize, dimensions: Vec<(String, String)>) {
@@ -451,7 +461,10 @@ impl RunReport {
         let sets = if pairs.is_empty() {
             String::new()
         } else {
-            format!(" --set {pairs}")
+            format!(
+                " --set {pairs}{}",
+                self.command_line.flags(&combination.dimensions)
+            )
         };
 
         // Only when it is not the default. In an operator repo the cases sit in ./tests and the
@@ -516,6 +529,13 @@ pub struct CombinationSummary {
     pub error: Option<String>,
     pub tasks: Vec<TaskSummary>,
     pub reproduce: String,
+    /// Dimension to the value `--add` supplied, for the dimensions of this combination whose value
+    /// `jig.yaml` does not declare.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub added: BTreeMap<String, String>,
+    /// Dimension to the custom image `--image` supplied.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub images: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -619,6 +639,8 @@ impl RunReport {
                 })
                 .collect(),
             reproduce: self.reproduce_command(c),
+            added: used_by(&self.command_line.added, &c.dimensions),
+            images: used_by(&self.command_line.images, &c.dimensions),
         }
     }
 
@@ -632,9 +654,24 @@ impl RunReport {
         if pairs.is_empty() {
             format!("jig run --case {}", self.case)
         } else {
-            format!("jig run --case {} --set {pairs}", self.case)
+            format!(
+                "jig run --case {} --set {pairs}{}",
+                self.case,
+                self.command_line.flags(&c.dimensions)
+            )
         }
     }
+}
+
+fn used_by(
+    supplied: &BTreeMap<String, String>,
+    dimensions: &[(String, String)],
+) -> BTreeMap<String, String> {
+    supplied
+        .iter()
+        .filter(|(name, _)| dimensions.iter().any(|(dimension, _)| dimension == *name))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
 }
 
 fn find_task<'a>(entry: &'a mut CombinationReport, task_id: &str) -> Option<&'a mut TaskRecord> {

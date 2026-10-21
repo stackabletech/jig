@@ -117,7 +117,7 @@ Annotations carry what a label cannot. A label value is capped at 63 characters 
 alphanumerics with `-`, `_` and `.`, so a value that does not fit is **left off rather than trimmed**
 — a label that silently became a different string still answers a selector. The exact value is in
 `jig.stackable.tech/dimensions`, alongside `jig.stackable.tech/reproduce` with the `--set` flags for
-that combination and `jig.stackable.tech/manifest` with the file the object came from.
+that combination, plus any `--add` and `--image` it needs, and `jig.stackable.tech/manifest` with the file the object came from.
 
 That is also why an `image` dimension contributes its *version*: the custom image is a registry
 reference with `/` and `:` in it, which no label value may contain.
@@ -960,6 +960,8 @@ For a local cluster, unset it for the jig process.
 | `--all` | | run every dimension combination |
 | `--preset <name>` | `default_preset` | pin dimensions and narrow cases; implies `--all` for what it does not pin |
 | `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. `last` is understood |
+| `--add <dim>=<value>` | | add a value `jig.yaml` does not declare and pin the dimension to it; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
+| `--image <dim>=<image>` | | give a `type: image` dimension a custom image; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
 | `--parallel <n>` | `1` | combinations of one case to run at once |
 | `--fail-fast` | off | stop on the first failure |
@@ -1005,6 +1007,41 @@ A task the signal stopped is `cancelled`, with what it was doing as its `reason`
 The tasks after it never start and do not appear in the report.
 Once the signal has arrived, any task that ends with an error counts as stopped by it, including one that would have failed anyway.
 
+### Testing a value the suite does not declare
+
+```bash
+jig run --case znode --add zookeeper_version=3.9.7
+jig run --case znode --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev
+```
+
+`--set` only selects a value `jig.yaml` declares, so a mistyped version is an error rather than a green run of the default.
+`--add` is the flag for a value that is not declared: it adds the value to the dimension for this run and pins the dimension to it, as a `--set` would.
+In a matrix run the other dimensions still expand.
+A `--set` naming another value of the same dimension is refused, and so is an `--add` of a value the dimension already declares, which wants `--set`.
+A bool dimension takes no `--add`, and neither does `last`.
+On an `image` dimension the added value is a version with no custom image.
+
+`--image` gives a `type: image` dimension's selected version a custom image, replacing any the entry declares.
+Without `--add` the version is whichever the run selects: the default, a `--set`, a preset or the case's selector.
+Because one image is one build of one version, a run that selects more than one version of the dimension is refused, whether one case expands it or two cases pick different versions; pin it with `--set` or `--add`.
+With both flags on one dimension, the added version runs with the image.
+
+Each takes one dimension and one value, and is repeatable for different dimensions.
+Both are checked before anything is created: an undeclared dimension, an empty value, a value with whitespace or a comma, and `--image` on a dimension that is not `type: image` are errors.
+A preset or `default_preset` pinning the same dimension is overridden, as it is by `--set`.
+
+These say which values came from the command line, so a green run is not read as coverage the suite has:
+
+- the [startup block](#the-startup-block) prints an `added` or `custom image` line for each;
+- every reproduce command, in the failure report, in `--report-json` and on the objects, carries the `--add` and `--image` flags it needs;
+- a `--report-json` combination using such a dimension has `added`, `images` or both, mapping the dimension to the value or the image;
+- the `jig.stackable.tech/dimensions` annotation marks the value, as in `zookeeper_version=3.9.7 (--add, --image oci.example.com/zk:pr-123)`.
+
+`--otlp` spans and `--log-json` carry the dimension values without saying where they came from.
+
+`jig render` takes both flags.
+`jig list` takes neither, since it takes no `--set` either and lists only what `jig.yaml` declares.
+
 ### `jig render`
 
 ```bash
@@ -1018,7 +1055,7 @@ the first bad file rather than collecting every error, since each rerun is insta
 
 It cannot tell you whether the fields you declared match a live object. That needs a cluster.
 
-Takes `--case` (required), `--set`, `--config`, `--test-directory`.
+Takes `--case` (required), `--set`, `--add`, `--image`, `--config`, `--test-directory`.
 
 ### `jig lint`
 
@@ -1159,6 +1196,8 @@ plan           6 cases, 13 combinations
 `plan` is what the run is about to do, after `--case`, `--set`, `--preset` and each case's own
 selectors have been applied. It appears even when it says `1 case, 1 combination`, because the
 question it answers is whether your narrowing did what you meant.
+
+An `added` line appears for each `--add` and a `custom image` line for each `--image`, since a value the suite does not declare is a run of something the suite does not cover.
 
 `preset`, `assertions` and `cleanup` lines appear only when they are not the default, since those
 three change what a green run means. Cluster identity is unconditional and first, being the one that

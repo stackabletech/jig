@@ -7,12 +7,12 @@
 //! The combinations come from `run_combinations`, which the run itself uses, so the plan cannot
 //! disagree with what happens next.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{Context, Result};
 
 use crate::{
-    config::{Config, Scenario, TestCase, run_combinations},
+    config::{Config, Scenario, TestCase, pin_string, run_combinations},
     matrix_runner::dimension_pairs,
 };
 
@@ -89,6 +89,8 @@ pub fn plan(
     matrix: bool,
 ) -> Result<Plan> {
     let mut planned = Vec::new();
+    // Dimension given an `--image`, to each version the run selects and the cases selecting it.
+    let mut imaged: BTreeMap<&String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
 
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)
@@ -97,6 +99,19 @@ pub fn plan(
         let default =
             run_combinations(config, &scenario, overrides, preset_default, false)?.remove(0);
         let expanded = run_combinations(config, &scenario, overrides, preset_default, matrix)?;
+
+        for name in config.command_line.images.keys() {
+            for version in expanded
+                .iter()
+                .filter_map(|values| values.get(name))
+                .filter_map(pin_string)
+            {
+                let cases = imaged.entry(name).or_default().entry(version).or_default();
+                if !cases.contains(&case.name) {
+                    cases.push(case.name.clone());
+                }
+            }
+        }
 
         planned.push(CasePlan {
             name: case.name.clone(),
@@ -108,6 +123,23 @@ pub fn plan(
                 })
                 .collect(),
         });
+    }
+
+    // An image is one build of one version, and `--image` puts it on every version.
+    for (name, versions) in imaged {
+        if versions.len() > 1 {
+            let selected: Vec<String> = versions
+                .iter()
+                .map(|(version, cases)| format!("{version} ({})", cases.join(", ")))
+                .collect();
+            anyhow::bail!(
+                "--image {name}={} would give every version of '{name}' the same image, and this \
+                 run selects {}: {}. Pin one with --set or --add",
+                config.command_line.images[name],
+                versions.len(),
+                selected.join(", ")
+            );
+        }
     }
 
     Ok(Plan { cases: planned })

@@ -48,6 +48,7 @@ async fn an_interrupted_scenario_tears_down_under_on_success() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
+        command_line: jig_core::config::CommandLineValues::default(),
     };
     let opts = RunOptions {
         run_id: "testrun".to_string(),
