@@ -41,6 +41,58 @@ fn every_cluster_fact_is_documented() {
     }
 }
 
+/// The Traces / OpenTelemetry section alone, so a name mentioned elsewhere, such as a span in an
+/// unrelated table, does not count as documenting it.
+fn traces_section() -> String {
+    let reference = reference();
+    let start = reference
+        .find("### Traces / OpenTelemetry")
+        .expect("docs/reference.md must have a Traces / OpenTelemetry section");
+    let rest = &reference[start..];
+    let end = ["\n## ", "\n### "]
+        .iter()
+        .filter_map(|heading| rest[1..].find(heading).map(|i| i + 1))
+        .min()
+        .unwrap_or(rest.len());
+    rest[..end].to_string()
+}
+
+/// `jig.dimension` is a prefix, documented as `jig.dimension.<name>`.
+#[test]
+fn every_telemetry_attribute_is_documented() {
+    let section = traces_section();
+    for name in jig_core::telemetry::ATTRIBUTES {
+        assert!(
+            section.contains(&format!("`{name}`")) || section.contains(&format!("`{name}.<")),
+            "attribute `{name}` is not in the Traces / OpenTelemetry section of docs/reference.md — add \
+             it to the attribute list"
+        );
+    }
+}
+
+#[test]
+fn every_telemetry_span_is_documented() {
+    let section = traces_section();
+    for name in jig_core::telemetry::SPANS {
+        assert!(
+            section.contains(&format!("| `{name} ")) || section.contains(&format!("| `{name}`")),
+            "span `{name}` is not in the Traces / OpenTelemetry section of docs/reference.md — add a \
+             row to the span table"
+        );
+    }
+}
+
+#[test]
+fn every_telemetry_span_event_is_documented() {
+    let section = traces_section();
+    for name in jig_core::telemetry::SPAN_EVENTS {
+        assert!(
+            section.contains(&format!("`{name}`")),
+            "span event `{name}` is not in the Traces / OpenTelemetry section of docs/reference.md"
+        );
+    }
+}
+
 /// Read off a live renderer rather than listed here, so a variable added to the template context
 /// without a table row fails this.
 #[test]

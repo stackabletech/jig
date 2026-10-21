@@ -22,36 +22,98 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 
 use crate::events::{Event, StepOutcome};
 
+/// Declares each name as a constant and collects every one into `ALL`, so a name cannot be added
+/// without joining the list `docs/reference.md` is checked against.
+macro_rules! names {
+    ($($(#[$doc:meta])* $name:ident = $value:literal;)*) => {
+        $($(#[$doc])* pub const $name: &str = $value;)*
+        pub const ALL: &[&str] = &[$($name),*];
+    };
+}
+
 /// Attribute names jig owns, which is only what OpenTelemetry has no convention for. Check
 /// `semconv` before adding one here: `test.case.name`, `k8s.namespace.name`, `process.command_line`
 /// and `file.path` all come from there.
-/// I introduced `jig.*` only where I couldn't find a good semantic convention thing.
 mod attr {
-    pub const CASE: &str = "jig.case";
-    pub const COMBINATION: &str = "jig.combination.index";
-    pub const DIMENSION: &str = "jig.dimension";
-    pub const TASK: &str = "jig.task.id";
-    pub const STEP_INDEX: &str = "jig.step.index";
-    pub const STEP_LABEL: &str = "jig.step.label";
-
-    /// How many assertions a `manifests:` step turned out to hold.
-    pub const STEP_ITEMS: &str = "jig.step.items";
-    pub const RESOURCE_KIND: &str = "jig.resource.kind";
-    pub const RESOURCE_NAME: &str = "jig.resource.name";
-    pub const RESOURCE_API_VERSION: &str = "jig.resource.api_version";
-    pub const WAIT_LIMIT_MS: &str = "jig.wait.limit_ms";
-    pub const HELM_RELEASE: &str = "jig.helm.release";
-    pub const HELM_CHART: &str = "jig.helm.chart";
-    pub const SKIP_REASON: &str = "jig.skip.reason";
-    pub const CANCEL_REASON: &str = "jig.cancel.reason";
-    pub const CONDITION: &str = "jig.condition";
-    pub const VAR_NAME: &str = "jig.var.name";
-    pub const VAR_VALUE: &str = "jig.var.value";
-    pub const WINDOW_MS: &str = "jig.remains.window_ms";
-    pub const DIFF: &str = "jig.diff";
-    pub const DETAIL: &str = "jig.detail";
-    pub const ELAPSED_MS: &str = "jig.elapsed_ms";
+    names! {
+        CASE = "jig.case";
+        COMBINATION = "jig.combination.index";
+        /// A prefix: each dimension is `jig.dimension.<name>`.
+        DIMENSION = "jig.dimension";
+        TASK = "jig.task.id";
+        STEP_INDEX = "jig.step.index";
+        STEP_LABEL = "jig.step.label";
+        /// How many assertions a `manifests:` step turned out to hold.
+        STEP_ITEMS = "jig.step.items";
+        RESOURCE_KIND = "jig.resource.kind";
+        RESOURCE_NAME = "jig.resource.name";
+        RESOURCE_API_VERSION = "jig.resource.api_version";
+        WAIT_LIMIT_MS = "jig.wait.limit_ms";
+        HELM_RELEASE = "jig.helm.release";
+        HELM_CHART = "jig.helm.chart";
+        SKIP_REASON = "jig.skip.reason";
+        CANCEL_REASON = "jig.cancel.reason";
+        CONDITION = "jig.condition";
+        VAR_NAME = "jig.var.name";
+        VAR_VALUE = "jig.var.value";
+        WINDOW_MS = "jig.remains.window_ms";
+        DIFF = "jig.diff";
+        DETAIL = "jig.detail";
+        ELAPSED_MS = "jig.elapsed_ms";
+    }
 }
+
+/// The first word of each span's name. All but `state_dump` and `cleanup` are followed by what the
+/// span is about.
+mod span {
+    names! {
+        CASE = "case";
+        COMBINATION = "combination";
+        TASK = "task";
+        STEP = "step";
+        ASSERT = "assert";
+        STATE_DUMP = "state_dump";
+        CLEANUP = "cleanup";
+    }
+}
+
+/// Span events: instants, which have no duration to give a span.
+mod event {
+    names! {
+        SCENARIO_CANCELLED = "scenario.cancelled";
+        TASK_CANCELLED = "task.cancelled";
+        TASK_SKIPPED = "task.skipped";
+        TASK_CONDITION_MET = "task.condition_met";
+        STEP_CANCELLED = "step.cancelled";
+        ASSERTION_FAILED = "assertion.failed";
+        ASSERTION_RETRYING = "assertion.retrying";
+        MANIFEST_APPLYING = "manifest.applying";
+        MANIFEST_APPLIED = "manifest.applied";
+        PATCH_APPLIED = "patch.applied";
+        VAR_BOUND = "var.bound";
+        REMAINS_HOLDING = "remains.holding";
+        REMAINS_HELD = "remains.held";
+        KIND_WAITING = "kind.waiting";
+        KIND_SERVED = "kind.served";
+        HELM_INSTALLING = "helm.installing";
+        HELM_INSTALLED = "helm.installed";
+        COMMAND_STARTED = "command.started";
+        COMMAND_COMPLETED = "command.completed";
+        COMMAND_FAILED = "command.failed";
+        ASSERT_PASSED = "assert.passed";
+        ASSERT_FAILED = "assert.failed";
+        NAMESPACE_EMPTY = "namespace.empty";
+        STATE_DUMP_NOT_SAVED = "state_dump.not_saved";
+        CLEANUP_WARNING = "cleanup.warning";
+    }
+}
+
+/// Every `jig.*` attribute name.
+pub const ATTRIBUTES: &[&str] = attr::ALL;
+/// The first word of every span name.
+pub const SPANS: &[&str] = span::ALL;
+/// Every span event name.
+pub const SPAN_EVENTS: &[&str] = event::ALL;
 
 /// Which span an event belongs on: the innermost one open for its combination.
 ///
@@ -145,7 +207,7 @@ impl Telemetry {
     pub fn with_provider(case: &str, provider: SdkTracerProvider) -> Self {
         let tracer = provider.tracer("jig");
         let span = tracer
-            .span_builder(format!("case {case}"))
+            .span_builder(format!("{} {case}", span::CASE))
             .with_attributes([
                 KeyValue::new(attr::CASE, case.to_string()),
                 KeyValue::new(semconv::TEST_SUITE_NAME, case.to_string()),
@@ -243,9 +305,9 @@ impl State {
             .collect::<Vec<_>>()
             .join(", ");
         let name = if label.is_empty() {
-            "combination".to_string()
+            span::COMBINATION.to_string()
         } else {
-            format!("combination {label}")
+            format!("{} {label}", span::COMBINATION)
         };
 
         let tracer = self.tracer.clone();
@@ -335,7 +397,7 @@ impl State {
                 // `test.case.result.status` knows only `pass` and `fail`, and a cancelled scenario
                 // is neither, so it carries no result.
                 if *cancelled {
-                    span.add_event("scenario.cancelled", vec![]);
+                    span.add_event(event::SCENARIO_CANCELLED, vec![]);
                 } else {
                     span.set_attribute(KeyValue::new(
                         semconv::TEST_CASE_RESULT_STATUS,
@@ -353,7 +415,7 @@ impl State {
                 attributes.push(KeyValue::new(attr::TASK, task_id.clone()));
                 let tracer = self.tracer.clone();
                 let span = tracer
-                    .span_builder(format!("task {task_id}"))
+                    .span_builder(format!("{} {task_id}", span::TASK))
                     .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
@@ -373,7 +435,7 @@ impl State {
                     .and_then(|open| open.tasks.get(task_id))
                 {
                     cx.span().add_event(
-                        "task.cancelled",
+                        event::TASK_CANCELLED,
                         vec![KeyValue::new(attr::CANCEL_REASON, reason.clone())],
                     );
                 }
@@ -384,7 +446,7 @@ impl State {
                 // absent from a trace is indistinguishable from one that never ran.
                 let cx = self.combination(index);
                 cx.span().add_event(
-                    "task.skipped",
+                    event::TASK_SKIPPED,
                     vec![
                         KeyValue::new(attr::TASK, task_id.clone()),
                         KeyValue::new(attr::SKIP_REASON, reason.clone()),
@@ -394,7 +456,7 @@ impl State {
             Event::TaskConditionMet { task_id, condition } => {
                 self.event(
                     index,
-                    "task.condition_met",
+                    event::TASK_CONDITION_MET,
                     vec![
                         KeyValue::new(attr::TASK, task_id.clone()),
                         KeyValue::new(attr::CONDITION, condition.clone()),
@@ -420,7 +482,7 @@ impl State {
                 ]);
                 let tracer = self.tracer.clone();
                 let span = tracer
-                    .span_builder(format!("step {label}"))
+                    .span_builder(format!("{} {label}", span::STEP))
                     .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
@@ -459,7 +521,7 @@ impl State {
                         StepOutcome::Passed => {}
                         StepOutcome::Failed => span.set_status(Status::error("step failed")),
                         // Ended without an error status, like the cancelled task around it.
-                        StepOutcome::Cancelled => span.add_event("step.cancelled", Vec::new()),
+                        StepOutcome::Cancelled => span.add_event(event::STEP_CANCELLED, Vec::new()),
                     }
                     span.end();
                 }
@@ -477,7 +539,7 @@ impl State {
                 ]);
                 let tracer = self.tracer.clone();
                 let span = tracer
-                    .span_builder(format!("assert {kind}/{name}"))
+                    .span_builder(format!("{} {kind}/{name}", span::ASSERT))
                     .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
@@ -516,7 +578,7 @@ impl State {
                     // than one object.
                     None => self.event(
                         index,
-                        "assertion.failed",
+                        event::ASSERTION_FAILED,
                         vec![
                             KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
                             KeyValue::new(attr::RESOURCE_NAME, name.clone()),
@@ -528,7 +590,7 @@ impl State {
             Event::AssertionRetrying { detail, .. } => {
                 self.event(
                     index,
-                    "assertion.retrying",
+                    event::ASSERTION_RETRYING,
                     vec![KeyValue::new(attr::DETAIL, detail.clone())],
                 );
             }
@@ -536,28 +598,28 @@ impl State {
             Event::ManifestApplying { path, .. } => {
                 self.event(
                     index,
-                    "manifest.applying",
+                    event::MANIFEST_APPLYING,
                     vec![KeyValue::new(semconv::FILE_PATH, path.clone())],
                 );
             }
             Event::ManifestApplied { path, .. } => {
                 self.event(
                     index,
-                    "manifest.applied",
+                    event::MANIFEST_APPLIED,
                     vec![KeyValue::new(semconv::FILE_PATH, path.clone())],
                 );
             }
             Event::Patched { target, .. } => {
                 self.event(
                     index,
-                    "patch.applied",
+                    event::PATCH_APPLIED,
                     vec![KeyValue::new(attr::RESOURCE_NAME, target.clone())],
                 );
             }
             Event::VarBound { name, value, .. } => {
                 self.event(
                     index,
-                    "var.bound",
+                    event::VAR_BOUND,
                     vec![
                         KeyValue::new(attr::VAR_NAME, name.clone()),
                         KeyValue::new(attr::VAR_VALUE, value.clone()),
@@ -567,7 +629,7 @@ impl State {
             Event::Holding { what, window, .. } => {
                 self.event(
                     index,
-                    "remains.holding",
+                    event::REMAINS_HOLDING,
                     vec![
                         KeyValue::new(attr::DETAIL, what.clone()),
                         KeyValue::new(attr::WINDOW_MS, window.as_millis() as i64),
@@ -577,7 +639,7 @@ impl State {
             Event::Held { what, window, .. } => {
                 self.event(
                     index,
-                    "remains.held",
+                    event::REMAINS_HELD,
                     vec![
                         KeyValue::new(attr::DETAIL, what.clone()),
                         KeyValue::new(attr::WINDOW_MS, window.as_millis() as i64),
@@ -593,7 +655,7 @@ impl State {
             } => {
                 self.event(
                     index,
-                    "kind.waiting",
+                    event::KIND_WAITING,
                     vec![
                         KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
                         KeyValue::new(attr::RESOURCE_API_VERSION, api_version.clone()),
@@ -609,7 +671,7 @@ impl State {
             } => {
                 self.event(
                     index,
-                    "kind.served",
+                    event::KIND_SERVED,
                     vec![
                         KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
                         KeyValue::new(attr::RESOURCE_API_VERSION, api_version.clone()),
@@ -621,7 +683,7 @@ impl State {
             Event::HelmInstalling { release, chart, .. } => {
                 self.event(
                     index,
-                    "helm.installing",
+                    event::HELM_INSTALLING,
                     vec![
                         KeyValue::new(attr::HELM_RELEASE, release.clone()),
                         KeyValue::new(attr::HELM_CHART, chart.clone()),
@@ -633,7 +695,7 @@ impl State {
             } => {
                 self.event(
                     index,
-                    "helm.installed",
+                    event::HELM_INSTALLED,
                     vec![
                         KeyValue::new(attr::HELM_RELEASE, release.clone()),
                         KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
@@ -644,7 +706,7 @@ impl State {
             Event::RunStarted { command, .. } | Event::AssertStarted { command, .. } => {
                 self.event(
                     index,
-                    "command.started",
+                    event::COMMAND_STARTED,
                     vec![KeyValue::new(
                         semconv::PROCESS_COMMAND_LINE,
                         command.clone(),
@@ -654,7 +716,7 @@ impl State {
             Event::RunCompleted { exit_code, .. } => {
                 self.event(
                     index,
-                    "command.completed",
+                    event::COMMAND_COMPLETED,
                     vec![KeyValue::new(
                         semconv::PROCESS_EXIT_CODE,
                         i64::from(*exit_code),
@@ -662,14 +724,14 @@ impl State {
                 );
             }
             Event::RunFailed { error, .. } => {
-                self.fail(index, "command.failed", error.clone(), Vec::new());
+                self.fail(index, event::COMMAND_FAILED, error.clone(), Vec::new());
             }
             Event::AssertPassed {
                 command, elapsed, ..
             } => {
                 self.event(
                     index,
-                    "assert.passed",
+                    event::ASSERT_PASSED,
                     vec![
                         KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),
                         KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
@@ -684,7 +746,7 @@ impl State {
             } => {
                 self.fail(
                     index,
-                    "assert.failed",
+                    event::ASSERT_FAILED,
                     error.clone(),
                     vec![
                         KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),
@@ -693,7 +755,7 @@ impl State {
                 );
             }
 
-            Event::NamespaceEmpty => self.event(index, "namespace.empty", Vec::new()),
+            Event::NamespaceEmpty => self.event(index, event::NAMESPACE_EMPTY, Vec::new()),
 
             // A span, because it holds up teardown and its duration is the question.
             Event::StateDumpStarted { path } => {
@@ -702,7 +764,7 @@ impl State {
                 attributes.push(KeyValue::new(semconv::FILE_DIRECTORY, path.clone()));
                 let tracer = self.tracer.clone();
                 let span = tracer
-                    .span_builder("state_dump")
+                    .span_builder(span::STATE_DUMP)
                     .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 self.combinations.entry(index).or_default().state_dump =
@@ -720,7 +782,7 @@ impl State {
                     span.set_attribute(KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64));
                     for problem in problems {
                         span.add_event(
-                            "state_dump.not_saved",
+                            event::STATE_DUMP_NOT_SAVED,
                             vec![KeyValue::new(attr::DETAIL, problem.clone())],
                         );
                     }
@@ -735,7 +797,7 @@ impl State {
                 let attributes = self.standing_attributes(index);
                 let tracer = self.tracer.clone();
                 let span = tracer
-                    .span_builder("cleanup")
+                    .span_builder(span::CLEANUP)
                     .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 self.combinations.entry(index).or_default().cleanup = Some(parent.with_span(span));
@@ -753,8 +815,8 @@ impl State {
                     .get(&index)
                     .and_then(|open| open.cleanup.clone())
                 {
-                    Some(cleanup) => cleanup.span().add_event("cleanup.warning", attributes),
-                    None => self.event(index, "cleanup.warning", attributes),
+                    Some(cleanup) => cleanup.span().add_event(event::CLEANUP_WARNING, attributes),
+                    None => self.event(index, event::CLEANUP_WARNING, attributes),
                 }
             }
         }

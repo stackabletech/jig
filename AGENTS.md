@@ -6,7 +6,8 @@
   template variable and CLI flag, written for someone writing a test. **A user-visible feature is
   not finished until it is in there.** This file is the contributor half and does not repeat it.
   `crates/jig-cli/tests/reference_tests.rs` enforces the documentation for directives, cluster
-  facts, template variables and CLI flags. It reads each list from the code that defines it, so a
+  facts, template variables, CLI flags and OpenTelemetry span, span event and `jig.*` attribute
+  names. It reads each list from the code that defines it, so a
   new entry fails the build until it is documented. It checks presence, never correctness.
 - **`git log` is the design record.** The reference says what a feature does. A commit message says
   why it works that way and not the obvious alternative, which option it rejected, and which tests
