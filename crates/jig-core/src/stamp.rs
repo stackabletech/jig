@@ -123,7 +123,7 @@ impl Stamp {
                 format!("{PREFIX}dimensions"),
                 self.dimensions_exact
                     .iter()
-                    .map(|(name, value)| match self.command_line.note(name) {
+                    .map(|(name, value)| match self.command_line.note(name, value) {
                         Some(note) => format!("{name}={value} ({note})"),
                         None => format!("{name}={value}"),
                     })

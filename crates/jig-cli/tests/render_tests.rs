@@ -62,3 +62,26 @@ fn render_still_prints_a_manifest_that_does_parse() {
         "rendered output should still be printed: {stdout}"
     );
 }
+
+#[test]
+fn render_refuses_an_added_value_it_does_not_select() {
+    let output = render(&[
+        "--case",
+        "znode",
+        "--test-directory",
+        "../../tests/zookeeper",
+        "--add",
+        "zookeeper_version=3.9.4",
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(!output.status.success(), "stderr: {stderr}");
+    assert!(
+        stderr.contains("each case here resolves to one combination"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("--all"),
+        "render takes no --all, so the reason cannot name it: {stderr}"
+    );
+}

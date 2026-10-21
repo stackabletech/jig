@@ -960,7 +960,7 @@ For a local cluster, unset it for the jig process.
 | `--all` | | run every dimension combination |
 | `--preset <name>` | `default_preset` | pin dimensions and narrow cases; implies `--all` for what it does not pin |
 | `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. `last` is understood |
-| `--add <dim>=<value>` | | add a value `jig.yaml` does not declare and pin the dimension to it; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
+| `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
 | `--image <dim>=<image>` | | give a `type: image` dimension a custom image; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
 | `--parallel <n>` | `1` | combinations of one case to run at once |
@@ -1010,36 +1010,42 @@ Once the signal has arrived, any task that ends with an error counts as stopped 
 ### Testing a value the suite does not declare
 
 ```bash
-jig run --case znode --add zookeeper_version=3.9.7
+jig run --all --add zookeeper_version=3.9.7
+jig run --case znode --add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7
 jig run --case znode --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev
 ```
 
 `--set` only selects a value `jig.yaml` declares, so a mistyped version is an error rather than a green run of the default.
-`--add` is the flag for a value that is not declared: it adds the value to the dimension for this run and pins the dimension to it, as a `--set` would.
-In a matrix run the other dimensions still expand.
-A `--set` naming another value of the same dimension is refused, and so is an `--add` of a value the dimension already declares, which wants `--set`.
+`--add` is the flag for a value that is not declared: it adds the value to the dimension's values for this run, and does nothing else.
+The value runs wherever the run expands the dimension, alongside the declared ones, so `--all --add zookeeper_version=3.9.7` runs every case that expands `zookeeper_version` on 3.9.7 as well.
+To run only the added value, `--set` it too: `--add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7`.
+
+A run in which no combination selects an added value is refused, because the flag would otherwise do nothing.
+That covers a run without `--all` or `--preset`, which expands no dimension, and a matrix run where every case using the dimension has it narrowed to one value by a `--set`, the preset's `set:` or `default:`, or the case's own selector.
+`last` names the last value `jig.yaml` declares, never an added one, since the order of the command line says nothing about which version is newest.
+
+`--add` is repeatable, also for one dimension.
+An `--add` of a value the dimension already declares is refused, since it wants `--set`.
 A bool dimension takes no `--add`, and neither does `last`.
 On an `image` dimension the added value is a version with no custom image.
 
-`--image` gives a `type: image` dimension's selected version a custom image, replacing any the entry declares.
-Without `--add` the version is whichever the run selects: the default, a `--set`, a preset or the case's selector.
-Because one image is one build of one version, a run that selects more than one version of the dimension is refused, whether one case expands it or two cases pick different versions; pin it with `--set` or `--add`.
-With both flags on one dimension, the added version runs with the image.
+`--image` gives every version of a `type: image` dimension a custom image, replacing any the entry declares.
+Because one image is one build of one version, a run that selects more than one version of the dimension is refused, whether one case expands it or two cases pick different versions; run one with `--set`.
+A build of a version the suite does not declare takes all three: `--add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7 --image zookeeper_version=<image>`.
 
-Each takes one dimension and one value, and is repeatable for different dimensions.
-Both are checked before anything is created: an undeclared dimension, an empty value, a value with whitespace or a comma, and `--image` on a dimension that is not `type: image` are errors.
-A preset or `default_preset` pinning the same dimension is overridden, as it is by `--set`.
+`--image` takes one dimension and one image, and is repeatable for different dimensions.
+Both flags are checked before anything is created: an undeclared dimension, an empty value, a value with whitespace or a comma, and `--image` on a dimension that is not `type: image` are errors.
 
 These say which values came from the command line, so a green run is not read as coverage the suite has:
 
 - the [startup block](#the-startup-block) prints an `added` or `custom image` line for each;
 - every reproduce command, in the failure report, in `--report-json` and on the objects, carries the `--add` and `--image` flags it needs;
-- a `--report-json` combination using such a dimension has `added`, `images` or both, mapping the dimension to the value or the image;
+- a `--report-json` combination running an added value has `added`, and one using a dimension given an `--image` has `images`, each mapping the dimension to the value or the image;
 - the `jig.stackable.tech/dimensions` annotation marks the value, as in `zookeeper_version=3.9.7 (--add, --image oci.example.com/zk:pr-123)`.
 
 `--otlp` spans and `--log-json` carry the dimension values without saying where they came from.
 
-`jig render` takes both flags.
+`jig render` takes both flags, and refuses an `--add` its combination does not select, as a plain run does.
 `jig list` takes neither, since it takes no `--set` either and lists only what `jig.yaml` declares.
 
 ### `jig render`

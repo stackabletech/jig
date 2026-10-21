@@ -353,8 +353,8 @@ pub fn pin_string(value: &yaml_serde::Value) -> Option<String> {
 /// Dimension values supplied by `--add` and `--image` rather than declared in `jig.yaml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandLineValues {
-    /// Dimension name to the value `--add` declared for it.
-    pub added: BTreeMap<String, String>,
+    /// Dimension name to the values `--add` declared for it, in command-line order.
+    pub added: BTreeMap<String, Vec<String>>,
     /// Dimension name to the custom image `--image` gave every one of its values.
     pub images: BTreeMap<String, String>,
 }
@@ -364,47 +364,33 @@ impl CommandLineValues {
         self.added.is_empty() && self.images.is_empty()
     }
 
-    /// `sets` with every added dimension pinned to its added value.
-    ///
-    /// A `--set` naming a different value for an added dimension is an error, because the added
-    /// value would be declared and never run. `last` is the added value, which is appended.
-    pub fn pin_added(&self, sets: &HashMap<String, String>) -> Result<HashMap<String, String>> {
-        let mut pins = sets.clone();
-        for (name, value) in &self.added {
-            match sets.get(name) {
-                Some(set) if set != value && set != "last" => anyhow::bail!(
-                    "--set {name}={set} and --add {name}={value} pin the same dimension to \
-                     different values. --add already pins it, so drop one of the two"
-                ),
-                _ => {
-                    pins.insert(name.clone(), value.clone());
-                }
-            }
-        }
-        Ok(pins)
+    /// Whether `value` of dimension `name` came from `--add`. `value` is the version of an image
+    /// dimension, as [`pin_string`] names it.
+    pub fn is_added(&self, name: &str, value: &str) -> bool {
+        self.added
+            .get(name)
+            .is_some_and(|values| values.iter().any(|added| added == value))
     }
 
     /// The `--add` and `--image` flags a combination with these dimensions needs on top of its
     /// `--set`, each with a leading space. Empty when it needs none.
     pub fn flags(&self, dimensions: &[(String, String)]) -> String {
-        let used = |name: &String| dimensions.iter().any(|(dimension, _)| dimension == name);
-        let added = self
-            .added
+        let added = dimensions
             .iter()
-            .filter(|(name, _)| used(name))
+            .filter(|(name, value)| self.is_added(name, value))
             .map(|(name, value)| format!(" --add {name}={value}"));
         let images = self
             .images
             .iter()
-            .filter(|(name, _)| used(name))
+            .filter(|(name, _)| dimensions.iter().any(|(dimension, _)| dimension == *name))
             .map(|(name, image)| format!(" --image {name}={image}"));
         added.chain(images).collect()
     }
 
     /// What the command line changed about this dimension's value, as the flags that did it, or
     /// `None` when its value is the one `jig.yaml` declares.
-    pub fn note(&self, name: &str) -> Option<String> {
-        let added = self.added.contains_key(name).then(|| "--add".to_string());
+    pub fn note(&self, name: &str, value: &str) -> Option<String> {
+        let added = self.is_added(name, value).then(|| "--add".to_string());
         let image = self
             .images
             .get(name)
@@ -446,10 +432,9 @@ fn is_image_dimension(def: &DimensionDef) -> bool {
 impl Config {
     /// Applies `--add` and `--image` to `dimensions`, and records them in `command_line`.
     ///
-    /// `--add` appends a value the dimension does not declare. Pinning the run to it is
-    /// [`CommandLineValues::pin_added`]'s job. `--image` gives every value of an `image` dimension
-    /// the custom image, so a run must select one value of it per case, which
-    /// [`plan`](crate::plan::plan) checks.
+    /// `--add` gives the dimension a value it does not declare, which runs wherever the run expands
+    /// the dimension. `--image` gives every value of an `image` dimension the custom image, so a run
+    /// must select one value of it. [`plan`](crate::plan::plan) refuses a run that breaks either.
     pub fn add_command_line_values(
         &mut self,
         adds: &[(String, String)],
@@ -457,11 +442,8 @@ impl Config {
     ) -> Result<()> {
         for (name, value) in adds {
             let def = flagged_dimension(&mut self.dimensions, "--add", name)?;
-            if self.command_line.added.contains_key(name) {
-                anyhow::bail!(
-                    "--add names '{name}' twice. It pins the dimension, so a second value would \
-                     never run"
-                );
+            if self.command_line.is_added(name, value) {
+                anyhow::bail!("--add {name}={value} is given twice");
             }
             if def.values.iter().any(yaml_serde::Value::is_bool) {
                 anyhow::bail!(
@@ -503,8 +485,10 @@ impl Config {
             } else {
                 yaml_serde::Value::String(value.clone())
             };
-            def.values.push(added);
-            self.command_line.added.insert(name.clone(), value.clone());
+            let added_values = self.command_line.added.entry(name.clone()).or_default();
+            // Ahead of the declared values, so `last` keeps naming the last declared one.
+            def.values.insert(added_values.len(), added);
+            added_values.push(value.clone());
         }
 
         for (name, image) in images {
@@ -562,9 +546,9 @@ impl Config {
     }
 }
 
-/// Applies `--add` and `--image` to `config`, then returns the run's pins: `--set` and `--add` over
-/// the named preset's `set:`, resolved by [`resolve_overrides`].
-pub fn command_line_pins(
+/// Applies `--add` and `--image` to `config`, then returns the run's overrides: `--set` over the
+/// named preset's `set:`, resolved by [`resolve_overrides`].
+pub fn command_line_overrides(
     config: &mut Config,
     sets: &[(String, String)],
     adds: &[(String, String)],
@@ -572,9 +556,7 @@ pub fn command_line_pins(
     preset: Option<&str>,
 ) -> Result<HashMap<String, String>> {
     config.add_command_line_values(adds, images)?;
-    let cli = config
-        .command_line
-        .pin_added(&sets.iter().cloned().collect())?;
+    let cli: HashMap<String, String> = sets.iter().cloned().collect();
     let raw = match preset {
         Some(name) => {
             let preset = config

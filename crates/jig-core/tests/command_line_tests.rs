@@ -3,10 +3,8 @@
 use std::{collections::HashMap, path::Path, time::Duration};
 
 use jig_core::{
-    config::{
-        Config, apply_preset_default, command_line_pins, discover_test_cases, run_combinations,
-    },
-    plan::plan,
+    config::{Config, DimensionDef, command_line_overrides, discover_test_cases, run_combinations},
+    plan::{Plan, plan},
     report::{RunReport, RunSummary},
     stamp::Stamp,
 };
@@ -75,7 +73,7 @@ fn run(
     matrix: bool,
 ) -> Vec<HashMap<String, yaml_serde::Value>> {
     let mut config = config();
-    let overrides = command_line_pins(
+    let overrides = command_line_overrides(
         &mut config,
         &pairs(sets),
         &pairs(adds),
@@ -88,82 +86,176 @@ fn run(
 }
 
 #[test]
-fn an_added_value_runs_on_a_plain_run() {
+fn an_added_value_runs_alongside_the_declared_ones_in_a_matrix_run() {
     let runs = run(
         &[("listener_class", "external-stable")],
         &[],
         "[listener_class]",
         &[],
-        false,
+        true,
     );
 
-    assert_eq!(runs[0]["listener_class"], "external-stable");
+    let values: Vec<_> = runs.iter().map(|run| &run["listener_class"]).collect();
+    assert_eq!(
+        values,
+        ["external-stable", "cluster-internal", "external-unstable"]
+    );
 }
 
 #[test]
-fn an_added_value_is_the_only_value_of_its_dimension_in_a_matrix_run() {
+fn two_values_added_to_one_dimension_both_run() {
     let runs = run(
-        &[("listener_class", "external-stable")],
+        &[
+            ("listener_class", "external-stable"),
+            ("listener_class", "load-balancer"),
+        ],
         &[],
-        "[listener_class, use_server_tls]",
+        "[listener_class]",
         &[],
         true,
     );
 
-    assert_eq!(runs.len(), 2, "use_server_tls still expands");
+    assert_eq!(runs.len(), 4);
+}
+
+#[rstest]
+#[case::a_plain_run(false)]
+#[case::a_matrix_run(true)]
+fn a_set_naming_the_added_value_runs_it_alone(#[case] matrix: bool) {
+    let runs = run(
+        &[("listener_class", "external-stable")],
+        &[],
+        "[listener_class, use_server_tls]",
+        &[("listener_class", "external-stable")],
+        matrix,
+    );
+
     assert!(
         runs.iter()
             .all(|run| run["listener_class"] == "external-stable")
     );
 }
 
-#[test]
-fn an_added_value_beats_the_case_selector() {
+/// `last` is positional, and the position of a value from the command line says nothing about
+/// whether it is the newest.
+#[rstest]
+#[case::a_set(&[("zookeeper_version", "last")], "[zookeeper_version]")]
+#[case::a_case_selector(&[], "[{zookeeper_version: last}]")]
+fn last_names_the_last_declared_value(#[case] sets: &[(&str, &str)], #[case] dimensions: &str) {
     let runs = run(
         &[("zookeeper_version", "3.9.7")],
         &[],
-        "[{zookeeper_version: last}]",
-        &[],
-        false,
+        dimensions,
+        sets,
+        true,
     );
 
-    assert_eq!(version(&runs[0]["zookeeper_version"]), "3.9.7");
+    assert_eq!(runs.len(), 1);
+    assert_eq!(version(&runs[0]["zookeeper_version"]), "3.9.5");
+}
+
+/// The plan of `cases` from the ZooKeeper suite with these flags.
+fn zookeeper_plan(
+    cases: &[&str],
+    adds: &[(&str, &str)],
+    sets: &[(&str, &str)],
+    preset: Option<&str>,
+    matrix: bool,
+) -> anyhow::Result<Plan> {
+    let mut config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))?;
+    let overrides = command_line_overrides(&mut config, &pairs(sets), &pairs(adds), &[], preset)?;
+    let preset_default = preset.and_then(|name| config.presets[name].default.clone());
+    let cases: Vec<_> = cases.iter().flat_map(|name| zookeeper_case(name)).collect();
+    plan(
+        &config,
+        &cases,
+        &overrides,
+        preset_default.as_deref(),
+        matrix,
+    )
+}
+
+fn versions(planned: &Plan) -> Vec<String> {
+    planned
+        .cases
+        .iter()
+        .flat_map(|case| &case.combinations)
+        .flat_map(|combination| &combination.dimensions)
+        .filter(|(name, _)| name == "zookeeper_version")
+        .map(|(_, version)| version.clone())
+        .collect()
 }
 
 #[test]
-fn an_added_value_beats_a_preset_pin_on_the_same_dimension() {
-    let mut config = config();
+fn a_run_selecting_the_added_value_in_one_case_is_accepted() {
+    let planned = zookeeper_plan(
+        &["delete-rolegroup", "znode"],
+        &[("zookeeper_version", "3.9.7")],
+        &[],
+        None,
+        true,
+    )
+    .unwrap();
 
-    let pins = command_line_pins(
-        &mut config,
-        &[],
-        &pairs(&[("zookeeper_version", "3.9.7")]),
-        &[],
+    assert_eq!(versions(&planned), ["3.9.7", "3.9.5", "3.9.6", "3.9.6"]);
+}
+
+#[rstest]
+#[case::a_plain_run(&["delete-rolegroup"], &[], None, false, "each case here resolves to one combination")]
+#[case::a_case_selector(&["znode"], &[], None, true, "narrows it")]
+#[case::a_set_naming_another_value(&["delete-rolegroup"], &[("zookeeper_version", "3.9.5")], None, true, "narrows it")]
+#[case::a_preset_set(&["delete-rolegroup"], &[], Some("nightly"), true, "narrows it")]
+#[case::a_preset_default(&["zk-smoke"], &[], Some("smoke_latest"), true, "narrows it")]
+fn an_added_value_no_combination_selects_is_refused(
+    #[case] cases: &[&str],
+    #[case] sets: &[(&str, &str)],
+    #[case] preset: Option<&str>,
+    #[case] matrix: bool,
+    #[case] reason: &str,
+) {
+    let error = zookeeper_plan(
+        cases,
+        &[("zookeeper_version", "3.9.7")],
+        sets,
+        preset,
+        matrix,
+    )
+    .unwrap_err()
+    .to_string();
+
+    assert!(error.contains(reason), "{error}");
+    assert!(
+        error.contains("give --add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_set_of_the_added_value_beats_the_preset() {
+    let planned = zookeeper_plan(
+        &["delete-rolegroup"],
+        &[("zookeeper_version", "3.9.7")],
+        &[("zookeeper_version", "3.9.7")],
         Some("nightly"),
+        true,
     )
     .unwrap();
 
-    assert_eq!(pins["zookeeper_version"], "3.9.7");
+    assert_eq!(versions(&planned), ["3.9.7"]);
 }
 
 #[test]
-fn a_set_to_last_agrees_with_the_added_value() {
-    let runs = run(
-        &[("listener_class", "external-stable")],
-        &[],
-        "[listener_class]",
-        &[("listener_class", "last")],
-        false,
+fn an_added_value_on_a_dimension_no_case_uses_is_refused() {
+    let mut config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))
+        .expect("the fixture must be valid");
+    config.dimensions.insert(
+        "listener_class".to_string(),
+        DimensionDef {
+            values: vec!["cluster-internal".into()],
+            default: "cluster-internal".into(),
+        },
     );
-
-    assert_eq!(runs[0]["listener_class"], "external-stable");
-}
-
-/// A preset's `default:` fills in only what nothing pinned, and `--add` pins.
-#[test]
-fn a_preset_default_does_not_reach_an_added_dimension() {
-    let mut config = config();
-    let pins = command_line_pins(
+    let overrides = command_line_overrides(
         &mut config,
         &[],
         &pairs(&[("listener_class", "external-stable")]),
@@ -172,44 +264,14 @@ fn a_preset_default_does_not_reach_an_added_dimension() {
     )
     .unwrap();
 
-    let resolved = apply_preset_default(
-        &config.dimensions,
-        &scenario("[listener_class]").dimensions,
-        &pins,
-        Some("cluster-internal"),
-    )
-    .unwrap();
+    let error = plan(&config, &zookeeper_case("znode"), &overrides, None, true).unwrap_err();
 
-    assert_eq!(resolved["listener_class"], "external-stable");
-}
-
-#[test]
-fn a_set_naming_the_added_value_agrees_with_it() {
-    let runs = run(
-        &[("listener_class", "external-stable")],
-        &[],
-        "[listener_class]",
-        &[("listener_class", "external-stable")],
-        false,
+    assert!(
+        error
+            .to_string()
+            .contains("no case here uses 'listener_class'"),
+        "{error:#}"
     );
-
-    assert_eq!(runs[0]["listener_class"], "external-stable");
-}
-
-#[test]
-fn a_set_naming_another_value_of_an_added_dimension_is_refused() {
-    let mut config = config();
-
-    let error = command_line_pins(
-        &mut config,
-        &pairs(&[("listener_class", "cluster-internal")]),
-        &pairs(&[("listener_class", "external-stable")]),
-        &[],
-        None,
-    )
-    .unwrap_err();
-
-    assert!(error.to_string().contains("different values"), "{error:#}");
 }
 
 #[test]
@@ -218,7 +280,7 @@ fn an_added_image_version_has_no_custom_image() {
         &[("zookeeper_version", "3.9.7")],
         &[],
         "[zookeeper_version]",
-        &[],
+        &[("zookeeper_version", "3.9.7")],
         false,
     );
 
@@ -232,7 +294,7 @@ fn an_added_image_version_takes_the_image() {
         &[("zookeeper_version", "3.9.7")],
         &[("zookeeper_version", image)],
         "[zookeeper_version]",
-        &[],
+        &[("zookeeper_version", "3.9.7")],
         false,
     );
 
@@ -270,7 +332,7 @@ fn an_image_replaces_whatever_the_selected_version_declares(
 #[case::whitespace(&[("listener_class", "a b")], &[], "whitespace")]
 #[case::two_values(&[("listener_class", "a,b")], &[], "one value per --add")]
 #[case::a_packed_image(&[("zookeeper_version", "3.9.7,oci.example.com/zk:1")], &[], "--image")]
-#[case::one_dimension_twice(&[("listener_class", "a"), ("listener_class", "b")], &[], "twice")]
+#[case::one_value_twice(&[("listener_class", "a"), ("listener_class", "a")], &[], "given twice")]
 #[case::an_image_on_a_plain_dimension(&[], &[("listener_class", "oci.example.com/x:1")], "not a `type: image` dimension")]
 #[case::an_image_on_an_undeclared_dimension(&[], &[("nope", "oci.example.com/x:1")], "--image names 'nope'")]
 #[case::an_empty_image(&[], &[("zookeeper_version", "")], "not an image reference")]
@@ -322,7 +384,9 @@ fn an_image_on_a_dimension_the_run_expands_is_refused() {
     .unwrap_err();
 
     assert!(
-        error.to_string().contains("Pin one with --set"),
+        error
+            .to_string()
+            .contains("Run one version with --set zookeeper_version=<version>"),
         "{error:#}"
     );
 }
@@ -384,6 +448,13 @@ fn the_flags_reproduce_only_what_a_combination_uses() {
         ])),
         " --add listener_class=external-stable --image zookeeper_version=oci.example.com/zk:1"
     );
+    assert_eq!(
+        config
+            .command_line
+            .flags(&pairs(&[("listener_class", "cluster-internal")])),
+        "",
+        "a declared value runs without the --add"
+    );
 }
 
 #[test]
@@ -396,7 +467,7 @@ fn the_annotations_say_which_values_the_command_line_supplied() {
         &[("zookeeper_version", "3.9.7")],
         &[("zookeeper_version", "oci.example.com/zk:1")],
         "[zookeeper_version, use_server_tls]",
-        &[],
+        &[("zookeeper_version", "3.9.7")],
         false,
     );
 
@@ -412,6 +483,31 @@ fn the_annotations_say_which_values_the_command_line_supplied() {
         annotations["jig.stackable.tech/reproduce"],
         "--set use_server_tls=false,zookeeper_version=3.9.7 --add zookeeper_version=3.9.7 \
          --image zookeeper_version=oci.example.com/zk:1"
+    );
+}
+
+#[test]
+fn the_annotations_leave_a_declared_value_of_an_added_dimension_unmarked() {
+    let config = with(&[("zookeeper_version", "3.9.7")], &[]);
+    let runs = run(
+        &[("zookeeper_version", "3.9.7")],
+        &[],
+        "[zookeeper_version]",
+        &[("zookeeper_version", "3.9.5")],
+        false,
+    );
+
+    let stamp = Stamp::new("smoke", "a1b2c3d4", "jig-smoke-1", &runs[0])
+        .with_command_line(&config.command_line);
+    let annotations: HashMap<String, String> = stamp.annotations(None).into_iter().collect();
+
+    assert_eq!(
+        annotations["jig.stackable.tech/dimensions"],
+        "zookeeper_version=3.9.5"
+    );
+    assert_eq!(
+        annotations["jig.stackable.tech/reproduce"],
+        "--set zookeeper_version=3.9.5"
     );
 }
 
@@ -432,6 +528,24 @@ fn the_json_report_says_which_values_the_command_line_supplied() {
         combination["reproduce"],
         "jig run --case smoke --set listener_class=external-stable --add \
          listener_class=external-stable"
+    );
+}
+
+#[test]
+fn the_json_report_leaves_a_declared_value_of_an_added_dimension_out() {
+    let config = with(&[("listener_class", "external-stable")], &[]);
+    let mut report =
+        RunReport::new("smoke", Path::new("tests"), false).with_command_line(&config.command_line);
+    report.plan(0, pairs(&[("listener_class", "cluster-internal")]));
+    report.finish(0, true, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let combination = &json["cases"][0]["combinations"][0];
+
+    assert!(combination.get("added").is_none());
+    assert_eq!(
+        combination["reproduce"],
+        "jig run --case smoke --set listener_class=cluster-internal"
     );
 }
 

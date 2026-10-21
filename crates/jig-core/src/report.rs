@@ -639,7 +639,12 @@ impl RunReport {
                 })
                 .collect(),
             reproduce: self.reproduce_command(c),
-            added: used_by(&self.command_line.added, &c.dimensions),
+            added: c
+                .dimensions
+                .iter()
+                .filter(|(name, value)| self.command_line.is_added(name, value))
+                .cloned()
+                .collect(),
             images: used_by(&self.command_line.images, &c.dimensions),
         }
     }

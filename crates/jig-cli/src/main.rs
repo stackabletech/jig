@@ -8,7 +8,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        Config, Scenario, command_line_pins, discover_test_cases, matrix_combinations,
+        Config, Scenario, command_line_overrides, discover_test_cases, matrix_combinations,
         parse_duration_str, resolve_dimensions, resolve_overrides, run_combinations,
     },
     errln,
@@ -126,8 +126,9 @@ enum Commands {
         #[arg(long = "set", value_parser = parse_key_value, value_delimiter = ',')]
         sets: Vec<(String, String)>,
 
-        /// Add a value jig.yaml does not declare to a dimension, and pin the dimension to it.
-        /// Repeatable, one dimension each: --add zookeeper_version=3.9.7
+        /// Add a value jig.yaml does not declare to a dimension's values for this run. Repeatable:
+        /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension; add
+        /// --set zookeeper_version=3.9.7 to run it alone
         #[arg(long = "add", value_parser = parse_key_value)]
         adds: Vec<(String, String)>,
 
@@ -196,8 +197,9 @@ enum Commands {
         #[arg(long = "set", value_parser = parse_key_value, value_delimiter = ',')]
         sets: Vec<(String, String)>,
 
-        /// Add a value jig.yaml does not declare to a dimension, and pin the dimension to it.
-        /// Repeatable, one dimension each: --add zookeeper_version=3.9.7
+        /// Add a value jig.yaml does not declare to a dimension's values for this run. Repeatable:
+        /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension; add
+        /// --set zookeeper_version=3.9.7 to run it alone
         #[arg(long = "add", value_parser = parse_key_value)]
         adds: Vec<(String, String)>,
 
@@ -616,7 +618,7 @@ async fn main() -> anyhow::Result<()> {
                 }
             });
 
-            let overrides = command_line_pins(
+            let overrides = command_line_overrides(
                 &mut config,
                 &sets,
                 &adds,
@@ -679,6 +681,20 @@ async fn main() -> anyhow::Result<()> {
                 max_timeout: max_timeout.as_deref().map(parse_duration_str).transpose()?,
             };
 
+            let is_matrix = is_matrix_run(all, preset.as_deref());
+            // What is about to run, before it starts running. Unconditional, and printed even
+            // when it is "1 case, 1 combination": the question it answers is whether `--set` or a
+            // preset narrowed things the way you meant, which needs answering just as much when
+            // the answer is one. Planned before connecting, so a refused `--add` or `--image`
+            // needs no cluster.
+            let planned = jig_core::plan::plan(
+                &config,
+                &filtered,
+                &overrides,
+                preset_default.as_deref(),
+                is_matrix,
+            )?;
+
             let style = Style::new(color.into());
             let reactor = Arc::new(KubeReactor::new().await?);
 
@@ -692,24 +708,11 @@ async fn main() -> anyhow::Result<()> {
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
-            let is_matrix = is_matrix_run(all, preset.as_deref());
-
             // Everything the run decided before it started, in one block with a blank line under
             // it: the alternative is a few unlabelled lines that read like the first test's output.
             // Cluster identity first because it is the one that makes a run destructive in the
             // wrong place, and `--cleanup`/`--no-assertions` because they silently change what a
             // green run means.
-            // What is about to run, before it starts running. Unconditional, and printed even
-            // when it is "1 case, 1 combination": the question it answers is whether `--set` or a
-            // preset narrowed things the way you meant, which needs answering just as much when
-            // the answer is one.
-            let planned = jig_core::plan::plan(
-                &config,
-                &filtered,
-                &overrides,
-                preset_default.as_deref(),
-                is_matrix,
-            )?;
 
             outln!("cluster        {}", reactor.cluster());
             outln!("cluster facts  {}", facts.summary());
@@ -717,8 +720,10 @@ async fn main() -> anyhow::Result<()> {
             if let Some(preset_line) = preset_line {
                 outln!("preset         {preset_line}");
             }
-            for (name, value) in &config.command_line.added {
-                outln!("added          {name}={value} (--add, not declared in jig.yaml)");
+            for (name, values) in &config.command_line.added {
+                for value in values {
+                    outln!("added          {name}={value} (--add, not declared in jig.yaml)");
+                }
             }
             for (name, image) in &config.command_line.images {
                 outln!("custom image   {name}={image} (--image)");
@@ -1614,7 +1619,9 @@ async fn main() -> anyhow::Result<()> {
             // The same resolution the run path uses, so `--set` means one thing across subcommands:
             // `last` expands here too, and a key naming no dimension is an error rather than a
             // preview of something else.
-            let overrides = command_line_pins(&mut config, &sets, &adds, &images, None)?;
+            let overrides = command_line_overrides(&mut config, &sets, &adds, &images, None)?;
+            // Only for its refusals, such as an `--add` the rendered combination does not select.
+            jig_core::plan::plan(&config, std::slice::from_ref(tc), &overrides, None, false)?;
             let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
             // `render` never touches a cluster, so nothing can be detected: facts default to their
             // undetected values. A case whose `if:` reads a fact renders its false branch here.

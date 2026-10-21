@@ -7,7 +7,7 @@
 //! The combinations come from `run_combinations`, which the run itself uses, so the plan cannot
 //! disagree with what happens next.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{Context, Result};
 
@@ -91,6 +91,9 @@ pub fn plan(
     let mut planned = Vec::new();
     // Dimension given an `--image`, to each version the run selects and the cases selecting it.
     let mut imaged: BTreeMap<&String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    // Dimensions given an `--add` that some case uses, and the added values some combination selects.
+    let mut added_used: BTreeSet<&String> = BTreeSet::new();
+    let mut added_selected: BTreeSet<(&String, &String)> = BTreeSet::new();
 
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)
@@ -109,6 +112,23 @@ pub fn plan(
                 let cases = imaged.entry(name).or_default().entry(version).or_default();
                 if !cases.contains(&case.name) {
                     cases.push(case.name.clone());
+                }
+            }
+        }
+
+        for (name, values) in &config.command_line.added {
+            if scenario
+                .dimensions
+                .iter()
+                .any(|dimension| dimension.name == *name)
+            {
+                added_used.insert(name);
+            }
+            for value in values {
+                if expanded.iter().any(|combination| {
+                    combination.get(name).and_then(pin_string).as_ref() == Some(value)
+                }) {
+                    added_selected.insert((name, value));
                 }
             }
         }
@@ -134,10 +154,34 @@ pub fn plan(
                 .collect();
             anyhow::bail!(
                 "--image {name}={} would give every version of '{name}' the same image, and this \
-                 run selects {}: {}. Pin one with --set or --add",
+                 run selects {}: {}. Run one version with --set {name}=<version>",
                 config.command_line.images[name],
                 versions.len(),
                 selected.join(", ")
+            );
+        }
+    }
+
+    for (name, values) in &config.command_line.added {
+        for value in values {
+            if added_selected.contains(&(name, value)) {
+                continue;
+            }
+            if !added_used.contains(name) {
+                anyhow::bail!(
+                    "--add {name}={value} selects nothing, because no case here uses '{name}'"
+                );
+            }
+            let narrowed = if matrix {
+                "every case using it narrows it to one value, with --set, the preset or its own \
+                 selector"
+            } else {
+                "each case here resolves to one combination"
+            };
+            anyhow::bail!(
+                "--add {name}={value} selects nothing: an added value is used only where \
+                 '{name}' expands, and {narrowed}. To use only {value}, give --add {name}={value} \
+                 --set {name}={value}"
             );
         }
     }
