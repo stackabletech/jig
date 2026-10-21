@@ -904,6 +904,21 @@ impl Runner {
         Ok(resolved)
     }
 
+    /// A kind the cluster does not serve yet has no scope to check against, which is not an error
+    /// here: the assertion reports it while polling.
+    async fn check_assertion_namespace(
+        &self,
+        spec: &crate::manifest::AssertionSpec,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let scope = self
+            .reactor
+            .scope_of(&spec.api_version, &spec.kind)
+            .await
+            .ok();
+        spec.check_namespace(ctx.namespace, scope)
+    }
+
     /// One evaluation of one assertion. Shared by the poll-until-it-matches phase and the
     /// `remains:` hold, so the two can never disagree about what "matching" means.
     async fn check_assertion(
@@ -1098,9 +1113,16 @@ impl Runner {
 
         // After parsing, so a fixture's quoting and indentation cannot change the document's shape.
         for doc in &mut docs {
-            if let ManifestDocument::Apply(value) = doc {
-                crate::manifest::resolve_from_file(value, ctx.case_dir)
-                    .with_context(|| format!("in {}", file_path.display()))?;
+            match doc {
+                ManifestDocument::Apply(value) => {
+                    crate::manifest::resolve_from_file(value, ctx.case_dir)
+                        .with_context(|| format!("in {}", file_path.display()))?;
+                }
+                ManifestDocument::Assert(spec) => {
+                    self.check_assertion_namespace(spec, ctx)
+                        .await
+                        .with_context(|| format!("in {}", file_path.display()))?;
+                }
             }
         }
         // Known only now, which is why it is a second event: the step row says `3/17` instead of
@@ -1143,6 +1165,10 @@ impl Runner {
                         .extend(crate::preflight::crd_kinds(&stamped));
                 }
                 ManifestDocument::Assert(spec) if ctx.opts.assertions_enabled => {
+                    // Again, because a kind this file installs had no scope before it was applied.
+                    self.check_assertion_namespace(spec, ctx)
+                        .await
+                        .with_context(|| format!("in {}", file_path.display()))?;
                     let _ = ctx.event_tx.send(Event::AssertionPolling {
                         task_id: task_id.to_string(),
                         kind: spec.kind.clone(),

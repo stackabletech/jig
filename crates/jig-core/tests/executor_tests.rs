@@ -1132,6 +1132,99 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
     )));
 }
 
+/// Assertions are read from the run's namespace only. Read there, this one would pass without
+/// having looked where it says.
+#[tokio::test]
+async fn an_assertion_declaring_another_namespace_fails_the_task() {
+    let runner = Runner::new(Arc::new(MockReactor::new()));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "removed".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("absent-elsewhere.yaml")],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::TaskFailed { error, .. } if error.contains("declares namespace 'somewhere-else'")
+    )));
+    assert!(!has_event(&events, |e| matches!(
+        e,
+        Event::AssertionPolling { .. }
+    )));
+}
+
+/// A cluster-scoped object has no namespace to match, so even the run's own would never match.
+#[tokio::test]
+async fn an_assertion_declaring_a_namespace_on_a_cluster_scoped_kind_fails_the_task() {
+    let reactor = MockReactor::new();
+    reactor.mark_cluster_scoped("AuthenticationClass");
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("cluster-scoped-namespace.yaml")],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    let test_dir = Path::new("tests/fixtures/simple/tests/smoke");
+    let result = runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            test_dir,
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::TaskFailed { error, .. }
+            if error.contains("AuthenticationClass is cluster-scoped and has none. Remove metadata.namespace")
+                && !error.contains("set it to")
+    )));
+}
+
 #[tokio::test]
 async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
     let zk = KindRef::new("zookeeper.stackable.tech/v1alpha1", "ZookeeperCluster");

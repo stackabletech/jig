@@ -13,6 +13,7 @@ use crate::{
         compile_pattern,
     },
     embedded::Format,
+    reactor::ResourceScope,
 };
 
 pub const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
@@ -57,6 +58,38 @@ pub struct AssertionSpec {
     pub namespace: Option<String>,
     pub expected_fields: Value,
     pub mode: AssertionMode,
+}
+
+impl AssertionSpec {
+    /// Fails when the assertion declares a `metadata.namespace` other than `run_namespace`, or any
+    /// namespace on a kind `scope` says is cluster-scoped. `None` is a scope nobody could tell.
+    ///
+    /// Every assertion is read from the run's namespace, and a declared namespace is also matched
+    /// as a field. Either mistake would poll to the deadline and fail on the field, or pass an
+    /// `absent` assertion that checked the wrong place.
+    pub fn check_namespace(&self, run_namespace: &str, scope: Option<ResourceScope>) -> Result<()> {
+        let Some(declared) = &self.namespace else {
+            return Ok(());
+        };
+        let (kind, name) = (&self.kind, &self.name);
+        match scope {
+            Some(ResourceScope::Cluster) => bail!(
+                "assertion {kind}/{name} declares namespace '{declared}', but {kind} is \
+                 cluster-scoped and has none. Remove metadata.namespace"
+            ),
+            _ if declared == run_namespace => Ok(()),
+            Some(ResourceScope::Namespaced) => bail!(
+                "assertion {kind}/{name} declares namespace '{declared}', but assertions are read \
+                 from the run's namespace only. Remove metadata.namespace, or set it to \
+                 \"{{{{ namespace }}}}\""
+            ),
+            None => bail!(
+                "assertion {kind}/{name} declares namespace '{declared}', but assertions are read \
+                 from the run's namespace only. Remove metadata.namespace, or, for a namespaced \
+                 kind, set it to \"{{{{ namespace }}}}\""
+            ),
+        }
+    }
 }
 
 pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> {

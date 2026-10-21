@@ -1,0 +1,9 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zookeeper-operator
+  namespace: stackable-operators
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1

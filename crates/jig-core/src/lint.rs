@@ -20,6 +20,9 @@ use crate::{
     template::TemplateRenderer,
 };
 
+/// What `{{ namespace }}` renders to under lint, where there is no run.
+const LINT_NAMESPACE: &str = "jig-lint-ns";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     /// The suite is wrong: this cannot work.
@@ -210,7 +213,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
     // The same undetected facts `render` uses: no cluster, so a fact-dependent `if:` takes its false
     // branch. That is a limit on what lint can see, not a claim that the branch is dead.
     let renderer = match TemplateRenderer::new(
-        "jig-lint-ns",
+        LINT_NAMESPACE,
         &consts,
         &dimensions,
         &crate::facts::ClusterFacts::detect(&[]),
@@ -286,6 +289,12 @@ fn check_step(
                 Ok(documents) => {
                     for document in documents {
                         if let ManifestDocument::Assert(spec) = document {
+                            if let Err(error) = spec.check_namespace(LINT_NAMESPACE, None) {
+                                findings.push(Finding::error(
+                                    at,
+                                    format!("task '{task}', {}: {error:#}", manifests.path),
+                                ));
+                            }
                             findings.extend(check_vacuous_patterns(
                                 at,
                                 &format!("{}, {}/{}", manifests.path, spec.kind, spec.name),

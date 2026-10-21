@@ -710,6 +710,10 @@ data:
 `absent` matches on name only. Declaring fields is an error: ignoring them silently would be a false
 pass.
 
+An assertion is read from the run's namespace and nowhere else.
+`metadata.namespace` can be left out; written, it has to be `"{{ namespace }}"`, and a cluster-scoped kind takes none.
+Any other value fails the task before anything in the file is applied, and `jig lint` reports it.
+
 Any other label under `jig.stackable.tech/` is rejected. A near-miss would otherwise be
 server-side applied against live resources.
 
@@ -1146,6 +1150,7 @@ run. Errors come before warnings.
 | a `manifests:`, `program:` or helm `values:` file that is not there |
 | a scenario using a dimension `jig.yaml` does not declare |
 | a manifest that does not render, or does not survive the parser |
+| an assertion declaring a namespace other than `{{ namespace }}` |
 | a preset selecting a case that does not exist, or pinning a dimension that is not declared or to a value it does not have |
 | a `default_preset` naming a preset that is not declared |
 

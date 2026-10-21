@@ -139,3 +139,15 @@ fn errors_are_reported_before_warnings() {
         .expect("an error must have been reported");
     assert!(last_error < first_warning, "{out}");
 }
+
+/// Assertions are read from the run's namespace, so another one could only fail at the deadline.
+#[test]
+fn an_assertion_in_another_namespace_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "assertion Deployment/zookeeper-operator declares namespace 'stackable-operators'"
+        ),
+        "{out}"
+    );
+}
