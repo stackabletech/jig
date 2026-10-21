@@ -327,6 +327,9 @@ pub struct MockReactor {
     scope_unresolvable_kinds: Arc<Mutex<HashSet<String>>>,
     /// Kinds the cluster does not serve: `serves` answers false and `scope_of` fails.
     unserved_kinds: Arc<Mutex<HashSet<String>>>,
+    /// Kinds `serves` answers false for until it has been asked the given number of times, as for a
+    /// CRD that is not Established yet.
+    served_after: Arc<Mutex<HashMap<String, usize>>>,
     /// The API server does not answer: `check_reachable` and `create_namespace` fail.
     unreachable: Arc<Mutex<bool>>,
     namespace_contents_error: Arc<Mutex<Option<String>>>,
@@ -380,6 +383,7 @@ impl MockReactor {
             cluster_scoped_kinds: Arc::new(Mutex::new(HashSet::new())),
             scope_unresolvable_kinds: Arc::new(Mutex::new(HashSet::new())),
             unserved_kinds: Arc::new(Mutex::new(HashSet::new())),
+            served_after: Arc::new(Mutex::new(HashMap::new())),
             unreachable: Arc::new(Mutex::new(false)),
             namespace_contents_error: Arc::new(Mutex::new(None)),
             dump: Arc::new(Mutex::new((Duration::ZERO, Vec::new()))),
@@ -437,6 +441,14 @@ impl MockReactor {
             .lock()
             .expect("the lock must not be poisoned")
             .insert(kind.to_string());
+    }
+
+    /// The cluster serves `kind` only from the `checks + 1`th time `serves` or `scope_of` asks.
+    pub fn serve_after(&self, kind: &str, checks: usize) {
+        self.served_after
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(kind.to_string(), checks);
     }
 
     /// What the cluster claims to serve, for tests of fact detection.
@@ -932,6 +944,16 @@ impl Reactor for MockReactor {
             .contains(kind)
         {
             anyhow::bail!("failed to discover API resource for {api_version}/{kind}");
+        }
+        if let Some(remaining) = self
+            .served_after
+            .lock()
+            .expect("the lock must not be poisoned")
+            .get_mut(kind)
+            && *remaining > 0
+        {
+            *remaining -= 1;
+            return Ok(false);
         }
         Ok(!self
             .unserved_kinds

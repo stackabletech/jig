@@ -285,7 +285,8 @@ jig guards against that two ways:
 - **At startup**, after the startup block and before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
   Give every cluster-scoped object a per-combination name, such as `name: nifi-users-{{ namespace }}`.
   Whether a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and does not run under `jig lint`.
-  A kind the cluster cannot resolve yet, such as a CRD a task installs later, is reported as a warning with the reason and not checked.
+  A kind whose `CustomResourceDefinition` the case applies takes its scope from that CRD's `spec.scope`.
+  Any other kind the cluster cannot resolve is reported as a warning with the reason and not checked.
   The check walks every combination each case expands to under this run's `--set` and preset, even when the run executes only the default one, and ignores `if:` conditions, so a task gated off on this cluster is still checked.
 - **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped object it creates, and deletes the object at teardown.
   The ownerReference means deleting the namespace collects the object too, including the manual deletion you do later after a kept-failed namespace or `--cleanup never`.
@@ -309,10 +310,26 @@ A manifest file that reads `{{ vars.* }}` cannot be rendered before its task run
 The startup check reports such a file as a warning, with the render error, and does not check it.
 The ownerReference is still set at apply time, but the name check is on you: carry `{{ namespace }}` in the name of any cluster-scoped object in such a file.
 
+#### A case that installs its own CRD
+
+A `CustomResourceDefinition` is cluster-scoped, and its name is fixed to `<plural>.<group>`, so the startup check refuses it like any other fixed name.
+Deleting a CRD deletes every object of its kind in every namespace, so one combination tearing it down would take the objects of every other combination with it.
+There are two ways through:
+
+- Put `{{ namespace }}` in `spec.group`, which puts it in the name too: `name: widgets.{{ namespace }}.example.com`, `group: "{{ namespace }}.example.com"`, and `apiVersion: "{{ namespace }}.example.com/v1alpha1"` on each object of the kind.
+  Each combination then has its own CRD, owned by its namespace and deleted with it.
+- List the CRD under `cluster_scoped.allow`, typically an operator's real CRD whose group the test cannot change.
+  Every combination applies the same CRD, nothing deletes it, and it stays on the cluster after the run.
+  Combinations that render it differently overwrite each other's version.
+
+Either way, an object of the kind applied after the CRD waits for the API server to serve it, as described under [`manifests:`](#manifests).
+The CRD has to be applied before that object, in an earlier step or in a task it `needs:`; a CRD applied by a task running alongside gives the object only the 30-second wait.
+
 ### `unserved_kinds:`
 
 Kinds the [startup check](#a-kind-the-cluster-does-not-serve) lets through although the cluster does not serve them when the run starts.
 List a kind here when the run installs it in a way jig cannot see, typically an operator that a task deploys and that registers its CRDs once it is running.
+An apply of a listed kind waits for it to be served up to the step's deadline, where an unlisted kind nothing in the run installs gets 30 seconds.
 
 ```yaml
 unserved_kinds:
@@ -506,6 +523,11 @@ steps:
 Apply every document in the file that is not an assertion, poll every document that is. Apply and
 assert documents take effect in the order they appear in the file, so a file can say "apply this,
 wait for it, then apply the next thing".
+
+A document whose kind the cluster does not serve yet is held until it is served.
+That is what lets a case apply a `CustomResourceDefinition` and then an object of its kind: the API server serves the kind only once the CRD is `Established`, a moment after the apply returns.
+The wait runs to the step's deadline for a kind the run expects to appear: one a CRD applied earlier in the same combination serves, or one listed under [`unserved_kinds.allow`](#unserved_kinds), such as a kind an operator registers once a previous task has deployed it.
+Any other kind gets 30 seconds, then fails the step naming the kind, so an `apiVersion` with a typo does not hold the step to its deadline.
 
 ### `run:` and `assert:`
 

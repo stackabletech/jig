@@ -30,6 +30,10 @@ use crate::{
     template::TemplateRenderer,
 };
 
+/// How long an apply waits for a kind nothing in the run is expected to install, such as an
+/// apiVersion with a typo, before it fails naming the kind.
+pub const UNEXPECTED_KIND_WAIT: Duration = Duration::from_secs(30);
+
 pub struct Runner {
     reactor: Arc<dyn Reactor>,
 }
@@ -48,6 +52,10 @@ struct RunContext<'a> {
     namespace_uid: &'a str,
     /// Objects the run does not own: no ownerReference, and teardown leaves them alone.
     cluster_scoped_allow: &'a [crate::config::AllowEntry],
+    /// Kinds expected to appear during the run, which an apply waits for to its full deadline.
+    unserved_allow: &'a [crate::config::KindEntry],
+    /// `(apiVersion, kind)` of every kind a CRD applied in this scenario serves.
+    installed_kinds: &'a std::sync::Mutex<Vec<(String, String)>>,
     opts: &'a RunOptions,
     applied: &'a AppliedLog,
     event_tx: &'a mpsc::UnboundedSender<Event>,
@@ -166,6 +174,7 @@ impl Runner {
         crate::interrupt::register_namespace(&namespace);
 
         let applied = AppliedLog::default();
+        let installed_kinds = std::sync::Mutex::new(Vec::new());
         let ctx = RunContext {
             case_dir,
             stamp: &stamp,
@@ -173,6 +182,8 @@ impl Runner {
             namespace: &namespace,
             namespace_uid: &namespace_uid,
             cluster_scoped_allow: &config.cluster_scoped.allow,
+            unserved_allow: &config.unserved_kinds.allow,
+            installed_kinds: &installed_kinds,
             opts,
             applied: &applied,
             event_tx: &event_tx,
@@ -891,6 +902,61 @@ impl Runner {
         Ok(true)
     }
 
+    /// Waits for the cluster to serve `object`'s kind: until `deadline` when the run expects the
+    /// kind to appear, because a CRD applied earlier in the scenario serves it or it is under
+    /// `unserved_kinds.allow`, and for at most [`UNEXPECTED_KIND_WAIT`] otherwise.
+    ///
+    /// Returns at once when discovery cannot answer, leaving the apply to report that error.
+    async fn wait_until_served(
+        &self,
+        object: &yaml_serde::Value,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        // A CRD is usually Established within a second, so the assertion interval would add
+        // seconds to every task that installs one.
+        const INTERVAL: Duration = Duration::from_millis(500);
+        let (Some(api_version), Some(kind)) = (
+            object.get("apiVersion").and_then(yaml_serde::Value::as_str),
+            object.get("kind").and_then(yaml_serde::Value::as_str),
+        ) else {
+            return Ok(());
+        };
+        let expected = ctx
+            .installed_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .iter()
+            .any(|(v, k)| v == api_version && k == kind)
+            || ctx
+                .unserved_allow
+                .iter()
+                .any(|entry| entry.matches(api_version, kind));
+        let start = Instant::now();
+        let deadline = if expected {
+            deadline
+        } else {
+            deadline.min(start + UNEXPECTED_KIND_WAIT)
+        };
+        poll_until(deadline, ctx.opts.poll_interval.min(INTERVAL), || async {
+            if matches!(self.reactor.serves(api_version, kind).await, Ok(false)) {
+                anyhow::bail!(
+                    "the cluster does not serve {kind} ({api_version}), still after {:.1?}",
+                    start.elapsed()
+                );
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| {
+            if crate::interrupt::is_interrupted() {
+                interrupted_waiting(&format!("the cluster to serve {kind}"), None)
+            } else {
+                e
+            }
+        })
+    }
+
     async fn execute_manifests_step(
         &self,
         task_id: &str,
@@ -946,11 +1012,16 @@ impl Runner {
                     // assertions strip jig's own before matching.
                     let mut stamped = value.clone();
                     ctx.stamp.apply_to(&mut stamped, task_id, path);
+                    self.wait_until_served(&stamped, deadline, ctx).await?;
                     let owned = self.claim_ownership(&mut stamped, ctx).await?;
                     self.reactor.apply(ctx.namespace, &stamped).await?;
                     if owned {
                         ctx.applied.record(&stamped);
                     }
+                    ctx.installed_kinds
+                        .lock()
+                        .expect("the lock must not be poisoned")
+                        .extend(crate::preflight::crd_kinds(&stamped));
                 }
                 ManifestDocument::Assert(spec) if ctx.opts.assertions_enabled => {
                     let _ = ctx.event_tx.send(Event::AssertionPolling {

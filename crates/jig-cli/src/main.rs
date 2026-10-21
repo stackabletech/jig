@@ -821,6 +821,17 @@ async fn main() -> anyhow::Result<()> {
                      deletes it under the others. Put {{{{ namespace }}}} in the name, or list it \
                      under cluster_scoped.allow if it is owned elsewhere."
                 );
+                if preflight
+                    .violations
+                    .iter()
+                    .any(|v| v.kind == "CustomResourceDefinition")
+                {
+                    errln!(
+                        "A CRD's name is <plural>.<group>, so put {{{{ namespace }}}} in its \
+                         spec.group to give each combination its own, or list the CRD under \
+                         cluster_scoped.allow to share one across combinations."
+                    );
+                }
                 std::process::exit(1);
             }
 

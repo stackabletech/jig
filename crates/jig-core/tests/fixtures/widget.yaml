@@ -1,0 +1,7 @@
+# A kind the cluster serves only some time after the run asks for it, as once its CRD is applied.
+apiVersion: example.com/v1alpha1
+kind: Widget
+metadata:
+  name: widget
+spec:
+  size: small

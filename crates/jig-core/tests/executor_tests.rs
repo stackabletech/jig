@@ -3094,3 +3094,105 @@ async fn a_dump_directory_that_cannot_be_created_is_not_reported_as_written() {
     );
     let _ = std::fs::remove_file(&blocker);
 }
+
+#[tokio::test]
+async fn an_apply_waits_for_the_cluster_to_serve_its_kind() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.serve_after("Widget", 3);
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("widget.yaml"),
+            &empty_config(),
+            Path::new("tests/fixtures"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(
+        result.passed,
+        "a kind served within the deadline must not fail the apply"
+    );
+    assert!(applied_of(&reactor.applied_resources(), "Widget").is_some());
+}
+
+#[tokio::test]
+async fn an_apply_fails_at_the_deadline_naming_the_kind_the_cluster_does_not_serve() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_not_served("Widget");
+    let runner = Runner::new(reactor.clone());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let opts = RunOptions {
+        timeout: Duration::from_millis(300),
+        ..default_opts()
+    };
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("widget.yaml"),
+            &empty_config(),
+            Path::new("tests/fixtures"),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let mut error = None;
+    while let Ok(event) = rx.try_recv() {
+        if let Event::TaskFailed { error: e, .. } = event {
+            error = Some(e);
+        }
+    }
+    let error = error.expect("the task must fail");
+    assert!(
+        error.contains("the cluster does not serve Widget (example.com/v1alpha1)"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_kind_nothing_installs_fails_after_the_short_wait_not_the_deadline() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_not_served("Widget");
+    let runner = Runner::new(reactor.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let opts = RunOptions {
+        timeout: jig_core::executor::UNEXPECTED_KIND_WAIT * 4,
+        ..default_opts()
+    };
+    let start = std::time::Instant::now();
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &single_manifest_scenario("widget.yaml"),
+            &empty_config(),
+            Path::new("tests/fixtures"),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed >= jig_core::executor::UNEXPECTED_KIND_WAIT
+            && elapsed < jig_core::executor::UNEXPECTED_KIND_WAIT * 2,
+        "{elapsed:?}"
+    );
+}

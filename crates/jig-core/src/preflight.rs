@@ -49,8 +49,10 @@ impl Report {
 /// Finds every cluster-scoped object in `cases` whose name does not carry `{{ namespace }}`.
 ///
 /// Walks every combination each case expands to under `overrides` and `preset_default`, even when
-/// the run executes only one, and ignores `if:` conditions. Files that cannot be read or parsed are skipped, since the run reports the same
-/// error; a file that cannot be rendered yet, because it reads `{{ vars.* }}`, becomes a warning.
+/// the run executes only one, and ignores `if:` conditions. A kind whose CRD the case applies takes
+/// the scope that CRD declares, whether or not the cluster serves it yet. Files that cannot be read
+/// or parsed are skipped, since the run reports the same error; a file that cannot be rendered yet,
+/// because it reads `{{ vars.* }}`, becomes a warning.
 /// Fails only when a scenario file or its dimensions are invalid.
 pub async fn check_cluster_scoped_names(
     config: &Config,
@@ -72,6 +74,8 @@ pub async fn check_cluster_scoped_names(
         for dimensions in &combinations {
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)?;
 
+            // Collected first, so a kind can take its scope from a CRD anywhere in the case.
+            let mut documents: Vec<(&str, &str, Value)> = Vec::new();
             for task in &scenario.tasks {
                 for step in &task.steps {
                     let Step::Manifests(manifests) = step else {
@@ -100,67 +104,71 @@ pub async fn check_cluster_scoped_names(
                     let Ok(docs) = parse_manifest_documents(&yaml) else {
                         continue;
                     };
-
-                    for doc in &docs {
-                        let ManifestDocument::Apply(value) = doc else {
-                            continue;
-                        };
-                        let (Some(kind), Some(name)) = (
-                            value.get("kind").and_then(Value::as_str),
-                            value
-                                .get("metadata")
-                                .and_then(|m| m.get("name"))
-                                .and_then(Value::as_str),
-                        ) else {
-                            continue;
-                        };
-                        // Without one the apply fails, with a better message than this could give.
-                        let Some(api_version) = value.get("apiVersion").and_then(Value::as_str)
-                        else {
-                            continue;
-                        };
-
-                        if config
-                            .cluster_scoped
-                            .allow
-                            .iter()
-                            .any(|entry| entry.matches(api_version, kind, name))
-                        {
-                            continue;
+                    for doc in docs {
+                        if let ManifestDocument::Apply(value) = doc {
+                            documents.push((&task.id, &manifests.path, value));
                         }
+                    }
+                }
+            }
 
-                        if warned.contains(&format!("{api_version}/{kind}")) {
-                            continue;
-                        }
-                        match reactor.scope_of(api_version, kind).await {
-                            Ok(ResourceScope::Namespaced) => continue,
-                            Ok(ResourceScope::Cluster) => {}
-                            Err(e) => {
-                                let key = format!("{api_version}/{kind}");
-                                if warned.insert(key.clone()) {
-                                    report.warnings.push(format!(
-                                        "{key} could not be resolved against the cluster ({e:#}), \
-                                         so its scope was not checked. If it is cluster-scoped, \
-                                         its name must carry {{{{ namespace }}}} or be listed \
-                                         under cluster_scoped.allow."
-                                    ));
-                                }
-                                continue;
+            for (task, path, value) in &documents {
+                let (Some(kind), Some(name)) = (
+                    value.get("kind").and_then(Value::as_str),
+                    value
+                        .get("metadata")
+                        .and_then(|m| m.get("name"))
+                        .and_then(Value::as_str),
+                ) else {
+                    continue;
+                };
+                // Without one the apply fails, with a better message than this could give.
+                let Some(api_version) = value.get("apiVersion").and_then(Value::as_str) else {
+                    continue;
+                };
+
+                if config
+                    .cluster_scoped
+                    .allow
+                    .iter()
+                    .any(|entry| entry.matches(api_version, kind, name))
+                {
+                    continue;
+                }
+
+                let declared = documents
+                    .iter()
+                    .find_map(|(_, _, crd)| crd_scope(crd, api_version, kind));
+                let scope = match declared {
+                    Some(scope) => scope,
+                    None if warned.contains(&format!("{api_version}/{kind}")) => continue,
+                    None => match reactor.scope_of(api_version, kind).await {
+                        Ok(scope) => scope,
+                        Err(e) => {
+                            let key = format!("{api_version}/{kind}");
+                            if warned.insert(key.clone()) {
+                                report.warnings.push(format!(
+                                    "{key} could not be resolved against the cluster ({e:#}), \
+                                     so its scope was not checked. If it is cluster-scoped, its \
+                                     name must carry {{{{ namespace }}}} or be listed under \
+                                     cluster_scoped.allow."
+                                ));
                             }
+                            continue;
                         }
+                    },
+                };
 
-                        if !name.contains(SENTINEL) {
-                            let violation = Violation {
-                                case: case.name.clone(),
-                                task: task.id.clone(),
-                                path: manifests.path.clone(),
-                                kind: kind.to_string(),
-                                name: name.to_string(),
-                            };
-                            if seen.insert(violation.clone()) {
-                                report.violations.push(violation);
-                            }
-                        }
+                if scope == ResourceScope::Cluster && !name.contains(SENTINEL) {
+                    let violation = Violation {
+                        case: case.name.clone(),
+                        task: (*task).to_string(),
+                        path: (*path).to_string(),
+                        kind: kind.to_string(),
+                        name: name.to_string(),
+                    };
+                    if seen.insert(violation.clone()) {
+                        report.violations.push(violation);
                     }
                 }
             }
@@ -358,6 +366,47 @@ pub async fn check_kinds_served(
     }
 
     Ok(missing)
+}
+
+/// The scope `crd` declares for `kind` at `api_version`, or `None` when `crd` is not a CRD that
+/// serves it.
+fn crd_scope(crd: &Value, api_version: &str, kind: &str) -> Option<ResourceScope> {
+    if crd.get("kind").and_then(Value::as_str) != Some("CustomResourceDefinition") {
+        return None;
+    }
+    let installer = crd_installer(crd);
+    if matches!(installer, Installer::Opaque) || !installer.covers(api_version, kind) {
+        return None;
+    }
+    match crd.get("spec")?.get("scope")?.as_str()? {
+        "Namespaced" => Some(ResourceScope::Namespaced),
+        "Cluster" => Some(ResourceScope::Cluster),
+        _ => None,
+    }
+}
+
+/// Every `(apiVersion, kind)` a `CustomResourceDefinition` document serves, empty for any other
+/// document or a CRD missing the fields that say.
+pub(crate) fn crd_kinds(document: &Value) -> Vec<(String, String)> {
+    let is_crd = document.get("kind").and_then(Value::as_str) == Some("CustomResourceDefinition")
+        && document
+            .get("apiVersion")
+            .and_then(Value::as_str)
+            .is_some_and(|v| split_api_version(v).0 == "apiextensions.k8s.io");
+    if !is_crd {
+        return Vec::new();
+    }
+    match crd_installer(document) {
+        Installer::Crd {
+            group,
+            kind,
+            versions,
+        } => versions
+            .into_iter()
+            .map(|version| (format!("{group}/{version}"), kind.clone()))
+            .collect(),
+        Installer::Opaque => Vec::new(),
+    }
 }
 
 /// A CRD document as an installer, or `Opaque` when it lacks the fields that say what it serves.

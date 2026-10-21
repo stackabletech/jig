@@ -103,6 +103,20 @@ async fn an_unresolvable_kind_is_a_warning_not_a_silent_pass() {
 }
 
 #[tokio::test]
+async fn a_kind_the_case_installs_takes_its_scope_from_the_crd() {
+    let reactor = MockReactor::new();
+    reactor.mark_scope_unresolvable("AuthenticationClass");
+
+    let report = run(&config(), "scenario-crd-first.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(report.violations.len(), 1, "{:?}", report.violations);
+    assert_eq!(report.violations[0].kind, "AuthenticationClass");
+}
+
+#[tokio::test]
 async fn a_document_gated_behind_a_dimension_is_still_checked() {
     // The fixed-named object renders only under gate=on, and the default is off. Finding it
     // proves the check walks every combination rather than the default one.
