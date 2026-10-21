@@ -18,6 +18,18 @@ EXCLUDED='^(pods|persistentvolumeclaims|endpoints|events|secrets)$|^endpointslic
 # The fixture produces well over this many; fewer means the selector has stopped matching.
 MIN_DELETED=6
 
+# A reconcile re-applies every object, so one still running, or still due, when an object is deleted
+# recreates it whether or not the operator watches its kind. Each deletion therefore starts from a
+# quiet operator: every StatefulSet rolled out, then a pause longer than one reconcile.
+SETTLE_SECONDS=5
+settle() {
+  local sts
+  for sts in $(kubectl get -n "$NAMESPACE" statefulsets -l "$SELECTOR" -o name); do
+    kubectl rollout status -n "$NAMESPACE" "$sts" --timeout=300s >/dev/null
+  done
+  sleep "$SETTLE_SECONDS"
+}
+
 delete_and_await_recreation() {
   local resource="$1" old_uid new_uid=""
   old_uid=$(kubectl get -n "$NAMESPACE" "$resource" -o jsonpath='{.metadata.uid}')
@@ -34,11 +46,15 @@ delete_and_await_recreation() {
   return 1
 }
 
-# Listeners last: listener-operator writes a recreated Listener's status, the operator reconciles on
-# that, and the reconcile re-applies every object, so a kind deleted after it would come back
-# whether the operator watches that kind or not.
+# The kinds whose recreation sets off further reconciles go last, so every other kind is judged
+# before any of that starts: a recreated ConfigMap makes the restarter roll the StatefulSets, a
+# recreated StatefulSet brings new pods, and each StatefulSet status change is a reconcile. `settle`
+# waits that out between deletions, but the restarter reacts with a delay it can miss. Listeners
+# come last of all, because listener-operator writes a recreated Listener's status and the
+# operator reconciles on that.
+TAIL_KINDS="configmaps statefulsets.apps listeners.listeners.stackable.tech"
 KINDS=$(kubectl api-resources --verbs=list --namespaced -o name | grep -Ev "$EXCLUDED" | sort)
-KINDS="$(grep -v '^listeners\.' <<<"$KINDS" || true) $(grep '^listeners\.' <<<"$KINDS" || true)"
+KINDS="$(grep -Evx "${TAIL_KINDS// /|}" <<<"$KINDS" || true) $TAIL_KINDS"
 
 deleted=0
 for kind in $KINDS; do
@@ -50,6 +66,7 @@ for kind in $KINDS; do
       echo "skipping $resource: controller owner is '${owner}', not ZookeeperCluster/test-zk"
       continue
     fi
+    settle
     delete_and_await_recreation "$resource"
     deleted=$((deleted + 1))
   done
