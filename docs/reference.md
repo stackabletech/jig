@@ -18,7 +18,7 @@ Working on jig itself: [AGENTS.md](../AGENTS.md).
 
 ## How a run is put together
 
-Five words, nested. Everything else in this reference is about one of them.
+These nest, and everything else in this reference is about one of them.
 
 ```text
 test directory          tests/trino/            one operator's tests
@@ -41,11 +41,12 @@ test directory          tests/trino/            one operator's tests
 - An **assertion** is a labelled document inside a `manifests:` step. One step commonly holds many.
 
 Two of these collapse in the common case, which is why they get confused. A case with no
-dimensions, or a plain `jig run` without `--all`, has a single combination — so "the case ran" and
-"the combination ran" are the same sentence. They come apart under `--all`.
+dimensions, or a plain `jig run` without `--all` or `--preset`, has a single combination — so "the case ran" and
+"the combination ran" are the same sentence.
+They come apart in a **matrix run**, which is what `--all` or an explicit `--preset` makes.
 
-The live view shows two of the five at a time. In a plain run the rows are **tasks** and a running
-task expands into its **steps**. Under `--all` the rows are **combinations** and a running one
+The live view shows two levels at a time. In a plain run the rows are **tasks** and a running
+task expands into its **steps**. In a matrix run the rows are **combinations** and a running one
 expands into its **tasks** — the same list you would see at the top level of a plain run, one level
 in.
 The namespace to `kubectl -n` into is on the summary line of a plain run, and on the first line under a running combination, where it stays through teardown.
@@ -133,8 +134,9 @@ A key the assertion declares is exempt and compared normally, which is what lets
 
 ## `jig.yaml`
 
-The operator-repo equivalent of `tests/test-definition.yaml`. Four keys, all optional. An unknown
-key is an error.
+The suite's configuration: the dimensions a run can vary, the consts every case can read, the labels on each generated namespace, the named ways to run the suite, and the exceptions to jig's safeguards.
+It sits in the test directory, and `--config` points elsewhere.
+Every key is optional, and an unknown key is an error.
 
 ```yaml
 consts:
@@ -161,9 +163,6 @@ presets:
 
 default_preset: nightly
 ```
-
-Use snake_case for const and dimension names. A hyphen forces `consts['zookeeper-version']` in
-templates instead of `consts.zookeeper_version`.
 
 Declaring the same name as both a const and a dimension is an error. Templates reading
 `consts.<name>` would ignore the dimension, so every combination would render identically and pass.
@@ -269,7 +268,7 @@ smoke_latest:
   default: last       # pin everything to its newest value
 ```
 
-Without `default:`, dimensions the preset does not pin expand across all their values. `last` is the
+In a matrix run, dimensions the preset does not pin expand across all their values unless `default:` says otherwise. `last` is the
 only expression.
 
 `default_preset:` names one to use when `--preset` is absent. It pins dimensions. It does not turn a
@@ -496,7 +495,7 @@ A task declares what it needs to read. Its steps get it as `{{ vars.<name> }}`.
 | `apiVersion:` | required, as on an assertion |
 | `kind:` | required |
 | `name:` | required |
-| `field:` | dotted path into the resource |
+| `field:` | required; a path into the resource |
 
 The field path is the syntax jig's diffs print: dotted, a quoted segment when it contains a dot,
 `[n]` for an array index. So `data."zoo.cfg"` and `status.ingressAddresses[0].address`. A path
@@ -666,7 +665,7 @@ stayed.
 
 On a `manifests:` step it holds every assertion in the file at once: for the next 30 seconds, all of
 this stays true. On an `assert:` step the command has to keep exiting 0. It is rejected on a `run:`
-step, which executes once.
+step, which executes once, and on a `helm:` or `patch:` step, which apply once.
 
 Running out of the task deadline mid-window is a failure, not a pass. The message says which
 happened: `held for 10.0s of 20.0s, then stopped matching` with the diff from the moment it broke,
@@ -944,8 +943,9 @@ Resolved after the document is parsed, so the contents become the value whatever
 Quotes, backslashes, tabs and lines starting with `-` need no escaping, and indentation is not a
 question that arises.
 
-The file is read at run time, so `jig render` reports a missing one without needing a cluster. It
-does not print the contents — they are on disk already, and a two-kilobyte fixture inlined into a
+The file is read when the document is applied, and `jig render` reads it too, so a missing one is reported without a cluster.
+`jig lint` does not read the file, so a missing one passes lint.
+`jig render` does not print the contents — they are on disk already, and a two-kilobyte fixture inlined into a
 preview buries the document it belongs to.
 
 Absolute paths and `..` are rejected: the first makes the case unrunnable on anyone else's machine,
@@ -958,12 +958,12 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | Variable | |
 | --- | --- |
 | `{{ namespace }}` | this combination's namespace |
-| `{{ consts.<key> }}` | from `jig.yaml` |
+| `{{ consts.<key> }}` | from `jig.yaml` and the scenario's own `consts:` |
 | `{{ dimensions.<key> }}` | this combination's value; `.version` and `.custom_image` for an image dimension |
 | `{{ facts.cluster.<key> }}` | detected properties of the cluster |
 | `{{ vars.<name> }}` | this task's `vars:` bindings |
 | `{{ test_dir }}` | absolute path to the test directory, for files shared between cases |
-| `{{ env.<VAR> }}` | environment; empty string when unset, which is falsy in a conditional |
+| `{{ env.<VAR> }}` | the environment jig runs in; an unset variable is a render error, falsy in an `{% if %}`, and `{{ env.VAR \| default(value='x') }}` supplies a fallback |
 
 A const, dimension or `vars:` name takes letters, digits and underscores, and does not start with a digit, because the templates read it as `consts.<name>`, `dimensions.<name>` or `vars.<name>`.
 Tera reads `consts.coordinator-heap` as `consts.coordinator` minus `heap`, so a hyphenated name is an error when the file is loaded, and the error names the underscore form.
@@ -1019,7 +1019,7 @@ For a local cluster, unset it for the jig process.
 | --- | --- | --- |
 | `--case <name>` | all cases | run one case |
 | `--all` | | run every dimension combination |
-| `--preset <name>` | `default_preset` | pin dimensions and narrow cases; implies `--all` for what it does not pin |
+| `--preset <name>` | `default_preset` | pin dimensions and narrow cases; given explicitly, implies `--all` for what it does not pin |
 | `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. `last` is understood |
 | `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
 | `--image <dim>=<image>` | | give a `type: image` dimension a custom image; same section |
@@ -1099,7 +1099,7 @@ The value runs wherever the run expands the dimension, alongside the declared on
 To run only the added value, `--set` it too: `--add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7`.
 
 A run in which no combination selects an added value is refused, because the flag would otherwise do nothing.
-That covers a run without `--all` or `--preset`, which expands no dimension, and a matrix run where every case using the dimension has it narrowed to one value by a `--set`, the preset's `set:` or `default:`, or the case's own selector.
+That covers a run without `--all` or an explicit `--preset`, which expands no dimension, and a matrix run where every case using the dimension has it narrowed to one value by a `--set`, the preset's `set:` or `default:`, or the case's own selector.
 `last` names the last value `jig.yaml` declares, never an added one, since the order of the command line says nothing about which version is newest.
 
 `--add` is repeatable, also for one dimension.
@@ -1490,13 +1490,14 @@ without going back to the terminal.
 | `task <id>` | a DAG node |
 | `step <label>` | one action in a task |
 | `assert <Kind>/<name>` | one asserted object, for as long as it is polled |
+| `state_dump` | saving a failed namespace under `--dump-dir`; each thing it could not save is a `state_dump.not_saved` event on it |
 | `cleanup` | the ordered teardown, which is usually the surprise; each delete it could not do is a `cleanup.warning` event on it |
 
 Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`,
 `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`,
-`file.path`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`,
-`jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.items`,
-`jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.diff`.
+`file.path`, `file.directory`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`,
+`jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`,
+`jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.var.name`, `jig.var.value`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`.
 
 **Every span below the case root names its case, its combination and its namespace.** Filtering on
 `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run
@@ -1507,7 +1508,9 @@ The case root carries neither: it is the parent of every combination, so it belo
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
 `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
 `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`,
-`task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
+`assert.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
+`command.failed` and `assert.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
+A failed assertion span carries `error.type` `assertion_failed`, and a failed task span `task_failed`.
 
 To look at one:
 
