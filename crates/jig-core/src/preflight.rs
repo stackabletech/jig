@@ -142,21 +142,45 @@ pub async fn check_cluster_scoped_names(
                 let scope = match declared {
                     Some(scope) => scope,
                     None if warned.contains(&format!("{api_version}/{kind}")) => continue,
-                    None => match reactor.scope_of(api_version, kind).await {
-                        Ok(scope) => scope,
-                        Err(e) => {
-                            let key = format!("{api_version}/{kind}");
-                            if warned.insert(key.clone()) {
-                                report.warnings.push(format!(
-                                    "{key} could not be resolved against the cluster ({e:#}), \
-                                     so its scope was not checked. If it is cluster-scoped, its \
-                                     name must carry {{{{ namespace }}}} or be listed under \
-                                     cluster_scoped.allow."
-                                ));
+                    None => {
+                        // `serves` first, because it tells a kind that is not served from any
+                        // other failure, and kube's error for the former is a 404 dump that says
+                        // nothing the kind name does not. A served kind's discovery is cached, so
+                        // `scope_of` after it asks the cluster nothing.
+                        let resolved = match reactor.serves(api_version, kind).await {
+                            Ok(true) => reactor.scope_of(api_version, kind).await.map_err(|e| {
+                                format!("could not be resolved against the cluster ({e:#})")
+                            }),
+                            Ok(false)
+                                if config
+                                    .unserved_kinds
+                                    .allow
+                                    .iter()
+                                    .any(|entry| entry.matches(api_version, kind)) =>
+                            {
+                                Err("is not served yet, which unserved_kinds.allow permits"
+                                    .to_string())
                             }
-                            continue;
+                            Ok(false) => Err("is not served yet".to_string()),
+                            Err(e) => {
+                                Err(format!("could not be resolved against the cluster ({e:#})"))
+                            }
+                        };
+                        match resolved {
+                            Ok(scope) => scope,
+                            Err(why) => {
+                                let key = format!("{api_version}/{kind}");
+                                if warned.insert(key.clone()) {
+                                    report.warnings.push(format!(
+                                        "{key} {why}, so its scope was not checked. If it is \
+                                         cluster-scoped, its name must carry {{{{ namespace }}}} \
+                                         or be listed under cluster_scoped.allow."
+                                    ));
+                                }
+                                continue;
+                            }
                         }
-                    },
+                    }
                 };
 
                 if scope == ResourceScope::Cluster && !name.contains(SENTINEL) {

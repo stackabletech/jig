@@ -102,6 +102,46 @@ async fn an_unresolvable_kind_is_a_warning_not_a_silent_pass() {
     );
 }
 
+/// kube answers a kind it does not serve with a 404 dump, which says nothing the kind name does not.
+#[tokio::test]
+async fn a_kind_the_cluster_does_not_serve_is_named_without_the_discovery_error() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let report = run(&config(), "scenario-bad.yaml", &reactor).await.unwrap();
+
+    assert_eq!(
+        report.warnings,
+        [
+            "authentication.stackable.tech/v1alpha1/AuthenticationClass is not served yet, so its \
+          scope was not checked. If it is cluster-scoped, its name must carry {{ namespace }} or be \
+          listed under cluster_scoped.allow."
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_allow_listed_kind_the_cluster_does_not_serve_says_it_is_allowed() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+    let mut config = config();
+    config.unserved_kinds.allow.push(KindEntry {
+        kind: "AuthenticationClass".to_string(),
+        api_version: None,
+    });
+
+    let report = run(&config, "scenario-bad.yaml", &reactor).await.unwrap();
+
+    assert_eq!(
+        report.warnings,
+        [
+            "authentication.stackable.tech/v1alpha1/AuthenticationClass is not served yet, which \
+          unserved_kinds.allow permits, so its scope was not checked. If it is cluster-scoped, its \
+          name must carry {{ namespace }} or be listed under cluster_scoped.allow."
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_kind_the_case_installs_takes_its_scope_from_the_crd() {
     let reactor = MockReactor::new();

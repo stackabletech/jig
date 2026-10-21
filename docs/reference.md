@@ -286,7 +286,7 @@ jig guards against that two ways:
   Give every cluster-scoped object a per-combination name, such as `name: nifi-users-{{ namespace }}`.
   Whether a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and does not run under `jig lint`.
   A kind whose `CustomResourceDefinition` the case applies takes its scope from that CRD's `spec.scope`.
-  Any other kind the cluster cannot resolve is reported as a warning with the reason and not checked.
+  Any other kind the cluster cannot resolve is reported as a warning and not checked: one the cluster does not serve yet is named as such, and says so when [`unserved_kinds.allow`](#unserved_kinds) lists it; any other discovery failure carries its reason.
   The check walks every combination each case expands to under this run's `--set` and preset, even when the run executes only the default one, and ignores `if:` conditions, so a task gated off on this cluster is still checked.
 - **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped object it creates, and deletes the object at teardown.
   The ownerReference means deleting the namespace collects the object too, including the manual deletion you do later after a kept-failed namespace or `--cleanup never`.
