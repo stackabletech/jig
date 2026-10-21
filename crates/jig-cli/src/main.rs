@@ -863,6 +863,7 @@ async fn main() -> anyhow::Result<()> {
                                                 elapsed: std::time::Duration::ZERO,
                                                 started: None,
                                                 progress: None,
+                                                namespace: None,
                                             })
                                             .collect(),
                                     );
@@ -1120,6 +1121,7 @@ async fn main() -> anyhow::Result<()> {
                                     elapsed: std::time::Duration::ZERO,
                                     started: None,
                                     progress: None,
+                                    namespace: None,
                                 })
                                 .collect(),
                         );
@@ -1169,6 +1171,9 @@ async fn main() -> anyhow::Result<()> {
                             }
 
                             match &event {
+                                Event::ScenarioStarted { namespace, .. } => {
+                                    live.set_namespace(namespace);
+                                }
                                 Event::TaskStarted { task_id } => {
                                     task_started = std::time::Instant::now();
                                     live.set_phase(jig_core::live::Phase::Running);

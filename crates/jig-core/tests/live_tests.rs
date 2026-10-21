@@ -19,6 +19,7 @@ fn unit(label: &str, status: UnitStatus, detail: &str) -> UnitState {
         elapsed: Duration::from_secs_f64(12.3),
         progress: None,
         started: None,
+        namespace: None,
     }
 }
 
@@ -807,4 +808,141 @@ fn a_cancelled_task_row_does_not_read_as_failed() {
 #[test]
 fn an_empty_namespace_does_not_interrupt_the_live_view() {
     assert!(!jig_core::live::is_notable(&Event::NamespaceEmpty));
+}
+
+fn running_combination(tasks: &[&str]) -> UnitState {
+    use jig_core::live::{apply_task_event, task_rows};
+
+    let tasks: Vec<String> = tasks.iter().map(|t| (*t).to_string()).collect();
+    let mut u = unit("zookeeper=3.9.5", UnitStatus::Running, "install-zk");
+    u.steps = task_rows(&tasks);
+    apply_task_event(
+        &mut u,
+        &Event::ScenarioStarted {
+            name: "znode".to_string(),
+            namespace: "jig-znode-1a2b3c4d".to_string(),
+        },
+    );
+    u
+}
+
+#[test]
+fn a_running_combination_names_its_namespace_above_its_tasks() {
+    let u = running_combination(&["install-zk", "check-znode"]);
+
+    let lines = compose_block(&[u], None, 80, 24, &Style::plain());
+
+    assert_eq!(lines[1], "    ns jig-znode-1a2b3c4d", "{lines:?}");
+    assert!(lines[2].contains("install-zk"), "{lines:?}");
+    assert!(lines[3].contains("check-znode"), "{lines:?}");
+}
+
+#[test]
+fn the_namespace_stays_on_screen_while_the_combination_cleans_up() {
+    use jig_core::live::apply_task_event;
+
+    let mut u = running_combination(&["install-zk"]);
+    apply_task_event(&mut u, &Event::CleanupStarted);
+
+    let lines = compose_block(&[u], None, 80, 24, &Style::plain());
+
+    assert_eq!(
+        lines,
+        [
+            "▶ [1/4] zookeeper=3.9.5 install-zk 12s",
+            "    ns jig-znode-1a2b3c4d"
+        ],
+        "a stuck teardown is when the namespace is most wanted"
+    );
+}
+
+#[test]
+fn the_namespace_displaces_a_pending_combination_and_not_the_running_task() {
+    let mut running = running_combination(&["install-zk", "check-znode"]);
+    running.steps[0].status = UnitStatus::Running;
+    let mut units = vec![running];
+    units.extend((0..10).map(|_| unit("zookeeper=3.9.6", UnitStatus::Pending, "")));
+    assert_eq!(pane_rows(&units, 6, 1), 1, "the premise of this test");
+
+    let lines = compose_block(&units, Some("znode"), 80, 6, &Style::plain());
+
+    assert_eq!(lines[2], "    ns jig-znode-1a2b3c4d", "{lines:?}");
+    assert!(lines[3].contains("▶ install-zk"), "{lines:?}");
+    assert!(lines.len() <= 6, "{lines:?}");
+}
+
+#[test]
+fn a_finished_combination_drops_its_namespace() {
+    let mut u = running_combination(&["install-zk"]);
+    u.status = UnitStatus::Passed;
+
+    let lines = compose_block(&[u], None, 80, 24, &Style::plain());
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+}
+
+#[test]
+fn many_running_combinations_drop_their_namespaces_before_their_rows() {
+    // 80x24 at --parallel 12: the CLI passes a budget of two rows less than the terminal.
+    let mut units: Vec<UnitState> = (0..12)
+        .map(|_| running_combination(&["install-zk", "check-znode"]))
+        .collect();
+    units.extend((0..18).map(|_| unit("zookeeper=3.9.6", UnitStatus::Pending, "")));
+
+    let lines = compose_block(&units, Some("znode"), 80, 22, &Style::plain());
+
+    let rows = lines.iter().filter(|line| line.starts_with("▶ ")).count();
+    assert!(rows >= 8, "{lines:?}");
+    assert!(
+        !lines.iter().any(|line| line.contains("ns jig-")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn the_summary_label_yields_before_the_counts_do() {
+    use jig_core::live::{Phase, summary_label, summary_line};
+
+    let line_at = |width: usize| {
+        let counts = summary_line(
+            "",
+            Some(Phase::CleaningUp),
+            7,
+            7,
+            1,
+            Duration::from_secs(65),
+        );
+        let label = summary_label(
+            "hdfs-kerberos-ha",
+            Some("jig-hdfs-kerberos-ha-1a2b3c4d"),
+            width - counts.chars().count(),
+        );
+        summary_line(
+            &label,
+            Some(Phase::CleaningUp),
+            7,
+            7,
+            1,
+            Duration::from_secs(65),
+        )
+    };
+
+    let wide = line_at(80);
+    assert!(
+        wide.starts_with("ns jig-hdfs-kerberos-ha-1a2b3c4d  cleaning up"),
+        "{wide:?}"
+    );
+
+    // A namespace cut short cannot be pasted, so the case takes its place.
+    let narrow = line_at(60);
+    assert!(
+        narrow.starts_with("hdfs-kerberos-ha  cleaning up"),
+        "{narrow:?}"
+    );
+    assert!(narrow.ends_with("1m 05s"), "{narrow:?}");
+    assert!(narrow.chars().count() <= 60, "{narrow:?}");
+
+    let tiny = line_at(48);
+    assert!(tiny.ends_with("1m 05s"), "{tiny:?}");
+    assert!(tiny.chars().count() <= 48, "{tiny:?}");
 }

@@ -48,6 +48,8 @@ The live view shows two of the five at a time. In a plain run the rows are **tas
 task expands into its **steps**. Under `--all` the rows are **combinations** and a running one
 expands into its **tasks** — the same list you would see at the top level of a plain run, one level
 in.
+The namespace to `kubectl -n` into is on the summary line of a plain run, and on the first line under a running combination, where it stays through teardown.
+Neither is left in scrollback once the run ends; the failure report names the namespace a failed run keeps.
 
 ## Layout
 

@@ -62,6 +62,9 @@ pub struct UnitState {
     /// Position in the run, e.g. task 3 of 5. Answers "how far along is this", which elapsed
     /// time alone does not.
     pub progress: Option<(usize, usize)>,
+    /// The combination's namespace, shown above its subtree while it runs. Left unset when the
+    /// units are tasks, since a plain run's one namespace is on the summary line.
+    pub namespace: Option<String>,
 }
 
 /// One step of a running unit.
@@ -223,12 +226,21 @@ pub fn compose_block(
         .unwrap_or(0);
     // What the panes did not take. Computed against every running unit rather than the ones that
     // survive the window, so the estimate can only be generous — it never overruns the erase.
-    let claimed = pane
-        * units
-            .iter()
-            .filter(|u| u.status == UnitStatus::Running && !u.steps.is_empty())
-            .count();
-    let rows_for_units = height.saturating_sub(reserved).saturating_sub(claimed);
+    let claimed: usize = units.iter().map(|u| subtree_rows(u, pane, false)).sum();
+    let mut rows_for_units = height.saturating_sub(reserved).saturating_sub(claimed);
+    // A namespace row displaces a pending row, never a running unit's own row or the two markers.
+    let running = units
+        .iter()
+        .filter(|u| u.status == UnitStatus::Running)
+        .count();
+    let namespace_rows: usize = units
+        .iter()
+        .map(|u| subtree_rows(u, pane, true) - subtree_rows(u, pane, false))
+        .sum();
+    let show_namespaces = rows_for_units >= running + namespace_rows + 2;
+    if show_namespaces {
+        rows_for_units -= namespace_rows;
+    }
     let (shown, cut_above, cut_below) = window(units.len(), rows_for_units, focus);
     if cut_above {
         lines.push(style.dim(&format!("  … {} more above", shown.start)));
@@ -288,7 +300,10 @@ pub fn compose_block(
         // The steps are shown in declaration order with the same glyphs as the rows above, so the
         // vocabulary is learned once. When there are more steps than rows the window slides to keep
         // the running one visible — a task with twelve steps still shows the one you are waiting on.
-        if unit.status == UnitStatus::Running && pane > 0 && !unit.steps.is_empty() {
+        if subtree_rows(unit, pane, show_namespaces) > 0 {
+            if let Some(namespace) = unit.namespace.as_ref().filter(|_| show_namespaces) {
+                lines.push(style.dim(&truncate(&format!("    ns {namespace}"), width)));
+            }
             let running = unit
                 .steps
                 .iter()
@@ -326,6 +341,19 @@ pub fn compose_block(
     lines.truncate(height);
 
     lines
+}
+
+/// How many rows a unit may take under its own, given `pane` from `pane_rows`.
+///
+/// The namespace row comes on top of the pane rather than out of it, so it never displaces the
+/// running step. It outlives the steps, which teardown clears, because a stuck teardown is when a
+/// reader most wants to look inside.
+fn subtree_rows(unit: &UnitState, pane: usize, with_namespace: bool) -> usize {
+    if unit.status != UnitStatus::Running || pane == 0 {
+        return 0;
+    }
+    let steps = if unit.steps.is_empty() { 0 } else { pane };
+    steps + usize::from(with_namespace && unit.namespace.is_some())
 }
 
 /// What the block leaves behind in scrollback once the run ends. Pure, for the same reason
@@ -519,8 +547,10 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
 pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
     use crate::events::Event;
     let Some(task_id) = event.task_id() else {
-        if matches!(event, Event::CleanupStarted) {
-            unit.steps.clear();
+        match event {
+            Event::CleanupStarted => unit.steps.clear(),
+            Event::ScenarioStarted { namespace, .. } => unit.namespace = Some(namespace.clone()),
+            _ => {}
         }
         return;
     };
@@ -649,6 +679,16 @@ pub fn summary_line(
     )
 }
 
+/// What the summary line names, in `room` columns: the namespace when it fits whole, since a cut
+/// one cannot be pasted, and otherwise the case, truncated. The label yields rather than the
+/// counts and the elapsed time after it.
+pub fn summary_label(case: &str, namespace: Option<&str>, room: usize) -> String {
+    match namespace.map(|namespace| format!("ns {namespace}")) {
+        Some(label) if label.chars().count() <= room => label,
+        _ => truncate(case, room),
+    }
+}
+
 /// Owns the bottom-of-screen block and the cursor movement that keeps it there.
 pub struct LiveDisplay {
     enabled: bool,
@@ -662,6 +702,7 @@ pub struct LiveDisplay {
     last_frame: Vec<String>,
     context: Option<(String, std::time::Instant)>,
     phase: Option<Phase>,
+    namespace: Option<String>,
 }
 
 impl LiveDisplay {
@@ -675,6 +716,7 @@ impl LiveDisplay {
             last_frame: Vec::new(),
             context: None,
             phase: None,
+            namespace: None,
         }
     }
 
@@ -689,21 +731,36 @@ impl LiveDisplay {
         self.context = Some((label.to_string(), started));
     }
 
-    fn summary(&self) -> Option<String> {
-        let (label, started) = self.context.as_ref()?;
+    /// Named on the summary line in place of the case while the block is up, which loses nothing
+    /// because the namespace is `jig-<case>-<suffix>`. Live state only, like the phase: the record
+    /// `finish` leaves behind is printed after teardown.
+    pub fn set_namespace(&mut self, namespace: &str) {
+        self.namespace = Some(namespace.to_string());
+    }
+
+    fn summary(&self, with_namespace: bool, width: usize) -> Option<String> {
+        let (case, started) = self.context.as_ref()?;
         let done = self.units.iter().filter(|u| u.status.is_finished()).count();
         let failed = self
             .units
             .iter()
             .filter(|u| u.status == UnitStatus::Failed)
             .count();
+        let elapsed = started.elapsed();
+        let counts = summary_line("", self.phase, done, self.units.len(), failed, elapsed);
+        let namespace = self.namespace.as_deref().filter(|_| with_namespace);
+        let label = summary_label(
+            case,
+            namespace,
+            width.saturating_sub(counts.chars().count()),
+        );
         Some(summary_line(
-            label,
+            &label,
             self.phase,
             done,
             self.units.len(),
             failed,
-            started.elapsed(),
+            elapsed,
         ))
     }
 
@@ -799,7 +856,12 @@ impl LiveDisplay {
         self.phase = None;
 
         let (width, _) = Self::size();
-        compose_record(&self.units, self.summary().as_deref(), width, &self.style)
+        compose_record(
+            &self.units,
+            self.summary(false, width).as_deref(),
+            width,
+            &self.style,
+        )
     }
 
     fn size() -> (usize, usize) {
@@ -856,7 +918,7 @@ impl LiveDisplay {
         // Leave the terminal room to scroll; filling it exactly leaves nowhere for the next
         // log line to appear.
         let budget = height.saturating_sub(2).max(1);
-        let summary = self.summary();
+        let summary = self.summary(true, width);
         compose_block(&self.units, summary.as_deref(), width, budget, &self.style)
     }
 
