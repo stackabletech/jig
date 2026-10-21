@@ -446,6 +446,59 @@ fn a_one_character_difference_in_the_middle_is_still_found() {
 }
 
 #[test]
+fn a_short_line_with_the_same_key_is_a_near_miss() {
+    // Trino's `log.properties` sets the root level as `=error`: the value is most of the line, so
+    // the two share one character and the affix measure alone finds nothing.
+    let actual: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf: \"io.trino=info\\n=warn\\n\"\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf:\n    $jig/lines: [\"=error\"]\n").unwrap();
+
+    let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
+    assert!(rendered.contains("\"=warn\""), "{rendered}");
+}
+
+#[test]
+fn a_line_with_another_key_is_not_a_near_miss() {
+    // The key has to match: sharing the `=` is not enough.
+    let actual: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf: \"io.trino=warn\\n\"\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf:\n    $jig/lines: [\"=error\"]\n").unwrap();
+
+    let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
+    assert!(rendered.contains("<no similar line>"), "{rendered}");
+}
+
+#[test]
+fn a_key_several_lines_share_is_not_a_near_miss() {
+    // `--conf` is the key of every line here, so sharing it says nothing about which was meant.
+    let actual: yaml_serde::Value = yaml_serde::from_str(
+        "data:\n  conf: \"--conf=spark.executor.memory=4g\\n--conf=spark.driver.cores=2\\n\"\n",
+    )
+    .unwrap();
+    let expected: yaml_serde::Value = yaml_serde::from_str(
+        "data:\n  conf:\n    $jig/lines: [\"--conf=spark.sql.adaptive.enabled=true\"]\n",
+    )
+    .unwrap();
+
+    let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
+    assert!(rendered.contains("<no similar line>"), "{rendered}");
+}
+
+#[test]
+fn a_declared_line_without_a_key_is_not_matched_on_one() {
+    // `-server` has no `=`, so the file's one keyless line is not its near miss by that rule.
+    let actual: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf: \"-XX:+UseG1GC\\nlog.level=info\\n\"\n").unwrap();
+    let expected: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  conf:\n    $jig/lines: [\"-server\"]\n").unwrap();
+
+    let rendered = match_fields(&expected, &actual).unwrap_err().to_string();
+    assert!(rendered.contains("<no similar line>"), "{rendered}");
+}
+
+#[test]
 fn an_unrelated_file_is_not_offered_as_a_near_miss() {
     // A wrong guess is worse than none: it sends the reader after a line that has nothing to do
     // with the one they declared.

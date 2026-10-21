@@ -790,6 +790,7 @@ a line in YAML or XML.
 
 A failure names the declared line and the nearest line the file actually has, which is usually the
 same key with a different value.
+When exactly one line in the file has the same key before the first `=`, it counts as the near miss however short it is, so a declared `=error` names the file's `=warn`.
 
 Not a substitute for `$jig/regex`. A claim about the shape of a value is still a pattern.
 
@@ -1477,6 +1478,7 @@ jig run --case cut-off     --test-directory examples/failing/tests   # an assert
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 jig run --case nested-drift --test-directory examples/failing/tests  # a declared mapping or list
+jig run --case wrong-level --test-directory examples/failing/tests  # $jig/lines on a short line
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check
 jig run --case missing-crd --test-directory examples/failing/tests  # a kind the cluster does not serve
 jig run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always  # 30 combinations

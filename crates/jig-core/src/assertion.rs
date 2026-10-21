@@ -776,11 +776,25 @@ fn match_lines(wanted: &[String], actual: &Value, path: &[String], mismatches: &
 ///
 /// Measured as how much of the start *and* the end the two share, so `-Xms3276m` still matches
 /// `-Xmx3276m`. A shared prefix alone would miss it.
+///
+/// The one line with the same key before the first `=` is near however little else it shares. On a
+/// short properties line the value is most of the line, so `=error` against `=warn` shares too
+/// little to pass on affixes alone. A key several lines share (`--conf`, `<Logger name`) says
+/// nothing about which of them was meant, so it counts for nothing.
 fn nearest_line<'a>(wanted: &str, present: &[&'a str]) -> Option<&'a str> {
+    let key = |line: &str| line.split_once('=').map(|(key, _)| key.to_string());
+    let same_key: Vec<&str> = match key(wanted) {
+        Some(wanted_key) => present
+            .iter()
+            .copied()
+            .filter(|line| key(line).as_ref() == Some(&wanted_key))
+            .collect(),
+        None => Vec::new(),
+    };
     present
         .iter()
         .map(|line| (shared_ends(wanted, line), *line))
-        .filter(|(shared, _)| *shared * 2 >= wanted.chars().count())
+        .filter(|(shared, line)| *shared * 2 >= wanted.chars().count() || same_key == [*line])
         .max_by_key(|(shared, _)| *shared)
         .map(|(_, line)| line)
 }

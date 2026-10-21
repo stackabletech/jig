@@ -1,0 +1,13 @@
+# Shows what `$jig/lines` names as the near miss when the line is short.
+#
+# Trino's `log.properties` sets the root logger as `=<level>`, so the value is most of the line. The
+# failure names the file's `=warn` against the declared `=error`, because the two share a key.
+#
+# Deliberately fails in ~20s: nothing will ever change a static ConfigMap, so the assertion polls out
+# its task deadline. Needs a cluster but pulls no images and needs no CRDs.
+tasks:
+  - id: wrong-level
+    timeout: 20s
+    steps:
+      - manifests: generated.yaml
+      - manifests: generated-assert.yaml

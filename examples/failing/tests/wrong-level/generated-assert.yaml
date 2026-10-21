@@ -1,0 +1,14 @@
+# `io.trino=info` is here to prove the matcher passes on a line the file has and is not simply
+# always red.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: generated
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  log.properties:
+    $jig/lines:
+      - "=error"
+      - "io.trino=info"
