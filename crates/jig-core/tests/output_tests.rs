@@ -229,3 +229,33 @@ fn a_cancelled_task_and_scenario_do_not_read_as_failed() {
     assert!(scenario.contains("CANCELLED"), "{scenario}");
     assert!(!scenario.contains("FAILED"), "{scenario}");
 }
+
+#[test]
+fn an_empty_namespace_says_why_it_is_not_kept() {
+    let output = format_event(&Event::NamespaceEmpty);
+    assert!(output.contains("not kept"), "{output}");
+}
+
+#[test]
+fn a_stopped_run_says_why_under_the_combination_that_stopped_it() {
+    let mut formatter = MatrixFormatter::with_style(jig_core::style::Style::plain());
+    formatter.format(&MatrixEvent::Planned {
+        total: 2,
+        combinations: vec![
+            vec![("v".to_string(), "a".to_string())],
+            vec![("v".to_string(), "b".to_string())],
+        ],
+        parallel: 1,
+    });
+
+    let line = formatter.format(&MatrixEvent::Stopped {
+        index: 0,
+        reason: "helm release 'minio' could not connect: connection refused".to_string(),
+    });
+
+    assert_eq!(
+        line,
+        "[1/2] STOPPED: helm release 'minio' could not connect: connection refused; no further \
+         combination starts"
+    );
+}

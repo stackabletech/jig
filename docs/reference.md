@@ -976,6 +976,10 @@ For a local cluster, unset it for the jig process.
 
 A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is
 when you want to look at the pods. See the `kubectl delete ns -l` line under [Layout](#layout).
+With `--cleanup on-success`, a failed namespace that holds nothing is deleted anyway, and the report says `deleted: nothing was created in it` where it would say `kept`.
+Empty means jig applied nothing in the run and a listing of every namespaced kind finds nothing besides Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap, so a failure before anything was created, such as a chart repository that could not be reached, leaves nothing behind.
+Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
+`--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one.
 A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
@@ -1183,6 +1187,33 @@ List such a kind under [`unserved_kinds.allow`](#unserved_kinds) and the check l
 Only applied documents are checked.
 An assertion, `patch:` or `vars:` on a kind the cluster does not serve is not caught here, and fails when its task reaches it.
 
+### A failure that is not the test's
+
+Some failures say nothing about the combination that hit them and would repeat in every one still to run.
+When a combination fails that way, the run stops:
+
+```text
+[1/2] STOPPED: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: connect: connection refused; no further combination starts
+[2/2] skipped: run stopped: variant=b
+...
+run stopped: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: connect: connection refused
+  It would fail what is left the same way, so jig did not start 1 combination
+```
+
+Two things count, and nothing else does:
+
+- **The cluster does not answer.** After any combination fails, jig asks the API server for `/version`, which every identity may read, three times over about 6s. If every attempt fails, whether the server is unreachable, rejects the credential or gives no answer within 10s, the cluster cannot run what is left.
+- **Helm could not fetch the chart** for a `helm:` step with `repo:`, or with an `oci://` chart: the line of its error that names the repository's or registry's host carries `dial tcp`, which covers a name that does not resolve and a connection refused or timed out, or a TLS handshake timeout. A chart on disk never counts, and neither does an error saying the install or upgrade failed or that a webhook could not be called, because those come from the cluster, often from an operator under test that is not up yet. It does not count when `repo:` or `chart:` is templated either, because the address could then differ between combinations.
+
+Everything else stays a test failure, because stopping on a failure that was the test's would hide the results of everything not yet run.
+That includes an HTTP answer from a chart repository, such as a 404 or a chart version it does not have, a pod whose image cannot be pulled, and a refusal from an admission policy, any of which a dimension value can cause.
+
+Combinations already running when the run stops finish and are reported as usual.
+Those not yet started are `skipped` with the reason `run stopped`, and cases not yet started do not run.
+The run exits 1, and `--report-json` has a top-level `stopped`: `null` on a run that did not stop, otherwise its `reason` and `cases_not_started`, the cases that have no entry under `cases` because the run never reached them.
+
+A cluster that cannot be reached when the run starts stops it before anything is created, naming the cluster from the startup block.
+
 ### While an assertion is still waiting
 
 An assertion polls until it matches or its task deadline passes. While it waits, jig prints what is
@@ -1267,7 +1298,7 @@ The case root carries neither: it is the parent of every combination, so it belo
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
 `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
 `remains.held`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`,
-`task.skipped`, `task.cancelled`, `task.condition_met`, `scenario.cancelled`.
+`task.skipped`, `task.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
 
 To look at one:
 
@@ -1286,6 +1317,7 @@ closed on the way out, so Ctrl+C still produces a usable trace. Export problems 
 
 These cases fail on purpose, in 15-30s — except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
 They need a cluster but no CRDs, and they live outside `tests/` so a normal run never picks them up.
+`unreachable-repo` also needs `helm`.
 
 ```bash
 jig run --case broken      --test-directory examples/failing/tests   # report, skips, output
@@ -1299,4 +1331,5 @@ jig run --case shared-name --test-directory examples/failing/tests  # the cluste
 jig run --case missing-crd --test-directory examples/failing/tests  # a kind the cluster does not serve
 jig run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always  # 30 combinations
 jig run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
+jig run --case unreachable-repo --test-directory examples/failing/tests --all  # a failure that stops the run
 ```

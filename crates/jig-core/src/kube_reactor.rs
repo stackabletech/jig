@@ -556,6 +556,97 @@ impl Reactor for KubeReactor {
         Ok(collected.into_iter().map(|(_, event)| event).collect())
     }
 
+    /// `/version`, which the `system:public-info-viewer` role grants to every identity, so a
+    /// failure is the server's or the credential's, never a permission a test lacked.
+    ///
+    /// Three attempts, 2s and then 4s apart, so a blip or a server busy under `--parallel` is not
+    /// taken for one that is gone.
+    async fn check_reachable(&self) -> Result<()> {
+        const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+        const BACKOFF: [std::time::Duration; 2] = [
+            std::time::Duration::from_secs(2),
+            std::time::Duration::from_secs(4),
+        ];
+        let unanswered = || {
+            format!(
+                "the Kubernetes API server at {} does not answer",
+                self.cluster
+            )
+        };
+        let mut attempt = 0;
+        loop {
+            let error = match tokio::time::timeout(PATIENCE, self.client.apiserver_version()).await
+            {
+                Ok(Ok(_)) => return Ok(()),
+                Ok(Err(e)) => readable(e, unanswered()),
+                Err(_) => anyhow::anyhow!(
+                    "{}: no response within {}s",
+                    unanswered(),
+                    PATIENCE.as_secs()
+                ),
+            };
+            let Some(wait) = BACKOFF.get(attempt) else {
+                return Err(error);
+            };
+            tokio::time::sleep(*wait).await;
+            attempt += 1;
+        }
+    }
+
+    async fn namespace_contents(&self, namespace: &str) -> Result<Vec<String>> {
+        // Aggregated discovery is two requests where the classic walk is one per group/version,
+        // about five seconds on k3d. Servers older than 1.26 only have the walk.
+        let discovery = match Discovery::new(self.client.clone()).run_aggregated().await {
+            Ok(discovery) => discovery,
+            Err(_) => Discovery::new(self.client.clone())
+                .run()
+                .await
+                .map_err(|e| readable(e, "failed to run API discovery".to_string()))?,
+        };
+
+        // One list per kind, all at once, for the same reason.
+        let mut lists = tokio::task::JoinSet::new();
+        for group in discovery.groups() {
+            for (ar, caps) in group.recommended_resources() {
+                if caps.scope != Scope::Namespaced
+                    || !caps.supports_operation(verbs::LIST)
+                    || ar.kind == "Event"
+                {
+                    continue;
+                }
+                let api: Api<DynamicObject> =
+                    Api::namespaced_with(self.client.clone(), namespace, &ar);
+                let namespace = namespace.to_string();
+                lists.spawn(async move {
+                    let list = api
+                        .list_metadata(&ListParams::default())
+                        .await
+                        .map_err(|e| {
+                            readable(e, format!("failed to list {} in {namespace}", ar.kind))
+                        })?;
+                    Ok::<_, anyhow::Error>((ar, list.items))
+                });
+            }
+        }
+
+        let mut contents = Vec::new();
+        while let Some(joined) = lists.join_next().await {
+            let (ar, items) = joined.context("listing a kind panicked")??;
+            for object in items {
+                let name = object.metadata.name.unwrap_or_default();
+                let everywhere = matches!(
+                    (ar.group.as_str(), ar.kind.as_str(), name.as_str()),
+                    ("", "ServiceAccount", "default") | ("", "ConfigMap", "kube-root-ca.crt")
+                );
+                if !everywhere {
+                    contents.push(format!("{}/{name}", ar.kind));
+                }
+            }
+        }
+        contents.sort();
+        Ok(contents)
+    }
+
     /// Read straight off each pod's status rather than from events, so a problem that has stopped
     /// producing events still shows up. `containerStatuses` is empty on a pod that was never
     /// scheduled, which is why the pod phase is the fallback.

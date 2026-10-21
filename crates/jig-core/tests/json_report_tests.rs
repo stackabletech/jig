@@ -200,3 +200,48 @@ fn a_skipped_combination_says_why() {
     assert_eq!(combination["outcome"], "skipped");
     assert_eq!(combination["error"], "fail-fast");
 }
+
+#[test]
+fn a_namespace_deleted_for_being_empty_is_not_kept() {
+    let mut report = failed_report();
+    report.observe(0, &Event::NamespaceEmpty);
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupCompleted {
+            elapsed: Duration::from_secs(1),
+        },
+    );
+
+    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+
+    assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], false);
+}
+
+/// Present on every run, so a harness can read it without first checking that it exists.
+#[test]
+fn a_run_that_was_not_stopped_says_so() {
+    let json = serde_json::to_value(RunSummary::from_reports(&[failed_report()], true)).unwrap();
+    assert!(json["stopped"].is_null());
+    assert!(json.as_object().unwrap().contains_key("stopped"));
+}
+
+#[test]
+fn a_stopped_run_names_the_cases_it_never_reached() {
+    let mut summary = RunSummary::from_reports(&[failed_report()], true);
+    summary.stopped = Some(jig_core::report::StopSummary {
+        reason: "the Kubernetes API server at k3d-jig does not answer".to_string(),
+        cases_not_started: vec!["logging".to_string(), "tls".to_string()],
+    });
+
+    let json = serde_json::to_value(&summary).unwrap();
+
+    assert_eq!(
+        json["stopped"]["reason"],
+        "the Kubernetes API server at k3d-jig does not answer"
+    );
+    assert_eq!(
+        json["stopped"]["cases_not_started"],
+        serde_json::json!(["logging", "tls"])
+    );
+}

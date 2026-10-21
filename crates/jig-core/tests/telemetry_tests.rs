@@ -720,3 +720,21 @@ fn a_cancelled_task_is_not_an_error() {
     );
     assert_eq!(attribute(combination, "test.case.result.status"), None);
 }
+
+#[test]
+fn an_empty_namespace_is_an_event_on_the_combination() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(None, &Event::NamespaceEmpty);
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let combination = named(&spans, "combination");
+    assert!(
+        combination
+            .events
+            .iter()
+            .any(|event| event.name == "namespace.empty"),
+        "{:?}",
+        combination.events
+    );
+}

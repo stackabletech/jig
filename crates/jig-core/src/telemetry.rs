@@ -653,6 +653,8 @@ impl State {
                 );
             }
 
+            Event::NamespaceEmpty => self.event(index, "namespace.empty", Vec::new()),
+
             // Teardown is the most Kubernetes-heavy phase of a run and the one that surprises people
             // with its duration, so it gets a span rather than a pair of events.
             Event::CleanupStarted => {

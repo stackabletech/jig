@@ -320,6 +320,14 @@ impl MatrixFormatter {
                     self.label(*index)
                 )
             }
+            MatrixEvent::Stopped { index, reason } => {
+                format!(
+                    "{} {} {}; no further combination starts",
+                    self.tag(*index),
+                    self.style.red("STOPPED:"),
+                    sanitize(reason)
+                )
+            }
         }
     }
 
@@ -581,6 +589,9 @@ impl EventFormatter {
             ),
             Event::TaskConditionMet { task_id, condition } => {
                 format!("{ts} [{task_id}] running: condition '{condition}' is true")
+            }
+            Event::NamespaceEmpty => {
+                format!("{ts} Nothing was created in the namespace, so it is not kept")
             }
             Event::CleanupStarted => format!("{ts} Cleaning up..."),
             Event::CleanupCompleted { elapsed } => {

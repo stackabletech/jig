@@ -176,6 +176,9 @@ pub enum Event {
         cancelled: bool,
         elapsed: Duration,
     },
+    /// The scenario failed and its namespace holds nothing the run created, so `--cleanup
+    /// on-success` deletes it rather than keeping it. Always followed by `CleanupStarted`.
+    NamespaceEmpty,
     CleanupStarted,
     /// Timed separately from the scenario: `ScenarioCompleted.elapsed` is how long the *test* took
     /// and stays comparable between runs, but teardown is a large enough share of the wall clock
@@ -228,6 +231,7 @@ impl Event {
             | Self::AssertFailed { task_id, .. } => Some(task_id),
             Self::ScenarioStarted { .. }
             | Self::ScenarioCompleted { .. }
+            | Self::NamespaceEmpty
             | Self::CleanupStarted
             | Self::CleanupCompleted { .. }
             | Self::CleanupFailed { .. }
@@ -267,6 +271,12 @@ pub enum MatrixEvent {
         error: String,
     },
     CombinationSkipped {
+        index: usize,
+        reason: String,
+    },
+    /// This combination failed for a reason outside the test, so no further combination starts.
+    /// Those already running finish. Emitted once per run, after the combination's own outcome.
+    Stopped {
         index: usize,
         reason: String,
     },

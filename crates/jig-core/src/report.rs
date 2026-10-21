@@ -129,6 +129,9 @@ pub struct CombinationReport {
     pub tasks: Vec<TaskRecord>,
     pub outcome: CombinationOutcome,
     pub elapsed: Option<Duration>,
+    /// The namespace was found empty after a failure and torn down, so it is not kept.
+    pub namespace_deleted_empty: bool,
+    namespace_found_empty: bool,
 }
 
 impl CombinationReport {
@@ -182,6 +185,8 @@ impl RunReport {
                 tasks: Vec::new(),
                 outcome: CombinationOutcome::Running,
                 elapsed: None,
+                namespace_deleted_empty: false,
+                namespace_found_empty: false,
             },
         );
     }
@@ -194,11 +199,18 @@ impl RunReport {
             tasks: Vec::new(),
             outcome: CombinationOutcome::Running,
             elapsed: None,
+            namespace_deleted_empty: false,
+            namespace_found_empty: false,
         });
 
         match event {
             Event::ScenarioStarted { namespace, .. } => {
                 entry.namespace = Some(namespace.clone());
+            }
+            Event::NamespaceEmpty => entry.namespace_found_empty = true,
+            // Only a teardown that finished deleted it. One that failed leaves it there.
+            Event::CleanupCompleted { .. } if entry.namespace_found_empty => {
+                entry.namespace_deleted_empty = true;
             }
             Event::TaskStarted { task_id } => {
                 entry.tasks.push(TaskRecord {
@@ -407,7 +419,9 @@ impl RunReport {
         let mut out = String::new();
 
         if let Some(namespace) = &combination.namespace {
-            let note = if namespace_kept {
+            let note = if combination.namespace_deleted_empty {
+                format!("{namespace}  (deleted: nothing was created in it)")
+            } else if namespace_kept {
                 format!("{namespace}  (kept — kubectl delete ns {namespace})")
             } else {
                 format!(
@@ -461,7 +475,17 @@ pub struct RunSummary {
     /// Bumped on any incompatible change, so consumers can be strict about what they parse.
     pub schema: u32,
     pub passed: bool,
+    /// Set when a combination failed for a reason outside the test and the run stopped there.
+    pub stopped: Option<StopSummary>,
     pub cases: Vec<CaseSummary>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StopSummary {
+    pub reason: String,
+    /// Cases the run never reached, which have no entry under `cases`. Combinations of the case
+    /// that stopped the run and that never started are there, as `skipped`.
+    pub cases_not_started: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -518,6 +542,7 @@ impl RunSummary {
         Self {
             schema: 1,
             passed,
+            stopped: None,
             cases,
         }
     }
@@ -530,10 +555,12 @@ impl RunReport {
             index: c.index,
             dimensions: c.dimensions.iter().cloned().collect(),
             namespace: c.namespace.clone(),
-            // Only a combination that did not pass keeps its namespace. An errored one counts:
-            // whatever failed happened outside the tasks, so teardown may not have run at all, and
-            // pointing the reader at a namespace that is gone beats leaving one they never look for.
+            // Only a combination that did not pass keeps its namespace, and only if something was
+            // created in it. An errored one counts: whatever failed happened outside the tasks, so
+            // teardown may not have run at all, and pointing the reader at a namespace that is gone
+            // beats leaving one they never look for.
             namespace_kept: namespace_kept
+                && !c.namespace_deleted_empty
                 && matches!(
                     c.outcome,
                     CombinationOutcome::Failed | CombinationOutcome::Errored(_)

@@ -95,6 +95,9 @@ pub struct RunResult {
     /// How long teardown took, or `None` when it was skipped. Distinct from `Some(0s)`, which would
     /// claim a teardown ran and took no time.
     pub cleanup_elapsed: Option<Duration>,
+    /// Why a task failed for a reason outside the test, from the first task that did. See
+    /// [`crate::environment`].
+    pub environmental: Option<String>,
 }
 
 impl Runner {
@@ -173,6 +176,7 @@ impl Runner {
         let mut reported_skips: std::collections::HashSet<String> =
             std::collections::HashSet::new();
         let mut any_failed = false;
+        let mut environmental = None;
         'dag: while !dag.is_done() {
             // One task per pass, so a task unblocked by the one that just finished takes its
             // declared place immediately rather than waiting for the next batch. Without this,
@@ -300,6 +304,12 @@ impl Runner {
                     }
                     Err(e) => {
                         any_failed = true;
+                        if environmental.is_none()
+                            && let Some(failure) =
+                                e.downcast_ref::<crate::environment::EnvironmentalFailure>()
+                        {
+                            environmental = Some(failure.reason.clone());
+                        }
                         dag.mark_failed(task_id);
                         let _ = event_tx.send(Event::TaskFailed {
                             task_id: task_id.clone(),
@@ -333,7 +343,9 @@ impl Runner {
             CleanupMode::Always => true,
             // An interrupted run tears down here too, although the signal handler also does: a
             // namespace whose creation was still in flight is missing from the handler's list.
-            CleanupMode::OnSuccess => !any_failed,
+            CleanupMode::OnSuccess => {
+                !any_failed || self.holds_nothing(&namespace, &applied, &event_tx).await
+            }
             CleanupMode::Never => false,
         };
 
@@ -384,6 +396,7 @@ impl Runner {
             tasks_skipped: skipped,
             elapsed,
             cleanup_elapsed,
+            environmental,
         };
 
         let _ = event_tx.send(Event::ScenarioCompleted {
@@ -393,6 +406,33 @@ impl Runner {
         });
 
         Ok(result)
+    }
+
+    /// Whether a failed scenario's namespace has nothing in it to inspect, which is announced with
+    /// `NamespaceEmpty`.
+    ///
+    /// Anything jig applied counts even if it has since gone, and so does a namespace that cannot
+    /// be listed, since keeping an empty namespace costs less than deleting the evidence.
+    async fn holds_nothing(
+        &self,
+        namespace: &str,
+        applied: &AppliedLog,
+        event_tx: &mpsc::UnboundedSender<Event>,
+    ) -> bool {
+        if applied.has_resources() {
+            return false;
+        }
+        match self.reactor.namespace_contents(namespace).await {
+            Ok(contents) if contents.is_empty() => {
+                let _ = event_tx.send(Event::NamespaceEmpty);
+                true
+            }
+            Ok(_) => false,
+            Err(e) => {
+                tracing::debug!("keeping {namespace}, its contents could not be read: {e:#}");
+                false
+            }
+        }
     }
 
     /// What Kubernetes was complaining about in this namespace, ready to append to a failure.
@@ -1104,7 +1144,28 @@ impl Runner {
             if crate::interrupt::is_interrupted() {
                 anyhow::bail!("cancelled while installing helm release '{release}'");
             }
-            anyhow::bail!("helm release '{release}' failed: {}", output.stderr.trim());
+            let error = format!("helm release '{release}' failed: {}", output.stderr.trim());
+            // A templated address can differ between combinations, so one that cannot be reached
+            // says nothing about the others.
+            let templated = [Some(&step.chart), step.repo.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|field| field.contains("{{") || field.contains("{%"));
+            if !templated
+                && let Some(line) = crate::environment::helm_connection_failure(
+                    &output.stderr,
+                    step.repo.as_deref(),
+                    &step.chart,
+                )
+            {
+                return Err(anyhow::Error::new(
+                    crate::environment::EnvironmentalFailure {
+                        reason: format!("helm release '{release}' could not connect: {line}"),
+                        error,
+                    },
+                ));
+            }
+            anyhow::bail!(error);
         }
 
         let _ = ctx.event_tx.send(Event::HelmInstalled {
@@ -1374,6 +1435,16 @@ impl AppliedLog {
                 kind: KindRef::new(api_version, kind),
                 name: name.to_string(),
             }));
+    }
+
+    /// Whether any object was applied. A helm release does not count: it is recorded before the
+    /// install, so it is there even when the install created nothing.
+    fn has_resources(&self) -> bool {
+        self.0
+            .lock()
+            .expect("the lock must not be poisoned")
+            .iter()
+            .any(|item| matches!(item, Applied::Resource(_)))
     }
 
     fn in_apply_order(&self) -> Vec<Applied> {

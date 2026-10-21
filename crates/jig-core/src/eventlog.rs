@@ -266,7 +266,7 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.message = Some(format!("condition '{condition}' is true"));
         }
-        Event::CleanupStarted => {}
+        Event::NamespaceEmpty | Event::CleanupStarted => {}
     }
 
     record
@@ -316,6 +316,7 @@ fn kind_of(event: &Event) -> &'static str {
         Event::AssertStarted { .. } => "assert_started",
         Event::AssertPassed { .. } => "assert_passed",
         Event::AssertFailed { .. } => "assert_failed",
+        Event::NamespaceEmpty => "namespace_empty",
         Event::CleanupStarted => "cleanup_started",
         Event::TaskConditionMet { .. } => "task_condition_met",
         Event::CleanupCompleted { .. } => "cleanup_completed",

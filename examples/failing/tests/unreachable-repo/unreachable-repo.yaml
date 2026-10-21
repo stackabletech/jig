@@ -1,0 +1,15 @@
+# Fails as a chart repository that cannot be reached does. Helm cannot connect, which says nothing
+# about the combination, so with --all the first one stops the run and the second never starts.
+# Nothing was created, so the namespace is deleted although the case failed.
+dimensions:
+  - variant
+
+tasks:
+  - id: install
+    steps:
+      - helm:
+          release: minio
+          chart: minio
+          # Nothing listens on the discard port, so the connection is refused.
+          repo: http://127.0.0.1:9
+          version: "5.0.0"

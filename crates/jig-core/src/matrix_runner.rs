@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     path::Path,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Instant,
@@ -31,6 +31,8 @@ pub struct MatrixResult {
     pub failed: usize,
     pub skipped: usize,
     pub total: usize,
+    /// Why the run stopped early, when a combination failed for a reason outside the test.
+    pub stopped: Option<String>,
 }
 
 pub struct MatrixRunner;
@@ -64,6 +66,7 @@ impl MatrixRunner {
 
         let semaphore = Arc::new(Semaphore::new(matrix_opts.parallel));
         let cancel = Arc::new(AtomicBool::new(false));
+        let stopped: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let fail_fast = opts.fail_fast;
 
         let mut handles = Vec::new();
@@ -79,6 +82,8 @@ impl MatrixRunner {
             let name = name.to_string();
             let facts = facts.clone();
             let cancel = cancel.clone();
+            let stopped = stopped.clone();
+            let reactor = reactor.clone();
             let event_tx = event_tx.clone();
 
             let handle = tokio::spawn(async move {
@@ -95,9 +100,14 @@ impl MatrixRunner {
                 }
 
                 if cancel.load(Ordering::Relaxed) {
+                    let reason = if lock(&stopped).is_some() {
+                        "run stopped"
+                    } else {
+                        "fail-fast"
+                    };
                     let _ = event_tx.send(MatrixEvent::CombinationSkipped {
                         index,
-                        reason: "fail-fast".to_string(),
+                        reason: reason.to_string(),
                     });
                     return Outcome::Skipped;
                 }
@@ -123,7 +133,19 @@ impl MatrixRunner {
                 // run_scenario drops its sender, so the forwarder finishes once drained.
                 let _ = forwarder.await;
 
-                match result {
+                // Decided while this combination still holds its permit, so with `--parallel 1`
+                // the next one cannot start before the verdict.
+                let stop = crate::environment::stop_reason(reactor.as_ref(), &result).await;
+                // Filled before fail-fast can set `cancel`, so a combination that starts in between
+                // is skipped as `run stopped` rather than `fail-fast`.
+                let first_stop = stop.as_ref().is_some_and(|reason| {
+                    let mut slot = lock(&stopped);
+                    let first = slot.is_none();
+                    slot.get_or_insert_with(|| reason.clone());
+                    first
+                });
+
+                let outcome = match result {
                     // Abandoned partway through. Without a terminal event every start/finish-keyed
                     // consumer — the live row, the report entry, the telemetry span — sees this
                     // combination running for the rest of the process.
@@ -159,7 +181,15 @@ impl MatrixRunner {
                         });
                         Outcome::Failed
                     }
+                };
+
+                if let Some(reason) = stop {
+                    cancel.store(true, Ordering::Relaxed);
+                    if first_stop {
+                        let _ = event_tx.send(MatrixEvent::Stopped { index, reason });
+                    }
                 }
+                outcome
             });
 
             handles.push(handle);
@@ -177,13 +207,19 @@ impl MatrixRunner {
             }
         }
 
+        let stopped = lock(&stopped).clone();
         Ok(MatrixResult {
             passed,
             failed,
             skipped,
             total: combinations.len(),
+            stopped,
         })
     }
+}
+
+fn lock(stopped: &Mutex<Option<String>>) -> std::sync::MutexGuard<'_, Option<String>> {
+    stopped.lock().expect("the lock must not be poisoned")
 }
 
 enum Outcome {

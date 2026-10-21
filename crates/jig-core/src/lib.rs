@@ -7,6 +7,7 @@ pub mod assertion;
 pub mod config;
 pub mod dag;
 pub mod embedded;
+pub mod environment;
 pub mod eventlog;
 pub mod events;
 pub mod executor;

@@ -248,6 +248,18 @@ pub trait Reactor: Send + Sync {
     /// Pods in the namespace that are not Ready, and why. Current state rather than history, so
     /// unlike `warning_events` this cannot go stale while the problem persists.
     async fn unready_pods(&self, namespace: &str) -> Result<Vec<PodTrouble>>;
+
+    /// Fails when the API server does not answer a request every identity may make.
+    ///
+    /// Bounded in time, so an address that drops packets fails rather than hanging the caller.
+    async fn check_reachable(&self) -> Result<()>;
+
+    /// Every object in the namespace as `Kind/name`, leaving out what Kubernetes puts in every
+    /// namespace: Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap.
+    ///
+    /// Fails when any namespaced kind cannot be listed, because a kind that was not read cannot be
+    /// shown to be empty.
+    async fn namespace_contents(&self, namespace: &str) -> Result<Vec<String>>;
 }
 
 // -- Mock Reactor for testing --
@@ -257,6 +269,9 @@ pub struct MockReactor {
     patched: Arc<Mutex<Vec<Value>>>,
     resources: Arc<Mutex<HashMap<String, Value>>>,
     command_results: Arc<Mutex<HashMap<String, CommandOutput>>>,
+    /// Results for any command starting with the key, for a command that embeds the generated
+    /// namespace. An exact result wins.
+    prefix_results: Arc<Mutex<Vec<(String, CommandOutput)>>>,
     namespaces_created: Arc<Mutex<Vec<String>>>,
     namespace_labels: Arc<Mutex<Vec<(String, String)>>>,
     namespaces_deleted: Arc<Mutex<Vec<String>>>,
@@ -302,6 +317,9 @@ pub struct MockReactor {
     scope_unresolvable_kinds: Arc<Mutex<HashSet<String>>>,
     /// Kinds the cluster does not serve: `serves` answers false and `scope_of` fails.
     unserved_kinds: Arc<Mutex<HashSet<String>>>,
+    /// The API server does not answer: `check_reachable` and `create_namespace` fail.
+    unreachable: Arc<Mutex<bool>>,
+    namespace_contents_error: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -319,6 +337,7 @@ impl MockReactor {
             patched: Arc::new(Mutex::new(Vec::new())),
             resources: Arc::new(Mutex::new(HashMap::new())),
             command_results: Arc::new(Mutex::new(HashMap::new())),
+            prefix_results: Arc::new(Mutex::new(Vec::new())),
             namespaces_created: Arc::new(Mutex::new(Vec::new())),
             namespace_labels: Arc::new(Mutex::new(Vec::new())),
             namespaces_deleted: Arc::new(Mutex::new(Vec::new())),
@@ -348,7 +367,32 @@ impl MockReactor {
             cluster_scoped_kinds: Arc::new(Mutex::new(HashSet::new())),
             scope_unresolvable_kinds: Arc::new(Mutex::new(HashSet::new())),
             unserved_kinds: Arc::new(Mutex::new(HashSet::new())),
+            unreachable: Arc::new(Mutex::new(false)),
+            namespace_contents_error: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Make the API server stop answering, from the next call on.
+    pub fn make_unreachable(&self) {
+        *self
+            .unreachable
+            .lock()
+            .expect("the lock must not be poisoned") = true;
+    }
+
+    fn is_unreachable(&self) -> bool {
+        *self
+            .unreachable
+            .lock()
+            .expect("the lock must not be poisoned")
+    }
+
+    /// Make `namespace_contents` fail, as it does when a kind cannot be listed.
+    pub fn fail_namespace_contents(&self, error: &str) {
+        *self
+            .namespace_contents_error
+            .lock()
+            .expect("the lock must not be poisoned") = Some(error.to_string());
     }
 
     /// Make `scope_of` report `kind` as cluster-scoped.
@@ -664,6 +708,27 @@ impl MockReactor {
             );
     }
 
+    /// As `set_command_result`, for every command that starts with `prefix`.
+    pub fn set_command_result_for_prefix(
+        &self,
+        prefix: &str,
+        exit_code: i32,
+        stdout: &str,
+        stderr: &str,
+    ) {
+        self.prefix_results
+            .lock()
+            .expect("the lock must not be poisoned")
+            .push((
+                prefix.to_string(),
+                CommandOutput {
+                    exit_code,
+                    stdout: stdout.to_string(),
+                    stderr: stderr.to_string(),
+                },
+            ));
+    }
+
     pub fn applied_resources(&self) -> Vec<Value> {
         self.applied
             .lock()
@@ -839,6 +904,9 @@ impl Reactor for MockReactor {
     }
 
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<String> {
+        if self.is_unreachable() {
+            anyhow::bail!("failed to create namespace: {name}: mock: connection refused");
+        }
         self.namespaces_created
             .lock()
             .expect("the lock must not be poisoned")
@@ -1052,6 +1120,39 @@ impl Reactor for MockReactor {
             .clone())
     }
 
+    async fn check_reachable(&self) -> Result<()> {
+        if self.is_unreachable() {
+            anyhow::bail!("the Kubernetes API server at mock does not answer: connection refused");
+        }
+        Ok(())
+    }
+
+    /// The objects added with `add_object`, of every kind. What `apply` received is not among
+    /// them, so a test of an applied object being kept relies on the executor's own record.
+    async fn namespace_contents(&self, _namespace: &str) -> Result<Vec<String>> {
+        if let Some(error) = self
+            .namespace_contents_error
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
+        {
+            anyhow::bail!(error);
+        }
+        let mut contents: Vec<String> = self
+            .objects
+            .lock()
+            .expect("the lock must not be poisoned")
+            .iter()
+            .flat_map(|(kind, objects)| {
+                objects
+                    .iter()
+                    .map(move |object| format!("{}/{}", kind.kind, object.name))
+            })
+            .collect();
+        contents.sort();
+        Ok(contents)
+    }
+
     async fn api_groups(&self) -> Result<Vec<String>> {
         Ok(self
             .api_groups
@@ -1172,6 +1273,16 @@ impl Reactor for MockReactor {
             .cloned()
         {
             return Ok(result);
+        }
+
+        if let Some((_, result)) = self
+            .prefix_results
+            .lock()
+            .expect("the lock must not be poisoned")
+            .iter()
+            .find(|(prefix, _)| command.starts_with(prefix.as_str()))
+        {
+            return Ok(result.clone());
         }
 
         if *self

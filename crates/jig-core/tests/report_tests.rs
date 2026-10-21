@@ -572,3 +572,71 @@ fn the_report_shows_every_failed_task_not_only_the_first() {
         );
     }
 }
+
+fn failed_in(namespace: &str) -> RunReport {
+    let mut report = RunReport::new("c", Path::new("tests"), false);
+    report.plan(0, vec![]);
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "c".into(),
+            namespace: namespace.into(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskStarted {
+            task_id: "install".into(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "install".into(),
+            error: "helm release 'minio' failed".into(),
+        },
+    );
+    report
+}
+
+#[test]
+fn a_namespace_deleted_for_being_empty_is_not_called_kept() {
+    let mut report = failed_in("jig-c-1");
+    report.observe(0, &Event::NamespaceEmpty);
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupCompleted {
+            elapsed: Duration::from_secs(1),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(2));
+
+    let rendered = report.render(&Style::plain(), true);
+    assert!(
+        rendered.contains("jig-c-1  (deleted: nothing was created in it)"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("kept"), "{rendered}");
+}
+
+/// A teardown that failed leaves the namespace there, so the reader is still pointed at it.
+#[test]
+fn an_empty_namespace_whose_teardown_failed_is_still_kept() {
+    let mut report = failed_in("jig-c-1");
+    report.observe(0, &Event::NamespaceEmpty);
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupFailed {
+            error: "namespace still terminating".into(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(2));
+
+    let rendered = report.render(&Style::plain(), true);
+    assert!(
+        rendered.contains("(kept — kubectl delete ns jig-c-1)"),
+        "{rendered}"
+    );
+}

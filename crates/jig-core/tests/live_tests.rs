@@ -801,3 +801,10 @@ fn a_cancelled_task_row_does_not_read_as_failed() {
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
     assert!(lines[1].contains("○ install-minio"), "{}", lines[1]);
 }
+
+/// Teardown follows at once and the row already says "cleaning up", so this is nothing a reader
+/// acts on.
+#[test]
+fn an_empty_namespace_does_not_interrupt_the_live_view() {
+    assert!(!jig_core::live::is_notable(&Event::NamespaceEmpty));
+}

@@ -21,7 +21,7 @@ use jig_core::{
     matrix_runner::{MatrixOptions, MatrixRunner, dimension_pairs},
     out, outln,
     output::{EventFormatter, MatrixFormatter},
-    report::{RunReport, RunSummary},
+    report::{RunReport, RunSummary, StopSummary},
     style::{ColorChoice, Style},
     telemetry::Telemetry,
     template::TemplateRenderer,
@@ -381,17 +381,42 @@ fn write_json_report(
     path: Option<&std::path::Path>,
     reports: &[RunReport],
     opts: &RunOptions,
+    stopped: Option<StopSummary>,
 ) -> anyhow::Result<()> {
     let Some(path) = path else {
         return Ok(());
     };
 
-    let summary = RunSummary::from_reports(reports, !matches!(opts.cleanup, CleanupMode::Always));
+    let mut summary =
+        RunSummary::from_reports(reports, !matches!(opts.cleanup, CleanupMode::Always));
+    summary.stopped = stopped;
     let json = serde_json::to_string_pretty(&summary)?;
     std::fs::write(path, json + "\n")
         .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", path.display()))?;
     outln!("\n  results written to {}", path.display());
     Ok(())
+}
+
+/// Why the run ended before everything ran, and what it did not run.
+fn stop_notice(reason: &str, combinations: usize, cases: usize, style: Style) -> String {
+    let not_run: Vec<String> = [(combinations, "combination"), (cases, "case")]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
+        .collect();
+    let not_started = if not_run.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n  It would fail what is left the same way, so jig did not start {}",
+            not_run.join(" and ")
+        )
+    };
+    format!(
+        "{} {}{not_started}\n",
+        style.red("run stopped:"),
+        jig_core::output::sanitize(reason)
+    )
 }
 
 /// Ctrl+C or a SIGTERM, whichever arrives first.
@@ -629,7 +654,9 @@ async fn main() -> anyhow::Result<()> {
             // the test, so they do not vary by case or combination. Printed rather than applied
             // silently — a run that behaves differently for a reason it never mentioned is the
             // failure mode this feature would otherwise introduce.
-            let groups = jig_core::reactor::Reactor::api_groups(reactor.as_ref()).await?;
+            let groups = jig_core::reactor::Reactor::api_groups(reactor.as_ref())
+                .await
+                .with_context(|| format!("cannot use the cluster {}", reactor.cluster()))?;
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
@@ -744,8 +771,9 @@ async fn main() -> anyhow::Result<()> {
                 let matrix_opts = MatrixOptions { parallel };
                 let mut all_passed = true;
                 let mut reports = Vec::new();
+                let mut stopped = None;
 
-                for tc in &filtered {
+                for (case_index, tc) in filtered.iter().enumerate() {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
                     // The preset's `default:` has to be applied per case: it pins whatever
                     // dimensions *this* case declares, which the preset cannot know up front.
@@ -898,6 +926,9 @@ async fn main() -> anyhow::Result<()> {
                                         u.detail = reason;
                                     });
                                 }
+                                // The combination's own outcome already set its row, and the
+                                // reason is printed below and again after the summary.
+                                MatrixEvent::Stopped { .. } => {}
                             }
                             // With the live view up, a routine event belongs in its unit's pane,
                             // not scrolling past. Only failures interrupt.
@@ -944,7 +975,8 @@ async fn main() -> anyhow::Result<()> {
                                     MatrixEvent::Scenario { event, .. } => {
                                         jig_core::live::is_notable(event)
                                     }
-                                    MatrixEvent::CombinationErrored { .. } => true,
+                                    MatrixEvent::CombinationErrored { .. }
+                                    | MatrixEvent::Stopped { .. } => true,
                                     _ => false,
                                 };
 
@@ -1006,20 +1038,38 @@ async fn main() -> anyhow::Result<()> {
                     if result.failed > 0 {
                         all_passed = false;
                     }
+
+                    if let Some(reason) = result.stopped {
+                        all_passed = false;
+                        let cases_left = filtered.len() - case_index - 1;
+                        out!(
+                            "{}",
+                            stop_notice(&reason, result.skipped, cases_left, style)
+                        );
+                        stopped = Some(StopSummary {
+                            reason,
+                            cases_not_started: filtered[case_index + 1..]
+                                .iter()
+                                .map(|tc| tc.name.clone())
+                                .collect(),
+                        });
+                        break;
+                    }
                 }
 
-                write_json_report(report_json.as_deref(), &reports, &opts)?;
+                write_json_report(report_json.as_deref(), &reports, &opts, stopped)?;
                 exit_if_interrupted().await;
 
                 if !all_passed {
                     std::process::exit(1);
                 }
             } else {
-                let runner = Runner::new(reactor);
+                let runner = Runner::new(reactor.clone());
                 let mut all_passed = true;
                 let mut reports = Vec::new();
+                let mut stopped = None;
 
-                for tc in &filtered {
+                for (case_index, tc) in filtered.iter().enumerate() {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
                     let dims = run_combinations(
                         &config,
@@ -1208,6 +1258,7 @@ async fn main() -> anyhow::Result<()> {
                         reports.push(report);
                         break;
                     }
+                    let stop = jig_core::environment::stop_reason(reactor.as_ref(), &outcome).await;
                     // Recorded as an outcome rather than propagated: unwinding out of the
                     // subcommand happens before the JSON report is written, which would leave the
                     // one run a retry harness most needs to read about with no file at all.
@@ -1228,32 +1279,48 @@ async fn main() -> anyhow::Result<()> {
                     );
                     reports.push(report);
 
-                    let Some(result) = result else {
-                        all_passed = false;
-                        continue;
-                    };
+                    match result {
+                        Some(result) => {
+                            if !result.passed {
+                                all_passed = false;
+                            }
 
-                    if !result.passed {
-                        all_passed = false;
+                            // The duration is the test's, not the command's. Cleanup is named
+                            // separately so it stays out of the number you compare between runs
+                            // while still accounting for the wall clock — it was 15.3s of a 37.6s
+                            // zk-smoke run.
+                            let cleanup = match result.cleanup_elapsed {
+                                Some(elapsed) => {
+                                    format!(", cleanup {:.1}s", elapsed.as_secs_f64())
+                                }
+                                None => String::new(),
+                            };
+                            outln!(
+                                "\n  {} passed, {} failed, {} skipped ({:.1}s{cleanup})\n",
+                                result.tasks_passed,
+                                result.tasks_failed,
+                                result.tasks_skipped,
+                                result.elapsed.as_secs_f64()
+                            );
+                        }
+                        None => all_passed = false,
                     }
 
-                    // The duration is the test's, not the command's. Cleanup is named separately so
-                    // it stays out of the number you compare between runs while still accounting
-                    // for the wall clock — it was 15.3s of a 37.6s zk-smoke run.
-                    let cleanup = match result.cleanup_elapsed {
-                        Some(elapsed) => format!(", cleanup {:.1}s", elapsed.as_secs_f64()),
-                        None => String::new(),
-                    };
-                    outln!(
-                        "\n  {} passed, {} failed, {} skipped ({:.1}s{cleanup})\n",
-                        result.tasks_passed,
-                        result.tasks_failed,
-                        result.tasks_skipped,
-                        result.elapsed.as_secs_f64()
-                    );
+                    if let Some(reason) = stop {
+                        let cases_left = filtered.len() - case_index - 1;
+                        out!("{}", stop_notice(&reason, 0, cases_left, style));
+                        stopped = Some(StopSummary {
+                            reason,
+                            cases_not_started: filtered[case_index + 1..]
+                                .iter()
+                                .map(|tc| tc.name.clone())
+                                .collect(),
+                        });
+                        break;
+                    }
                 }
 
-                write_json_report(report_json.as_deref(), &reports, &opts)?;
+                write_json_report(report_json.as_deref(), &reports, &opts, stopped)?;
                 exit_if_interrupted().await;
 
                 if !all_passed {
