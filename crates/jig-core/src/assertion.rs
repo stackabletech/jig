@@ -823,7 +823,7 @@ fn match_regex(pattern: &str, actual: &Value, path: &[String], mismatches: &mut 
 
 fn key_name(key: &Value) -> String {
     key.as_str()
-        .map_or_else(|| format!("{key:?}"), std::string::ToString::to_string)
+        .map_or_else(|| flow(key), std::string::ToString::to_string)
 }
 
 fn format_value(v: &Value) -> String {

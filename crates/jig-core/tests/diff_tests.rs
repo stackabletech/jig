@@ -574,3 +574,20 @@ fn a_type_difference_between_scalars_is_shown(
         format!("Service/s: spec.port is {actual_shown}, expected {expected_shown}")
     );
 }
+
+/// A key that is not a string, which YAML allows and a parsed `$jig/yaml` document can carry, is
+/// named in the path as it is written.
+#[test]
+fn a_non_string_key_is_named_as_written() {
+    let expected = yaml("ports:\n  8080: http\n  true: on");
+    let actual = yaml("ports:\n  8080: https\n  true: off");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("Thing", "t", &diff);
+    assert!(output.contains("-   8080: https\n"), "{output}");
+    assert!(output.contains("-   true: off\n"), "{output}");
+    assert_eq!(
+        summarise_diff("Thing", "t", &diff),
+        "Thing/t: 2 fields do not match:\n    ports.8080 is https, expected http\n    ports.true is off, expected on"
+    );
+}
