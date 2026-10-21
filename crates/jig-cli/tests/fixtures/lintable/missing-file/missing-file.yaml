@@ -12,3 +12,6 @@ tasks:
       - run:
           program: "{{ test_dir }}/not-shared.py"
           pod: somewhere
+  - id: reads-nothing
+    steps:
+      - manifests: from-file.yaml

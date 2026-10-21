@@ -67,6 +67,26 @@ fn a_templated_program_path_is_rendered_before_it_is_checked() {
     );
 }
 
+/// The run reads a `$jig/fromFile` only when the task applies the document, after whatever it
+/// depended on.
+#[test]
+fn a_missing_from_file_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'reads-nothing', from-file.yaml: '$jig/fromFile' names 'missing.txt', which does \
+             not exist"
+        ),
+        "{out}"
+    );
+
+    let (out, ok) = lint("tests/fixtures/clean", &[]);
+    assert!(
+        ok,
+        "a present file, and paths that depend on the namespace or a fact, are not findings: {out}"
+    );
+}
+
 #[test]
 fn a_preset_naming_a_missing_case_or_dimension_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);

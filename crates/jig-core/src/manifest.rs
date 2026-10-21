@@ -495,8 +495,8 @@ fn validate_not_empty(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
 
 /// A `$jig/fromFile` stands in for one value, so it is the whole mapping or it is a mistake.
 ///
-/// The file is not read here, since the case directory is not known at parse time. `jig render`
-/// resolves it, so a missing path is still caught without a cluster.
+/// Whether the file exists is not checked here, since the case directory is not known at parse
+/// time. `jig lint` and `jig render` check it, so a missing path is still caught without a cluster.
 fn validate_from_file(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     let Some(path) = val.as_str() else {
         bail!("'{FROM_FILE_KEY}' must be a path, got {val:?}");

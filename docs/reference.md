@@ -896,8 +896,7 @@ A file of deliberately malformed log events stays lintable as the thing it is, w
 Resolved after the document is parsed, so the contents become the value whatever they contain.
 Quotes, backslashes, tabs and lines starting with `-` need no escaping, and indentation is not a question that arises.
 
-The file is read when the document is applied, and `jig render` reads it too, so a missing one is reported without a cluster.
-`jig lint` does not read the file, so a missing one passes lint.
+The file is read when the document is applied, and `jig render` and `jig lint` report a missing one without a cluster.
 `jig render` does not print the contents: they are on disk already, and a two-kilobyte fixture inlined into a preview buries the document it belongs to.
 
 Absolute paths and `..` are rejected: the first makes the case unrunnable on anyone else's machine, the second walks out of the directory the test is allowed to know about.
@@ -1177,7 +1176,7 @@ run. Errors come before warnings.
 | |
 | --- |
 | a `needs:` naming a task nothing declares, or a cycle |
-| a `manifests:`, `program:` or helm `values:` file that is not there |
+| a `manifests:`, `program:`, helm `values:` or `$jig/fromFile` file that is not there |
 | a scenario using a dimension `jig.yaml` does not declare |
 | a manifest that does not render, or does not survive the parser, including a `$jig/` directive written as a string |
 | an assertion declaring a namespace other than `{{ namespace }}` |
@@ -1208,7 +1207,7 @@ claim the branch is dead.
 
 Each case is rendered under its dimensions' default values only, without `default_preset`, so a manifest or path that only another value reaches is not checked.
 
-A `program:` or helm `values:` path is rendered before it is checked, as the run renders it.
+A `program:`, helm `values:` or `$jig/fromFile` path is rendered before it is checked, as the run renders it.
 A path is not checked when it renders differently depending on the cluster facts or the namespace, or does not render at all, as with a task's `vars:` or an environment variable lint's process does not have; the run reports what it resolves to.
 
 Takes `--deny-warnings`, `--color`, `--config`, `--test-directory`.

@@ -15,3 +15,16 @@ metadata:
     jig.stackable.tech/assertion: exists
 data:
   a: b
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: from-files
+  namespace: "{{ namespace }}"
+data:
+  present:
+    $jig/fromFile: fixture.txt
+  per-namespace:
+    $jig/fromFile: "{{ namespace }}.txt"
+  only-on-openshift:
+    $jig/fromFile: "{% if facts.cluster.openshift %}fixture.txt{% else %}only-on-openshift.txt{% endif %}"

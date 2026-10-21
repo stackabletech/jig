@@ -14,7 +14,7 @@ use std::{
 use yaml_serde::Value;
 
 use crate::{
-    assertion::REGEX_KEY,
+    assertion::{FROM_FILE_KEY, REGEX_KEY},
     config::{Config, Scenario, Step, TestCase, resolve_dimensions},
     manifest::{ManifestDocument, parse_manifest_documents},
     template::TemplateRenderer,
@@ -287,6 +287,15 @@ fn check_step(
                     format!("task '{task}', {}: {error:#}", manifests.path),
                 )),
                 Ok(documents) => {
+                    findings.extend(check_from_files(
+                        at,
+                        task,
+                        &manifests.path,
+                        &documents,
+                        &content,
+                        case_dir,
+                        paths,
+                    ));
                     for document in documents {
                         if let ManifestDocument::Assert(spec) = document {
                             if let Err(error) = spec.check_namespace(LINT_NAMESPACE, None) {
@@ -404,6 +413,78 @@ fn check_file_exists(
         at,
         format!("task '{task}' {what} {shown}, which does not exist"),
     )]
+}
+
+/// A `$jig/fromFile` path is checked when the other rendering of the file names it too, or does not
+/// render at all. A path only one rendering reaches depends on the namespace or the cluster facts.
+fn check_from_files(
+    at: &str,
+    task: &str,
+    manifest_path: &str,
+    documents: &[ManifestDocument],
+    content: &str,
+    case_dir: &Path,
+    paths: &PathRenderers<'_>,
+) -> Vec<Finding> {
+    let other_cluster: Option<HashSet<String>> = paths
+        .other_cluster
+        .render_string(content)
+        .ok()
+        .and_then(|manifest| parse_manifest_documents(&manifest).ok())
+        .map(|documents| from_file_paths(&documents).into_iter().collect());
+
+    from_file_paths(documents)
+        .into_iter()
+        .filter(|path| {
+            other_cluster
+                .as_ref()
+                .is_none_or(|other| other.contains(path))
+        })
+        .filter(|path| !case_dir.join(path).exists())
+        .map(|path| {
+            Finding::error(
+                at,
+                format!(
+                    "task '{task}', {manifest_path}: '{FROM_FILE_KEY}' names '{path}', which does \
+                     not exist"
+                ),
+            )
+        })
+        .collect()
+}
+
+/// Every `$jig/fromFile` path in the documents that are applied, which are the only ones it is
+/// resolved in.
+fn from_file_paths(documents: &[ManifestDocument]) -> Vec<String> {
+    fn walk(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::Mapping(map) => {
+                for (key, child) in map {
+                    if key.as_str() == Some(FROM_FILE_KEY)
+                        && let Some(path) = child.as_str()
+                    {
+                        found.push(path.to_string());
+                        continue;
+                    }
+                    walk(child, found);
+                }
+            }
+            Value::Sequence(items) => {
+                for item in items {
+                    walk(item, found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut found = Vec::new();
+    for document in documents {
+        if let ManifestDocument::Apply(value) = document {
+            walk(value, &mut found);
+        }
+    }
+    found
 }
 
 /// Patterns that match any input, anywhere in an assertion's expected fields.
