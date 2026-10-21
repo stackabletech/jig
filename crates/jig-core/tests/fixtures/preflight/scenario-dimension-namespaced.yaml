@@ -1,0 +1,6 @@
+dimensions:
+  - gate
+tasks:
+  - id: apply
+    steps:
+      - manifests: dimension-namespaced.yaml

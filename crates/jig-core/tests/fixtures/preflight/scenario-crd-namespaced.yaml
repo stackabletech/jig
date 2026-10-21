@@ -1,0 +1,8 @@
+tasks:
+  - id: crd
+    steps:
+      - manifests: crd.yaml
+  - id: apply
+    needs: [crd]
+    steps:
+      - manifests: namespaced-name.yaml

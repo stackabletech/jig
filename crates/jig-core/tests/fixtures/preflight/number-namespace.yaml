@@ -1,0 +1,10 @@
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: auth-{{ namespace }}
+  namespace: 3
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: nifi-users

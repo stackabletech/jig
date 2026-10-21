@@ -80,6 +80,111 @@ async fn a_namespaced_object_is_not_checked() {
 }
 
 #[tokio::test]
+async fn a_cluster_scoped_object_declaring_a_namespace_is_a_warning() {
+    let reactor = MockReactor::new();
+    reactor.mark_cluster_scoped("AuthenticationClass");
+
+    let report = run(&config(), "scenario-namespaced.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert!(!report.has_violations(), "{:?}", report.violations);
+    assert_eq!(
+        report.warnings,
+        [
+            "AuthenticationClass/auth-{{ namespace }} in namespaced-name.yaml (case nifi, task \
+          apply) declares metadata.namespace {{ namespace }}, which the API server discards \
+          because AuthenticationClass is cluster-scoped. Remove it: only the name keeps \
+          combinations apart."
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_declared_namespace_warns_once_when_a_dimension_varies_the_name() {
+    let reactor = MockReactor::new();
+    reactor.mark_cluster_scoped("AuthenticationClass");
+    let config: Config = yaml_serde::from_str(
+        r#"
+dimensions:
+  gate:
+    values: ["on", "off"]
+    default: "off"
+"#,
+    )
+    .unwrap();
+
+    let report = run(&config, "scenario-dimension-namespaced.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+}
+
+#[tokio::test]
+async fn an_allow_listed_object_declaring_a_namespace_is_not_warned_about() {
+    let reactor = MockReactor::new();
+    reactor.mark_cluster_scoped("AuthenticationClass");
+    let mut config = config();
+    config.cluster_scoped.allow.push(AllowEntry {
+        kind: "AuthenticationClass".to_string(),
+        api_version: None,
+        name: None,
+    });
+
+    let report = run(&config, "scenario-namespaced.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
+#[tokio::test]
+async fn a_declared_namespace_is_found_on_a_kind_the_case_installs() {
+    let reactor = MockReactor::new();
+    reactor.mark_scope_unresolvable("AuthenticationClass");
+
+    let report = run(&config(), "scenario-crd-namespaced.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("declares metadata.namespace"),
+        "{}",
+        report.warnings[0]
+    );
+}
+
+#[tokio::test]
+async fn a_declared_namespace_that_is_not_a_string_is_shown_as_written() {
+    let reactor = MockReactor::new();
+    reactor.mark_cluster_scoped("AuthenticationClass");
+
+    let report = run(&config(), "scenario-number-namespace.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("declares metadata.namespace 3, which"),
+        "{}",
+        report.warnings[0]
+    );
+}
+
+#[tokio::test]
+async fn a_namespaced_object_declaring_its_namespace_is_not_warned_about() {
+    let reactor = MockReactor::new();
+
+    let report = run(&config(), "scenario-namespaced.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
+#[tokio::test]
 async fn an_unresolvable_kind_is_a_warning_not_a_silent_pass() {
     // The kind's fixed name would be a violation, but the cluster cannot say whether it is
     // cluster-scoped — a CRD a task installs later. That must surface, not pass unchecked.

@@ -32,8 +32,9 @@ pub struct Violation {
     pub name: String,
 }
 
-/// What the check found. `warnings` names what it could not judge: a kind the cluster could not
-/// resolve, or a file that only renders once its task runs.
+/// What the check found. `warnings` names what it could not judge, a kind the cluster could not
+/// resolve or a file that only renders once its task runs, and a cluster-scoped object that declares
+/// a `metadata.namespace`, which the API server discards.
 #[derive(Debug, Default)]
 pub struct Report {
     pub violations: Vec<Violation>,
@@ -75,7 +76,7 @@ pub async fn check_cluster_scoped_names(
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)?;
 
             // Collected first, so a kind can take its scope from a CRD anywhere in the case.
-            let mut documents: Vec<(&str, &str, Value)> = Vec::new();
+            let mut documents: Vec<(&str, &str, usize, Value)> = Vec::new();
             for task in &scenario.tasks {
                 for step in &task.steps {
                     let Step::Manifests(manifests) = step else {
@@ -104,15 +105,15 @@ pub async fn check_cluster_scoped_names(
                     let Ok(docs) = parse_manifest_documents(&yaml) else {
                         continue;
                     };
-                    for doc in docs {
+                    for (index, doc) in docs.into_iter().enumerate() {
                         if let ManifestDocument::Apply(value) = doc {
-                            documents.push((&task.id, &manifests.path, value));
+                            documents.push((&task.id, &manifests.path, index, value));
                         }
                     }
                 }
             }
 
-            for (task, path, value) in &documents {
+            for (task, path, index, value) in &documents {
                 let (Some(kind), Some(name)) = (
                     value.get("kind").and_then(Value::as_str),
                     value
@@ -138,7 +139,7 @@ pub async fn check_cluster_scoped_names(
 
                 let declared = documents
                     .iter()
-                    .find_map(|(_, _, crd)| crd_scope(crd, api_version, kind));
+                    .find_map(|(_, _, _, crd)| crd_scope(crd, api_version, kind));
                 let scope = match declared {
                     Some(scope) => scope,
                     None if warned.contains(&format!("{api_version}/{kind}")) => continue,
@@ -182,6 +183,28 @@ pub async fn check_cluster_scoped_names(
                         }
                     }
                 };
+
+                if scope == ResourceScope::Cluster
+                    && let Some(namespace) = value.get("metadata").and_then(|m| m.get("namespace"))
+                {
+                    let shown = |s: &str| s.replace(SENTINEL, "{{ namespace }}");
+                    let namespace = match namespace.as_str() {
+                        Some(namespace) => shown(namespace),
+                        None => yaml_serde::to_string(namespace)
+                            .map_or_else(|_| "?".to_string(), |s| s.trim_end().to_string()),
+                    };
+                    // Not the name, which differs per combination when it carries a dimension.
+                    let key = format!("namespace:{}:{path}:{index}", case.name);
+                    if warned.insert(key) {
+                        report.warnings.push(format!(
+                            "{kind}/{} in {path} (case {}, task {task}) declares metadata.namespace \
+                             {namespace}, which the API server discards because {kind} is \
+                             cluster-scoped. Remove it: only the name keeps combinations apart.",
+                            shown(name),
+                            case.name
+                        ));
+                    }
+                }
 
                 if scope == ResourceScope::Cluster && !name.contains(SENTINEL) {
                     let violation = Violation {

@@ -286,6 +286,8 @@ jig guards against that two ways:
 
 - **At startup**, after the startup block and before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
   Give every cluster-scoped object a per-combination name, such as `name: nifi-users-{{ namespace }}`.
+  The same check warns about a cluster-scoped object that declares `metadata.namespace`: the API server discards it, so it isolates nothing and only reads as if it did.
+  On an [assertion](#assertions) the same field is an error.
   Whether a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and does not run under `jig lint`.
   A kind whose `CustomResourceDefinition` the case applies takes its scope from that CRD's `spec.scope`.
   Any other kind the cluster cannot resolve is reported as a warning and not checked: one the cluster does not serve yet is named as such, and says so when [`unserved_kinds.allow`](#unserved_kinds) lists it; any other discovery failure carries its reason.
