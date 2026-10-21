@@ -25,7 +25,7 @@ use crate::{
     dump,
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, KindRef, NamespaceCondition,
-        PodTrouble, Reactor, ResourceRef, ResourceScope,
+        PodTrouble, Reactor, ResourceRef, ResourceScope, Stdin,
     },
 };
 
@@ -500,7 +500,7 @@ impl Reactor for KubeReactor {
         &self,
         command: &str,
         cwd: &std::path::Path,
-        stdin: Option<&str>,
+        stdin: Stdin,
         deadline: Option<std::time::Instant>,
     ) -> Result<CommandOutput> {
         let started = std::time::Instant::now();
@@ -512,10 +512,10 @@ impl Reactor for KubeReactor {
             // lets the terminal kill a `helm` first, which arrives as a step failure rather than a
             // cancellation, and teardown never runs.
             .process_group(0)
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
+            .stdin(if stdin == Stdin::Closed {
                 Stdio::null()
+            } else {
+                Stdio::piped()
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -531,18 +531,25 @@ impl Reactor for KubeReactor {
                 .expect("a child that has not been awaited must have an id"),
         );
 
-        if let Some(input) = stdin {
-            use tokio::io::AsyncWriteExt;
-            // Dropped after writing so the child sees EOF; helm's `-f -` blocks until it does.
-            let mut pipe = child
-                .stdin
-                .take()
-                .expect("stdin must be piped, as set above");
-            pipe.write_all(input.as_bytes())
-                .await
-                .context("failed to write stdin to command")?;
-            drop(pipe);
-        }
+        // Closing it is the end of file the command waits for, so it lives until the command exits,
+        // or until the deadline returns early and drops it.
+        let held_stdin = match stdin {
+            Stdin::Closed => None,
+            Stdin::Text(input) => {
+                use tokio::io::AsyncWriteExt;
+                // Dropped after writing so the child sees EOF; helm's `-f -` blocks until it does.
+                let mut pipe = child
+                    .stdin
+                    .take()
+                    .expect("stdin must be piped, as set above");
+                pipe.write_all(input.as_bytes())
+                    .await
+                    .context("failed to write stdin to command")?;
+                drop(pipe);
+                None
+            }
+            Stdin::HeldOpen => child.stdin.take(),
+        };
 
         // Read here rather than by `wait_with_output`, so what the command wrote survives the
         // deadline ending it: `read_to_end` grows the buffer as bytes arrive.
@@ -601,6 +608,7 @@ impl Reactor for KubeReactor {
             None => exited.await?,
         };
         group.finished();
+        drop(held_stdin);
 
         Ok(CommandOutput {
             exit_code: status.code().unwrap_or(-1),
@@ -614,7 +622,7 @@ impl Reactor for KubeReactor {
         // is not reported as a teardown failure.
         let command = helm_uninstall_command(release, namespace);
         let output = self
-            .run_command(&command, std::path::Path::new("."), None, None)
+            .run_command(&command, std::path::Path::new("."), Stdin::Closed, None)
             .await?;
         if output.exit_code != 0 {
             anyhow::bail!("helm uninstall {release} failed: {}", output.stderr.trim());

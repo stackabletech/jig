@@ -9,7 +9,7 @@ use std::{
 
 use jig_core::{
     kube_reactor::KubeReactor,
-    reactor::{CommandCutOff, Reactor},
+    reactor::{CommandCutOff, Reactor, Stdin},
 };
 
 fn group_alive(pgid: &str) -> bool {
@@ -36,7 +36,7 @@ async fn a_command_the_deadline_ends_keeps_its_output_and_leaves_nothing_running
         .run_command(
             "echo $$; echo 'no answer yet' >&2; sleep 600",
             Path::new("."),
-            None,
+            Stdin::Closed,
             Some(Instant::now() + Duration::from_secs(1)),
         )
         .await
@@ -84,7 +84,7 @@ async fn a_command_that_exits_leaving_a_background_process_reports_its_exit() {
         .run_command(
             "sleep 30 & echo $!; echo done",
             Path::new("."),
-            None,
+            Stdin::Closed,
             Some(Instant::now() + Duration::from_secs(10)),
         )
         .await
@@ -107,4 +107,29 @@ async fn a_command_that_exits_leaving_a_background_process_reports_its_exit() {
         .success();
     let _ = Command::new("kill").arg(background).status();
     assert!(alive, "the background process must outlive the command");
+}
+
+/// A command that waits for end of file on a held-open stdin runs until the deadline ends it.
+#[tokio::test]
+async fn a_held_open_stdin_sees_no_end_of_file_while_the_command_runs() {
+    let config = kube::Config::new(
+        "http://127.0.0.1:1"
+            .parse()
+            .expect("the fixture must be valid"),
+    );
+    let reactor = KubeReactor::from_config(config).expect("an offline client must be buildable");
+
+    let error = reactor
+        .run_command(
+            "read -r _ || echo 'end of file'",
+            Path::new("."),
+            Stdin::HeldOpen,
+            Some(Instant::now() + Duration::from_secs(1)),
+        )
+        .await
+        .expect_err("the read must still be waiting at the deadline");
+    let cut_off = error
+        .downcast_ref::<CommandCutOff>()
+        .expect("the error must say the deadline ended the command");
+    assert_eq!(cut_off.stdout, "");
 }

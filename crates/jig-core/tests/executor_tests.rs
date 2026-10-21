@@ -4,7 +4,7 @@ use jig_core::{
     config::{AssertStep, Config, ManifestsStep, RunStep, Scenario, Step, Task},
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
-    reactor::{KindRef, MockReactor},
+    reactor::{KindRef, MockReactor, Stdin},
 };
 use tokio::sync::mpsc;
 
@@ -2779,6 +2779,145 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
     assert!(
         invocation.contains("'my pod'") && invocation.contains("'/tmp/jig-check script.sh'"),
         "the invocation quotes what it interpolates too: {invocation}"
+    );
+}
+
+/// Asserts `check script.sh` in a pod with one argument, through a reactor where every command
+/// passes unless the test registered a result for it.
+async fn run_program_step(reactor: MockReactor) -> (Arc<MockReactor>, Vec<Event>) {
+    reactor.pass_unknown_commands();
+    let reactor = Arc::new(reactor);
+    let runner = Runner::new(reactor.clone());
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![Step::Assert(jig_core::config::AssertStep {
+                command: jig_core::config::Command::Program(jig_core::config::ProgramSpec {
+                    program: "check script.sh".to_string(),
+                    pod: "checker".to_string(),
+                    container: None,
+                    args: vec!["an arg".to_string()],
+                }),
+                timeout: Some(Duration::from_millis(200)),
+                remains: None,
+            })],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("tests/fixtures/spaced path/tests/smoke"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .expect("the fixture must be valid");
+    (reactor, collect_events(rx))
+}
+
+fn program_invocation(reactor: &MockReactor) -> String {
+    reactor
+        .commands()
+        .into_iter()
+        .find(|command| command.contains("kubectl exec") && command.contains("an arg"))
+        .expect("the program must have been invoked")
+}
+
+/// Ending the local `kubectl exec` leaves the program running in the container, so where the pod
+/// has a shell the program runs under one that ends it when the exec stream's stdin closes.
+#[tokio::test]
+async fn a_program_in_a_pod_with_a_shell_ends_when_its_exec_stream_closes() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result_for_suffix("'/tmp/jig-check script.sh' 'an arg'", 1, "", "no");
+
+    let (reactor, events) = run_program_step(reactor).await;
+
+    let invocation = program_invocation(&reactor);
+    assert!(
+        invocation.contains("kubectl exec -i ") && invocation.contains(" -- sh -c "),
+        "the program must run under the in-pod shell, reading the stream: {invocation}"
+    );
+    let stdins = reactor.command_stdins();
+    assert!(
+        stdins.contains(&Stdin::HeldOpen),
+        "end of file is what ends the program, so jig holds its stdin open: {stdins:?}"
+    );
+
+    let shown = events
+        .iter()
+        .find_map(|e| match e {
+            Event::AssertFailed { command, .. } => Some(command.clone()),
+            _ => None,
+        })
+        .expect("the program must have failed");
+    assert!(
+        shown.ends_with("-- '/tmp/jig-check script.sh' 'an arg'") && !shown.contains("sh -c"),
+        "the report quotes the program, not the shell around it: {shown}"
+    );
+}
+
+#[tokio::test]
+async fn a_program_in_a_pod_without_a_shell_runs_unwrapped() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result_for_suffix(
+        " -- sh -c :",
+        1,
+        "",
+        "exec: \"sh\": executable file not found in $PATH",
+    );
+
+    let (reactor, _) = run_program_step(reactor).await;
+
+    let invocation = program_invocation(&reactor);
+    assert!(
+        !invocation.contains(" -i ") && !invocation.contains("sh -c"),
+        "{invocation}"
+    );
+    assert!(!reactor.command_stdins().contains(&Stdin::HeldOpen));
+}
+
+#[tokio::test]
+async fn a_shell_probe_that_fails_for_another_reason_fails_the_step() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result_for_suffix(
+        " -- sh -c :",
+        1,
+        "",
+        "Error from server (NotFound): pods \"checker\" not found",
+    );
+
+    let (reactor, events) = run_program_step(reactor).await;
+
+    assert!(
+        !reactor
+            .commands()
+            .iter()
+            .any(|command| command.contains("an arg")),
+        "the program must not run without the wrapper on a guess"
+    );
+    let error = events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task must have failed");
+    assert!(
+        error.contains("could not start check script.sh in checker") && error.contains("NotFound"),
+        "{error}"
     );
 }
 

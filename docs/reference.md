@@ -565,6 +565,14 @@ The only check is that it exists, which `jig render` makes too.
 
 jig owns the path inside the pod. `args` is a list, so shell quoting never comes up. The copy happens
 on every run. A failed copy and a failed program report differently.
+The copy is a `kubectl cp`, so the image needs `tar` and `chmod`.
+
+When the deadline or Ctrl+C ends a program, it ends inside the container too, together with whatever it started there.
+Ending `kubectl exec` alone would not do that, because Kubernetes does not signal the process it started, so jig runs the program under the pod's `sh`, which sends SIGTERM to the program's process group once the exec stream closes, and SIGKILL five seconds later if the program is still running.
+The SIGKILL uses `sleep` from the image; without it, SIGKILL follows SIGTERM at once.
+A program that moves itself into a new process group or session is out of reach.
+In a container without `sh`, which jig recognises from the container runtime's "executable file not found" error, the program runs directly and keeps running after the deadline, until it exits or the pod is deleted.
+The same is true of a `kubectl exec` written into a shell `run:` or `assert:`, which jig cannot reach into: put it in a `program:`, or bound it with `timeout` inside the container.
 
 Data files alongside the program are not supported. A program needing one has to `kubectl cp` it
 itself.

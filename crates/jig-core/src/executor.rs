@@ -25,7 +25,7 @@ use crate::{
     interrupt::Interrupted,
     manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
     poll::{hold_for, poll_until, poll_until_reporting},
-    reactor::{CommandCutOff, CommandOutput, KindRef, Reactor, ResourceRef, ResourceScope},
+    reactor::{CommandCutOff, CommandOutput, KindRef, Reactor, ResourceRef, ResourceScope, Stdin},
     teardown::{Applied, StillTerminating, ordered_teardown},
     template::TemplateRenderer,
 };
@@ -33,6 +33,51 @@ use crate::{
 /// How long an apply waits for a kind nothing in the run is expected to install, such as an
 /// apiVersion with a typo, before it fails naming the kind.
 pub const UNEXPECTED_KIND_WAIT: Duration = Duration::from_secs(30);
+
+/// A step's command, ready to run.
+struct PreparedCommand {
+    /// The shell line the reactor runs.
+    line: String,
+    /// What messages quote: the line without the in-pod wrapper, which no test wrote.
+    shown: String,
+    /// What the test wrote, for the progress lines.
+    described: String,
+    stdin: Stdin,
+}
+
+/// Runs a `program:` and its arguments (`"$@"`) so that it ends with its `kubectl exec`.
+///
+/// Ending the local `kubectl` closes the exec stream but signals nothing in the container, so the
+/// program would run on. The closed stream does close the shell's stdin, which jig otherwise holds
+/// open, and the background loop answers that end of file with SIGTERM to the exec's process group,
+/// then SIGKILL five seconds later if the program is still there. `-$$` names that
+/// group because the container runtime makes each exec a group leader; where one does not, only
+/// the program is signalled.
+///
+/// The outer shell traps SIGTERM and reaps the program and the loop before it exits, because a
+/// child it leaves behind is reparented to the container's PID 1, which may never reap it. Only the
+/// SIGKILL takes the outer shell down too.
+///
+/// The loop reads a copy of stdin on fd 3 because a shell without job control gives a background
+/// list `/dev/null` as its stdin. Shell builtins plus `sleep`; without `sleep` the SIGKILL follows
+/// at once. One line per element, joined by newlines.
+pub const IN_POD_WATCHDOG: &[&str] = &[
+    "exec 3<&0",
+    "trap 'cut_off=1' TERM",
+    r#""$@" </dev/null 3<&- & p=$!"#,
+    "{",
+    "  trap : TERM",
+    "  while read -r _; do :; done",
+    "  kill -TERM -$$ 2>/dev/null || kill -TERM $p",
+    "  sleep 5",
+    "  if kill -0 $p 2>/dev/null; then kill -KILL -$$ 2>/dev/null || kill -KILL $p; fi",
+    "} <&3 & w=$!",
+    "wait $p; s=$?",
+    "while kill -0 $p 2>/dev/null; do wait $p; s=$?; done",
+    r#"[ "$cut_off" ] || kill -KILL $w 2>/dev/null"#,
+    "wait $w 2>/dev/null",
+    "exit $s",
+];
 
 pub struct Runner {
     reactor: Arc<dyn Reactor>,
@@ -664,17 +709,22 @@ impl Runner {
     /// Turn a step's command into the shell line that runs it, plus how to describe it.
     ///
     /// A shell command is itself. A program is copied into its pod, marked executable, and becomes
-    /// a `kubectl exec`. The description is what the test wrote, not the plumbing around it.
+    /// a `kubectl exec`.
     async fn prepare_command(
         &self,
         command: &crate::config::Command,
         ctx: &RunContext<'_>,
-    ) -> Result<(String, String)> {
+    ) -> Result<PreparedCommand> {
         use crate::config::Command;
         let spec = match command {
             Command::Shell(command) => {
                 let rendered = ctx.renderer.render_string(command)?;
-                return Ok((rendered.clone(), rendered));
+                return Ok(PreparedCommand {
+                    line: rendered.clone(),
+                    shown: rendered.clone(),
+                    described: rendered,
+                    stdin: Stdin::Closed,
+                });
             }
             Command::Program(spec) => spec,
         };
@@ -733,7 +783,7 @@ impl Runner {
         );
         let output = self
             .reactor
-            .run_command(&copy, ctx.case_dir, None, None)
+            .run_command(&copy, ctx.case_dir, Stdin::Closed, None)
             .await?;
         if output.exit_code != 0 {
             if crate::interrupt::is_interrupted() {
@@ -747,26 +797,66 @@ impl Runner {
             );
         }
 
-        let invocation = format!(
+        let probe = format!(
+            "kubectl exec -n {ns} {pod}{container} -- sh -c :",
+            ns = ctx.namespace,
+            pod = crate::reactor::shell_quote(&pod),
+        );
+        let probed = self
+            .reactor
+            .run_command(&probe, ctx.case_dir, Stdin::Closed, None)
+            .await?;
+        // Only the runtime's own words for a missing `sh` mean there is none. Any other failure,
+        // such as an evicted pod, is no reason to run the program without the wrapper.
+        let has_shell = if probed.exit_code == 0 {
+            true
+        } else if probed.stderr.contains("\"sh\": executable file not found") {
+            false
+        } else {
+            if crate::interrupt::is_interrupted() {
+                return Err(
+                    Interrupted(format!("interrupted while starting {program} in {pod}")).into(),
+                );
+            }
+            anyhow::bail!(
+                "could not start {program} in {pod}: {}",
+                probed.stderr.trim()
+            );
+        };
+
+        let args = if args.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", args.join(" "))
+        };
+        let shown = format!(
             "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
             ns = ctx.namespace,
             pod = crate::reactor::shell_quote(&pod),
             remote = crate::reactor::shell_quote(&remote),
-            args = if args.is_empty() {
-                String::new()
-            } else {
-                format!(" {}", args.join(" "))
-            },
         );
-        let described = format!(
-            "{program}{} (in {pod})",
-            if spec.args.is_empty() {
-                String::new()
-            } else {
-                format!(" {}", args.join(" "))
-            }
+        let described = format!("{program}{args} (in {pod})");
+        if !has_shell {
+            return Ok(PreparedCommand {
+                line: shown.clone(),
+                shown,
+                described,
+                stdin: Stdin::Closed,
+            });
+        }
+        let line = format!(
+            "kubectl exec -i -n {ns} {pod}{container} -- sh -c {watchdog} sh {remote}{args}",
+            ns = ctx.namespace,
+            pod = crate::reactor::shell_quote(&pod),
+            watchdog = crate::reactor::shell_quote(&IN_POD_WATCHDOG.join("\n")),
+            remote = crate::reactor::shell_quote(&remote),
         );
-        Ok((invocation, described))
+        Ok(PreparedCommand {
+            line,
+            shown,
+            described,
+            stdin: Stdin::HeldOpen,
+        })
     }
 
     /// Read a task's `vars:` out of the live cluster.
@@ -1320,7 +1410,12 @@ impl Runner {
         let started = Instant::now();
         let output = self
             .reactor
-            .run_command(&command, ctx.case_dir, values.as_deref(), None)
+            .run_command(
+                &command,
+                ctx.case_dir,
+                values.map_or(Stdin::Closed, Stdin::Text),
+                None,
+            )
             .await?;
         if output.exit_code != 0 {
             // An interrupt terminates the install, which is a cancellation, not a failed test.
@@ -1369,7 +1464,12 @@ impl Runner {
         deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
-        let (rendered_command, described) = self.prepare_command(command, ctx).await?;
+        let PreparedCommand {
+            line,
+            shown: rendered_command,
+            described,
+            stdin,
+        } = self.prepare_command(command, ctx).await?;
 
         let _ = ctx.event_tx.send(Event::RunStarted {
             task_id: task_id.to_string(),
@@ -1380,7 +1480,7 @@ impl Runner {
         // never returns and a run that never ends.
         let output = match self
             .reactor
-            .run_command(&rendered_command, ctx.case_dir, None, Some(deadline))
+            .run_command(&line, ctx.case_dir, stdin, Some(deadline))
             .await
         {
             Ok(output) => output,
@@ -1458,7 +1558,12 @@ impl Runner {
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         let interval = ctx.opts.poll_interval;
-        let (rendered_command, described) = self.prepare_command(command, ctx).await?;
+        let PreparedCommand {
+            line,
+            shown: rendered_command,
+            described,
+            stdin,
+        } = self.prepare_command(command, ctx).await?;
         let start = Instant::now();
 
         let _ = ctx.event_tx.send(Event::AssertStarted {
@@ -1477,7 +1582,7 @@ impl Runner {
             || async {
                 let output = self
                     .reactor
-                    .run_command(&rendered_command, ctx.case_dir, None, Some(deadline))
+                    .run_command(&line, ctx.case_dir, stdin.clone(), Some(deadline))
                     .await?;
 
                 *last_attempt.lock().expect("the lock must not be poisoned") = Some(output.clone());
@@ -1539,7 +1644,7 @@ impl Runner {
                     if let Err(e) = hold_for(window, deadline, interval, &holding, || async {
                         let output = self
                             .reactor
-                            .run_command(&rendered_command, ctx.case_dir, None, None)
+                            .run_command(&line, ctx.case_dir, stdin.clone(), None)
                             .await?;
                         if output.exit_code == 0 {
                             Ok(())

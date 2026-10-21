@@ -21,6 +21,18 @@ pub struct CommandOutput {
     pub stderr: String,
 }
 
+/// What a command run by `run_command` reads on stdin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stdin {
+    /// Nothing: the first read sees end of file.
+    Closed,
+    /// Written in full, then closed.
+    Text(String),
+    /// A pipe nothing is written to, held until the command exits or jig lets go of it. A read
+    /// blocks until then, so end of file tells the command that jig has stopped waiting for it.
+    HeldOpen,
+}
+
 /// A command `run_command` ended at its deadline, before it exited.
 ///
 /// Its whole process group is terminated by then. `stdout` and `stderr` are what it had written
@@ -207,7 +219,7 @@ pub trait Reactor: Send + Sync {
     /// Run a shell command with `cwd` as its working directory.
     ///
     /// `cwd` is a parameter and never inherited from jig's own process, so `./check.sh` resolves
-    /// against the case directory. `None` for `stdin` leaves the child's stdin closed.
+    /// against the case directory.
     ///
     /// A command still running at `deadline` is ended and fails with [`CommandCutOff`]. With no
     /// deadline it runs until it exits, unless the caller drops the future, which ends it too but
@@ -216,7 +228,7 @@ pub trait Reactor: Send + Sync {
         &self,
         command: &str,
         cwd: &Path,
-        stdin: Option<&str>,
+        stdin: Stdin,
         deadline: Option<Instant>,
     ) -> Result<CommandOutput>;
 
@@ -318,6 +330,8 @@ pub struct MockReactor {
     /// Results for any command starting with the key, for a command that embeds the generated
     /// namespace. An exact result wins.
     prefix_results: Arc<Mutex<Vec<(String, CommandOutput)>>>,
+    /// As `prefix_results`, for the end of the command.
+    suffix_results: Arc<Mutex<Vec<(String, CommandOutput)>>>,
     namespaces_created: Arc<Mutex<Vec<String>>>,
     namespace_labels: Arc<Mutex<Vec<(String, String)>>>,
     namespaces_deleted: Arc<Mutex<Vec<String>>>,
@@ -336,7 +350,7 @@ pub struct MockReactor {
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
     /// Stdin each command was given, in call order. A `helm:` step's rendered values arrive this
     /// way, so this is how a test reads them back.
-    command_stdins: Arc<Mutex<Vec<Option<String>>>>,
+    command_stdins: Arc<Mutex<Vec<Stdin>>>,
     /// Working directory each command was given, in call order. Recorded rather than acted on: the
     /// mock spawns nothing, so this is the only way to test that the executor anchors a `run:` step
     /// to the case directory.
@@ -395,6 +409,7 @@ impl MockReactor {
             resources: Arc::new(Mutex::new(HashMap::new())),
             command_results: Arc::new(Mutex::new(HashMap::new())),
             prefix_results: Arc::new(Mutex::new(Vec::new())),
+            suffix_results: Arc::new(Mutex::new(Vec::new())),
             namespaces_created: Arc::new(Mutex::new(Vec::new())),
             namespace_labels: Arc::new(Mutex::new(Vec::new())),
             namespaces_deleted: Arc::new(Mutex::new(Vec::new())),
@@ -738,7 +753,7 @@ impl MockReactor {
     }
 
     /// The stdin of each command run, in call order.
-    pub fn command_stdins(&self) -> Vec<Option<String>> {
+    pub fn command_stdins(&self) -> Vec<Stdin> {
         self.command_stdins
             .lock()
             .expect("the lock must not be poisoned")
@@ -844,6 +859,27 @@ impl MockReactor {
             .expect("the lock must not be poisoned")
             .push((
                 prefix.to_string(),
+                CommandOutput {
+                    exit_code,
+                    stdout: stdout.to_string(),
+                    stderr: stderr.to_string(),
+                },
+            ));
+    }
+
+    /// As `set_command_result`, for every command that ends with `suffix`.
+    pub fn set_command_result_for_suffix(
+        &self,
+        suffix: &str,
+        exit_code: i32,
+        stdout: &str,
+        stderr: &str,
+    ) {
+        self.suffix_results
+            .lock()
+            .expect("the lock must not be poisoned")
+            .push((
+                suffix.to_string(),
                 CommandOutput {
                     exit_code,
                     stdout: stdout.to_string(),
@@ -1357,14 +1393,14 @@ impl Reactor for MockReactor {
         &self,
         command: &str,
         cwd: &Path,
-        stdin: Option<&str>,
+        stdin: Stdin,
         deadline: Option<Instant>,
     ) -> Result<CommandOutput> {
         let started = Instant::now();
         self.command_stdins
             .lock()
             .expect("the lock must not be poisoned")
-            .push(stdin.map(str::to_string));
+            .push(stdin);
         self.command_dirs
             .lock()
             .expect("the lock must not be poisoned")
@@ -1478,6 +1514,16 @@ impl Reactor for MockReactor {
             .expect("the lock must not be poisoned")
             .iter()
             .find(|(prefix, _)| command.starts_with(prefix.as_str()))
+        {
+            return Ok(result.clone());
+        }
+
+        if let Some((_, result)) = self
+            .suffix_results
+            .lock()
+            .expect("the lock must not be poisoned")
+            .iter()
+            .find(|(suffix, _)| command.ends_with(suffix.as_str()))
         {
             return Ok(result.clone());
         }
