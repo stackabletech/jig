@@ -105,8 +105,9 @@ async fn teardown_waits_for_the_namespace_through_the_interrupt() {
     .unwrap();
 
     assert!(
-        !jig_core::reactor::Reactor::namespace_exists(&reactor, "jig-test")
+        jig_core::reactor::Reactor::namespace_status(&reactor, "jig-test")
             .await
             .unwrap()
+            .is_none()
     );
 }

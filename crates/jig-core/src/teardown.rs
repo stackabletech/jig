@@ -17,6 +17,16 @@ use crate::{
 /// hardcoding product names.
 const STACKABLE_GROUP_SUFFIX: &str = ".stackable.tech";
 
+/// Set while an API group the cluster lists fails discovery, such as an `APIService` whose backend
+/// is gone. The namespace controller then does not finish deleting any namespace until the group
+/// is served again, which nothing in a test run brings about.
+const DISCOVERY_FAILURE: &str = "NamespaceDeletionDiscoveryFailure";
+
+/// How long [`DISCOVERY_FAILURE`] has to stay set before teardown stops waiting. The controller
+/// sets it on every sync that hits a failing group, so one sighting can be an `APIService` that
+/// flaps, as metrics-server's does while it starts and under load.
+pub const DISCOVERY_FAILURE_GRACE: Duration = Duration::from_secs(30);
+
 const STACKABLE_MANAGED: &str = "stackable.tech/vendor=Stackable";
 
 /// Matches objects whose vendor label is absent or not Stackable, i.e. exactly the unmanaged ones.
@@ -174,13 +184,43 @@ pub async fn ordered_teardown(
     //    delete is what let wedged namespaces pile up unnoticed.
     reactor.delete_namespace(namespace).await?;
 
-    poll_until_through_interrupt(deadline, interval, || async {
-        if reactor.namespace_exists(namespace).await? {
+    // When the discovery failure was first seen in its current unbroken run.
+    let failing_since = std::sync::Mutex::new(None::<Instant>);
+    // `Some` ends the wait early, carrying the message of the discovery failure.
+    let blocked = poll_until_through_interrupt(deadline, interval, || async {
+        let Some(conditions) = reactor.namespace_status(namespace).await? else {
+            return Ok(None);
+        };
+        let mut since = failing_since.lock().expect("the lock must not be poisoned");
+        match conditions.iter().find(|c| c.condition == DISCOVERY_FAILURE) {
+            Some(failure) => {
+                if since.get_or_insert_with(Instant::now).elapsed() >= DISCOVERY_FAILURE_GRACE {
+                    return Ok(Some(failure.message.clone()));
+                }
+            }
+            None => *since = None,
+        }
+        drop(since);
+        if conditions.is_empty() {
             anyhow::bail!("namespace {namespace} is still terminating")
         }
-        Ok(())
+        let why: Vec<String> = conditions
+            .iter()
+            .map(|c| format!("{}: {}", c.condition, c.message))
+            .collect();
+        anyhow::bail!(
+            "namespace {namespace} is still terminating: {}",
+            why.join("; ")
+        )
     })
     .await?;
 
+    if let Some(message) = blocked {
+        anyhow::bail!(
+            "namespace {namespace} cannot finish terminating while an API group fails discovery, so \
+             teardown stopped waiting; the namespace controller deletes it once the group is served \
+             again: {message}"
+        )
+    }
     Ok(())
 }

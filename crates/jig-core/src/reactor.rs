@@ -83,6 +83,14 @@ pub struct ClusterEvent {
     pub age: Option<Duration>,
 }
 
+/// A condition the namespace controller reports as true on a namespace it is deleting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamespaceCondition {
+    /// e.g. `NamespaceDeletionDiscoveryFailure`, `NamespaceFinalizersRemaining`.
+    pub condition: String,
+    pub message: String,
+}
+
 /// A pod that is not Ready, and the container status that says why.
 ///
 /// The counterpart to `ClusterEvent`: an event is history and goes stale, this is state and does
@@ -225,8 +233,10 @@ pub trait Reactor: Send + Sync {
     /// Delete one object. Absent objects are not an error — teardown races GC by design.
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()>;
 
-    /// Whether the namespace is still there, which is how teardown knows it has finished.
-    async fn namespace_exists(&self, name: &str) -> Result<bool>;
+    /// `None` once the namespace is gone, which is how teardown knows it has finished. Otherwise
+    /// the conditions that are `True` on it, which is empty for a namespace that is not being
+    /// deleted or whose deletion has hit nothing.
+    async fn namespace_status(&self, name: &str) -> Result<Option<Vec<NamespaceCondition>>>;
 
     /// Every API group/version the cluster serves, e.g. `apps/v1`, `route.openshift.io/v1`.
     ///
@@ -316,6 +326,9 @@ pub struct MockReactor {
     namespace_stuck: Arc<Mutex<bool>>,
     /// Existence checks after the delete that still find the namespace.
     namespace_lingering: Arc<Mutex<usize>>,
+    namespace_conditions: Arc<Mutex<Vec<NamespaceCondition>>>,
+    /// Status checks left that report `namespace_conditions`; `None` reports them on every one.
+    namespace_conditions_checks: Arc<Mutex<Option<usize>>>,
     warning_events: Arc<Mutex<Vec<ClusterEvent>>>,
     unready_pods: Arc<Mutex<Vec<PodTrouble>>>,
     list_keys: Arc<Mutex<crate::assertion::ListKeys>>,
@@ -376,6 +389,8 @@ impl MockReactor {
             undeletable_kinds: Arc::new(Mutex::new(HashSet::new())),
             namespace_stuck: Arc::new(Mutex::new(false)),
             namespace_lingering: Arc::new(Mutex::new(0)),
+            namespace_conditions: Arc::new(Mutex::new(Vec::new())),
+            namespace_conditions_checks: Arc::new(Mutex::new(None)),
             warning_events: Arc::new(Mutex::new(Vec::new())),
             unready_pods: Arc::new(Mutex::new(Vec::new())),
             list_keys: Arc::new(Mutex::new(HashMap::default())),
@@ -507,6 +522,29 @@ impl MockReactor {
             .namespace_lingering
             .lock()
             .expect("the lock must not be poisoned") = checks;
+    }
+
+    /// The conditions `namespace_status` reports for as long as the namespace is there.
+    pub fn set_namespace_conditions(&self, conditions: &[(&str, &str)]) {
+        *self
+            .namespace_conditions
+            .lock()
+            .expect("the lock must not be poisoned") = conditions
+            .iter()
+            .map(|(condition, message)| NamespaceCondition {
+                condition: (*condition).to_string(),
+                message: (*message).to_string(),
+            })
+            .collect();
+    }
+
+    /// `set_namespace_conditions`, reported by the next `checks` status checks only.
+    pub fn set_namespace_conditions_for(&self, checks: usize, conditions: &[(&str, &str)]) {
+        self.set_namespace_conditions(conditions);
+        *self
+            .namespace_conditions_checks
+            .lock()
+            .expect("the lock must not be poisoned") = Some(checks);
     }
 
     /// Add a live object that teardown can find and delete.
@@ -1136,7 +1174,27 @@ impl Reactor for MockReactor {
         Ok(())
     }
 
-    async fn namespace_exists(&self, _name: &str) -> Result<bool> {
+    async fn namespace_status(&self, _name: &str) -> Result<Option<Vec<NamespaceCondition>>> {
+        let mut checks = self
+            .namespace_conditions_checks
+            .lock()
+            .expect("the lock must not be poisoned");
+        let conditions = match checks.as_mut() {
+            Some(0) => Vec::new(),
+            Some(left) => {
+                *left -= 1;
+                self.namespace_conditions
+                    .lock()
+                    .expect("the lock must not be poisoned")
+                    .clone()
+            }
+            None => self
+                .namespace_conditions
+                .lock()
+                .expect("the lock must not be poisoned")
+                .clone(),
+        };
+        drop(checks);
         let deleted = !self
             .namespaces_deleted
             .lock()
@@ -1154,13 +1212,14 @@ impl Reactor for MockReactor {
                     .lock()
                     .expect("the lock must not be poisoned") = false;
             }
-            return Ok(true);
+            return Ok(Some(conditions));
         }
         drop(lingering);
-        Ok(*self
+        let live = *self
             .namespace_live
             .lock()
-            .expect("the lock must not be poisoned"))
+            .expect("the lock must not be poisoned");
+        Ok(live.then_some(conditions))
     }
 
     async fn unready_pods(&self, _namespace: &str) -> Result<Vec<PodTrouble>> {

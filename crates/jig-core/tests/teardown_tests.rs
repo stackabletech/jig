@@ -222,6 +222,82 @@ async fn waits_for_the_namespace_to_actually_go_away() {
 }
 
 #[tokio::test]
+async fn a_namespace_that_will_not_go_is_reported_with_what_holds_it() {
+    let reactor = MockReactor::new();
+    reactor.keep_namespace_terminating();
+    reactor.set_namespace_conditions(&[(
+        "NamespaceFinalizersRemaining",
+        "Some content in the namespace has finalizers remaining: example.com/hold in 1 resource instances",
+    )]);
+
+    let err = ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        Instant::now() + Duration::from_millis(100),
+        INTERVAL,
+        &|_| {},
+    )
+    .await
+    .unwrap_err();
+
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("NamespaceFinalizersRemaining: Some content in the namespace has finalizers remaining: example.com/hold"),
+        "{msg}"
+    );
+}
+
+const DISCOVERY_FAILED: (&str, &str) = (
+    "NamespaceDeletionDiscoveryFailure",
+    "Discovery failed for some groups, 1 failing: unable to retrieve the complete list of server APIs: broken.example.com/v1alpha1: stale GroupVersion discovery: broken.example.com/v1alpha1",
+);
+
+/// The namespace controller cannot finish a namespace while an API group fails discovery, and
+/// nothing in a test run brings the group back.
+#[tokio::test]
+async fn a_failing_api_group_stops_the_wait_for_the_namespace_after_the_grace_window() {
+    let reactor = MockReactor::new();
+    reactor.keep_namespace_terminating();
+    reactor.set_namespace_conditions(&[DISCOVERY_FAILED]);
+    let grace = jig_core::teardown::DISCOVERY_FAILURE_GRACE;
+    let start = Instant::now();
+
+    let err = ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        Instant::now() + grace * 4,
+        Duration::from_millis(100),
+        &|_| {},
+    )
+    .await
+    .unwrap_err();
+
+    let elapsed = start.elapsed();
+    assert!(elapsed >= grace && elapsed < grace * 2, "{elapsed:?}");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("broken.example.com/v1alpha1: stale GroupVersion discovery"),
+        "{msg}"
+    );
+    assert!(msg.contains("once the group is served again"), "{msg}");
+}
+
+/// The condition is set on every sync that hits the failing group, so an `APIService` that flaps
+/// once shows it to one check.
+#[tokio::test]
+async fn a_discovery_failure_seen_once_does_not_stop_the_wait() {
+    let reactor = MockReactor::new();
+    reactor.keep_namespace_terminating_for(10);
+    reactor.set_namespace_conditions_for(1, &[DISCOVERY_FAILED]);
+
+    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
+        .await
+        .expect("the namespace goes once the group is served again");
+}
+
+#[tokio::test]
 async fn succeeds_on_an_already_empty_namespace() {
     let reactor = MockReactor::new();
 
@@ -230,9 +306,10 @@ async fn succeeds_on_an_already_empty_namespace() {
         .unwrap();
 
     assert!(
-        !Reactor::namespace_exists(&reactor, "jig-test")
+        Reactor::namespace_status(&reactor, "jig-test")
             .await
             .unwrap()
+            .is_none()
     );
 }
 

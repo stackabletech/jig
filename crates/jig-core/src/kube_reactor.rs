@@ -24,8 +24,8 @@ use crate::{
     assertion::ListKeys,
     dump,
     reactor::{
-        ClusterEvent, CommandOutput, DeleteGrace, KindRef, PodTrouble, Reactor, ResourceRef,
-        ResourceScope,
+        ClusterEvent, CommandOutput, DeleteGrace, KindRef, NamespaceCondition, PodTrouble, Reactor,
+        ResourceRef, ResourceScope,
     },
 };
 
@@ -961,12 +961,25 @@ impl Reactor for KubeReactor {
         Ok(problems)
     }
 
-    async fn namespace_exists(&self, name: &str) -> Result<bool> {
+    async fn namespace_status(&self, name: &str) -> Result<Option<Vec<NamespaceCondition>>> {
         let ns_api: Api<Namespace> = Api::all(self.client.clone());
-        match ns_api.get_opt(name).await {
-            Ok(namespace) => Ok(namespace.is_some()),
-            Err(e) => Err(e).with_context(|| format!("failed to check namespace: {name}")),
-        }
+        let namespace = ns_api
+            .get_opt(name)
+            .await
+            .with_context(|| format!("failed to check namespace: {name}"))?;
+        Ok(namespace.map(|namespace| {
+            namespace
+                .status
+                .and_then(|status| status.conditions)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|condition| condition.status == "True")
+                .map(|condition| NamespaceCondition {
+                    condition: condition.type_,
+                    message: condition.message.unwrap_or_default(),
+                })
+                .collect()
+        }))
     }
 }
 

@@ -1012,6 +1012,10 @@ Whatever a `run:` step or a chart created counts, and a namespace that cannot be
 `--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one.
 A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed, is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
 A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
+A namespace still there at `--cleanup-timeout` is reported with the conditions the namespace controller set on it, such as `NamespaceFinalizersRemaining` naming the finalizer that holds it.
+One condition ends the wait early, once it has stayed set for 30 seconds: `NamespaceDeletionDiscoveryFailure`, set while an API group fails discovery, typically an `APIService` whose backend is down.
+The 30 seconds start again whenever it clears, so an `APIService` that flaps does not end the wait.
+The namespace controller cannot finish deleting any namespace until that group is served again, so the report names the group, and the namespace goes by itself once the group recovers.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
 right, since the case knows how long its product takes. `--max-timeout` is the other thing: a
