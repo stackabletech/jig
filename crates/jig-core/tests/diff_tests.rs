@@ -371,3 +371,173 @@ fn a_diff_says_which_side_is_which() {
     assert!(rendered.contains("-   variant: a"), "{rendered}");
     assert!(rendered.contains("+   variant: b"), "{rendered}");
 }
+
+/// A declared mapping the live object does not have is reported whole, on one line, as the YAML it
+/// was written as. `$jig/exact` says nothing about a mapping that is not there.
+#[test]
+fn a_missing_mapping_reads_as_yaml_without_the_exact_marker() {
+    let expected = yaml(
+        "sinks:\n  aggregator:\n    routing:\n      $jig/exact: true\n      endpoints: ['${VECTOR_AGGREGATOR_ADDRESS}']",
+    );
+    let actual = yaml("sinks:\n  aggregator:\n    type: vector");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("ConfigMap", "vector", &diff);
+    assert!(
+        output.contains("+   routing: {endpoints: [\"${VECTOR_AGGREGATOR_ADDRESS}\"]}\n"),
+        "{output}"
+    );
+    assert_eq!(
+        summarise_diff("ConfigMap", "vector", &diff),
+        "ConfigMap/vector: sinks.aggregator.routing is <missing>, expected {endpoints: [\"${VECTOR_AGGREGATOR_ADDRES…"
+    );
+}
+
+/// A live mapping `$jig/exact` does not allow is the actual side, and an empty one is `{}`.
+#[test]
+fn an_undeclared_mapping_under_exact_reads_as_yaml() {
+    let expected = yaml("sink:\n  $jig/exact: true\n  type: vector");
+    let actual =
+        yaml("sink:\n  type: vector\n  keepalive: {}\n  buffer: {type: memory, max_events: 500}");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("ConfigMap", "vector", &diff);
+    assert!(output.contains("-   keepalive: {}\n"), "{output}");
+    assert!(
+        output.contains("-   buffer: {type: memory, max_events: 500}\n"),
+        "{output}"
+    );
+}
+
+/// A declared list where the live value is a scalar.
+#[test]
+fn a_declared_sequence_reads_as_yaml() {
+    let expected = yaml("inputs: [extended_logs, vector_logs]");
+    let actual = yaml("inputs: extended_logs");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("ConfigMap", "vector", &diff);
+    assert!(output.contains("-   inputs: extended_logs\n"), "{output}");
+    assert!(
+        output.contains("+   inputs: [extended_logs, vector_logs]\n"),
+        "{output}"
+    );
+}
+
+/// Inside a parsed document the same, and a matcher nested in the reported mapping is shown as it
+/// was declared.
+#[test]
+fn a_missing_mapping_inside_an_embedded_document_reads_as_yaml() {
+    let expected = yaml(
+        "data:\n  vector.yaml:\n    $jig/yaml:\n      sinks:\n        aggregator:\n          routing: {endpoints: [a], timeout: {$jig/regex: '[0-9]+s'}}",
+    );
+    let actual = yaml("data:\n  vector.yaml: \"sinks:\\n  aggregator:\\n    type: vector\\n\"");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("ConfigMap", "vector", &diff);
+    assert!(
+        output.contains("+   routing: {endpoints: [a], timeout: {$jig/regex: \"[0-9]+s\"}}\n"),
+        "{output}"
+    );
+}
+
+/// A string nested in a reported mapping is quoted wherever its plain spelling would read as
+/// something else, so `"8080"` and `8080` do not look alike.
+#[rstest]
+#[case::number_as_string("'8080'", "\"8080\"")]
+#[case::number("8080", "8080")]
+#[case::bool_as_string("'true'", "\"true\"")]
+#[case::empty("''", "\"\"")]
+#[case::comma("'a, b'", "\"a, b\"")]
+#[case::newline("\"a\\nb\"", "\"a\\nb\"")]
+#[case::null("null", "null")]
+#[case::plain("hdfs-site.xml", "hdfs-site.xml")]
+fn a_nested_scalar_is_quoted_where_it_is_ambiguous(#[case] declared: &str, #[case] shown: &str) {
+    let expected = yaml(&format!("spec:\n  config: {{key: {declared}}}"));
+    let actual = yaml("spec: {}");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("Thing", "t", &diff);
+    assert!(
+        output.contains(&format!("+   config: {{key: {shown}}}\n")),
+        "{output}"
+    );
+}
+
+/// A structure declared where the live value is a string that spells the same, which is common for
+/// JSON kept in a ConfigMap or an annotation.
+#[rstest]
+#[case::mapping("{}", "'{}'", "\"{}\"")]
+#[case::sequence("[a, b]", "'[a, b]'", "\"[a, b]\"")]
+fn a_structure_against_a_string_spelling_it_is_told_apart(
+    #[case] declared: &str,
+    #[case] live: &str,
+    #[case] shown: &str,
+) {
+    let expected = yaml(&format!("config: {declared}"));
+    let actual = yaml(&format!("config: {live}"));
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("ConfigMap", "c", &diff);
+    assert!(
+        output.contains(&format!("-   config: {shown}\n")),
+        "{output}"
+    );
+    assert!(
+        output.contains(&format!("+   config: {declared}\n")),
+        "{output}"
+    );
+    assert_eq!(
+        summarise_diff("ConfigMap", "c", &diff),
+        format!("ConfigMap/c: config is {shown}, expected {declared}")
+    );
+}
+
+/// A missing mapping can be a whole generated document. It is one line of a diff, so it is cut
+/// short and says how much it left out.
+#[test]
+fn a_large_missing_mapping_is_clipped() {
+    let keys = (0..20_000).fold(String::new(), |mut acc, n| {
+        let _ = writeln!(acc, "    key{n}: value{n}");
+        acc
+    });
+    let expected = yaml(&format!("spec:\n  config:\n{keys}"));
+    let actual = yaml("spec: {}");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("Thing", "t", &diff);
+    let line = output
+        .lines()
+        .find(|line| line.contains("+   config:"))
+        .expect("the declared mapping should be on a + line");
+    assert!(line.len() < 500, "{} characters: {line}", line.len());
+    assert!(
+        line.starts_with("    +   config: {key0: value0, "),
+        "{line}"
+    );
+    assert!(line.ends_with(" more)}"), "{line}");
+}
+
+/// The quoted form is YAML, so a control character in it reads back as itself.
+#[rstest]
+#[case::soh("a\u{1}b")]
+#[case::esc("\u{1b}[31m")]
+#[case::del("\u{7f}")]
+#[case::next_line("\u{85}")]
+#[case::line_separator("a\u{2028}b")]
+#[case::quote_and_backslash("say \"\\\"")]
+fn a_quoted_string_reads_back_as_itself(#[case] text: &str) {
+    let mut config = yaml_serde::Mapping::new();
+    config.insert(Value::from("key"), Value::from(text));
+    let mut spec = yaml_serde::Mapping::new();
+    spec.insert(Value::from("config"), Value::Mapping(config));
+    let diff = match_fields(&Value::Mapping(spec), &yaml("{}")).unwrap_err();
+
+    let output = render_diff("Thing", "t", &diff);
+    let shown = output
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("+   config: "))
+        .expect("the declared mapping should be on a + line");
+    let read_back: Value = yaml_serde::from_str(shown).expect(shown);
+    assert_eq!(read_back["key"].as_str(), Some(text), "{shown}");
+}

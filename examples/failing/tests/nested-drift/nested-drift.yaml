@@ -1,0 +1,13 @@
+# Shows what a declared mapping or list reads like on the expected side of a diff, which is where a
+# whole block is reported at once: a key the live object does not have, a scalar where the
+# assertion declared a structure, a string that spells a declared structure, a key `$jig/exact`
+# does not allow.
+#
+# Deliberately fails in ~15s: nothing will ever change a static ConfigMap, so the assertion polls
+# out its task deadline. Needs a cluster but pulls no images and needs no CRDs.
+tasks:
+  - id: nested-drift
+    timeout: 15s
+    steps:
+      - manifests: generated.yaml
+      - manifests: generated-assert.yaml

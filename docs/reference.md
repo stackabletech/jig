@@ -1476,6 +1476,7 @@ jig run --case wont-hold   --test-directory examples/failing/tests   # a remains
 jig run --case cut-off     --test-directory examples/failing/tests   # an assert: the deadline ends
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
+jig run --case nested-drift --test-directory examples/failing/tests  # a declared mapping or list
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check
 jig run --case missing-crd --test-directory examples/failing/tests  # a kind the cluster does not serve
 jig run --case crowded --test-directory examples/failing/tests --all --parallel 6 --cleanup always  # 30 combinations

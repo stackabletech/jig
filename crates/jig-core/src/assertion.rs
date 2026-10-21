@@ -654,10 +654,18 @@ fn compare_values(
         }
         _ => {
             if expected != actual {
+                // A structure against a scalar: `{}` and the string `'{}'` print alike unless the
+                // scalar is quoted the way YAML would quote it.
+                let structured = |v: &Value| matches!(v, Value::Mapping(_) | Value::Sequence(_));
+                let (expected, actual) = if structured(expected) || structured(actual) {
+                    (flow(expected), flow(actual))
+                } else {
+                    (format_value(expected), format_value(actual))
+                };
                 mismatches.push(Mismatch {
                     segments: path.clone(),
-                    expected: format_value(expected),
-                    actual: format_value(actual),
+                    expected,
+                    actual,
                 });
             }
         }
@@ -826,13 +834,92 @@ fn format_value(v: &Value) -> String {
         Value::Null => "<null>".to_string(),
         // A matcher reaches here when the key it stands for is *missing*, so the value is never
         // matched and the mapping is reported whole. Worded the way the matcher words its own
-        // mismatch, so the two failures read alike; the Debug spelling of the mapping —
-        // `Mapping {"$jig/notEmpty": Bool(true)}` — is the internal representation, not the claim.
-        other => match matcher_summary(other) {
-            Some(summary) => summary,
-            None => format!("{other:?}"),
-        },
+        // mismatch, so the two failures read alike.
+        other => matcher_summary(other).unwrap_or_else(|| flow(other)),
     }
+}
+
+/// `value` as YAML flow syntax, on one line, so a mapping fits the `-`/`+` line of a diff and
+/// clips like any other value in a summary.
+///
+/// `$jig/exact` is dropped, because it constrains keys the live mapping has and none of those are
+/// shown here. Every other directive is shown as declared: a summary such as `lines: a, b` reads as
+/// YAML inside a mapping and says something else. Each mapping and list stops listing entries past
+/// `MAX_FLOW_LEN` characters and says how many it left out.
+fn flow(value: &Value) -> String {
+    match value {
+        Value::Mapping(map) => {
+            let entries = map
+                .iter()
+                .filter(|(key, _)| key.as_str() != Some(EXACT_KEY))
+                .map(|(key, value)| format!("{}: {}", flow(key), flow(value)));
+            let total = map.len() - usize::from(map.contains_key(EXACT_KEY));
+            format!("{{{}}}", flow_entries(entries, total))
+        }
+        Value::Sequence(seq) => format!("[{}]", flow_entries(seq.iter().map(flow), seq.len())),
+        Value::String(s) => flow_string(s),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Null => "null".to_string(),
+        Value::Tagged(tagged) => format!("{} {}", tagged.tag, flow(&tagged.value)),
+    }
+}
+
+/// Characters of one mapping's or list's entries before the rest are counted instead of shown.
+const MAX_FLOW_LEN: usize = 300;
+
+fn flow_entries(entries: impl Iterator<Item = String>, total: usize) -> String {
+    let mut out = String::new();
+    let mut shown = 0;
+    for entry in entries {
+        if out.len() >= MAX_FLOW_LEN {
+            break;
+        }
+        if shown > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&entry);
+        shown += 1;
+    }
+    if shown < total {
+        let _ = write!(out, ", … ({} more)", total - shown);
+    }
+    out
+}
+
+/// Plain where the plain spelling reads back as this same string inside a flow sequence, double
+/// quoted otherwise: `${ADDRESS}`, `a, b`, `true` and `8080` all need quotes there.
+fn flow_string(s: &str) -> String {
+    let plain = yaml_serde::from_str::<Value>(&format!("[{s}]")).is_ok_and(|parsed| {
+        parsed
+            .as_sequence()
+            .is_some_and(|seq| seq.len() == 1 && seq[0].as_str() == Some(s))
+    });
+    if plain {
+        return s.to_string();
+    }
+
+    // YAML's escapes, not Rust's: `\u{1}` reads back as something else.
+    let mut out = String::from('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            // Outside YAML's printable set, so a parser would reject or fold them unescaped.
+            '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' => {
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            }
+            '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// How a matcher mapping describes itself, if that is what this value is.

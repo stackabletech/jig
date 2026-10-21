@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: generated
+  namespace: "{{ namespace }}"
+data:
+  # A Vector agent config whose aggregator sink lost its `routing:` block, took a single input
+  # where two were declared, and gained a `keepalive:` nobody asserted.
+  vector.yaml: |
+    sinks:
+      aggregator:
+        type: vector
+        inputs: extended_logs
+        keepalive: {}
+  # JSON that is an empty object, where the assertion declared an empty mapping.
+  settings.json: "{}"

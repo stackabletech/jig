@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: generated
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  # Missing from the live object altogether, so the whole mapping is the expected value.
+  annotations:
+    $jig/exact: true
+    owner: team-a
+data:
+  vector.yaml:
+    $jig/yaml:
+      sinks:
+        aggregator:
+          $jig/exact: true
+          type: vector
+          inputs: [extended_logs, vector_logs]
+          routing:
+            $jig/exact: true
+            endpoints: ["${VECTOR_AGGREGATOR_ADDRESS}"]
+            timeout: {$jig/regex: '[0-9]+s'}
+  # A structure where the live value is a string spelling the same, so the string side is quoted.
+  settings.json: {}
