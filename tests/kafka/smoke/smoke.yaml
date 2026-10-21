@@ -1,0 +1,93 @@
+# Ported from kafka-operator tests/templates/kuttl/smoke: brokers in ZooKeeper mode, one replica.
+#
+# The Vector agent is off here, and upstream's `VECTOR_AGGREGATOR` branches are not ported. A Kafka
+# `logging` port has to take them over, or they are asserted nowhere: the `vector` container's env
+# (`VECTOR_AGGREGATOR_ADDRESS` from key `ADDRESS` of the discovery ConfigMap, `CLUSTER_NAME`,
+# `ROLE_NAME`, `ROLE_GROUP_NAME`, the log directories and levels), its resources (cpu 250m/500m,
+# memory 128Mi), and the full `vector.yaml` in the rolegroup ConfigMap.
+dimensions:
+  - kafka_version
+  - zookeeper_version
+  - use_client_tls
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup/limit-range.yaml
+
+  - id: install-zookeeper
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-kafka
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: kafka.yaml
+      # The operator's own claim, beside the observations in kafka.yaml. A shell command because
+      # `status.conditions` has no list-map key in the CRD, so an assertion would match it by
+      # position.
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          kafkacluster/test-kafka --timeout=0
+
+  - id: check-containerdebug
+    needs: [install-kafka]
+    timeout: 2m
+    steps:
+      # A file inside a running container, which no assertion can reach.
+      - assert: |
+          kubectl exec -n {{ namespace }} --container kafka test-kafka-broker-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  # Not upstream's. Upstream never sends a record, so a broker that answers metadata requests and
+  # cannot accept a write passes everything. The address comes from the discovery ConfigMap, as a
+  # client's would, and the client config from the one the operator renders, so with
+  # `use_client_tls` this is a TLS client against the TLS listener.
+  - id: check-round-trip
+    needs: [install-kafka]
+    timeout: 3m
+    vars:
+      bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
+    steps:
+      - assert:
+          program: round_trip.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: ["{{ vars.bootstrap }}"]
+
+  - id: test-helper
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: check-metrics
+    # After the round trip, because metrics.py expects the counter of the topic it wrote to.
+    needs: [check-round-trip, test-helper]
+    timeout: 2m
+    steps:
+      # A Prometheus scrape and two claims about its text. A program only because jig has no way
+      # to assert a metric.
+      - assert:
+          program: metrics.py
+          pod: python-0
+
+  # Last, so every check above ran against a live broker. A controlled shutdown that hangs keeps the
+  # pod until its 1800s grace period, and teardown's force delete would hide it.
+  - id: shutdown-brokers
+    needs: [check-containerdebug, check-metrics]
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            brokers:
+              roleGroups:
+                default:
+                  replicas: 0
+      - manifests: brokers-gone.yaml
