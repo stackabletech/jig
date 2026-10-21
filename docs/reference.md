@@ -1225,7 +1225,9 @@ Takes `--config`, `--test-directory`.
 | `130` | `jig run` was interrupted by Ctrl+C or SIGTERM |
 
 `3` is for a CI job that retries a run the environment broke and reports a red one.
-At startup the API server is asked for `/version` the same way as after a failed combination, so a server that answers but whose discovery fails, for example on an APIService whose backend is down, exits `1`, because a retry would fail the same way.
+At startup the API server is asked for `/version` the same way as after a failed combination, so a server that answers but refuses to list its API groups exits `1`, because a retry would fail the same way.
+An APIService whose backend is down does not stop a run from starting, since startup lists the API groups without asking any of them for its kinds.
+A request the API server answers with 429, 503 or 504 is retried three times over about two seconds, longer only when the server's `Retry-After` asks for it, before it fails.
 A run that stopped after some combinations had already failed exits `3`, because the combinations it did not start have no result.
 An interrupt exits `130` whatever else happened.
 

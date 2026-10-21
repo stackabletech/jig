@@ -2,7 +2,7 @@
 //!
 //! Dynamic throughout: objects are `DynamicObject` and every kind is resolved against the cluster's
 //! own discovery, since a test asserts on kinds this crate has never heard of.
-use std::{path::Path, process::Stdio, sync::Arc};
+use std::{path::Path, process::Stdio, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -13,9 +13,11 @@ use kube::{
         Api, ApiResource, DeleteParams, DynamicObject, ListParams, LogParams, Patch, PatchParams,
         PostParams,
     },
+    client::{ClientBuilder, retry::RetryPolicy},
     discovery::{self, Discovery, Scope, verbs},
 };
 use tokio::sync::Semaphore;
+use tower::{buffer::BufferLayer, retry::RetryLayer};
 use yaml_serde::Value;
 
 use crate::{
@@ -49,8 +51,25 @@ impl KubeReactor {
         let config = kube::Config::infer()
             .await
             .context("failed to read Kubernetes configuration")?;
+        Self::from_config(config)
+    }
+
+    /// Needs a tokio runtime, because the client's buffer spawns its worker.
+    pub fn from_config(mut config: kube::Config) -> Result<Self> {
         let cluster = describe_cluster(&config);
-        let client = Client::try_from(config).context("failed to create Kubernetes client")?;
+        // kube's own retry makes 15 attempts with a backoff growing to 1000s, which holds a request
+        // to an APIService whose backend is gone, answering 503 at once, for minutes. Three
+        // retries take about two seconds, longer only when the server's Retry-After asks for it,
+        // as API priority and fairness does with a 429.
+        config.default_retry = false;
+        let retry = RetryPolicy::new(Duration::from_millis(250), Duration::from_secs(1), 3, true)
+            .context("invalid retry policy")?;
+        let client = ClientBuilder::try_from(config)
+            .context("failed to create Kubernetes client")?
+            // `Retry` clones the service it wraps, and kube's boxed one is not `Clone`.
+            .with_layer(&BufferLayer::new(1024))
+            .with_layer(&RetryLayer::new(retry))
+            .build();
         Ok(Self {
             client,
             cluster,
@@ -546,7 +565,21 @@ impl Reactor for KubeReactor {
     }
 
     async fn discover_kinds(&self, group_suffix: &str) -> Result<Vec<KindRef>> {
+        // Only the matching groups are asked for their kinds, so one aggregated API that does not
+        // answer elsewhere on the cluster does not fail the sweep.
+        let names: Vec<String> = self
+            .client
+            .list_api_groups()
+            .await
+            .map_err(|e| readable(e, "failed to list the API groups".to_string()))?
+            .groups
+            .into_iter()
+            .map(|group| group.name)
+            .filter(|name| name.ends_with(group_suffix))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let discovery = Discovery::new(self.client.clone())
+            .filter(&names)
             .run()
             .await
             .map_err(|e| readable(e, "failed to run API discovery".to_string()))?;
@@ -662,26 +695,29 @@ impl Reactor for KubeReactor {
         }
     }
 
+    // `/api` and `/apis` only. `Discovery::run` also asks every group for its resources, and fails
+    // when one aggregated API does not answer, such as metrics-server being down.
     async fn api_groups(&self) -> Result<Vec<String>> {
-        let discovery = Discovery::new(self.client.clone())
-            .run()
+        let core = self
+            .client
+            .list_core_api_versions()
             .await
-            .context("failed to run API discovery")?;
+            .map_err(|e| readable(e, "failed to list the core API versions".to_string()))?;
+        let groups = self
+            .client
+            .list_api_groups()
+            .await
+            .map_err(|e| readable(e, "failed to list the API groups".to_string()))?;
 
-        Ok(discovery
-            .groups()
-            .flat_map(|group| {
-                group
-                    .versions()
-                    .map(|version| {
-                        if group.name().is_empty() {
-                            version.to_string()
-                        } else {
-                            format!("{}/{version}", group.name())
-                        }
-                    })
-                    .collect::<Vec<_>>()
-            })
+        Ok(core
+            .versions
+            .into_iter()
+            .chain(
+                groups
+                    .groups
+                    .into_iter()
+                    .flat_map(|group| group.versions.into_iter().map(|v| v.group_version)),
+            )
             .collect())
     }
 

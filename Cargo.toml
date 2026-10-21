@@ -36,6 +36,7 @@ tera = "2"
 # is the one nobody looks at when bumping.
 terminal_size = "0.4"
 tokio = { version = "1.40", features = ["full"] }
+tower = { version = "0.5", features = ["buffer", "retry"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 yaml_serde = "0.10"

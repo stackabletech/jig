@@ -707,9 +707,9 @@ async fn main() -> anyhow::Result<()> {
                 .with_context(|| format!("cannot use the cluster {}", reactor.cluster()))
             {
                 Ok(groups) => groups,
-                // Discovery fails on any one group that does not answer, such as an APIService
-                // whose backend is down, and no retry fixes that. Only the server not answering
-                // is the environment's.
+                // Only `/api` or `/apis` failing gets here. A server that answers `/version` but
+                // refuses those would refuse a retry too, so only the server not answering is the
+                // environment's.
                 Err(error) => {
                     if jig_core::reactor::Reactor::check_reachable(reactor.as_ref())
                         .await

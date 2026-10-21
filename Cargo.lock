@@ -1121,6 +1121,7 @@ dependencies = [
  "tera",
  "terminal_size",
  "tokio",
+ "tower",
  "tracing",
  "yaml_serde",
 ]
