@@ -41,15 +41,13 @@ test directory          tests/trino/            one operator's tests
 - A **step** is one action inside a task, and runs in order with its siblings.
 - An **assertion** is a labelled document inside a `manifests:` step. One step commonly holds many.
 
-Two of these collapse in the common case, which is why they get confused. A case with no
-dimensions, or a plain `jig run` without `--all` or `--preset`, has a single combination — so "the case ran" and
-"the combination ran" are the same sentence.
+Two of these collapse in the common case, which is why they get confused.
+A case with no dimensions, or a plain `jig run` without `--all` or `--preset`, has a single combination, so "the case ran" and "the combination ran" are the same sentence.
 They come apart in a **matrix run**, which is what `--all` or an explicit `--preset` makes.
 
-The live view shows two levels at a time. In a plain run the rows are **tasks** and a running
-task expands into its **steps**. In a matrix run the rows are **combinations** and a running one
-expands into its **tasks** — the same list you would see at the top level of a plain run, one level
-in.
+The live view shows two levels at a time.
+In a plain run the rows are **tasks** and a running task expands into its **steps**.
+In a matrix run the rows are **combinations** and a running one expands into its **tasks**, the same list you would see at the top level of a plain run, one level in.
 The namespace to `kubectl -n` into is on the summary line of a plain run, and on the first line under a running combination, where it stays through teardown.
 Neither is left in scrollback once the run ends; the failure report names the namespace a failed run keeps.
 
@@ -72,12 +70,8 @@ A directory is a test case if it contains `<dirname>.yaml`. There is no list to 
 shell command's own paths: `run: ./check.sh` runs the script sitting next to the scenario file, and
 `run:` and `assert:` execute with the case directory as their working directory.
 
-Each combination gets its own namespace, `jig-<case>-<random>`, labelled
-`app.kubernetes.io/managed-by=jig`. Clean up after an interrupted run with:
-
-```bash
-kubectl delete ns -l app.kubernetes.io/managed-by=jig
-```
+Each combination gets its own namespace, `jig-<case>-<random>`, labelled `app.kubernetes.io/managed-by=jig`.
+[Teardown and kept namespaces](#teardown-and-kept-namespaces) says when it is left behind and how to delete it.
 
 ### Sharing a file between cases
 
@@ -180,8 +174,8 @@ image:
 {% endif %}
 ```
 
-`custom_image` is always present and `null` when not declared, so a template can test it without a
-defined-check. kuttl's packed `"3.9.5,oci.stackable.tech/..."` string is rejected, not parsed.
+`custom_image` is always present and `null` when not declared, so a template can test it without a defined-check.
+A single `"3.9.5,oci.stackable.tech/..."` string, the form kuttl test definitions use, is rejected rather than split.
 
 `default:` names a version and picks up whatever that entry declares, so a plain run and
 `--set zookeeper_version=3.9.5` are the same combination rather than two that differ by a null
@@ -207,9 +201,7 @@ namespace:
 | `value:` | required; rendered like every other string in a config, so it can read a dimension |
 | `if:` | optional; the same expression as a task's `if:`. Absent means unconditional |
 
-This replaced a `patch-namespace` task at the top of every case. The same `kubectl patch` appeared
-in thirteen cases across three operator repos. jig applies what is declared and decides nothing, so
-a case needing `baseline` writes `baseline`.
+jig applies what is declared and decides nothing, so a case needing `baseline` writes `baseline`.
 
 A value that no label can hold is still a value jig applies; unlike its
 [own provenance labels](#what-jig-puts-on-the-objects-it-touches) these are the config's claim, so a
@@ -231,11 +223,11 @@ smoke_latest:
   default: last       # pin everything to its newest value
 ```
 
-In a matrix run, dimensions the preset does not pin expand across all their values unless `default:` says otherwise. `last` is the
-only expression.
+In a matrix run, dimensions the preset does not pin expand across all their values unless `default:` says otherwise.
+`last` is the only expression.
 
-`default_preset:` names one to use when `--preset` is absent. It pins dimensions. It does not turn a
-plain `jig run` into a matrix run; only `--all` or an explicit `--preset` does that.
+`default_preset:` names one to use when `--preset` is absent.
+It pins dimensions, and does not turn a plain `jig run` into a matrix run; only `--all` or an explicit `--preset` does that.
 
 ### `cluster_scoped:`
 
@@ -884,8 +876,8 @@ them without a cluster.
 
 ### `$jig/fromFile` — take the value from a file
 
-In a document that will be applied, `$jig/fromFile` stands in for a value, as the mapping's only
-key. The path is relative to the case directory, like `manifests:` and a helm values file:
+In a document that will be applied, `$jig/fromFile` stands in for a value, as the mapping's only key.
+The path is relative to the case directory, like `manifests:` and a helm values file:
 
 ```yaml
 apiVersion: v1
@@ -898,21 +890,17 @@ data:
     $jig/fromFile: prepared-logs.airlift.json
 ```
 
-For a fixture too big or too awkward to inline, which is the case that keeps coming up: a file of
-deliberately-malformed log events wants to stay lintable as the thing it is, and hand-escaping it
-into `data:` loses that.
+Use it for a fixture too big or too awkward to inline.
+A file of deliberately malformed log events stays lintable as the thing it is, which hand-escaping it into `data:` loses.
 
 Resolved after the document is parsed, so the contents become the value whatever they contain.
-Quotes, backslashes, tabs and lines starting with `-` need no escaping, and indentation is not a
-question that arises.
+Quotes, backslashes, tabs and lines starting with `-` need no escaping, and indentation is not a question that arises.
 
 The file is read when the document is applied, and `jig render` reads it too, so a missing one is reported without a cluster.
 `jig lint` does not read the file, so a missing one passes lint.
-`jig render` does not print the contents — they are on disk already, and a two-kilobyte fixture inlined into a
-preview buries the document it belongs to.
+`jig render` does not print the contents: they are on disk already, and a two-kilobyte fixture inlined into a preview buries the document it belongs to.
 
-Absolute paths and `..` are rejected: the first makes the case unrunnable on anyone else's machine,
-the second walks out of the directory the test is allowed to know about.
+Absolute paths and `..` are rejected: the first makes the case unrunnable on anyone else's machine, the second walks out of the directory the test is allowed to know about.
 
 ## What jig puts on the objects it touches
 
@@ -1011,7 +999,7 @@ repo with one operator, `jig run --all` needs no flags.
 `jig --version` takes no subcommand and prints the version a bug report needs.
 
 A proxy is taken from the cluster's `proxy-url` in the kubeconfig, else from `HTTPS_PROXY` or `https_proxy`; `http://` and `socks5://` both work.
-`NO_PROXY` is not honoured yet, so with `HTTPS_PROXY` set a local cluster is reached through the proxy as well.
+jig does not read `NO_PROXY`, so with `HTTPS_PROXY` set a local cluster is reached through the proxy as well.
 For a local cluster, unset it for the jig process.
 
 ### `jig run`
@@ -1057,8 +1045,15 @@ next, so it only overlaps combinations within a case.
 
 #### Teardown and kept namespaces
 
-A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is
-when you want to look at the pods. See the `kubectl delete ns -l` line under [Layout](#layout).
+A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is when you want to look at the pods.
+Delete what one run left behind, after a failure or a run killed before its teardown finished, by its run label:
+
+```bash
+kubectl get ns -L jig.stackable.tech/run                 # the run each namespace belongs to
+kubectl delete ns -l jig.stackable.tech/run=<id>
+```
+
+`kubectl delete ns -l app.kubernetes.io/managed-by=jig` deletes every namespace jig created on the cluster, including those of another run still going, so use it only on a cluster nobody else is testing on.
 With `--cleanup on-success`, a failed namespace that holds nothing is deleted anyway, and the report says `deleted: nothing was created in it` where it would say `kept`.
 Empty means jig applied nothing in the run and a listing of every namespaced kind finds nothing besides Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap, so a failure before anything was created, such as a chart repository that could not be reached, leaves nothing behind.
 Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
@@ -1378,8 +1373,8 @@ A cluster that cannot be reached when the run starts stops it before anything is
 
 ### While an assertion is still waiting
 
-An assertion polls until it matches or its task deadline passes. While it waits, jig prints what is
-currently wrong rather than only what it is waiting for:
+An assertion polls until it matches or its task deadline passes.
+While it waits, jig prints what is wrong rather than only what it is waiting for:
 
 ```text
 [   0.0s] [never-ready] assert StatefulSet/doomed
@@ -1408,10 +1403,9 @@ A failed assertion appends two things, and only when there is something to say:
   A complaint repeated on every reconcile stays, however long ago it first appeared.
   An operator refusing to reconcile creates no pod, so its complaint has nothing else to point at.
 
-Older events are dropped, and so are events about a pod already listed above. An assertion only
-fails at its deadline, so by then a namespace that came up normally is carrying minutes-old startup
-warnings, and those were being printed as the cause of a field mismatch on a healthy object. A
-converged namespace with a wrong value in it now adds nothing here: the diff is the whole story.
+Older events are dropped, and so are events about a pod already listed above.
+An assertion only fails at its deadline, so by then a namespace that came up normally carries minutes-old startup warnings, which say nothing about a field mismatch on a healthy object.
+A converged namespace with a wrong value in it adds nothing here: the diff is the whole story.
 
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
 assertion.
@@ -1484,12 +1478,11 @@ case some-fail                              15132ms
             └── assert ConfigMap/demo-config 15023ms   ERROR
 ```
 
-The passing combination's task took 39ms and the failing one took 15s, because it polled to its deadline.
+The task took 15s because its assertion polled to the deadline.
 Failures set the span status to error and propagate outward, so filtering a trace for errors finds the assertion, its step, its task and its combination.
 
-**A failed assertion carries its own diff.** `jig.diff` holds the rendered diff and
-`otel.status_description` says `assertion never matched`, so the trace answers "what was wrong"
-without going back to the terminal.
+**A failed assertion carries its own diff.**
+`jig.diff` holds the rendered diff and `otel.status_description` says `assertion never matched`, so the trace answers "what was wrong" without going back to the terminal.
 
 | Span | When |
 | --- | --- |
@@ -1501,37 +1494,28 @@ without going back to the terminal.
 | `state_dump` | saving a failed namespace under `--dump-dir`; each thing it could not save is a `state_dump.not_saved` event on it |
 | `cleanup` | the ordered teardown, which is usually the surprise; each delete it could not do is a `cleanup.warning` event on it |
 
-Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`,
-`test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`,
-`file.path`, `file.directory`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`,
-`jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`,
-`jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.var.name`, `jig.var.value`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`.
+Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `file.path`, `file.directory`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.var.name`, `jig.var.value`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`.
 
-**Every span below the case root names its case, its combination and its namespace.** Filtering on
-`k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run
-is still going, which matters because a span reaches the collector when it ends and its parents stay
-open until the run finishes.
+**Every span below the case root names its case, its combination and its namespace.**
+Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
 The case root carries neither: it is the parent of every combination, so it belongs to no single one.
 
-Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
-`manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
-`remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`,
-`assert.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
+Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`, `assert.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
 `command.failed` and `assert.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
 A failed assertion span carries `error.type` `assertion_failed`, and a failed task span `task_failed`.
 
 To look at one:
 
 ```bash
-docker run -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:latest
+docker run -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:1.76.0
 jig run --case some-fail --test-directory examples/failing/tests --all --otlp http://localhost:4318
 # then open http://localhost:16686 and pick the service "jig"
 ```
 
-`--otlp` with no value uses `OTEL_EXPORTER_OTLP_ENDPOINT`. A bare base URL gets `/v1/traces`
-appended; a URL with a path of its own is used as given. Spans left open by an interrupted run are
-closed on the way out, so Ctrl+C still produces a usable trace. Export problems are reported through
-`tracing`, so `RUST_LOG=warn` reports a collector that is not listening.
+`--otlp` with no value uses `OTEL_EXPORTER_OTLP_ENDPOINT`.
+A bare base URL gets `/v1/traces` appended; a URL with a path of its own is used as given.
+Spans left open by an interrupted run are closed on the way out, so Ctrl+C still produces a usable trace.
+Export problems are reported through `tracing`, so `RUST_LOG=warn` reports a collector that is not listening.
 
 ### Seeing the failure output without breaking something
 
