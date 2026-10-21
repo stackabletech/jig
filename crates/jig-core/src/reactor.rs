@@ -291,6 +291,8 @@ pub struct MockReactor {
     /// Command to the attempt number from which it stops returning.
     hanging_commands: Arc<Mutex<HashMap<String, usize>>>,
     interrupting_commands: Arc<Mutex<HashSet<String>>>,
+    /// `Kind/name` of objects whose `get` sets the interrupt flag.
+    interrupting_gets: Arc<Mutex<HashSet<String>>>,
     unknown_commands_pass: Arc<Mutex<bool>>,
     command_attempts: Arc<Mutex<HashMap<String, usize>>>,
     /// Stdin each command was given, in call order. A `helm:` step's rendered values arrive this
@@ -357,6 +359,7 @@ impl MockReactor {
             command_successes: Arc::new(Mutex::new(HashMap::new())),
             hanging_commands: Arc::new(Mutex::new(HashMap::new())),
             interrupting_commands: Arc::new(Mutex::new(HashSet::new())),
+            interrupting_gets: Arc::new(Mutex::new(HashSet::new())),
             unknown_commands_pass: Arc::new(Mutex::new(false)),
             command_attempts: Arc::new(Mutex::new(HashMap::new())),
             command_dirs: Arc::new(Mutex::new(Vec::new())),
@@ -657,6 +660,15 @@ impl MockReactor {
             .insert(command.to_string());
     }
 
+    /// Set the process-global interrupt flag when the object `kind`/`name` is read, which still
+    /// answers as it otherwise would.
+    pub fn interrupt_during_get(&self, kind: &str, name: &str) {
+        self.interrupting_gets
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(format!("{kind}/{name}"));
+    }
+
     /// Let any command succeed, including one no test registered.
     ///
     /// The strict default catches a test asserting on a command jig never ran, but cannot be used
@@ -856,6 +868,14 @@ impl Reactor for MockReactor {
         name: &str,
     ) -> Result<Value> {
         let key = format!("{api_version}/{kind}/{name}");
+        if self
+            .interrupting_gets
+            .lock()
+            .expect("the lock must not be poisoned")
+            .contains(&format!("{kind}/{name}"))
+        {
+            crate::interrupt::mark_interrupted();
+        }
 
         if let Some((ready_at, value)) = self
             .delayed_resources

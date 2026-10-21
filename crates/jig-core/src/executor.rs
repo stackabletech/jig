@@ -21,7 +21,8 @@ use crate::{
     assertion::{match_fields_with_keys, render_diff, summarise_diff},
     config::{Config, Scenario, Step},
     dag::TaskDag,
-    events::Event,
+    events::{Event, StepOutcome},
+    interrupt::Interrupted,
     manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
     poll::{hold_for, poll_until, poll_until_reporting, with_deadline},
     reactor::{CommandOutput, KindRef, Reactor, ResourceRef, ResourceScope},
@@ -590,13 +591,18 @@ impl Runner {
                 index,
                 label,
             });
-            let outcome = self.execute_step(task_id, step, index, deadline, ctx).await;
+            let result = self.execute_step(task_id, step, index, deadline, ctx).await;
+            let outcome = match &result {
+                Ok(()) => StepOutcome::Passed,
+                Err(e) if e.is::<Interrupted>() => StepOutcome::Cancelled,
+                Err(_) => StepOutcome::Failed,
+            };
             let _ = ctx.event_tx.send(Event::StepFinished {
                 task_id: task_id.to_string(),
                 index,
-                failed: outcome.is_err(),
+                outcome,
             });
-            outcome?;
+            result?;
         }
         Ok(())
     }
@@ -713,6 +719,11 @@ impl Runner {
         );
         let output = self.reactor.run_command(&copy, ctx.case_dir, None).await?;
         if output.exit_code != 0 {
+            if crate::interrupt::is_interrupted() {
+                return Err(
+                    Interrupted(format!("interrupted while copying {program} into {pod}")).into(),
+                );
+            }
             anyhow::bail!(
                 "could not copy {program} into {pod}: {}",
                 output.stderr.trim()
@@ -984,6 +995,17 @@ impl Runner {
                             });
                             held.push(spec);
                         }
+                        // The rest of the file is not polled, since nobody let its waits run to
+                        // their deadline. A failure already reported stays the step's verdict.
+                        Err(_) if crate::interrupt::is_interrupted() => {
+                            if failures.is_empty() {
+                                return Err(interrupted_waiting(
+                                    &format!("{}/{}", spec.kind, spec.name),
+                                    last_reported.as_deref(),
+                                ));
+                            }
+                            break;
+                        }
                         Err(e) => {
                             // What the cluster is complaining about is a property of the namespace,
                             // not of one assertion, so it is fetched for the first failure and not
@@ -1085,6 +1107,9 @@ impl Runner {
                         what,
                         window,
                     });
+                }
+                Err(_) if crate::interrupt::is_interrupted() => {
+                    return Err(Interrupted(format!("interrupted while holding {what}")).into());
                 }
                 Err(e) => {
                     let (kind, name) = broke
@@ -1200,7 +1225,10 @@ impl Runner {
         if output.exit_code != 0 {
             // An interrupt terminates the install, which is a cancellation, not a failed test.
             if crate::interrupt::is_interrupted() {
-                anyhow::bail!("cancelled while installing helm release '{release}'");
+                return Err(Interrupted(format!(
+                    "cancelled while installing helm release '{release}'"
+                ))
+                .into());
             }
             let error = format!("helm release '{release}' failed: {}", output.stderr.trim());
             // A templated address can differ between combinations, so one that cannot be reached
@@ -1259,6 +1287,9 @@ impl Runner {
         .await
         {
             Ok(output) => output,
+            Err(_) if crate::interrupt::is_interrupted() => {
+                return Err(Interrupted(format!("interrupted while running '{described}'")).into());
+            }
             Err(e) => {
                 let error = format!("{e:#}");
                 // A timeout produces no output at all — the command never returned.
@@ -1280,6 +1311,9 @@ impl Runner {
                 stderr: output.stderr,
             });
             Ok(())
+        } else if crate::interrupt::is_interrupted() {
+            // The signal handler terminated it, which is why it exited non-zero.
+            Err(Interrupted(format!("interrupted while running '{described}'")).into())
         } else {
             // A `run:` step is imperative, so its own stderr is usually the answer — but when it is a
             // kubectl that failed because the cluster is unhappy, the cluster's version is better.
@@ -1408,6 +1442,12 @@ impl Runner {
                     })
                     .await
                     {
+                        if crate::interrupt::is_interrupted() {
+                            return Err(Interrupted(format!(
+                                "interrupted while holding '{described}'"
+                            ))
+                            .into());
+                        }
                         let error =
                             format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
                         let _ = ctx.event_tx.send(Event::AssertFailed {
@@ -1437,6 +1477,10 @@ impl Runner {
                 });
                 Ok(())
             }
+            Err(_) if crate::interrupt::is_interrupted() => Err(interrupted_waiting(
+                &format!("'{described}'"),
+                last_reported.as_deref(),
+            )),
             Err(e) => {
                 // Same reasoning as a failed manifest assertion: an `assert:` that never went green
                 // is usually waiting on something the cluster has already explained.
@@ -1453,6 +1497,15 @@ impl Runner {
             }
         }
     }
+}
+
+/// A step's cancellation: what it waited for, and what was still wrong with it.
+fn interrupted_waiting(what: &str, last_seen: Option<&str>) -> anyhow::Error {
+    let reason = match last_seen {
+        Some(detail) => format!("interrupted while waiting for {what}: {detail}"),
+        None => format!("interrupted while waiting for {what}"),
+    };
+    Interrupted(reason).into()
 }
 
 /// What a run applied, in order, so teardown can delete in reverse.

@@ -86,7 +86,7 @@ fn a_running_unit_shows_its_steps() {
         &Event::StepFinished {
             task_id: "install-minio".to_string(),
             index: 0,
-            failed: false,
+            outcome: jig_core::events::StepOutcome::Passed,
         },
     );
 
@@ -801,6 +801,31 @@ fn a_cancelled_task_row_does_not_read_as_failed() {
 
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
     assert!(lines[1].contains("○ install-minio"), "{}", lines[1]);
+}
+
+/// The step Ctrl+C stopped takes the cancelled task's glyph, not the failed one.
+#[test]
+fn a_cancelled_step_row_does_not_read_as_failed() {
+    let mut u = unit("a", UnitStatus::Running, "install-hdfs");
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "install-hdfs".to_string(),
+            index: 0,
+            label: "manifests hdfs.yaml".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::StepFinished {
+            task_id: "install-hdfs".to_string(),
+            index: 0,
+            outcome: jig_core::events::StepOutcome::Cancelled,
+        },
+    );
+
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(lines[1].contains("○ manifests hdfs.yaml"), "{}", lines[1]);
 }
 
 /// Teardown follows at once and the row already says "cleaning up", so this is nothing a reader

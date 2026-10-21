@@ -125,6 +125,20 @@ pub fn is_interrupted() -> bool {
     INTERRUPTED.load(Ordering::Relaxed)
 }
 
+/// What a step returns when the interrupt stopped it before it reached a verdict, which makes it
+/// cancelled rather than failed. A step that had already reported a failure returns that failure
+/// instead.
+#[derive(Debug)]
+pub struct Interrupted(pub String);
+
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Interrupted {}
+
 static TEARDOWN_FINISHED: AtomicBool = AtomicBool::new(false);
 
 /// Set by the signal handler once every outstanding namespace has been torn down or given up on,

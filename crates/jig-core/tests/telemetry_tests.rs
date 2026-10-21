@@ -74,7 +74,7 @@ fn a_run_nests_step_inside_task_inside_combination_inside_case() {
         &Event::StepFinished {
             task_id: "install".into(),
             index: 0,
-            failed: false,
+            outcome: jig_core::events::StepOutcome::Passed,
         },
     );
     telemetry.record(
@@ -208,7 +208,7 @@ fn a_failed_assertion_is_an_error_span_carrying_its_diff() {
         &Event::StepFinished {
             task_id: "check".into(),
             index: 0,
-            failed: true,
+            outcome: jig_core::events::StepOutcome::Failed,
         },
     );
     telemetry.record(
@@ -354,7 +354,7 @@ fn runner_actions_are_recorded_as_span_events() {
         &Event::StepFinished {
             task_id: "install".into(),
             index: 0,
-            failed: false,
+            outcome: jig_core::events::StepOutcome::Passed,
         },
     );
     telemetry.finish();
@@ -606,7 +606,7 @@ fn every_span_carries_the_case_the_combination_and_the_namespace() {
         &Event::StepFinished {
             task_id: "install".into(),
             index: 0,
-            failed: false,
+            outcome: jig_core::events::StepOutcome::Passed,
         },
     );
     telemetry.record(
@@ -664,8 +664,9 @@ fn every_span_carries_the_case_the_combination_and_the_namespace() {
     }
 }
 
-/// A cancelled task and its scenario end without an error status, since nothing failed. The
-/// scenario carries no `test.case.result.status`, whose only values are `pass` and `fail`.
+/// A cancelled task, its step, the assertion it was waiting on and its scenario all end without
+/// an error status, since nothing failed. The scenario carries no `test.case.result.status`, whose
+/// only values are `pass` and `fail`.
 #[test]
 fn a_cancelled_task_is_not_an_error() {
     let (telemetry, exporter) = sink("smoke");
@@ -680,6 +681,30 @@ fn a_cancelled_task_is_not_an_error() {
         Some(0),
         &Event::TaskStarted {
             task_id: "install-minio".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::StepStarted {
+            task_id: "install-minio".into(),
+            index: 0,
+            label: "manifests minio.yaml".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::AssertionPolling {
+            task_id: "install-minio".into(),
+            kind: "Deployment".into(),
+            name: "minio".into(),
+        },
+    );
+    telemetry.record(
+        Some(0),
+        &Event::StepFinished {
+            task_id: "install-minio".into(),
+            index: 0,
+            outcome: jig_core::events::StepOutcome::Cancelled,
         },
     );
     telemetry.record(
@@ -712,6 +737,17 @@ fn a_cancelled_task_is_not_an_error() {
             .attributes
             .iter()
             .any(|kv| kv.key.as_str() == "jig.cancel.reason")
+    );
+    let step = named(&spans, "step manifests minio.yaml");
+    assert!(!matches!(step.status, Status::Error { .. }), "{step:?}");
+    assert!(
+        step.events.iter().any(|e| e.name == "step.cancelled"),
+        "{step:?}"
+    );
+    let assertion = named(&spans, "assert Deployment/minio");
+    assert!(
+        !matches!(assertion.status, Status::Error { .. }),
+        "{assertion:?}"
     );
     let combination = named(&spans, "combination");
     assert!(

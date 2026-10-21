@@ -269,8 +269,8 @@ impl RunReport {
                     log: BoundedLog::default(),
                 });
             }
-            // Sanitized for the same reason as a failure: a stopped `run:` step builds this out of
-            // its own output.
+            // Sanitized for the same reason as a failure: an interrupted wait quotes what the
+            // cluster or its command last said.
             Event::TaskCancelled { task_id, reason } => {
                 if let Some(task) = find_task(entry, task_id) {
                     task.outcome = TaskOutcome::Cancelled(crate::output::sanitize(reason));

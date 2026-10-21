@@ -463,7 +463,7 @@ pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
 ///
 /// One function, not an arm in each of the CLI's two event loops, so the two cannot diverge.
 pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
-    use crate::events::Event;
+    use crate::events::{Event, StepOutcome};
     match event {
         // Not merged with the `CleanupStarted` arm below, though the bodies match: each has its own
         // reason, and one comment cannot carry both.
@@ -493,12 +493,13 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
                 step.total = Some(*total);
             }
         }
-        Event::StepFinished { index, failed, .. } => {
+        Event::StepFinished { index, outcome, .. } => {
             if let Some(step) = unit.steps.get_mut(*index) {
-                step.status = if *failed {
-                    UnitStatus::Failed
-                } else {
-                    UnitStatus::Passed
+                // A cancelled step shows as skipped, as a cancelled task does.
+                step.status = match outcome {
+                    StepOutcome::Passed => UnitStatus::Passed,
+                    StepOutcome::Failed => UnitStatus::Failed,
+                    StepOutcome::Cancelled => UnitStatus::Skipped,
                 };
                 step.detail.clear();
                 if let Some(started) = step.started {

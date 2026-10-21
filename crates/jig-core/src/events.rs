@@ -7,6 +7,15 @@
 //! recognises and has to ignore the rest. That is the one to check by hand.
 use std::time::Duration;
 
+/// How a step ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepOutcome {
+    Passed,
+    Failed,
+    /// Stopped by the interrupt, so it reached no verdict. The task it belongs to is cancelled.
+    Cancelled,
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     ScenarioStarted {
@@ -59,7 +68,7 @@ pub enum Event {
     StepFinished {
         task_id: String,
         index: usize,
-        failed: bool,
+        outcome: StepOutcome,
     },
     ManifestApplying {
         task_id: String,

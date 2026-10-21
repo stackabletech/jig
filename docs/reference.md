@@ -1006,6 +1006,9 @@ An interrupted run prints no failure report and exits with 130.
 It still writes `--report-json`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`.
 The teardown covers every namespace the run created that is still there, including those a failure or `--cleanup never` kept, and `--report-json` still marks those `namespace_kept`.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
+The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.
+A step in which an assertion had already failed before the signal stays failed, and its failures are the task's `reason`.
+`--otlp` ends that step's span, and the assertion span it was waiting in, without an error status.
 The tasks after it never start and do not appear in the report.
 Once the signal has arrived, any task that ends with an error counts as stopped by it, including one that would have failed anyway.
 
@@ -1394,7 +1397,7 @@ The case root carries neither: it is the parent of every combination, so it belo
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`,
 `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`,
 `remains.held`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`,
-`task.skipped`, `task.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
+`task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
 
 To look at one:
 

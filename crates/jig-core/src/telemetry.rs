@@ -20,7 +20,7 @@ use opentelemetry_sdk::{
 };
 use opentelemetry_semantic_conventions::attribute as semconv;
 
-use crate::events::Event;
+use crate::events::{Event, StepOutcome};
 
 /// Attribute names jig owns, which is only what OpenTelemetry has no convention for. Check
 /// `semconv` before adding one here: `test.case.name`, `k8s.namespace.name`, `process.command_line`
@@ -446,7 +446,7 @@ impl State {
             }
             Event::StepFinished {
                 index: step,
-                failed,
+                outcome,
                 ..
             } => {
                 if let Some(cx) = self
@@ -455,8 +455,11 @@ impl State {
                     .and_then(|open| open.steps.remove(step))
                 {
                     let span = cx.span();
-                    if *failed {
-                        span.set_status(Status::error("step failed"));
+                    match outcome {
+                        StepOutcome::Passed => {}
+                        StepOutcome::Failed => span.set_status(Status::error("step failed")),
+                        // Ended without an error status, like the cancelled task around it.
+                        StepOutcome::Cancelled => span.add_event("step.cancelled", Vec::new()),
                     }
                     span.end();
                 }
