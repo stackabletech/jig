@@ -11,6 +11,7 @@ Working on jig itself: [AGENTS.md](../AGENTS.md).
 - [Steps](#steps)
 - [Assertions](#assertions)
 - [Matchers and directives](#matchers-and-directives)
+- [What jig puts on the objects it touches](#what-jig-puts-on-the-objects-it-touches)
 - [Templating](#templating)
 - [Cluster facts](#cluster-facts)
 - [Command line](#command-line)
@@ -71,6 +72,13 @@ A directory is a test case if it contains `<dirname>.yaml`. There is no list to 
 shell command's own paths: `run: ./check.sh` runs the script sitting next to the scenario file, and
 `run:` and `assert:` execute with the case directory as their working directory.
 
+Each combination gets its own namespace, `jig-<case>-<random>`, labelled
+`app.kubernetes.io/managed-by=jig`. Clean up after an interrupted run with:
+
+```bash
+kubectl delete ns -l app.kubernetes.io/managed-by=jig
+```
+
 ### Sharing a file between cases
 
 A file two cases both need goes in the test directory, next to `jig.yaml`, and steps reach it as
@@ -86,51 +94,6 @@ starting with `{` is otherwise read as a flow mapping.
 
 The scope is one operator. Two operators' cases live in directories that become separate repos, so
 a file both want gets copied, not shared.
-
-Each combination gets its own namespace, `jig-<case>-<random>`, labelled
-`app.kubernetes.io/managed-by=jig`. Clean up after an interrupted run with:
-
-```bash
-kubectl delete ns -l app.kubernetes.io/managed-by=jig
-```
-
-### What jig puts on the objects it touches
-
-Every object jig creates or applies is labelled with where it came from, so it can be found again —
-which matters most for a cluster-scoped object, whose namespace cannot answer the question.
-
-| Label | |
-| --- | --- |
-| `app.kubernetes.io/managed-by` | `jig` |
-| `jig.stackable.tech/case` | the case name |
-| `jig.stackable.tech/run` | one `jig run`, shared by every combination it started |
-| `jig.stackable.tech/combination` | the namespace, which is already unique per combination |
-| `jig.stackable.tech/dim-<name>` | one per dimension value |
-| `jig.stackable.tech/task` | the task that applied it; absent on the namespace itself |
-
-```bash
-kubectl get all -A -l jig.stackable.tech/run=4a4abc57      # one whole invocation
-kubectl get all -A -l jig.stackable.tech/case=smoke        # every combination of one case
-kubectl get cm -A -l jig.stackable.tech/dim-use_tls=true   # one side of a dimension
-```
-
-Annotations carry what a label cannot. A label value is capped at 63 characters and admits only
-alphanumerics with `-`, `_` and `.`, so a value that does not fit is **left off rather than trimmed**
-— a label that silently became a different string still answers a selector. The exact value is in
-`jig.stackable.tech/dimensions`, alongside `jig.stackable.tech/reproduce` with the `--set` flags for
-that combination, plus any `--add` and `--image` it needs, and `jig.stackable.tech/manifest` with the file the object came from.
-
-That is also why an `image` dimension contributes its *version*: the custom image is a registry
-reference with `/` and `:` in it, which no label value may contain.
-
-**A declared label wins.** A test that sets `app.kubernetes.io/managed-by` itself keeps its own value
-— the document is the specification and jig is only adding provenance.
-
-**An assertion does not see jig's bookkeeping unless it asks for it.** `jig.stackable.tech/` labels
-and annotations, and `app.kubernetes.io/managed-by`, are stripped from the live object before
-matching, so `$jig/exact` on `metadata.labels` does not fail on the keys jig added.
-A key the assertion declares is exempt and compared normally, which is what lets a test assert the
-`app.kubernetes.io/managed-by` value its operator sets.
 
 ## `jig.yaml`
 
@@ -283,7 +246,7 @@ A namespaced object is isolated by the namespace jig generates per combination.
 A cluster-scoped one is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the *same* object, so the first combination to finish deletes it out from under the others still using it.
 jig guards against that two ways:
 
-- **At startup**, after the startup block and before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
+- **At startup**, after the [startup block](#the-startup-block) and before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
   Give every cluster-scoped object a per-combination name, such as `name: nifi-users-{{ namespace }}`.
   The same check warns about a cluster-scoped object that declares `metadata.namespace`: the API server discards it, so it isolates nothing and only reads as if it did.
   On an [assertion](#assertions) the same field is an error.
@@ -919,7 +882,7 @@ All of them are validated when the file is parsed, so a broken pattern, an empty
 mistyped selector fails at load rather than polling to the task deadline first. `jig render` catches
 them without a cluster.
 
-## `$jig/fromFile` — take the value from a file
+### `$jig/fromFile` — take the value from a file
 
 In a document that will be applied, `$jig/fromFile` stands in for a value, as the mapping's only
 key. The path is relative to the case directory, like `manifests:` and a helm values file:
@@ -950,6 +913,44 @@ preview buries the document it belongs to.
 
 Absolute paths and `..` are rejected: the first makes the case unrunnable on anyone else's machine,
 the second walks out of the directory the test is allowed to know about.
+
+## What jig puts on the objects it touches
+
+Every object jig creates or applies is labelled with where it came from, so it can be found again —
+which matters most for a cluster-scoped object, whose namespace cannot answer the question.
+
+| Label | |
+| --- | --- |
+| `app.kubernetes.io/managed-by` | `jig` |
+| `jig.stackable.tech/case` | the case name |
+| `jig.stackable.tech/run` | one `jig run`, shared by every combination it started |
+| `jig.stackable.tech/combination` | the namespace, which is already unique per combination |
+| `jig.stackable.tech/dim-<name>` | one per dimension value |
+| `jig.stackable.tech/task` | the task that applied it; absent on the namespace itself |
+
+```bash
+kubectl get all -A -l jig.stackable.tech/run=4a4abc57      # one whole invocation
+kubectl get all -A -l jig.stackable.tech/case=smoke        # every combination of one case
+kubectl get cm -A -l jig.stackable.tech/dim-use_tls=true   # one side of a dimension
+```
+
+Annotations carry what a label cannot. A label value is capped at 63 characters and admits only
+alphanumerics with `-`, `_` and `.`, so a value that does not fit is **left off rather than trimmed**
+— a label that silently became a different string still answers a selector. The exact value is in
+`jig.stackable.tech/dimensions`, alongside `jig.stackable.tech/reproduce` with the `--set` flags for
+that combination, plus any `--add` and `--image` it needs, and `jig.stackable.tech/manifest` with the file the object came from.
+
+That is also why an `image` dimension contributes its *version*: the custom image is a registry
+reference with `/` and `:` in it, which no label value may contain.
+
+**A declared label wins.** A test that sets `app.kubernetes.io/managed-by` itself keeps its own value
+— the document is the specification and jig is only adding provenance.
+
+**An assertion does not see jig's bookkeeping unless it asks for it.** `jig.stackable.tech/` labels
+and annotations, and `app.kubernetes.io/managed-by`, are stripped from the live object before
+matching, so `$jig/exact` on `metadata.labels` does not fail on the keys jig added.
+A key the assertion declares is exempt and compared normally, which is what lets a test assert the
+`app.kubernetes.io/managed-by` value its operator sets.
 
 ## Templating
 
@@ -1046,6 +1047,16 @@ For a local cluster, unset it for the jig process.
 The `reproduce` command in the failure report, in `--report-json` and in `--report-junit` carries `--test-directory` when it is not `tests`, so it runs from the directory jig was run in.
 The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add` and `--image` flags, and the directory is not recorded on the object.
 
+`--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
+right, since the case knows how long its product takes. `--max-timeout` is the other thing: a
+ceiling over all of them. Use it when you have deliberately broken an assertion and want to know
+that it fails, without waiting out an honest deadline to find out.
+
+`--parallel` does not cross case boundaries. A run of several cases finishes one before starting the
+next, so it only overlaps combinations within a case.
+
+#### Teardown and kept namespaces
+
 A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is
 when you want to look at the pods. See the `kubectl delete ns -l` line under [Layout](#layout).
 With `--cleanup on-success`, a failed namespace that holds nothing is deleted anyway, and the report says `deleted: nothing was created in it` where it would say `kept`.
@@ -1053,6 +1064,10 @@ Empty means jig applied nothing in the run and a listing of every namespaced kin
 Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
 `--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one whose teardown succeeds.
 A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it, is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
+A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
+
+#### A namespace that will not delete
+
 A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
 A namespace still there at `--cleanup-timeout` is reported with the conditions the namespace controller set on it, such as `NamespaceFinalizersRemaining` naming the finalizer that holds it.
 One condition ends the wait early, once it has stayed set for 30 seconds: `NamespaceDeletionDiscoveryFailure`, set while an API group fails discovery, typically an `APIService` whose backend is down.
@@ -1061,15 +1076,8 @@ The namespace controller cannot finish deleting any namespace until that group i
 A namespace teardown had deleted and that is still terminating is reported as `(terminating, held by <conditions> — kubectl get ns <name> -o yaml)` rather than `kept`, in a failed combination's footer as well as for a passed one, because another `kubectl delete ns` does nothing for it; `kubectl describe ns` does not show the conditions, the YAML does.
 Several such passed combinations are listed under `passed, namespace still terminating:`, each with the conditions holding it.
 `--report-json` gives such a combination `namespace_kept: false`, `namespace_terminating: true` and the conditions under `namespace_conditions`, each a `condition` and its `message`.
-A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
 
-`--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
-right, since the case knows how long its product takes. `--max-timeout` is the other thing: a
-ceiling over all of them. Use it when you have deliberately broken an assertion and want to know
-that it fails, without waiting out an honest deadline to find out.
-
-`--parallel` does not cross case boundaries. A run of several cases finishes one before starting the
-next, so it only overlaps combinations within a case.
+#### Interrupting a run
 
 Ctrl+C tears down what the run created instead of leaking it. A second Ctrl+C exits immediately,
 since teardown can hang on the namespace you are trying to escape. SIGTERM does the same, which is
