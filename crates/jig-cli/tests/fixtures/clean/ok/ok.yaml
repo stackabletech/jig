@@ -6,3 +6,21 @@ tasks:
     needs: [apply]
     steps:
       - run: "true"
+  - id: shared-program
+    steps:
+      - assert:
+          program: "{{ test_dir }}/shared.sh"
+          pod: somewhere
+      - assert:
+          program: "{% if facts.cluster.openshift %}{{ test_dir }}/shared.sh{% else %}only-on-openshift.sh{% endif %}"
+          pod: somewhere
+      - run:
+          program: "{{ env.JIG_LINT_FIXTURE_NEVER_SET }}/check.sh"
+          pod: somewhere
+  - id: program-from-the-cluster
+    vars:
+      script: {apiVersion: v1, kind: ConfigMap, name: demo, field: data.a}
+    steps:
+      - run:
+          program: "{{ vars.script }}"
+          pod: somewhere

@@ -7,3 +7,8 @@ tasks:
       - run:
           program: also-not-here.py
           pod: somewhere
+  - id: runs-nothing-shared
+    steps:
+      - run:
+          program: "{{ test_dir }}/not-shared.py"
+          pod: somewhere

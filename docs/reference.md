@@ -550,7 +550,7 @@ Both take a shell command as a string, or a mapping to run a program inside a po
 
 | Key | |
 | --- | --- |
-| `program:` | required, resolved against the case directory |
+| `program:` | required, rendered, then resolved against the case directory, so `"{{ test_dir }}/check.py"` reaches a [shared file](#sharing-a-file-between-cases) |
 | `pod:` | required |
 | `container:` | only when the pod has more than one |
 | `args:` | list, default empty |
@@ -1157,6 +1157,11 @@ which is not lint. The one visible slice is the pattern check above.
 One limit worth knowing: with no cluster there are no [cluster facts](#cluster-facts), so a task or a
 namespace label conditioned on one takes its false branch. That bounds what lint can see; it is not a
 claim the branch is dead.
+
+Each case is rendered under its dimensions' default values only, without `default_preset`, so a manifest or path that only another value reaches is not checked.
+
+A `program:` or helm `values:` path is rendered before it is checked, as the run renders it.
+A path is not checked when it renders differently depending on the cluster facts or the namespace, or does not render at all, as with a task's `vars:` or an environment variable lint's process does not have; the run reports what it resolves to.
 
 Takes `--deny-warnings`, `--color`, `--config`, `--test-directory`.
 

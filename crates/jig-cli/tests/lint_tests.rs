@@ -49,6 +49,24 @@ fn a_missing_manifest_or_program_is_an_error() {
     );
 }
 
+/// The run renders a `program:` path before joining it to the case directory, so lint has to as
+/// well, or `{{ test_dir }}` is reported as a directory literally named that.
+#[test]
+fn a_templated_program_path_is_rendered_before_it_is_checked() {
+    let (out, ok) = lint("tests/fixtures/clean", &[]);
+    assert!(
+        ok,
+        "{{ test_dir }}, a fact, a task's vars: and an unset env are resolvable at run time: {out}"
+    );
+
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains("runs program '{{ test_dir }}/not-shared.py' (")
+            && out.contains("lintable/not-shared.py), which does not exist"),
+        "a rendered path that is missing is still missing, shown as rendered: {out}"
+    );
+}
+
 #[test]
 fn a_preset_naming_a_missing_case_or_dimension_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);

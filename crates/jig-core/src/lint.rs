@@ -222,10 +222,21 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             return findings;
         }
     };
+    let other_cluster = match other_cluster_renderer(&consts, &dimensions, &case.dir) {
+        Ok(renderer) => renderer,
+        Err(error) => {
+            findings.push(Finding::error(at, format!("{error:#}")));
+            return findings;
+        }
+    };
+    let paths = PathRenderers {
+        renderer: &renderer,
+        other_cluster: &other_cluster,
+    };
 
     for task in &scenario.tasks {
         for step in &task.steps {
-            findings.extend(check_step(at, &task.id, step, &case.dir, &renderer));
+            findings.extend(check_step(at, &task.id, step, &case.dir, &paths));
         }
     }
 
@@ -237,8 +248,9 @@ fn check_step(
     task: &str,
     step: &Step,
     case_dir: &Path,
-    renderer: &TemplateRenderer,
+    paths: &PathRenderers<'_>,
 ) -> Vec<Finding> {
+    let renderer = paths.renderer;
     let mut findings = Vec::new();
 
     match step {
@@ -293,6 +305,7 @@ fn check_step(
             program_of(&run.command),
             "runs program",
             case_dir,
+            paths,
         )),
         Step::Assert(assert) => findings.extend(check_file_exists(
             at,
@@ -300,6 +313,7 @@ fn check_step(
             program_of(&assert.command),
             "asserts with program",
             case_dir,
+            paths,
         )),
         Step::Helm(helm) => findings.extend(check_file_exists(
             at,
@@ -307,6 +321,7 @@ fn check_step(
             helm.values.as_deref(),
             "installs a chart with values file",
             case_dir,
+            paths,
         )),
         // Nothing to check statically: the target is named in the document itself and the object it
         // patches is created by an earlier step, which only a cluster can confirm.
@@ -324,20 +339,62 @@ fn program_of(command: &crate::config::Command) -> Option<&str> {
     }
 }
 
+/// The two renderings a templated path is checked under.
+///
+/// `renderer` sees no cluster facts and a placeholder namespace; `other_cluster` sets every fact and
+/// a different namespace. A path that renders differently under the two depends on the cluster, so
+/// whether it exists is a question only a run can answer.
+struct PathRenderers<'a> {
+    renderer: &'a TemplateRenderer,
+    other_cluster: &'a TemplateRenderer,
+}
+
+fn other_cluster_renderer(
+    consts: &HashMap<String, Value>,
+    dimensions: &HashMap<String, Value>,
+    case_dir: &Path,
+) -> anyhow::Result<TemplateRenderer> {
+    let mut facts = crate::facts::ClusterFacts::detect(&[]);
+    let every_fact_set = crate::facts::KNOWN_FACTS
+        .iter()
+        .map(|name| (name.to_string(), "true".to_string()))
+        .collect();
+    facts.apply_overrides(&every_fact_set)?;
+    TemplateRenderer::new("jig-lint-other-ns", consts, dimensions, &facts, case_dir)
+}
+
+/// A path that does not render here is not checked: a task's `vars:` and an environment variable
+/// lint's process lacks are both fine at run time, and the run reports any other render error.
 fn check_file_exists(
     at: &str,
     task: &str,
     path: Option<&str>,
     what: &str,
     case_dir: &Path,
+    paths: &PathRenderers<'_>,
 ) -> Vec<Finding> {
-    match path {
-        Some(path) if !case_dir.join(path).exists() => vec![Finding::error(
-            at,
-            format!("task '{task}' {what} '{path}', which does not exist"),
-        )],
-        _ => Vec::new(),
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let Ok(rendered) = paths.renderer.render_string(path) else {
+        return Vec::new();
+    };
+    let depends_on_cluster = paths
+        .other_cluster
+        .render_string(path)
+        .is_ok_and(|other| other != rendered);
+    if depends_on_cluster || case_dir.join(&rendered).exists() {
+        return Vec::new();
     }
+    let shown = if rendered == path {
+        format!("'{path}'")
+    } else {
+        format!("'{path}' ({rendered})")
+    };
+    vec![Finding::error(
+        at,
+        format!("task '{task}' {what} {shown}, which does not exist"),
+    )]
 }
 
 /// Patterns that match any input, anywhere in an assertion's expected fields.
