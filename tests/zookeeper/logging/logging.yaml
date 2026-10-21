@@ -34,6 +34,12 @@ tasks:
     steps:
       - manifests: zookeeper.yaml
 
+  - id: check-vector-config
+    needs: [install-zookeeper]
+    timeout: 1m
+    steps:
+      - manifests: vector-config-assert.yaml
+
   - id: test-helper
     needs: [install-zookeeper]
     timeout: 5m

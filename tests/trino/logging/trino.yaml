@@ -226,10 +226,6 @@ data:
     $jig/lines:
       - "=info"
       - "io.trino=info"
-  # The config the sidecar actually reads. Asserted as present-and-not-empty rather than byte-exact:
-  # it is generated vector config that changes with every vector and operator release, so declaring
-  # it exactly buys a test that breaks on upgrades without catching a bug.
-  vector.yaml: {$jig/notEmpty: true}
 ---
 apiVersion: v1
 kind: ConfigMap

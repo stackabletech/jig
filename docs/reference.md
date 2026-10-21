@@ -795,19 +795,17 @@ Not a substitute for `$jig/regex`. A claim about the shape of a value is still a
 
 ### `$jig/notEmpty` — the value is present and has content
 
-For a value the product generates and changes every release, where the claim is that it was
-generated at all:
+For a value nobody can know in advance, where the claim is that it was generated at all:
 
 ```yaml
 data:
-  vector.yaml: {$jig/notEmpty: true}
+  INTERNAL_SECRET: {$jig/notEmpty: true}
 ```
 
 Written in the position the value would occupy, as the mapping's only key.
 
-Asserting the content would be wrong — 174 lines of generated config that move with the product —
-and omitting the key is not available under `$jig/exact`, which makes an undeclared key a
-mismatch. That combination is why this exists.
+A secret generated per install has no content to assert, and omitting the key is not available
+under `$jig/exact`, which makes an undeclared key a mismatch. That combination is why this exists.
 
 Empty means: an empty or whitespace-only string, an empty list, an empty mapping, or `null`. A
 number or a bool is never empty, so `0` and `false` pass — wanting a non-zero port is a different
