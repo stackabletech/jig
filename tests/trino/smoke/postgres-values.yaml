@@ -1,9 +1,8 @@
 # helm values, rendered by jig as a Tera template before being piped to helm.
 #
-# The `bitnamilegacy/*` repositories are load-bearing, not cosmetic: bitnami emptied `bitnami/minio`
-# entirely and pruned the old `bitnami/postgresql` tags, so the chart's own defaults now 404.
-# Dropping these overrides fails with an image-pull error that looks nothing like its cause.
-# Replacing both fixtures outright is tracked separately.
+# The `bitnamilegacy/*` repositories are required: bitnami pruned the old `bitnami/postgresql` tags,
+# so the chart's own defaults 404. Dropping these overrides fails with an image-pull error that
+# looks nothing like its cause.
 ---
 global:
   security:

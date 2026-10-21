@@ -18,7 +18,7 @@ metadata:
   name: trino-vector-aggregator-discovery
   namespace: "{{ namespace }}"
 data:
-  ADDRESS: trino-vector-aggregator:6123
+  ADDRESS: http://trino-vector-aggregator:6123
 ---
 # Deliberately malformed events, mounted into one pod's vector container so the agent tails
 # them. They are what makes the `filteredInvalidEvents` counter a claim: the check asserts it

@@ -23,9 +23,9 @@ Five words, nested. Everything else in this reference is about one of them.
 ```text
 test directory          tests/trino/            one operator's tests
 └── case                smoke                   a directory with a scenario file; what you run
-    └── combination     trino_version=481       one set of dimension values, one namespace
-        └── task        install-minio           a node in the case's DAG, with needs: and a timeout
-            └── step    helm minio              one action: apply, run, assert, install a chart
+    └── combination     trino_version=483       one set of dimension values, one namespace
+        └── task        install-postgres        a node in the case's DAG, with needs: and a timeout
+            └── step    helm postgresql         one action: apply, run, assert, install a chart
                 └── assertion  ConfigMap/x      one labelled document inside a manifests: step
 ```
 
@@ -1080,17 +1080,17 @@ jig list cases --test-directory tests/trino --expanded
 
 ```text
 To run one combination, paste its line after --set:
-  jig run --test-directory tests/trino --case logging --set trino_version=481
+  jig run --test-directory tests/trino --case cluster-operation --set trino_version=483
 
 logging (3 combinations)
   trino_version=477
-  trino_version=479
-  trino_version=481  (default)
+  trino_version=481
+  trino_version=483  (default)
 tls (6 combinations)
-  client_security=none,trino_version=481,use_internal_tls=true
+  client_security=none,trino_version=483,use_internal_tls=true
   ...
 
-6 cases, 13 combinations
+7 cases, 19 combinations
 ```
 
 `--expanded` is how you find out what a case costs before paying for it, and whether a selector or

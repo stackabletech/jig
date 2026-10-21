@@ -2,11 +2,10 @@
 #
 # The big one: six fixtures stand up before Trino does, and the claim is that Trino can plan and
 # execute a query that reaches all the way through them — OPA for authorization, Hive for metadata,
-# HDFS and MinIO for storage.
+# HDFS and Garage for storage.
 #
-# Fixture versions are consts rather than dimensions, except Hive. Upstream expands over ZooKeeper's
-# two patch releases as well, which doubles the cost of the most expensive case in the suite for an
-# axis whose only assertion is that the ZooKeeper pod became ready. See jig.yaml.
+# Fixture versions are consts rather than dimensions, except Hive, because Hive is in the data path.
+# See jig.yaml.
 dimensions:
   - trino_version
   - hive_version
@@ -20,30 +19,28 @@ tasks:
   # Everything below hangs off `setup`, and the fixtures that do not depend on each other are
   # independent tasks so the DAG says so. They still run one after another today — jig does not run
   # tasks in parallel — but the dependencies are the documentation either way.
-  - id: install-minio
+  - id: install-garage
     needs: [setup]
     timeout: 10m
     steps:
-      - helm:
-          release: minio
-          chart: minio
-          repo: https://charts.bitnami.com/bitnami
-          version: "12.6.4"
-          values: minio-values.yaml
-      - manifests: minio-assert.yaml
+      - manifests: garage.yaml
       # Legitimately imperative: a 451KB CSV has to reach a bucket, and neither half of that is a
-      # Kubernetes object. Upstream prefixes this with `sleep 5`; the readiness assertion above
-      # already says what that sleep was guessing at.
+      # Kubernetes object. Shell rather than `program:`, because the pod belongs to a Deployment
+      # and has no fixed name, and because `program:` cannot ship a data file alongside it.
       #
       # `check-s3.py` later builds a Hive table over `s3a://trino/taxi-data/` and asserts it reads
       # 5000 rows, so this fixture is what makes the storage half of the case a test rather than a
-      # readiness check.
+      # readiness check. The SigV4 region has to match `s3_region` in garage.yaml.
       - run: >
-          POD=$(kubectl -n {{ namespace }} get pod -l app.kubernetes.io/instance=minio
-          -o name | head -n 1 | sed -e 's#pod/##') &&
-          kubectl cp -n {{ namespace }} yellow_tripdata_2021-07.csv $POD:/tmp &&
-          kubectl -n {{ namespace }} exec $POD --
-          mc cp /tmp/yellow_tripdata_2021-07.csv local/trino/taxi-data/
+          POD=$(kubectl -n {{ namespace }} get pod -l app=garage
+          -o jsonpath='{.items[0].metadata.name}') &&
+          kubectl cp -n {{ namespace }} -c s3-client yellow_tripdata_2021-07.csv $POD:/tmp &&
+          kubectl -n {{ namespace }} exec $POD -c s3-client --
+          curl --fail --silent --show-error
+          --aws-sigv4 "aws:amz:region-1:s3"
+          --user "GK31c0ffee31c0ffee31c0ffee:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+          --upload-file /tmp/yellow_tripdata_2021-07.csv
+          http://127.0.0.1:3900/trino/taxi-data/yellow_tripdata_2021-07.csv
 
   - id: install-postgres
     needs: [setup]
@@ -82,7 +79,7 @@ tasks:
       - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
 
   - id: install-hive
-    needs: [install-hdfs, install-postgres, install-minio]
+    needs: [install-hdfs, install-postgres, install-garage]
     timeout: 15m
     steps:
       - manifests: hive.yaml
@@ -125,7 +122,7 @@ tasks:
           program: check-opa.py
           pod: trino-test-helper-0
           args: ["-c", "trino-coordinator"]
-      # The end-to-end one: builds a Hive table over the taxi data in MinIO, asserts 5000 rows, then
+      # The end-to-end one: builds a Hive table over the taxi data in Garage, asserts 5000 rows, then
       # copies it to S3, HDFS and Iceberg. Every fixture in this case exists for this step.
       - run:
           program: check-s3.py

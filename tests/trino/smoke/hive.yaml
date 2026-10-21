@@ -21,7 +21,7 @@ spec:
     hdfs:
       configMap: hdfs
     s3:
-      reference: minio
+      reference: garage
   metastore:
     config:
       logging:

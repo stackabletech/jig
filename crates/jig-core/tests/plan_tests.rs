@@ -99,8 +99,8 @@ fn an_image_dimension_prints_as_its_version() {
         labels,
         vec![
             "trino_version=477".to_string(),
-            "trino_version=479".to_string(),
             "trino_version=481".to_string(),
+            "trino_version=483".to_string(),
         ]
     );
 }

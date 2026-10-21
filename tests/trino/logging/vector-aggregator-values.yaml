@@ -144,7 +144,9 @@ customConfig:
     aggregator:
       inputs: [vector]
       type: vector
-      address: {{ env.VECTOR_AGGREGATOR }}
+      routing:
+        endpoints:
+          - {{ env.VECTOR_AGGREGATOR }}
       buffer:
         when_full: drop_newest
 {%- endif %}

@@ -1,0 +1,124 @@
+# What delete_owned_resources.sh deleted, back with a controller owner reference to the
+# TrinoCluster, so garbage collection still removes the recreated objects with the cluster.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: trino-coordinator-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: trino-worker-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: trino-serviceaccount
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: trino-rolebinding
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: trino-coordinator
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: trino-worker
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: trino-coordinator
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino-coordinator-default-headless
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino-worker-default-headless
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  ownerReferences:
+    - apiVersion: trino.stackable.tech/v1alpha1
+      controller: true
+      kind: TrinoCluster
+      name: trino

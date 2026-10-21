@@ -2,7 +2,8 @@
 #
 # Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
 # conditions and what actually happened to the StatefulSets — and, unlike upstream, whether Trino
-# still works at the end.
+# still works at the end. Then deletes every object the operator applied and requires each back,
+# which is how a kind the operator applies but does not watch shows up.
 #
 # kuttl re-declared the whole TrinoCluster for each transition. Here the cluster is declared once and
 # each transition is a `patch:` step, so what changes between states is the only thing written down.
@@ -103,4 +104,20 @@ tasks:
       # `assert:`, not `run:`: worker registration is genuinely something to converge on. The pod
       # passes its readiness probe before it has announced itself to the coordinator, so this is a
       # real wait rather than a verdict being retried.
+      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
+
+  # After verify-cluster, because deleting the StatefulSets restarts the pods that check talks to.
+  - id: delete-owned-resources
+    needs: [verify-cluster]
+    timeout: 15m
+    steps:
+      # Shell, because jig has no step that deletes an object, no assertion that an object was
+      # recreated rather than still there, and no assertion over every object matching a selector.
+      - run: ./delete_owned_resources.sh {{ namespace }}
+      - manifests: recreated-assert.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          trinocluster/trino --timeout=0
+      # Not upstream's: recreated StatefulSets mean new pods, and a ready worker pod is not yet a
+      # worker the coordinator knows about.
       - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"

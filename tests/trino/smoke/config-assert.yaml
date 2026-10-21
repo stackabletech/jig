@@ -61,8 +61,8 @@ data:
     query.max-execution-time=5s
     query.max-memory=50GB
 
-  # **Selective, and the only file that is.** Upstream branches this three ways on the Trino version,
-  # so byte-exact would mean carrying the version matrix in the assertion — and most of what varies
+  # **Selective, and the only file that is.** Upstream branches this on the Trino version, so
+  # byte-exact would mean carrying the version matrix in the assertion — and most of what varies
   # is Trino's own recommended `-XX:` tuning, which moves with the product and is not this operator's
   # claim to make.
   #
@@ -198,9 +198,9 @@ data:
     hive.security=allow-all
     s3.aws-access-key=${ENV\:CATALOG_HIVE_S3_AWS_ACCESS_KEY}
     s3.aws-secret-key=${ENV\:CATALOG_HIVE_S3_AWS_SECRET_KEY}
-    s3.endpoint=https\://minio\:9000/
+    s3.endpoint=https\://garage.{{ namespace }}.svc.cluster.local\:9000/
     s3.path-style-access=true
-    s3.region=us-east-1
+    s3.region=region-1
 
   iceberg.properties: |
     connector.name=iceberg
@@ -211,9 +211,9 @@ data:
     iceberg.security=allow-all
     s3.aws-access-key=${ENV\:CATALOG_ICEBERG_S3_AWS_ACCESS_KEY}
     s3.aws-secret-key=${ENV\:CATALOG_ICEBERG_S3_AWS_SECRET_KEY}
-    s3.endpoint=https\://minio\:9000/
+    s3.endpoint=https\://garage.{{ namespace }}.svc.cluster.local\:9000/
     s3.path-style-access=true
-    s3.region=us-east-1
+    s3.region=region-1
 
   # The pair that makes the generic connector a test rather than a restatement: `postgresql` goes
   # through the dedicated connector and `postgresqlgeneric` through `generic`, and both have to
