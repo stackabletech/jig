@@ -1157,6 +1157,7 @@ run. Errors come before warnings.
 | a manifest that does not render, or does not survive the parser |
 | an assertion declaring a namespace other than `{{ namespace }}` |
 | a const, dimension or `vars:` name a template cannot read, such as `coordinator-heap` |
+| a `jig.yaml` that does not load, reported alone, since no case can be checked without it |
 | a preset selecting a case that does not exist, or pinning a dimension that is not declared or to a value it does not have |
 | a `default_preset` naming a preset that is not declared |
 
@@ -1255,13 +1256,14 @@ Takes `--config`, `--test-directory`.
 | Code | |
 | --- | --- |
 | `0` | everything passed; for `jig lint`, no errors, and no warnings under `--deny-warnings` |
-| `1` | a combination failed, `jig lint` or `jig render` found a problem, or jig refused to start, for example on a case that does not exist or a kubeconfig it cannot read |
-| `2` | the command line could not be parsed |
+| `1` | a combination failed, `jig lint` found an error, including a `jig.yaml` or scenario file that does not load, or `jig render` found a manifest that does not render or parse |
+| `2` | jig refused to start: the command line is wrong, a command other than `jig lint` cannot load `jig.yaml` or a scenario file, a `--set` names a dimension or value that is not declared, the case does not exist or there are no cases, the kubeconfig cannot be read, the cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies, or a [cluster-scoped name](#cluster_scoped) does not vary per combination |
 | `3` | `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests), or the API server did not answer when the run started |
 | `130` | `jig run` was interrupted by Ctrl+C or SIGTERM |
 
+`1` is kept for a red result, so a CI job can tell a broken product from a suite that never ran, which exits `2` with nothing created in the cluster.
 `3` is for a CI job that retries a run the environment broke and reports a red one.
-At startup the API server is asked for `/version` the same way as after a failed combination, so a server that answers but refuses to list its API groups exits `1`, because a retry would fail the same way.
+At startup the API server is asked for `/version` the same way as after a failed combination, so a server that answers but refuses to list its API groups exits `2`, because a retry would fail the same way.
 An APIService whose backend is down does not stop a run from starting, since startup lists the API groups without asking any of them for its kinds.
 A request the API server answers with 429, 503 or 504 is retried three times over about two seconds, longer only when the server's `Retry-After` asks for it, before it fails.
 A run that stopped after some combinations had already failed exits `3`, because the combinations it did not start have no result.

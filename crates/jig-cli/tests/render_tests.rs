@@ -24,9 +24,10 @@ fn render_rejects_a_manifest_that_does_not_parse() {
     ]);
     let stderr = String::from_utf8_lossy(&output.stderr);
 
-    assert!(
-        !output.status.success(),
-        "render exited 0 on a manifest jig cannot parse\nstderr: {stderr}"
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "a manifest jig cannot parse is render's answer, not a refusal to start\nstderr: {stderr}"
     );
     assert!(
         stderr.contains("configmap.yaml"),

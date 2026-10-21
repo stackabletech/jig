@@ -166,11 +166,21 @@ fn a_hyphenated_name_is_an_error() {
         .args(["lint", "--test-directory", "tests/fixtures/hyphenated"])
         .output()
         .expect("jig must be runnable");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
     assert!(
-        stderr.contains("dimension 'trino-version' cannot be read by a template")
-            && stderr.contains("Rename it to 'trino_version'"),
-        "a jig.yaml that does not load stops lint: {stderr}"
+        stdout.contains("dimension 'trino-version' cannot be read by a template")
+            && stdout.contains("Rename it to 'trino_version'"),
+        "a jig.yaml that does not load is a finding, as a scenario is: {stdout}"
     );
+}
+
+/// Findings are lint's answer, so they exit 1, including a jig.yaml or scenario that does not load.
+#[test]
+fn findings_exit_1() {
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args(["lint", "--test-directory", BROKEN])
+        .output()
+        .expect("jig must be runnable");
+    assert_eq!(output.status.code(), Some(1));
 }

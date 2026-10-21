@@ -1,7 +1,10 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use anyhow::Context;
@@ -294,11 +297,17 @@ fn telemetry_for(otlp: Option<&String>, case: &str) -> anyhow::Result<Option<Arc
     let Some(endpoint) = otlp else {
         return Ok(None);
     };
-    let endpoint = match endpoint.trim() {
+    Ok(Some(Arc::new(Telemetry::new(
+        case,
+        otlp_endpoint(endpoint),
+    )?)))
+}
+
+fn otlp_endpoint(flag: &str) -> Option<&str> {
+    match flag.trim() {
         "" => None,
         url => Some(url),
-    };
-    Ok(Some(Arc::new(Telemetry::new(case, endpoint)?)))
+    }
 }
 
 /// The line that turns a listed combination into a command you can run.
@@ -573,8 +582,28 @@ fn is_matrix_run(all: bool, explicit_preset: Option<&str>) -> bool {
     all || explicit_preset.is_some()
 }
 
+/// The exit code of a command that refused to start, the same one clap uses for a command line it
+/// cannot parse.
+const EXIT_REFUSED: i32 = 2;
+
+/// Set once a command has read its input and passed its startup checks. An error before that is a
+/// refusal and exits [`EXIT_REFUSED`]; after it, the error is the command's result and exits 1.
+static STARTED: AtomicBool = AtomicBool::new(false);
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() {
+    if let Err(error) = run_command().await {
+        errln!("Error: {error:?}");
+        let code = if STARTED.load(Ordering::SeqCst) {
+            1
+        } else {
+            EXIT_REFUSED
+        };
+        std::process::exit(code);
+    }
+}
+
+async fn run_command() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
 
     let cli = Cli::parse();
@@ -655,7 +684,7 @@ async fn main() -> anyhow::Result<()> {
             let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
                 errln!("No test cases found in {}", test_directory.display());
-                std::process::exit(1);
+                std::process::exit(EXIT_REFUSED);
             }
 
             let filtered: Vec<_> = if let Some(ref name) = case {
@@ -671,7 +700,7 @@ async fn main() -> anyhow::Result<()> {
 
             if filtered.is_empty() {
                 errln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
-                std::process::exit(1);
+                std::process::exit(EXIT_REFUSED);
             }
 
             // One id for the whole invocation, so every combination's objects share it and
@@ -687,6 +716,11 @@ async fn main() -> anyhow::Result<()> {
                 poll_interval: parse_duration_str(&poll_interval)?,
                 max_timeout: max_timeout.as_deref().map(parse_duration_str).transpose()?,
             };
+
+            // Built per case once the run has started, so a bad endpoint has to be refused here.
+            if let Some(otlp) = &otlp {
+                Telemetry::check_endpoint(otlp_endpoint(otlp))?;
+            }
 
             let is_matrix = is_matrix_run(all, preset.as_deref());
             // What is about to run, before it starts running. Unconditional, and printed even
@@ -791,7 +825,7 @@ async fn main() -> anyhow::Result<()> {
                      apiVersion/kind. If the run itself installs it in a way jig cannot see, such \
                      as an operator a task deploys, list it under unserved_kinds.allow in jig.yaml."
                 );
-                std::process::exit(1);
+                std::process::exit(EXIT_REFUSED);
             }
 
             let preflight = jig_core::preflight::check_cluster_scoped_names(
@@ -839,9 +873,10 @@ async fn main() -> anyhow::Result<()> {
                          cluster_scoped.allow to share one across combinations."
                     );
                 }
-                std::process::exit(1);
+                std::process::exit(EXIT_REFUSED);
             }
 
+            STARTED.store(true, Ordering::SeqCst);
             tokio::spawn(handle_interrupt(reactor.clone(), opts.clone(), style));
 
             if is_matrix {
@@ -1442,7 +1477,7 @@ async fn main() -> anyhow::Result<()> {
                 let cases = discover_test_cases(&test_directory)?;
                 if cases.is_empty() {
                     errln!("No test cases found in {}", test_directory.display());
-                    std::process::exit(1);
+                    std::process::exit(EXIT_REFUSED);
                 }
 
                 let filtered: Vec<_> = if let Some(ref name) = case {
@@ -1453,7 +1488,7 @@ async fn main() -> anyhow::Result<()> {
 
                 if filtered.is_empty() {
                     errln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
-                    std::process::exit(1);
+                    std::process::exit(EXIT_REFUSED);
                 }
 
                 if expanded {
@@ -1589,14 +1624,21 @@ async fn main() -> anyhow::Result<()> {
             color,
         } => {
             let config_file = config_path(config, &test_directory);
-            let config = Config::from_file(&config_file)?;
             let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
                 errln!("No test cases found in {}", test_directory.display());
-                std::process::exit(1);
+                std::process::exit(EXIT_REFUSED);
             }
 
-            let findings = jig_core::lint::lint(&config, &cases);
+            // A finding like a scenario that does not load, so one mistake has one exit code
+            // wherever it is made. No case can be checked without the config.
+            let findings = match Config::from_file(&config_file) {
+                Ok(config) => jig_core::lint::lint(&config, &cases),
+                Err(error) => vec![jig_core::lint::Finding::error(
+                    "jig.yaml",
+                    format!("{error:#}"),
+                )],
+            };
             let style = Style::new(color.into());
 
             let mut current = String::new();
@@ -1681,6 +1723,7 @@ async fn main() -> anyhow::Result<()> {
                 &tc.dir,
             )?;
 
+            STARTED.store(true, Ordering::SeqCst);
             outln!("# Scenario: {}", tc.name);
             outln!("# Tasks: {}", scenario.tasks.len());
             let supplied = config.command_line.flags(&dimension_pairs(&dims));

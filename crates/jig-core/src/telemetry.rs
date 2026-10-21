@@ -120,14 +120,7 @@ impl Telemetry {
     ///
     /// Errors rather than falling back to a no-op.
     pub fn new(case: &str, endpoint: Option<&str>) -> Result<Self> {
-        let mut builder = opentelemetry_otlp::SpanExporter::builder().with_http();
-        if let Some(endpoint) = endpoint {
-            use opentelemetry_otlp::WithExportConfig;
-            builder = builder.with_endpoint(traces_url(endpoint));
-        }
-        let exporter = builder
-            .build()
-            .context("failed to build the OTLP span exporter")?;
+        let exporter = span_exporter(endpoint)?;
 
         Ok(Self::with_provider(
             case,
@@ -140,6 +133,11 @@ impl Telemetry {
                 )
                 .build(),
         ))
+    }
+
+    /// Fails where `new` would, without starting a span or exporting anything.
+    pub fn check_endpoint(endpoint: Option<&str>) -> Result<()> {
+        span_exporter(endpoint).map(drop)
     }
 
     /// As `new`, against a provider the caller built. The seam tests use, and the reason nothing
@@ -833,4 +831,15 @@ impl State {
         }
         span.end();
     }
+}
+
+fn span_exporter(endpoint: Option<&str>) -> Result<opentelemetry_otlp::SpanExporter> {
+    let mut builder = opentelemetry_otlp::SpanExporter::builder().with_http();
+    if let Some(endpoint) = endpoint {
+        use opentelemetry_otlp::WithExportConfig;
+        builder = builder.with_endpoint(traces_url(endpoint));
+    }
+    builder
+        .build()
+        .context("failed to build the OTLP span exporter")
 }

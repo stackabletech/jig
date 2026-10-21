@@ -49,7 +49,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    fn error<L, M>(location: L, message: M) -> Self
+    pub fn error<L, M>(location: L, message: M) -> Self
     where
         L: Into<String>,
         M: Into<String>,
