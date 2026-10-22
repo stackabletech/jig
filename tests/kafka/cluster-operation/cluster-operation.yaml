@@ -1,0 +1,181 @@
+# Migrated from kafka-operator tests/templates/kuttl/cluster-operation.
+#
+# Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
+# conditions and what actually happened to the StatefulSet. Then deletes every object the operator
+# applied and requires each back, which is how a kind the operator applies but does not watch shows
+# up.
+#
+# Not upstream's: a record written before the cluster stops has to read back after the restart and
+# after the sweep, with the client config the operator renders. Upstream stops at `readyReplicas`
+# and the `Available` condition, which a broker that lost its log directory, or one that serves on a
+# stale address, satisfies as well.
+#
+# kuttl re-declared the whole KafkaCluster for each transition. Here the cluster is declared once and
+# each transition is a `patch:` step, so what changes between states is the only thing written down.
+dimensions:
+  # Newest only, as upstream's `kafka-latest` and `zookeeper-latest` do for this case: it tests
+  # operator behaviour, which does not vary by version.
+  - kafka_version: last
+  - zookeeper_version: last
+
+tasks:
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-kafka
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: kafka.yaml
+      - manifests: running-assert.yaml
+
+  - id: write-record
+    needs: [install-kafka]
+    timeout: 3m
+    vars:
+      bootstrap: &bootstrap {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
+    steps:
+      - run:
+          program: ../records.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: [write, "{{ vars.bootstrap }}", written before the stop]
+      - &read-record
+        assert:
+          program: ../records.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: [read, "{{ vars.bootstrap }}", written before the stop]
+
+  - id: stop-kafka
+    needs: [write-record]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            clusterOperation:
+              stopped: true
+              reconciliationPaused: false
+      - manifests: stopped-assert.yaml
+
+  - id: pause-kafka
+    needs: [stop-kafka]
+    timeout: 10m
+    steps:
+      # Note `stopped: false` alongside the pause. That is the actual experiment: the CR now says
+      # "run", and the only reason the cluster must stay down is that reconciliation is paused.
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: true
+      # Zero replicas is already true when this assertion is made, so without `remains:` it matches
+      # on the first poll and an operator that ignored `reconciliationPaused` would pass. Thirty
+      # seconds is comfortably longer than the operator's reconcile loop.
+      - manifests: paused-assert.yaml
+        remains: 30s
+
+  - id: restart-kafka
+    needs: [pause-kafka]
+    timeout: 10m
+    vars:
+      bootstrap: *bootstrap
+    steps:
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: false
+      - manifests: running-assert.yaml
+      - *read-record
+
+  # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
+  # labels for test-kafka and has the KafkaCluster as controller owner, and each has to come back
+  # within 30s with a new UID and that owner. Recreation needs a reconcile set off by the deletion
+  # itself, so this fails for any kind the operator applies but does not watch. The owner reference
+  # leaves out what another controller derives from the operator's objects, such as the Service
+  # listener-operator creates for the bootstrap Listener.
+  #
+  # A reconcile re-applies every object, so one still running, or still due, when an object is
+  # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
+  # from a quiet operator: the StatefulSet rolled out, then a pause longer than one reconcile. That
+  # wait is shell, because jig cannot assert "rolled out", which compares a StatefulSet's fields with
+  # each other.
+  #
+  # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
+  # before any of that starts: a recreated ConfigMap makes the restarter roll the StatefulSet, a
+  # recreated StatefulSet brings a new pod, and each StatefulSet status change is a reconcile.
+  # The Listener comes last of all, because listener-operator writes a recreated Listener's status and
+  # the operator reconciles on that.
+  #
+  # `owned-assert.yaml` names every object the sweep has to reach, so one that drops its labels or
+  # its owner fails before the sweep rather than leaving it unnoticed. A kind the operator starts
+  # applying is not deleted until it is added here.
+  - id: delete-owned-resources
+    needs: [restart-kafka]
+    timeout: 15m
+    steps:
+      - manifests: owned-assert.yaml
+      - run: &settle >-
+          kubectl -n {{ namespace }} rollout status statefulset
+          -l app.kubernetes.io/instance=test-kafka && sleep 5
+      - delete:
+          apiVersion: policy/v1
+          kind: PodDisruptionBudget
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: test-kafka
+              app.kubernetes.io/managed-by: kafka.stackable.tech_kafkacluster
+            ownerReferences:
+              - apiVersion: kafka.stackable.tech/v1alpha1
+                kind: KafkaCluster
+                name: test-kafka
+                controller: true
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
+        recreated: 30s
+      - manifests: running-assert.yaml
+      # Through the headless Service rather than the discovery address. The pod mounted the bootstrap
+      # Listener before the sweep deleted it, and listener-operator selects a Listener's pods by a
+      # label carrying the Listener's UID, so the recreated Listener's Service has no endpoints until
+      # the pod restarts. Clients are unreachable through it, which is a product defect this case
+      # does not assert.
+      - assert:
+          program: ../records.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args:
+            - read
+            - test-kafka-broker-default-headless.{{ namespace }}.svc.cluster.local:9093
+            - written before the stop

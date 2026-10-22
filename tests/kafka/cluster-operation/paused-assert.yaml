@@ -1,0 +1,21 @@
+# The StatefulSet claim is identical to stopped-assert.yaml, and that is the point: the CR now says
+# `stopped: false`, so "still zero" is what tells a paused operator from one that ignored the pause.
+# The condition is only the operator's own claim.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-kafka-broker-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  replicas: 0
+---
+apiVersion: kafka.stackable.tech/v1alpha1
+kind: KafkaCluster
+metadata:
+  name: test-kafka
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=ReconciliationPaused]:
+    status: "True"

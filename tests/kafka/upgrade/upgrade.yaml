@@ -28,7 +28,7 @@ tasks:
       bootstrap: &bootstrap {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
     steps:
       - run:
-          program: records.sh
+          program: ../records.sh
           pod: test-kafka-broker-default-0
           container: kafka
           args: [write, "{{ vars.bootstrap }}", written before the upgrade]
@@ -36,7 +36,7 @@ tasks:
       # as well be a write that never arrived.
       - &read-record
         assert:
-          program: records.sh
+          program: ../records.sh
           pod: test-kafka-broker-default-0
           container: kafka
           args: [read, "{{ vars.bootstrap }}", written before the upgrade]
