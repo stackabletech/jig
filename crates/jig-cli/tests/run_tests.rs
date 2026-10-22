@@ -56,6 +56,59 @@ fn a_cluster_that_does_not_answer_exits_3_rather_than_as_a_red_run() {
     assert!(stderr.contains("cannot use the cluster"), "{stderr}");
 }
 
+/// A CI job that reads the report sees why nothing ran rather than no file.
+#[test]
+fn a_cluster_that_does_not_answer_at_startup_still_writes_both_reports() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("startup-stop-reports");
+    std::fs::create_dir_all(&dir).expect("the target directory must be writable");
+    let (json, junit) = (dir.join("report.json"), dir.join("report.xml"));
+    let _ = std::fs::remove_file(&json);
+    let _ = std::fs::remove_file(&junit);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "../../tests/zookeeper",
+            "--report-json",
+        ])
+        .arg(&json)
+        .arg("--report-junit")
+        .arg(&junit)
+        .env("KUBECONFIG", "tests/fixtures/unreachable-kubeconfig.yaml")
+        .output()
+        .expect("jig must be runnable");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "stderr: {stderr}");
+
+    let report: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&json).expect("the JSON report must be written"),
+    )
+    .expect("the JSON report must parse");
+    assert_eq!(report["passed"], false);
+    assert_eq!(report["cases"], serde_json::json!([]));
+    assert!(
+        report["stopped"]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("does not answer")),
+        "{report}"
+    );
+    let not_started = report["stopped"]["cases_not_started"]
+        .as_array()
+        .expect("cases_not_started is a list");
+    assert!(
+        not_started.contains(&serde_json::json!("znode")),
+        "{report}"
+    );
+
+    let xml = std::fs::read_to_string(&junit).expect("the JUnit report must be written");
+    assert!(
+        xml.contains("<testcase name=\"startup\" classname=\"jig\""),
+        "{xml}"
+    );
+    assert!(xml.contains("<error message=\"run stopped: "), "{xml}");
+}
+
 /// 1 is kept for red tests, so a suite that cannot start is not reported as a broken product.
 #[test]
 fn a_run_that_cannot_start_exits_2() {
@@ -114,6 +167,7 @@ fn a_rejected_credential_at_startup_exits_2() {
     });
     let kubeconfig = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("rejecting-kubeconfig-{}.yaml", address.port()));
+    let report = kubeconfig.with_extension("json");
     std::fs::write(
         &kubeconfig,
         std::fs::read_to_string("tests/fixtures/unreachable-kubeconfig.yaml")
@@ -129,7 +183,9 @@ fn a_rejected_credential_at_startup_exits_2() {
             "../../tests/zookeeper",
             "--case",
             "znode",
+            "--report-json",
         ])
+        .arg(&report)
         .env("KUBECONFIG", &kubeconfig)
         .output()
         .expect("jig must be runnable");
@@ -140,4 +196,5 @@ fn a_rejected_credential_at_startup_exits_2() {
         stderr.contains("rejected the credential in the kubeconfig"),
         "{stderr}"
     );
+    assert!(!report.exists(), "a refusal writes no report");
 }

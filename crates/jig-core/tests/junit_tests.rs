@@ -444,6 +444,42 @@ fn a_stopped_run_says_why_on_what_it_skipped_and_lists_the_cases_it_never_reache
     assert_eq!(document.counts[2], [1, 0, 0, 1]);
 }
 
+/// A CI view that shows only skipped rows reads as nothing wrong, so the reason is an error.
+#[test]
+fn a_run_stopped_before_its_first_case_is_one_error_and_its_cases_skipped() {
+    let stopped = StopSummary {
+        reason: "the Kubernetes API server at k3d-jig does not answer: tcp connect error"
+            .to_string(),
+        cases_not_started: vec!["znode".to_string(), "delete-rolegroup".to_string()],
+    };
+
+    let document = parse(&junit::render("4a4abc57", &[], true, Some(&stopped)));
+
+    let error = &document.testcases[0];
+    assert_eq!(
+        (error.suite.as_str(), error.name.as_str()),
+        ("jig", "startup")
+    );
+    assert_eq!(error.verdict.as_deref(), Some("error"));
+    assert_eq!(
+        error.message,
+        "run stopped: the Kubernetes API server at k3d-jig does not answer: tcp connect error"
+    );
+    assert_eq!(error.text, stopped.reason);
+    let skipped: Vec<_> = document.testcases[1..]
+        .iter()
+        .map(|t| (t.name.as_str(), t.verdict.as_deref()))
+        .collect();
+    assert_eq!(
+        skipped,
+        [
+            ("znode", Some("skipped")),
+            ("delete-rolegroup", Some("skipped"))
+        ]
+    );
+    assert_eq!(document.counts[0], [3, 0, 1, 0]);
+}
+
 /// The run id is the label value that selects everything the run created, and a suite is the
 /// only element the Jenkins schema gives properties.
 #[test]

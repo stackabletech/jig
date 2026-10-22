@@ -440,6 +440,8 @@ fn write_reports(
     }
     if let Some(path) = json {
         let mut summary = RunSummary::from_reports(&opts.run_id, reports, namespace_kept);
+        // A run stopped at startup has no combination, which `from_reports` reads as all passed.
+        summary.passed &= stopped.is_none();
         summary.stopped = stopped;
         let json = serde_json::to_string_pretty(&summary)?;
         match std::fs::write(path, json + "\n") {
@@ -779,6 +781,22 @@ async fn run_command() -> anyhow::Result<()> {
                         Ok(()) => return Err(error),
                         Err(failure) if failure.kind == ProbeFailureKind::NoAnswer => {
                             errln!("Error: {error:?}");
+                            let stopped = StopSummary {
+                                reason: format!("{:#}", failure.error),
+                                cases_not_started: filtered
+                                    .iter()
+                                    .map(|tc| tc.name.clone())
+                                    .collect(),
+                            };
+                            if let Err(e) = write_reports(
+                                report_json.as_deref(),
+                                report_junit.as_deref(),
+                                &[],
+                                &opts,
+                                Some(stopped),
+                            ) {
+                                errln!("Error: {e:?}");
+                            }
                             std::process::exit(jig_core::environment::EXIT_STOPPED);
                         }
                         Err(failure) => return Err(failure.error),

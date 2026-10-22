@@ -16,7 +16,8 @@ use crate::{
 /// The document for a whole run.
 ///
 /// `namespace_kept` is whether the cleanup mode keeps a failed combination's namespace, as for
-/// [`RunReport::render`]. Each case `stopped` names as never reached becomes one skipped testcase.
+/// [`RunReport::render`]. Each case `stopped` names as never reached becomes one skipped testcase,
+/// and a stop with no `reports` adds an errored testcase `startup` carrying its reason.
 /// `run_id` is a property of every suite, since `<testsuites>` has no place for one.
 pub fn render(
     run_id: &str,
@@ -34,6 +35,25 @@ pub fn render(
         suites.push(Suite {
             name: report.case.clone(),
             testcases,
+        });
+    }
+    // A run stopped before its first case has no combination to carry the reason, and a document
+    // of skipped testcases alone reads as nothing wrong.
+    if let Some(stop) = stopped
+        && reports.is_empty()
+    {
+        suites.push(Suite {
+            name: "jig".to_string(),
+            testcases: vec![Testcase {
+                name: "startup".to_string(),
+                classname: "jig".to_string(),
+                time: 0.0,
+                verdict: Verdict::Error {
+                    message: stop_message(stopped),
+                    body: stop.reason.clone(),
+                },
+                system_out: None,
+            }],
         });
     }
     for case in stopped.iter().flat_map(|s| &s.cases_not_started) {

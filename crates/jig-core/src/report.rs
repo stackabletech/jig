@@ -684,7 +684,8 @@ pub struct RunSummary {
     /// The value of the `jig.stackable.tech/run` label on everything the run created.
     pub run_id: String,
     pub passed: bool,
-    /// Set when a combination failed for a reason outside the test and the run stopped there.
+    /// Set when the run stopped for a reason outside the test, after a combination failed or before
+    /// the first one started.
     pub stopped: Option<StopSummary>,
     pub cases: Vec<CaseSummary>,
 }

@@ -1507,6 +1507,8 @@ Those not yet started are `skipped` with the reason `run stopped`, and cases not
 The run exits 3 (see [Exit codes](#exit-codes)), and `--report-json` has a top-level `stopped`: `null` on a run that did not stop, otherwise its `reason` and `cases_not_started`, the cases that have no entry under `cases` because the run never reached them.
 
 A cluster that cannot be reached when the run starts stops it before anything is created, naming the cluster from the startup block, and also exits 3.
+`--report-json` and `--report-junit` are still written: the JSON has an empty `cases`, `passed: false` and every case the run would have run under `stopped.cases_not_started`, and the [JUnit XML](#junit-xml) has one `<error>` testcase carrying the reason.
+A run that [refused to start](#exit-codes), which exits 2, writes neither, since it has no run to report.
 
 ### While an assertion is still waiting
 
@@ -1579,7 +1581,7 @@ Only the test's namespace is saved. The operator's own log lives in the operator
 ### JUnit XML
 
 `--report-junit <path>` writes the run as JUnit XML for a CI system that shows test results as rows, such as a GitHub Actions test reporter, GitLab's test report or Jenkins.
-It is written wherever `--report-json` is: after an interrupt or a stop too, but not for a run that ended before it started anything, which includes a cluster that did not answer at startup.
+It is written wherever `--report-json` is: after an interrupt or a stop too, including a cluster that did not answer at startup, but not for a run that refused to start.
 
 Each case is a `<testsuite>` and each combination a `<testcase>`, named by its dimensions as `name=value, name=value`, or by the case when it has none, with the case as its `classname`.
 A task is not a testcase: tasks depend on each other, so one failure would show as a failed row followed by rows skipped because of it, and `--set` reproduces a combination, not a task.
@@ -1601,6 +1603,7 @@ A `<testsuite>` and `<testsuites>` carry the sum of their testcases' `time`, whi
 When `--report-junit` and `--report-json` are both given and one cannot be written, the other is still written, and the error names every file that could not be.
 
 A case a [stopped run](#a-failure-that-is-not-the-tests) never reached is a `<testsuite>` with one skipped `<testcase>` named after the case, where `--report-json` lists it under `stopped.cases_not_started`.
+A run stopped before its first case also has a `<testsuite>` named `jig` with one `<error>` testcase named `startup`, whose `message` is `run stopped:` and the reason, so the document does not read as nothing but skipped rows.
 A character XML 1.0 does not allow, such as U+FFFF or a control character in a dimension value, is written as U+FFFD, since XML cannot carry it even as a character reference.
 
 ### Traces / OpenTelemetry
