@@ -10,7 +10,6 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-coordinator-default
   annotations:
     restarter.stackable.tech/ignore-secret.0: trino-users
@@ -71,7 +70,6 @@ status:
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-worker-default
   annotations:
     restarter.stackable.tech/ignore-secret.0: trino-users
@@ -132,7 +130,6 @@ status:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-coordinator-default
   labels:
     jig.stackable.tech/assertion: exists
@@ -151,7 +148,6 @@ metadata:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-coordinator-default-catalog
   labels:
     jig.stackable.tech/assertion: exists
@@ -170,7 +166,6 @@ metadata:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-worker-default
   labels:
     jig.stackable.tech/assertion: exists
@@ -189,7 +184,6 @@ metadata:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-worker-default-catalog
   labels:
     jig.stackable.tech/assertion: exists
@@ -208,7 +202,6 @@ metadata:
 apiVersion: v1
 kind: Secret
 metadata:
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
   name: trino-internal-secret
@@ -224,7 +217,6 @@ data:
 apiVersion: v1
 kind: Secret
 metadata:
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
   name: trino-spooling-secret
@@ -240,7 +232,6 @@ data:
 apiVersion: v1
 kind: Service
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-coordinator-default-headless
   labels:
     jig.stackable.tech/assertion: exists
@@ -273,7 +264,6 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-coordinator-default-metrics
   annotations:
     prometheus.io/path: /metrics
@@ -312,7 +302,6 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-worker-default-headless
   labels:
     jig.stackable.tech/assertion: exists
@@ -345,7 +334,6 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-worker-default-metrics
   annotations:
     prometheus.io/path: /metrics
@@ -384,7 +372,6 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-serviceaccount
   labels:
     jig.stackable.tech/assertion: exists
@@ -400,7 +387,6 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-rolebinding
   labels:
     jig.stackable.tech/assertion: exists
@@ -418,7 +404,6 @@ subjects:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-coordinator
   labels:
     jig.stackable.tech/assertion: exists
@@ -446,7 +431,6 @@ status:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-worker
   labels:
     jig.stackable.tech/assertion: exists
@@ -474,7 +458,6 @@ status:
 apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:
-  namespace: "{{ namespace }}"
   name: trino-coordinator
   labels:
     jig.stackable.tech/assertion: exists

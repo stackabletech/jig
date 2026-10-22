@@ -3,7 +3,6 @@ apiVersion: trino.stackable.tech/v1alpha1
 kind: TrinoCluster
 metadata:
   name: trino
-  namespace: "{{ namespace }}"
 spec:
   image:
 {%- if dimensions.trino_version.custom_image %}
@@ -37,7 +36,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: trino-coordinator-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -48,7 +46,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: trino-worker-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:

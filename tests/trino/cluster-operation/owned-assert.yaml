@@ -6,7 +6,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: trino-coordinator-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -21,7 +20,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: trino-worker-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -36,7 +34,6 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: trino-serviceaccount
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -51,7 +48,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: trino-rolebinding
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -66,7 +62,6 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: trino-coordinator
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -81,7 +76,6 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: trino-worker
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -96,7 +90,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: trino-coordinator-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -111,7 +104,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: trino-coordinator-default-catalog
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -126,7 +118,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: trino-worker-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -141,7 +132,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: trino-worker-default-catalog
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -156,7 +146,6 @@ apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:
   name: trino-coordinator
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -171,7 +160,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-coordinator-default-headless
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -186,7 +174,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-coordinator-default-metrics
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -201,7 +188,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-worker-default-headless
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino
@@ -216,7 +202,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-worker-default-metrics
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: trino

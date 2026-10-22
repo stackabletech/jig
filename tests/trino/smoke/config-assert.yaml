@@ -16,7 +16,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: trino-coordinator-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:
@@ -102,7 +101,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: trino-worker-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:
@@ -183,7 +181,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: trino-{{ role }}-default-catalog
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:

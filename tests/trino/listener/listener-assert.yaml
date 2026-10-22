@@ -9,7 +9,6 @@ apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:
   name: trino-coordinator
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -31,7 +30,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-coordinator
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -47,7 +45,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-coordinator-default-headless
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -57,7 +54,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-coordinator-default-metrics
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -67,7 +63,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-worker-default-headless
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -77,7 +72,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: trino-worker-default-metrics
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -89,7 +83,6 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: trino-coordinator
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -101,7 +94,6 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: trino-worker
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
