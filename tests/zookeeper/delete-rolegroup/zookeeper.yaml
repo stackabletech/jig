@@ -3,7 +3,6 @@ apiVersion: zookeeper.stackable.tech/v1alpha1
 kind: ZookeeperCluster
 metadata:
   name: test-zk
-  namespace: "{{ namespace }}"
 spec:
   image:
 {%- if dimensions.zookeeper_version.custom_image %}
@@ -41,7 +40,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-zk-server-primary
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -52,7 +50,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-zk-server-secondary
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
