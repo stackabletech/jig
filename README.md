@@ -34,7 +34,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: jig-demo
-  namespace: "{{ namespace }}"
 data:
   greeting: "{{ consts.greeting }}"
 ---
@@ -42,7 +41,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: jig-demo
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:

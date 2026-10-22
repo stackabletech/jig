@@ -425,6 +425,8 @@ Apply every document in the file that is not an assertion, poll every document t
 assert documents take effect in the order they appear in the file, so a file can say "apply this,
 wait for it, then apply the next thing".
 
+A namespaced object is applied into the run's namespace, so `metadata.namespace` can be left out.
+
 A document whose kind the cluster does not serve yet is held until it is served.
 That is what lets a case apply a `CustomResourceDefinition` and then an object of its kind: the API server serves the kind only once the CRD is `Established`, a moment after the apply returns.
 The wait runs to the step's deadline for a kind the run expects to appear: one a CRD applied earlier in the same combination serves, or one listed under [`unserved_kinds.allow`](operations.md#unserved_kinds), such as a kind an operator registers once a previous task has deployed it.
@@ -649,7 +651,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: my-config
-  namespace: "{{ namespace }}"
 data:
   key: value
 ---
@@ -658,7 +659,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: my-config
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:
@@ -943,7 +943,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: prepared-logs
-  namespace: "{{ namespace }}"
 data:
   prepared-logs.airlift.json:
     $jig/fromFile: prepared-logs.airlift.json
