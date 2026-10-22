@@ -17,7 +17,7 @@ tasks:
     needs: [setup]
     timeout: 10m
     steps:
-      - manifests: zookeeper.yaml
+      - manifests: ../zookeeper.yaml
 
   - id: install-kafka
     needs: [install-zookeeper]
@@ -44,7 +44,7 @@ tasks:
       bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
     steps:
       - assert:
-          program: round_trip.sh
+          program: ../round_trip.sh
           pod: test-kafka-broker-default-0
           container: kafka
           args: ["{{ vars.bootstrap }}"]

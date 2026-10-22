@@ -1,0 +1,54 @@
+# Migrated from kafka-operator tests/templates/kuttl/delete-rolegroup.
+#
+# The claim: removing a rolegroup from a KafkaCluster removes everything the operator created for it,
+# takes its bootstrap address out of the discovery ConfigMap, and leaves the other rolegroup serving.
+dimensions:
+  - kafka_version
+  # Upstream's `zookeeper-latest`. ZooKeeper is only where the brokers register here.
+  - zookeeper_version: last
+
+tasks:
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-kafka
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: kafka.yaml
+
+  # Upstream's 90-shutdown-kafka is not ported. It scales the brokers to zero so they do not hang on
+  # ZooKeeper while the namespace is deleted; teardown here deletes in reverse order of application,
+  # and `gracefulShutdownTimeout: 30s` bounds a broker that hangs anyway.
+  - id: remove-rolegroup
+    needs: [install-kafka]
+    timeout: 10m
+    steps:
+      # A merge patch, so `null` deletes the rolegroup and nothing else in the CR changes.
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            brokers:
+              roleGroups:
+                secondary: null
+      - manifests: secondary-gone.yaml
+
+  # Not upstream's. The surviving broker has to take a write and give it back through the address in
+  # the discovery ConfigMap, with the client config the operator renders.
+  - id: check-round-trip
+    needs: [remove-rolegroup]
+    timeout: 3m
+    vars:
+      bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
+    steps:
+      - assert:
+          program: ../round_trip.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: ["{{ vars.bootstrap }}"]
