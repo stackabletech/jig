@@ -70,8 +70,6 @@ metadata:
     app.kubernetes.io/role-group: default
     restarter.stackable.tech/enabled: "true"
     stackable.tech/vendor: Stackable
-  # Above 1 means the operator rewrote the pod template after creating it, which restarts the pods.
-  generation: 1
   ownerReferences:
     - apiVersion: kafka.stackable.tech/v1alpha1
       controller: true
