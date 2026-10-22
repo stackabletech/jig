@@ -1,0 +1,39 @@
+# Migrated from hive-operator tests/templates/kuttl/resources.
+#
+# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride — and each one lands where it should without leaking into the
+# others. Then the operator's heap arithmetic has to follow the memory limit it ended up with.
+#
+# The three rolegroups and what the operator should compute for each, written once and read by
+# hive.yaml and check_heap.sh.
+#
+# `heap` is 80% of the memory limit rounded down to whole MiB. It is written out rather than
+# computed here on purpose: a table that derives the expected value the same way the operator does
+# asserts nothing.
+consts:
+  rolegroups:
+    - {name: resources-from-role,          cpu_min: 400m, cpu_max: "4",   memory: 4Gi, heap: 3276}
+    - {name: resources-from-role-group,    cpu_min: 300m, cpu_max: "3",   memory: 3Gi, heap: 2457}
+    - {name: resources-from-pod-overrides, cpu_min: 500m, cpu_max: 3100m, memory: 4Gi, heap: 3276}
+
+dimensions:
+  # Every version, as upstream does. The operator computes the same for each, but whether
+  # HADOOP_HEAPSIZE becomes -Xmx is up to each version's start scripts, which `check-heap` reads.
+  - hive_version
+
+tasks:
+
+  - id: install-hive
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+
+  - id: check-heap
+    needs: [install-hive]
+    timeout: 2m
+    steps:
+      # Not upstream. `run:`, not `assert:`: install-hive already asserted readiness, so every JVM
+      # has started with whatever flags it was going to get.
+      - run: >
+          ./check_heap.sh {{ namespace }}
+          {% for row in consts.rolegroups %}hive-metastore-{{ row.name }}-0:{{ row.heap }} {% endfor %}
