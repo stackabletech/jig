@@ -17,7 +17,9 @@ use crate::{
 ///
 /// `namespace_kept` is whether the cleanup mode keeps a failed combination's namespace, as for
 /// [`RunReport::render`]. Each case `stopped` names as never reached becomes one skipped testcase.
+/// `run_id` is a property of every suite, since `<testsuites>` has no place for one.
 pub fn render(
+    run_id: &str,
     reports: &[RunReport],
     namespace_kept: bool,
     stopped: Option<&StopSummary>,
@@ -66,6 +68,13 @@ pub fn render(
             attribute(&suite.name),
             counts(&testcases)
         );
+        let _ = writeln!(
+            out,
+            "    <properties>\n      <property name=\"{}run\" value=\"{}\"/>\n    \
+             </properties>",
+            crate::stamp::PREFIX,
+            attribute(run_id)
+        );
         for testcase in &suite.testcases {
             write_testcase(&mut out, testcase);
         }
@@ -105,7 +114,7 @@ fn testcase(
 ) -> Testcase {
     let body = || {
         report
-            .render_combination(c, Style::plain(), namespace_kept)
+            .render_combination(c, Style::plain(), namespace_kept, true)
             .trim_matches('\n')
             .to_string()
     };

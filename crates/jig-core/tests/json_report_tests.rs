@@ -62,10 +62,11 @@ fn failed_report() -> RunReport {
 
 #[test]
 fn json_carries_everything_the_retry_wrapper_scrapes_today() {
-    let summary = RunSummary::from_reports(&[failed_report()], true);
+    let summary = RunSummary::from_reports("4a4abc57", &[failed_report()], true);
     let json = serde_json::to_value(&summary).unwrap();
 
     assert_eq!(json["schema"], 1);
+    assert_eq!(json["run_id"], "4a4abc57");
     assert_eq!(json["passed"], false);
 
     let case = &json["cases"][0];
@@ -88,7 +89,7 @@ fn json_carries_everything_the_retry_wrapper_scrapes_today() {
 
 #[test]
 fn json_includes_the_task_timeline_and_a_reproduce_command() {
-    let summary = RunSummary::from_reports(&[failed_report()], false);
+    let summary = RunSummary::from_reports("4a4abc57", &[failed_report()], false);
     let json = serde_json::to_value(&summary).unwrap();
     let combination = &json["cases"][0]["combinations"][0];
 
@@ -123,7 +124,7 @@ fn the_reproduce_command_names_a_test_directory_that_is_not_the_default(
     report.plan(0, Vec::new());
     report.finish(0, false, Duration::from_secs(1));
 
-    let summary = RunSummary::from_reports(&[report], false);
+    let summary = RunSummary::from_reports("4a4abc57", &[report], false);
     let json = serde_json::to_value(&summary).unwrap();
 
     assert_eq!(json["cases"][0]["combinations"][0]["reproduce"], expected);
@@ -147,7 +148,7 @@ fn a_passing_run_serialises_as_passed() {
     );
     report.finish(0, true, Duration::from_secs(3));
 
-    let summary = RunSummary::from_reports(&[report], false);
+    let summary = RunSummary::from_reports("4a4abc57", &[report], false);
     let json = serde_json::to_value(&summary).unwrap();
 
     assert_eq!(json["passed"], true);
@@ -177,7 +178,7 @@ fn a_combination_without_a_verdict_is_not_a_pass(#[case] outcome: &str) {
         _ => {}
     }
 
-    let summary = RunSummary::from_reports(&[report], false);
+    let summary = RunSummary::from_reports("4a4abc57", &[report], false);
     let json = serde_json::to_value(&summary).unwrap();
 
     assert_eq!(
@@ -194,7 +195,7 @@ fn an_errored_combination_carries_its_error() {
     let mut report = report_with_unfinished_combination();
     report.error(1, "namespace jig-zk-smoke-1 already exists");
 
-    let summary = RunSummary::from_reports(&[report], true);
+    let summary = RunSummary::from_reports("4a4abc57", &[report], true);
     let json = serde_json::to_value(&summary).unwrap();
     let combination = &json["cases"][0]["combinations"][1];
 
@@ -216,7 +217,7 @@ fn a_skipped_combination_says_why() {
     let mut report = report_with_unfinished_combination();
     report.skip(1, "fail-fast".to_string());
 
-    let summary = RunSummary::from_reports(&[report], true);
+    let summary = RunSummary::from_reports("4a4abc57", &[report], true);
     let json = serde_json::to_value(&summary).unwrap();
     let combination = &json["cases"][0]["combinations"][1];
 
@@ -236,7 +237,7 @@ fn a_namespace_deleted_for_being_empty_is_not_kept() {
         },
     );
 
-    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
 
     assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], false);
 }
@@ -276,7 +277,7 @@ fn a_passed_combination_is_kept_when_its_teardown_did_not_finish(
     }
     report.finish(0, true, Duration::from_secs(1));
 
-    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
 
     assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], kept);
 }
@@ -294,7 +295,8 @@ fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
         },
     );
 
-    let json = serde_json::to_value(RunSummary::from_reports(&[report], false)).unwrap();
+    let json =
+        serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], false)).unwrap();
     let combination = &json["cases"][0]["combinations"][0];
 
     assert_eq!(combination["namespace_kept"], true);
@@ -329,7 +331,7 @@ fn a_namespace_still_terminating_is_not_kept(#[case] passed: bool) {
     );
     report.finish(0, passed, Duration::from_secs(1));
 
-    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
     let combination = &json["cases"][0]["combinations"][0];
 
     assert_eq!(combination["namespace_kept"], false);
@@ -346,14 +348,19 @@ fn a_namespace_still_terminating_is_not_kept(#[case] passed: bool) {
 /// Present on every run, so a harness can read it without first checking that it exists.
 #[test]
 fn a_run_that_was_not_stopped_says_so() {
-    let json = serde_json::to_value(RunSummary::from_reports(&[failed_report()], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports(
+        "4a4abc57",
+        &[failed_report()],
+        true,
+    ))
+    .unwrap();
     assert!(json["stopped"].is_null());
     assert!(json.as_object().unwrap().contains_key("stopped"));
 }
 
 #[test]
 fn a_stopped_run_names_the_cases_it_never_reached() {
-    let mut summary = RunSummary::from_reports(&[failed_report()], true);
+    let mut summary = RunSummary::from_reports("4a4abc57", &[failed_report()], true);
     summary.stopped = Some(jig_core::report::StopSummary {
         reason: "the Kubernetes API server at k3d-jig does not answer".to_string(),
         cases_not_started: vec!["logging".to_string(), "tls".to_string()],
@@ -373,7 +380,12 @@ fn a_stopped_run_names_the_cases_it_never_reached() {
 
 #[test]
 fn json_names_the_state_dump_and_null_without_one() {
-    let json = serde_json::to_value(RunSummary::from_reports(&[failed_report()], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports(
+        "4a4abc57",
+        &[failed_report()],
+        true,
+    ))
+    .unwrap();
     assert!(json["cases"][0]["combinations"][0]["state_dump"].is_null());
 
     let mut report = failed_report();
@@ -385,7 +397,7 @@ fn json_names_the_state_dump_and_null_without_one() {
             problems: vec![],
         },
     );
-    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
     assert_eq!(
         json["cases"][0]["combinations"][0]["state_dump"],
         "dump/jig-zk-smoke-868b0000"

@@ -519,7 +519,7 @@ fn the_json_report_says_which_values_the_command_line_supplied() {
     report.plan(0, pairs(&[("listener_class", "external-stable")]));
     report.finish(0, true, Duration::from_secs(1));
 
-    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
     let combination = &json["cases"][0]["combinations"][0];
 
     assert_eq!(combination["added"]["listener_class"], "external-stable");
@@ -539,7 +539,7 @@ fn the_json_report_leaves_a_declared_value_of_an_added_dimension_out() {
     report.plan(0, pairs(&[("listener_class", "cluster-internal")]));
     report.finish(0, true, Duration::from_secs(1));
 
-    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
     let combination = &json["cases"][0]["combinations"][0];
 
     assert!(combination.get("added").is_none());
@@ -555,7 +555,7 @@ fn a_run_without_the_flags_reports_nothing_extra() {
     report.plan(0, pairs(&[("listener_class", "cluster-internal")]));
     report.finish(0, true, Duration::from_secs(1));
 
-    let json = serde_json::to_value(RunSummary::from_reports(&[report], true)).unwrap();
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
     let combination = &json["cases"][0]["combinations"][0];
 
     assert!(combination.get("added").is_none());

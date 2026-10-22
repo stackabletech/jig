@@ -1048,9 +1048,11 @@ A failing run leaves its namespace behind, since jig runs against throwaway clus
 Delete what one run left behind, after a failure or a run killed before its teardown finished, by its run label:
 
 ```bash
-kubectl get ns -L jig.stackable.tech/run                 # the run each namespace belongs to
 kubectl delete ns -l jig.stackable.tech/run=<id>
 ```
+
+The id is in the [startup block](#the-startup-block) as `run  jig.stackable.tech/run=<id>`, on the last line of the run as `run  <id>`, in `--report-json` as the top-level `run_id`, and in `--report-junit` as a `jig.stackable.tech/run` property on every `<testsuite>`.
+A second Ctrl+C, which leaves the namespaces behind, prints the delete command as it exits.
 
 `kubectl delete ns -l app.kubernetes.io/managed-by=jig` deletes every namespace jig created on the cluster, including those of another run still going, so use it only on a cluster nobody else is testing on.
 With `--cleanup on-success`, a failed namespace that holds nothing is deleted anyway, and the report says `deleted: nothing was created in it` where it would say `kept`.
@@ -1058,6 +1060,8 @@ Empty means jig applied nothing in the run and a listing of every namespaced kin
 Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
 `--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one whose teardown succeeds.
 A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it, is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
+When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed — once debugged: kubectl delete ns -l jig.stackable.tech/run=<id>)`.
+It deletes the failed combinations' namespaces too, which is why the line counts them; when every kept namespace passed it says only `(2 namespaces kept — kubectl delete ns -l …)`.
 A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
 
 #### A namespace that will not delete
@@ -1301,9 +1305,12 @@ What the run decided before it started:
 
 ```text
 cluster        k3d-jig (https://0.0.0.0:37967/)
+run            jig.stackable.tech/run=4a4abc57
 cluster facts  openshift=false (detected)
 plan           6 cases, 13 combinations
 ```
+
+`run` is the label selector for everything the run creates, which is how to [delete what it left behind](#teardown-and-kept-namespaces).
 
 `plan` is what the run is about to do, after `--case`, `--set`, `--preset` and each case's own
 selectors have been applied. It appears even when it says `1 case, 1 combination`, because the
@@ -1458,6 +1465,7 @@ The tasks are in the failure text instead.
 The text of a `<failure>` or `<error>` is the combination's section of the failure report without colour: the task timeline, every failed task's error and output, the namespace and whether it was kept, `state` under `--dump-dir`, and the `reproduce` command.
 A passed combination whose namespace is still there names it in `<system-out>`, as the failure report does after the run.
 `time` is the combination's `elapsed_seconds` from `--report-json`, and `0.000` for one that never finished, such as an errored or skipped combination.
+Every `<testsuite>` has a `jig.stackable.tech/run` property, the [run id](#teardown-and-kept-namespaces), because `<testsuites>` cannot carry properties.
 A `<testsuite>` and `<testsuites>` carry the sum of their testcases' `time`, which exceeds the wall clock when combinations ran in parallel.
 When `--report-junit` and `--report-json` are both given and one cannot be written, the other is still written, and the error names every file that could not be.
 

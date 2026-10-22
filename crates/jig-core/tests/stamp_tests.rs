@@ -200,3 +200,18 @@ fn the_namespace_gets_everything_except_a_task() {
     assert!(labels.contains_key("jig.stackable.tech/case"));
     assert!(!labels.contains_key("jig.stackable.tech/task"));
 }
+
+/// The printed cleanup command has to select what the labels put on the namespace.
+#[test]
+fn the_run_selector_matches_the_namespace_label() {
+    let selector = jig_core::stamp::run_selector("a1b2c3d4");
+    let (key, value) = selector.split_once('=').expect("a selector is key=value");
+
+    assert!(
+        stamp()
+            .labels(None)
+            .contains(&(key.to_string(), value.to_string())),
+        "{selector} is not among {:?}",
+        stamp().labels(None)
+    );
+}

@@ -431,14 +431,14 @@ fn write_reports(
     let namespace_kept = !matches!(opts.cleanup, CleanupMode::Always);
     let mut failures = Vec::new();
     if let Some(path) = junit {
-        let xml = jig_core::junit::render(reports, namespace_kept, stopped.as_ref());
+        let xml = jig_core::junit::render(&opts.run_id, reports, namespace_kept, stopped.as_ref());
         match std::fs::write(path, xml) {
             Ok(()) => outln!("\n  JUnit XML written to {}", path.display()),
             Err(e) => failures.push(format!("failed to write {}: {e}", path.display())),
         }
     }
     if let Some(path) = json {
-        let mut summary = RunSummary::from_reports(reports, namespace_kept);
+        let mut summary = RunSummary::from_reports(&opts.run_id, reports, namespace_kept);
         summary.stopped = stopped;
         let json = serde_json::to_string_pretty(&summary)?;
         match std::fs::write(path, json + "\n") {
@@ -542,10 +542,11 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
         namespaces.len()
     );
 
-    tokio::spawn(async {
+    let selector = jig_core::stamp::run_selector(&opts.run_id);
+    tokio::spawn(async move {
         wait_for_stop_signal().await;
         jig_core::interrupt::terminate_process_groups();
-        outln!("leaving namespaces behind");
+        outln!("leaving namespaces behind — kubectl delete ns -l {selector}");
         std::process::exit(130);
     });
 
@@ -793,6 +794,10 @@ async fn run_command() -> anyhow::Result<()> {
             // green run means.
 
             outln!("cluster        {}", reactor.cluster());
+            outln!(
+                "run            {}",
+                jig_core::stamp::run_selector(&opts.run_id)
+            );
             outln!("cluster facts  {}", facts.summary());
             outln!("plan           {}", planned.summary());
             if let Some(preset_line) = preset_line {
@@ -1201,13 +1206,31 @@ async fn run_command() -> anyhow::Result<()> {
                     stopped.is_some(),
                     all_passed,
                 );
-                write_reports(
+                // The summary line ends in a blank line; the stop notice and the report lines do
+                // not.
+                let gap = stopped.is_some() || report_json.is_some() || report_junit.is_some();
+                let written = write_reports(
                     report_json.as_deref(),
                     report_junit.as_deref(),
                     &reports,
                     &opts,
                     stopped,
-                )?;
+                );
+                // Last, so the delete command is where the reader's eye ends. An interrupt tears
+                // down every namespace the run kept, so there is nothing to delete by run.
+                if !jig_core::interrupt::is_interrupted() {
+                    out!(
+                        "{}{}",
+                        if gap { "\n" } else { "" },
+                        jig_core::report::render_run(
+                            &opts.run_id,
+                            &reports,
+                            !matches!(opts.cleanup, CleanupMode::Always),
+                            style
+                        )
+                    );
+                }
+                written?;
                 exit_if_interrupted().await;
 
                 if code != 0 {
@@ -1484,13 +1507,31 @@ async fn run_command() -> anyhow::Result<()> {
                     stopped.is_some(),
                     all_passed,
                 );
-                write_reports(
+                // The summary line ends in a blank line; the stop notice and the report lines do
+                // not.
+                let gap = stopped.is_some() || report_json.is_some() || report_junit.is_some();
+                let written = write_reports(
                     report_json.as_deref(),
                     report_junit.as_deref(),
                     &reports,
                     &opts,
                     stopped,
-                )?;
+                );
+                // Last, so the delete command is where the reader's eye ends. An interrupt tears
+                // down every namespace the run kept, so there is nothing to delete by run.
+                if !jig_core::interrupt::is_interrupted() {
+                    out!(
+                        "{}{}",
+                        if gap { "\n" } else { "" },
+                        jig_core::report::render_run(
+                            &opts.run_id,
+                            &reports,
+                            !matches!(opts.cleanup, CleanupMode::Always),
+                            style
+                        )
+                    );
+                }
+                written?;
                 exit_if_interrupted().await;
 
                 if code != 0 {

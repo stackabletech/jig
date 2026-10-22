@@ -177,6 +177,24 @@ impl CombinationReport {
         self.passed_and_left() && self.terminating().is_none()
     }
 
+    /// The namespace is still there and nothing is deleting it. `namespace_kept` is whether the
+    /// cleanup mode keeps a failed combination's namespace.
+    ///
+    /// A failed combination keeps its namespace only if something was created in it. An errored one
+    /// counts: whatever failed happened outside the tasks, so teardown may not have run at all, and
+    /// pointing the reader at a namespace that is gone beats leaving one they never look for.
+    pub(crate) fn kept(&self, namespace_kept: bool) -> bool {
+        self.passed_and_kept()
+            || self.teardown_left_it()
+            || (namespace_kept
+                && !self.namespace_deleted_empty
+                && self.terminating().is_none()
+                && matches!(
+                    self.outcome,
+                    CombinationOutcome::Failed | CombinationOutcome::Errored(_)
+                ))
+    }
+
     /// The conditions holding the namespace, when teardown deleted it and it was still there.
     pub(crate) fn terminating(&self) -> Option<&[NamespaceCondition]> {
         match &self.teardown {
@@ -369,22 +387,41 @@ impl RunReport {
 
     /// The full report for every failed combination, then the namespaces of passed combinations
     /// that were kept. Empty when everything passed and was torn down.
+    ///
+    /// When the case kept more than one namespace, a failed combination's footer says `(kept)`
+    /// without a delete command, because [`render_run`] gives one for the whole run.
     pub fn render(&self, style: &Style, namespace_kept: bool) -> String {
+        let delete_hint = self.kept_namespaces(namespace_kept) <= 1;
         let mut out = String::new();
         for combination in self.failures() {
-            out.push_str(&self.render_combination(combination, *style, namespace_kept));
+            out.push_str(&self.render_combination(
+                combination,
+                *style,
+                namespace_kept,
+                delete_hint,
+            ));
         }
 
         out.push_str(&self.render_kept(*style));
         out
     }
 
-    /// One failed or errored combination's section of the failure report.
+    /// How many combinations left a namespace on the cluster that nothing is deleting.
+    pub fn kept_namespaces(&self, namespace_kept: bool) -> usize {
+        self.combinations
+            .values()
+            .filter(|c| c.namespace.is_some() && c.kept(namespace_kept))
+            .count()
+    }
+
+    /// One failed or errored combination's section of the failure report. Without `delete_hint`,
+    /// a kept namespace is named without the command that deletes it.
     pub(crate) fn render_combination(
         &self,
         combination: &CombinationReport,
         style: Style,
         namespace_kept: bool,
+        delete_hint: bool,
     ) -> String {
         let total = self.combinations.len();
         let mut out = String::new();
@@ -444,7 +481,7 @@ impl RunReport {
             }
         }
 
-        out.push_str(&self.render_footer(combination, style, namespace_kept));
+        out.push_str(&self.render_footer(combination, style, namespace_kept, delete_hint));
         out
     }
 
@@ -543,12 +580,15 @@ impl RunReport {
         combination: &CombinationReport,
         style: Style,
         namespace_kept: bool,
+        delete_hint: bool,
     ) -> String {
         let mut out = String::new();
 
         if let Some(namespace) = &combination.namespace {
             let note = if combination.namespace_deleted_empty {
                 format!("{namespace}  (deleted: nothing was created in it)")
+            } else if !delete_hint && combination.kept(namespace_kept) {
+                format!("{namespace}  (kept)")
             } else if namespace_kept
                 || combination.terminating().is_some()
                 || combination.teardown_left_it()
@@ -577,6 +617,39 @@ impl RunReport {
 
         out
     }
+}
+
+/// The last line of a run: its id, and the one command that deletes every namespace it kept when
+/// it kept more than one.
+///
+/// The command also deletes the failed combinations' namespaces, so the line says how many of them
+/// it holds. The selector also matches a namespace of the run that is still terminating, which
+/// another delete leaves as it is.
+pub fn render_run(
+    run_id: &str,
+    reports: &[RunReport],
+    namespace_kept: bool,
+    style: Style,
+) -> String {
+    let kept: Vec<&CombinationReport> = reports
+        .iter()
+        .flat_map(|report| report.combinations.values())
+        .filter(|c| c.namespace.is_some() && c.kept(namespace_kept))
+        .collect();
+    let failed = kept
+        .iter()
+        .filter(|c| c.outcome != CombinationOutcome::Passed)
+        .count();
+    let selector = crate::stamp::run_selector(run_id);
+    let hint = match (kept.len(), failed) {
+        (0 | 1, _) => String::new(),
+        (all, 0) => format!("  ({all} namespaces kept — kubectl delete ns -l {selector})"),
+        (all, failed) => format!(
+            "  ({all} namespaces kept, {failed} of them failed — once debugged: kubectl delete ns \
+             -l {selector})"
+        ),
+    };
+    format!("  {}  {run_id}{hint}\n", style.dim("run"))
 }
 
 /// What a namespace still on the cluster needs from the reader, given what teardown found holding
@@ -608,6 +681,8 @@ fn held_by(conditions: &[NamespaceCondition]) -> String {
 pub struct RunSummary {
     /// Bumped on any incompatible change, so consumers can be strict about what they parse.
     pub schema: u32,
+    /// The value of the `jig.stackable.tech/run` label on everything the run created.
+    pub run_id: String,
     pub passed: bool,
     /// Set when a combination failed for a reason outside the test and the run stopped there.
     pub stopped: Option<StopSummary>,
@@ -669,7 +744,7 @@ pub struct TaskSummary {
 }
 
 impl RunSummary {
-    pub fn from_reports(reports: &[RunReport], namespace_kept: bool) -> Self {
+    pub fn from_reports(run_id: &str, reports: &[RunReport], namespace_kept: bool) -> Self {
         let cases: Vec<CaseSummary> = reports
             .iter()
             .map(|report| CaseSummary {
@@ -691,6 +766,7 @@ impl RunSummary {
 
         Self {
             schema: 1,
+            run_id: run_id.to_string(),
             passed,
             stopped: None,
             cases,
@@ -705,19 +781,7 @@ impl RunReport {
             index: c.index,
             dimensions: c.dimensions.iter().cloned().collect(),
             namespace: c.namespace.clone(),
-            // A failed combination keeps its namespace only if something was created in it. An
-            // errored one counts: whatever failed happened outside the tasks, so teardown may not
-            // have run at all, and pointing the reader at a namespace that is gone beats leaving
-            // one they never look for.
-            namespace_kept: c.passed_and_kept()
-                || c.teardown_left_it()
-                || (namespace_kept
-                    && !c.namespace_deleted_empty
-                    && c.terminating().is_none()
-                    && matches!(
-                        c.outcome,
-                        CombinationOutcome::Failed | CombinationOutcome::Errored(_)
-                    )),
+            namespace_kept: c.kept(namespace_kept),
             namespace_terminating: c.terminating().is_some(),
             namespace_conditions: c.terminating().map(<[_]>::to_vec).unwrap_or_default(),
             state_dump: c.state_dump.clone(),

@@ -142,7 +142,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
         report.observe(0, event);
     }
     report.skip(0, "interrupted".to_string());
-    let summary = RunSummary::from_reports(&[report], false);
+    let summary = RunSummary::from_reports("4a4abc57", &[report], false);
     let combination = &summary.cases[0].combinations[0];
     assert_eq!(combination.failed_task, None);
     assert_eq!(combination.tasks.len(), 1, "{:#?}", combination.tasks);

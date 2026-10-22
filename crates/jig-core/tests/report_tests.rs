@@ -3,7 +3,7 @@ use std::{path::Path, time::Duration};
 use jig_core::{
     events::Event,
     reactor::NamespaceCondition,
-    report::{RunReport, TaskOutcome},
+    report::{RunReport, TaskOutcome, render_run},
     style::{ColorChoice, Style},
 };
 
@@ -443,6 +443,102 @@ fn several_kept_passing_combinations_are_listed_one_per_line() {
     assert_eq!(
         list,
         "    [1/3] v=1  jig-znode-1\n    [3/3] v=3  jig-znode-3\n"
+    );
+}
+
+/// A combination that ran in `namespace` and failed its one task.
+fn failed_at(report: &mut RunReport, index: usize, namespace: &str) {
+    report.observe(
+        index,
+        &Event::ScenarioStarted {
+            name: "znode".to_string(),
+            namespace: namespace.to_string(),
+        },
+    );
+    report.observe(index, &started("verify"));
+    report.observe(
+        index,
+        &Event::TaskFailed {
+            task_id: "verify".to_string(),
+            error: "assertion timeout".to_string(),
+        },
+    );
+    report.finish(index, false, Duration::from_secs(1));
+}
+
+/// One `kubectl delete ns -l` at the end replaces a command per footer, which `render_run` gives.
+#[test]
+fn several_kept_namespaces_are_named_without_a_delete_each() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, vec![("v".to_string(), "1".to_string())]);
+    report.plan(1, vec![("v".to_string(), "2".to_string())]);
+    failed_at(&mut report, 0, "jig-znode-1");
+    failed_at(&mut report, 1, "jig-znode-2");
+
+    let rendered = report.render(&Style::plain(), true);
+
+    assert!(
+        rendered.contains("  namespace  jig-znode-1  (kept)\n")
+            && rendered.contains("  namespace  jig-znode-2  (kept)\n"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("kubectl delete"), "{rendered}");
+    assert_eq!(
+        render_run("4a4abc57", &[report], true, Style::plain()),
+        "  run  4a4abc57  (2 namespaces kept, 2 of them failed — once debugged: kubectl delete \
+         ns -l jig.stackable.tech/run=4a4abc57)\n"
+    );
+}
+
+/// Nothing a reader is debugging goes with the delete, so the line needs no warning.
+#[test]
+fn namespaces_kept_by_passing_combinations_are_deleted_without_a_warning() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, vec![("v".to_string(), "1".to_string())]);
+    report.plan(1, vec![("v".to_string(), "2".to_string())]);
+    passed_in(&mut report, 0, "jig-znode-1", false);
+    passed_in(&mut report, 1, "jig-znode-2", false);
+
+    assert_eq!(
+        render_run("4a4abc57", &[report], true, Style::plain()),
+        "  run  4a4abc57  (2 namespaces kept — kubectl delete ns -l \
+         jig.stackable.tech/run=4a4abc57)\n"
+    );
+}
+
+#[test]
+fn one_kept_namespace_keeps_its_own_delete() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, vec![("v".to_string(), "1".to_string())]);
+    report.plan(1, vec![("v".to_string(), "2".to_string())]);
+    failed_at(&mut report, 0, "jig-znode-1");
+    passed_in(&mut report, 1, "jig-znode-2", true);
+
+    let rendered = report.render(&Style::plain(), true);
+
+    assert!(
+        rendered.contains("  namespace  jig-znode-1  (kept — kubectl delete ns jig-znode-1)\n"),
+        "{rendered}"
+    );
+    assert_eq!(
+        render_run("4a4abc57", &[report], true, Style::plain()),
+        "  run  4a4abc57\n"
+    );
+}
+
+/// The selector reaches every case of the run, so a namespace kept by each of two cases is two.
+#[test]
+fn the_run_counts_kept_namespaces_across_cases() {
+    let mut first = RunReport::new("znode", Path::new("tests"), false);
+    first.plan(0, dims());
+    failed_at(&mut first, 0, "jig-znode-1");
+    let mut second = RunReport::new("smoke", Path::new("tests"), false);
+    second.plan(0, dims());
+    passed_in(&mut second, 0, "jig-smoke-1", false);
+
+    assert!(
+        render_run("4a4abc57", &[first, second], true, Style::plain())
+            .contains("(2 namespaces kept, 1 of them failed — once debugged: kubectl delete ns -l jig.stackable.tech/run=4a4abc57)")
     );
 }
 

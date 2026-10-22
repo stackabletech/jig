@@ -231,6 +231,11 @@ fn merge_into(object: &mut Value, field: &str, entries: Vec<(String, String)>) {
     }
 }
 
+/// The label selector for everything one `jig run` created.
+pub fn run_selector(run_id: &str) -> String {
+    format!("{PREFIX}run={run_id}")
+}
+
 /// An identifier for one `jig run`, shared by every combination it starts.
 ///
 /// Short and hex, so it fits a label value's length and charset.
