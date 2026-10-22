@@ -55,6 +55,13 @@ customConfig:
       inputs: [validEvents]
       condition: |-
         .pod == "test-zk-server-custom-log-config-0" && .container == "zookeeper"
+    # Not upstream's. Without it, nothing shows the prepared events arrived, and
+    # `filteredInvalidEvents` stays at zero just as well when the agent never read them.
+    filteredPreparedLogsLog4j:
+      type: filter
+      inputs: [validEvents]
+      condition: |-
+        .pod == "test-zk-server-automatic-log-config-0" && .container == "prepared-logs"
     filteredInvalidEvents:
       type: filter
       inputs: [vector]
