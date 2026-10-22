@@ -1,0 +1,39 @@
+# Level with stackabletech/superset-operator `tests/` at commit 06eab6c9d9 (2026-10-22), so a sync
+# with upstream starts from there.
+#
+# The PostgreSQL fixture sits here rather than in `smoke/`, where upstream keeps it, because every
+# upstream case uses it.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.superset_version`).
+
+consts:
+  postgres_chart_version: "12.5.6"
+
+dimensions:
+  # Upstream carries `superset`, `superset-latest`, `superset-old` and `superset-new` because beku
+  # cannot express "newest only" per case. Here it is one dimension, and a case wanting the newest
+  # says `- superset_version: last`.
+  # Keep in version order: `last` is positional, not semver.
+  superset_version:
+    type: image
+    values: ["4.1.4", "6.1.0"]
+    default: "6.1.0"
+
+presets:
+  nightly:
+    set:
+      superset_version: last
+  smoke_latest:
+    cases:
+      - smoke
+    default: last
+  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
+  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
+  # other half is what `nightly` already does.
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift

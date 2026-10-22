@@ -1,0 +1,67 @@
+# Migrated from 30-install-superset.yaml.j2.
+#
+# `COMMON_VAR` and `COMMON_HEADER_VAR` are set at role and rolegroup level so the assertions can
+# prove the rolegroup wins; the `ROLE_*` and `GROUP_*` ones prove each level arrives on its own.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: superset-admin-credentials
+type: Opaque
+stringData:
+  adminUser.username: admin
+  adminUser.firstname: Superset
+  adminUser.lastname: Admin
+  adminUser.email: admin@superset.com
+  adminUser.password: admin
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: superset-postgresql-credentials
+stringData:
+  username: superset
+  password: superset
+---
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+spec:
+  image:
+{%- if dimensions.superset_version.custom_image %}
+    custom: "{{ dimensions.superset_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.superset_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    credentialsSecret: superset-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: superset-postgresql
+        database: superset
+        credentialsSecretName: superset-postgresql-credentials
+  nodes:
+    envOverrides:
+      COMMON_VAR: role-value # overridden by the role group below
+      ROLE_VAR: role-value   # only defined here, at role level
+    config:
+      logging:
+        enableVectorAgent: false
+    configOverrides:
+      superset_config.py:
+        FILE_HEADER: |
+          COMMON_HEADER_VAR = "role-value"
+          ROLE_HEADER_VAR = "role-value"
+        FILE_FOOTER: |
+          ROLE_FOOTER_VAR = "role-value"
+    roleGroups:
+      default:
+        replicas: 1
+        configOverrides:
+          superset_config.py:
+            FILE_HEADER: |
+              COMMON_HEADER_VAR = "group-value"
+        envOverrides:
+          COMMON_VAR: group-value # overrides the role value
+          GROUP_VAR: group-value  # only defined here, at group level

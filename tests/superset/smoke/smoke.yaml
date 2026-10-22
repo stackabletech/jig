@@ -1,0 +1,68 @@
+# Migrated from superset-operator tests/templates/kuttl/smoke.
+#
+# Upstream's `login.py` checks only that an API login answers 200. Here it also checks that a wrong
+# password is refused and that `/api/v1/database/` answers with the token and refuses without it.
+# A form login then reads the admin user from `/api/v1/me/`, which has to carry the names in
+# `superset-admin-credentials`. Last, the frontend's `package.json` has to name the Superset version
+# under test, which is what tells the `superset_version` values apart.
+dimensions:
+  - superset_version
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: limit-range.yaml
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-superset
+    needs: [install-postgres]
+    timeout: 10m
+    steps:
+      - manifests: superset.yaml
+      - manifests: superset-assert.yaml
+
+  - id: check-containerdebug
+    needs: [install-superset]
+    timeout: 2m
+    steps:
+      # A file inside a running container, which no assertion can reach.
+      - assert: |
+          kubectl exec -n {{ namespace }} --container superset superset-node-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  - id: test-helper
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  # Upstream copies each script in with `kubectl cp` as its own step, then execs it from an assert.
+  # `program:` is both halves.
+  - id: check-login
+    needs: [install-superset, test-helper]
+    timeout: 5m
+    steps:
+      - assert:
+          program: login.py
+          pod: python-0
+          args: ["{{ dimensions.superset_version.version }}"]
+
+  - id: check-metrics
+    needs: [install-superset, test-helper]
+    timeout: 5m
+    steps:
+      # A Prometheus scrape and one claim about its text. A program only because jig has no way to
+      # assert a metric.
+      - assert:
+          program: metrics.py
+          pod: python-0
