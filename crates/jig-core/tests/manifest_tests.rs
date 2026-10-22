@@ -678,6 +678,73 @@ fn a_selector_in_a_yaml_document_is_rejected_with_the_reason() {
     assert!(msg.contains("only available for XML"), "{msg}");
 }
 
+fn status_assertion(status: &str) -> String {
+    format!(
+        "apiVersion: v1\nkind: Pod\nmetadata:\n  name: x\n  labels:\n    \
+         jig.stackable.tech/assertion: exists\nstatus:\n{status}"
+    )
+}
+
+#[test]
+fn a_list_selector_loads() {
+    parse_manifest_documents(&status_assertion(
+        "  conditions[type=Ready]:\n    status: \"True\"\n  containerStatuses[name=x]: {}\n",
+    ))
+    .expect("a well-formed selector with a mapping of fields must load");
+}
+
+#[test]
+fn a_mistyped_list_selector_is_rejected_at_parse_time() {
+    let err = parse_manifest_documents(&status_assertion(
+        "  conditions[type=Ready:\n    status: \"True\"\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("closing ']'"), "{msg}");
+}
+
+/// A free-form map such as a config override may hold a key containing `[`, and with a scalar or a
+/// matcher on the right it can only be that key, since a list element is a mapping.
+#[test]
+fn a_bracketed_key_with_a_scalar_is_a_literal_key() {
+    for entry in [
+        "a[b=c]: \"1\"",
+        "list[0]: x",
+        "conditions[type=Ready: \"True\"",
+        "a[b=c]: {$jig/notEmpty: true}",
+    ] {
+        parse_manifest_documents(&status_assertion(&format!("  {entry}\n")))
+            .unwrap_or_else(|err| panic!("{entry}: {err:#}"));
+    }
+}
+
+#[test]
+fn a_bracketed_key_with_a_mapping_must_be_a_well_formed_selector() {
+    let err = parse_manifest_documents(&status_assertion("  conditions[type]:\n    status: x\n"))
+        .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("[field=value]"), "{msg}");
+}
+
+#[test]
+fn a_list_selector_cannot_redeclare_its_own_field() {
+    let err = parse_manifest_documents(&status_assertion(
+        "  conditions[type=Ready]:\n    type: Initialized\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("already says what 'type' is"), "{msg}");
+}
+
+/// An applied document is sent to the API server as written, so a key there is never a selector.
+#[test]
+fn a_selector_shaped_key_in_an_applied_document_is_left_alone() {
+    parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  a[b: c\n",
+    )
+    .expect("an applied document carries no selectors");
+}
+
 #[test]
 fn a_parse_directive_needs_a_structure_to_match() {
     let err = parse_manifest_documents(&assertion_with("  f.xml:\n    $jig/xml: some text\n"))

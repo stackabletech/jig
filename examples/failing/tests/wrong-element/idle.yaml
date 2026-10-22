@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idle
+  namespace: "{{ namespace }}"
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: idle
+  template:
+    metadata:
+      labels:
+        app: idle
+    spec:
+      containers:
+        - name: main
+          image: registry.k8s.io/pause:3.10
+      tolerations:
+        - key: example.com/dedicated
+          operator: Exists
+          effect: NoSchedule
+        - key: example.com/dedicated
+          operator: Exists
+          effect: NoExecute
+        - key: example.com/gpu
+          operator: Exists
+          effect: NoSchedule

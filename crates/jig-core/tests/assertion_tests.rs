@@ -863,7 +863,7 @@ fn a_single_element_that_is_not_the_selected_one_still_fails() {
     );
     let claim = yaml("$jig/xml:\n  configuration:\n    property[name=a]:\n      value: '1'");
     let diff = match_fields(&claim, &wrong).unwrap_err();
-    assert_eq!(diff.mismatches[0].actual, "<missing>");
+    assert_eq!(diff.mismatches[0].actual, "<missing> among b");
 }
 
 // jig stamps what it applies with the run, combination and task that produced it. Those are
@@ -961,4 +961,161 @@ fn jigs_own_labels_stay_invisible_when_the_assertion_ignores_them() {
     );
 
     match_fields(&expected, &actual).expect("jig's stamp must not break an exact match");
+}
+
+/// Stackable CRDs declare `status.conditions` without list-map keys, so without a selector the only
+/// way to reach a condition is its index, which the operator does not keep stable.
+const CONDITIONS: &str = "status:\n  conditions:\n    \
+    - type: Progressing\n      status: \"False\"\n    \
+    - type: Available\n      status: \"True\"\n      reason: Available\n    \
+    - type: Degraded\n      status: \"False\"";
+
+#[test]
+fn a_selector_finds_a_list_element_by_a_field_wherever_it_is() {
+    let expected = yaml("status:\n  conditions[type=Available]:\n    status: \"True\"");
+    match_fields(&expected, &yaml(CONDITIONS)).expect("the Available condition must be found");
+}
+
+#[test]
+fn a_selector_compares_only_the_element_it_selects() {
+    // `False` is right for every other condition, so this fails only if the selected one is read.
+    let expected = yaml("status:\n  conditions[type=Available]:\n    status: \"False\"");
+    let diff = match_fields(&expected, &yaml(CONDITIONS)).unwrap_err();
+    assert_eq!(diff.mismatches.len(), 1, "{diff}");
+    assert_eq!(
+        diff.mismatches[0].path(),
+        "status.conditions[type=Available].status"
+    );
+    assert_eq!(diff.mismatches[0].actual, "True");
+}
+
+/// `kubectl wait --for=condition=available` ignores case and a selector does not, so a port that
+/// copies the lowercase name has to be told what the conditions are called.
+#[test]
+fn a_selector_matching_nothing_names_itself_and_what_is_there() {
+    let expected = yaml("status:\n  conditions[type=available]:\n    status: \"True\"");
+    let diff = match_fields(&expected, &yaml(CONDITIONS)).unwrap_err();
+    assert_eq!(
+        diff.mismatches[0].path(),
+        "status.conditions[type=available]"
+    );
+    assert_eq!(
+        diff.mismatches[0].actual,
+        "<missing> among Progressing, Available, Degraded"
+    );
+}
+
+#[test]
+fn a_selector_on_a_list_that_is_not_there_reads_as_the_element_missing() {
+    let expected = yaml("status:\n  conditions[type=Available]: {}");
+    let diff = match_fields(&expected, &yaml("status: {}")).unwrap_err();
+    assert_eq!(
+        diff.mismatches[0].path(),
+        "status.conditions[type=Available]"
+    );
+    assert_eq!(diff.mismatches[0].actual, "<missing>");
+}
+
+/// Comparing with the first of two would make the verdict depend on an order nobody asserted.
+#[test]
+fn a_selector_matching_several_elements_fails_rather_than_picking_one() {
+    let expected = yaml("spec:\n  tolerations[key=dedicated]:\n    effect: NoSchedule");
+    let actual = yaml(
+        "spec:\n  tolerations:\n    - key: dedicated\n      effect: NoSchedule\n    \
+         - key: dedicated\n      effect: NoExecute",
+    );
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(diff.mismatches[0].path(), "spec.tolerations[key=dedicated]");
+    assert_eq!(
+        diff.mismatches[0].actual,
+        "2 elements: {key: dedicated, effect: NoSchedule}, {key: dedicated, effect: NoExecute}"
+    );
+}
+
+#[test]
+fn a_selector_finds_a_number_by_its_text() {
+    let expected = yaml("ports[containerPort=8080]:\n  name: http");
+    let actual = yaml(
+        "ports:\n  - containerPort: 9090\n    name: metrics\n  - containerPort: 8080\n    name: http",
+    );
+    match_fields(&expected, &actual).expect("the selector value is text, the port a number");
+}
+
+/// A free-form map such as a config override may hold a key spelled like a selector.
+#[test]
+fn a_live_key_spelled_like_the_selector_is_compared_as_that_key() {
+    let expected = yaml("overrides:\n  a[b=c]:\n    d: e");
+    let actual = yaml("overrides:\n  a[b=c]:\n    d: e\n  a:\n    - b: c\n      d: wrong");
+    match_fields(&expected, &actual).expect("the literal key must win");
+}
+
+#[test]
+fn exact_on_the_parent_counts_a_selected_list_as_declared() {
+    let expected = yaml("status:\n  $jig/exact: true\n  conditions[type=Available]: {}");
+    match_fields(&expected, &yaml(CONDITIONS)).expect("conditions is declared by the selector");
+}
+
+#[test]
+fn exact_inside_a_selected_element_applies_to_that_element() {
+    let expected =
+        yaml("status:\n  conditions[type=Available]:\n    $jig/exact: true\n    status: \"True\"");
+    let diff = match_fields(&expected, &yaml(CONDITIONS)).unwrap_err();
+    assert_eq!(
+        diff.mismatches[0].path(),
+        "status.conditions[type=Available].reason"
+    );
+}
+
+#[test]
+fn a_selector_on_something_that_is_not_a_list_says_so() {
+    let expected = yaml("status:\n  conditions[type=Available]: {}");
+    let diff = match_fields(&expected, &yaml("status:\n  conditions: none")).unwrap_err();
+    assert_eq!(diff.mismatches[0].path(), "status.conditions");
+    assert_eq!(
+        diff.mismatches[0].expected,
+        "a list to select [type=Available] from"
+    );
+}
+
+/// The selector names the field for its own list only: below the selected container, `env` keeps
+/// the schema's key.
+#[test]
+fn a_selector_by_another_field_than_the_schema_key_leaves_nested_keys_alone() {
+    let expected =
+        yaml("containers[image=kafka:3.9]:\n  env:\n    - name: WANTED\n      value: yes-please");
+    let actual = yaml(
+        "containers:\n  - name: vector\n    image: vector:0.49\n  - name: kafka\n    \
+         image: kafka:3.9\n    env:\n      - name: OTHER\n        value: x\n      \
+         - name: WANTED\n        value: yes-please",
+    );
+    let k = keys(&[("containers", &["name"]), ("containers.env", &["name"])]);
+    match_fields_with_keys(&expected, &actual, &k).expect("selected by image, env by name");
+}
+
+/// A Hadoop configuration takes the last of two properties with one name, so a selector that read
+/// the first would assert a value the product never uses.
+#[test]
+fn an_xml_selector_matching_two_elements_fails() {
+    let expected = yaml("$jig/xml:\n  configuration:\n    property[name=a]:\n      value: '1'");
+    let actual = Value::String(
+        "<configuration><property><name>a</name><value>1</value></property>\
+         <property><name>a</name><value>2</value></property></configuration>"
+            .to_string(),
+    );
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        diff.mismatches[0].actual,
+        "2 elements: {name: a, value: \"1\"}, {name: a, value: \"2\"}"
+    );
+}
+
+#[test]
+fn a_bracketed_key_with_a_scalar_is_compared_as_a_key() {
+    let expected = yaml("overrides:\n  a[b=c]: \"1\"");
+    match_fields(&expected, &yaml("overrides:\n  a[b=c]: \"1\""))
+        .expect("a scalar on the right is never a selector");
+
+    let diff = match_fields(&expected, &yaml("overrides:\n  a:\n    - b: c")).unwrap_err();
+    assert_eq!(diff.mismatches[0].path(), "overrides.a[b=c]");
+    assert_eq!(diff.mismatches[0].actual, "<missing>");
 }

@@ -1,0 +1,14 @@
+# Shows what a list element picked by a selector reads like when it is wrong, missing, or not one.
+#
+# Tolerations are an atomic list, so without a selector the only way to reach one is its index.
+# Three failures: the selected toleration has the wrong effect, a key the list does not hold, and a
+# key two tolerations share. The `status.conditions` claim is the control, and passes.
+#
+# Deliberately fails in ~20s: nothing will change the Deployment, so the assertion polls out its
+# task deadline. Needs a cluster but no CRDs, and runs no pods, so it pulls no images.
+tasks:
+  - id: wrong-element
+    timeout: 20s
+    steps:
+      - manifests: idle.yaml
+      - manifests: idle-assert.yaml

@@ -591,3 +591,31 @@ fn a_non_string_key_is_named_as_written() {
         "Thing/t: 2 fields do not match:\n    ports.8080 is https, expected http\n    ports.true is off, expected on"
     );
 }
+
+/// A selected list element renders like a schema-keyed one, its selector on the list's own line,
+/// and a selector that found nothing names what the list holds.
+#[test]
+fn a_selected_list_element_renders_under_its_selector() {
+    let expected = yaml(
+        "status:\n  conditions[type=Available]:\n    status: \"True\"\n  \
+         conditions[type=Stopped]:\n    status: \"False\"",
+    );
+    let actual = yaml(
+        "status:\n  conditions:\n    - type: Available\n      status: \"False\"\n    \
+         - type: Degraded\n      status: \"True\"",
+    );
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let rendered = render_diff("KafkaCluster", "test-kafka", &diff);
+
+    assert_eq!(
+        rendered,
+        "Assertion failed: KafkaCluster/test-kafka  (- actual, + expected)\n\n\
+         \x20 status:\n\
+         \x20   conditions[type=Available]:\n\
+         \x20     -   status: False\n\
+         \x20     +   status: True\n\
+         \x20   -   conditions[type=Stopped]: <missing> among Available, Degraded\n\
+         \x20   +   conditions[type=Stopped]: {type: Stopped, status: \"False\"}\n"
+    );
+}

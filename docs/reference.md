@@ -473,7 +473,7 @@ steps:
   - manifests: paused.yaml
     remains: 30s
   - run: kubectl -n {{ namespace }} delete pod test-zk-server-default-0
-  - assert: kubectl -n {{ namespace }} wait --for=condition=available zookeepercluster/test-zk --timeout=0
+  - assert: kubectl -n {{ namespace }} exec test-zk-server-default-0 -- bin/zkCli.sh ls /
 ```
 
 ### `manifests:`
@@ -535,8 +535,9 @@ The same is true of a `kubectl exec` written into a shell `run:` or `assert:`, w
 Data files alongside the program are not supported. A program needing one has to `kubectl cp` it
 itself.
 
-With a shell command, put `--timeout=0` on `kubectl wait`. `assert:` already owns the retrying and
-the deadline, and two deadlines can disagree.
+A resource's condition is an assertion, not a `kubectl wait`: `status.conditions[type=Available]` [selects it](#selecting-a-list-element).
+A `kubectl wait` kept for something no assertion can say takes `--timeout=0`.
+`assert:` already owns the retrying and the deadline, and two deadlines can disagree.
 
 ### `helm:`
 
@@ -749,6 +750,53 @@ from the API schema, so `env` matches by `name`, and `ports` by `containerPort` 
 together. Declare one entry and its position doesn't matter. Lists the schema calls atomic
 (`command`, `args`) stay positional, where position is the meaning.
 
+Where the schema declares no identity, [a selector](#selecting-a-list-element) picks the element instead.
+Most Stackable custom resources declare `status.conditions` that way.
+
+### Selecting a list element
+
+`conditions[type=Available]` picks the element of `conditions` whose `type` is `Available`, wherever it sits in the list:
+
+```yaml
+apiVersion: kafka.stackable.tech/v1alpha1
+kind: KafkaCluster
+metadata:
+  name: test-kafka
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"
+```
+
+It is the syntax `$jig/xml` uses for [selecting an element](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document), and it works on any list of mappings.
+Use it for a list whose schema declares no key, which jig would otherwise match by position.
+On a list the schema does key, it can select by a field other than the key, such as `containers[image=...]`.
+
+The right-hand side is a mapping of the element's fields, matched as a subset like any other mapping.
+`{}` asserts only that the element is there.
+A mapping that declares the selector's own field again is rejected at parse time.
+With a scalar or a matcher on the right, the key is not a selector but an ordinary key spelled with brackets, as `a[b=c]: "1"` in a config override, because a list element is a mapping.
+
+The value is compared as text, so `ports[containerPort=8080]` finds the number `8080`.
+It is matched exactly: `kubectl wait --for=condition=available` ignores case, a selector does not.
+
+- **No element matches:** the assertion fails, naming the selector and the values the list holds, so `[type=available]` against a list holding `Available` says so.
+- **Several elements match:** the assertion fails, saying how many and what each one holds.
+  A selector names one element, and comparing with whichever came first would make the result depend on an order nobody asserted.
+  The same holds for a selector inside `$jig/xml`.
+- **The field is not a list:** the assertion fails, saying a list was expected.
+
+Several selectors may reach into the same list, by the same field or by different ones, and each is matched on its own.
+
+`$jig/exact` on the mapping holding the selector counts the list as declared.
+Inside the selected element it makes that element exact.
+Neither says anything about the other elements of the list: `$jig/exact` does not apply to lists.
+
+A key of the live object spelled exactly like the selector wins, since a free-form map such as a config override may hold `a[b=c]` as a key.
+A key containing `[` with a mapping on the right that is not shaped `list[field=value]` is rejected at parse time, so a mistyped selector does not poll to the deadline as a missing field.
+Only the assertion documents are checked; an applied document is sent as written.
+
 All assertions in one file are evaluated, even after one has failed. Three typos cost one run, not
 three. The first failure normally spends the deadline, so the ones after it get a single attempt.
 
@@ -919,7 +967,7 @@ identity, and `property[2]` would be a claim about generated ordering.
 applies. There are no attributes, no text-versus-children distinction and no one-or-many coercion.
 JSON keeps scalar types, so a port is `8443` and not `"8443"`.
 
-Selectors are **XML only**. An XML element name cannot contain `[`, so `property[@name=x]` is
+Inside a parsed document, selectors are **XML only**. An XML element name cannot contain `[`, so `property[@name=x]` is
 unambiguous; a YAML or JSON key can contain it literally. Sequences in those formats match by
 position, which suits a list of Vector inputs. A selector in a `$jig/yaml` or `$jig/json` assertion
 is rejected at parse time instead of being read as a key.
@@ -1603,6 +1651,7 @@ jig run --case not-recreated --test-directory examples/failing/tests  # a delete
 jig run --case cut-off     --test-directory examples/failing/tests   # an assert: the deadline ends
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
+jig run --case wrong-element --test-directory examples/failing/tests  # a list element picked by a selector
 jig run --case nested-drift --test-directory examples/failing/tests  # a declared mapping or list
 jig run --case wrong-level --test-directory examples/failing/tests  # $jig/lines on a short line
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check

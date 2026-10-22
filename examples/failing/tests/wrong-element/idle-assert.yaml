@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idle
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      tolerations[key=example.com/gpu]:
+        effect: NoExecute
+      # Spelled the way the test author remembered it, not the way the manifest has it.
+      tolerations[key=example.com/GPU]:
+        operator: Exists
+      # Two tolerations carry this key, one per effect. Which one a selector means is not decidable.
+      tolerations[key=example.com/dedicated]:
+        effect: NoSchedule
+status:
+  conditions[type=Available]:
+    status: "True"

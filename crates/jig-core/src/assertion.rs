@@ -251,6 +251,169 @@ fn key_of(element: &Value, key_fields: &[String]) -> Option<Vec<Value>> {
         .collect()
 }
 
+/// Key values compare by their text, since a selector's value is always a string and
+/// `ports[containerPort=8080]` has to find the number.
+fn same_key(a: &[Value], b: &[Value]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a == b || scalar_text(a).is_some_and(|a| Some(a) == scalar_text(b)))
+}
+
+/// The declared element with its key fields taken from the live one it was matched to.
+///
+/// The key already matched by text, so comparing it again would report `"8080"` against `8080`
+/// for an element that was found. Kept rather than removed, so `$jig/exact` still counts it.
+fn with_key_of(declared: &Value, live: &Value, key_fields: &[String]) -> Value {
+    let mut declared = declared.clone();
+    if let (Some(declared), Some(live)) = (declared.as_mapping_mut(), live.as_mapping()) {
+        for field in key_fields {
+            let field = Value::String(field.clone());
+            if let Some(value) = live.get(&field) {
+                declared.insert(field, value.clone());
+            }
+        }
+    }
+    declared
+}
+
+fn scalar_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// `<missing>`, plus the keys the list does hold: a selector for `type=available` should show
+/// that the condition is called `Available`.
+fn missing_among(elements: &[Value], key_fields: &[String]) -> String {
+    const MAX_NAMED: usize = 6;
+
+    let mut present: Vec<String> = Vec::new();
+    for key in elements
+        .iter()
+        .filter_map(|element| key_of(element, key_fields))
+    {
+        let key = key.iter().map(format_value).collect::<Vec<_>>().join(",");
+        if !present.contains(&key) {
+            present.push(key);
+        }
+    }
+    if present.is_empty() {
+        return "<missing>".to_string();
+    }
+
+    let mut named = present[..MAX_NAMED.min(present.len())].join(", ");
+    if present.len() > MAX_NAMED {
+        let _ = write!(named, " and {} more", present.len() - MAX_NAMED);
+    }
+    format!("<missing> among {named}")
+}
+
+/// How many elements a key matched, and what each holds, so two same-named properties show the
+/// values that clash.
+fn several_matching(elements: &[&Value]) -> String {
+    const MAX_SHOWN: usize = 4;
+
+    let mut shown = elements[..MAX_SHOWN.min(elements.len())]
+        .iter()
+        .map(|element| format_value(element))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if elements.len() > MAX_SHOWN {
+        let _ = write!(shown, " and {} more", elements.len() - MAX_SHOWN);
+    }
+    format!("{} elements: {shown}", elements.len())
+}
+
+/// A key such as `conditions[type=Available]` read as a selector into the list `conditions`.
+///
+/// Only when the live mapping has no key spelled that way, since a free-form map may hold one, and
+/// only when the declared value is a mapping of fields. Anything else is compared as an ordinary
+/// key, which is what the parse-time guard rules out.
+fn list_selector<'a>(
+    key: &'a Value,
+    declared: &Value,
+    actual: &yaml_serde::Mapping,
+) -> Option<crate::embedded::Selector<'a>> {
+    let name = key.as_str()?;
+    if actual.contains_key(key)
+        || !declared.is_mapping()
+        || is_matcher(declared)
+        || embedded_format(declared).is_some()
+    {
+        return None;
+    }
+    crate::embedded::parse_selector(name).ok().flatten()
+}
+
+/// Whether a live key is declared through a selector, so `$jig/exact` on the parent does not
+/// report the list a selector reaches into as undeclared.
+fn selected_from(
+    live_key: &Value,
+    declared: &yaml_serde::Mapping,
+    actual: &yaml_serde::Mapping,
+) -> bool {
+    declared.iter().any(|(key, value)| {
+        list_selector(key, value, actual)
+            .is_some_and(|selector| live_key.as_str() == Some(selector.element))
+    })
+}
+
+/// Matches one element picked out of a list by a selector.
+///
+/// The element is the selector's field plus the declared fields, matched as a keyed list of one,
+/// so the diff, the missing case and the several-match case are the keyed list's own.
+fn compare_selected(
+    selector: &crate::embedded::Selector<'_>,
+    declared: &Value,
+    actual: &yaml_serde::Mapping,
+    path: &mut Vec<String>,
+    mismatches: &mut Vec<Mismatch>,
+    keys: &ListKeys,
+) {
+    path.push(selector.element.to_string());
+
+    let mut element = yaml_serde::Mapping::new();
+    element.insert(
+        Value::String(selector.field.to_string()),
+        Value::String(selector.value.to_string()),
+    );
+    if let Some(fields) = declared.as_mapping() {
+        for (key, value) in fields {
+            element.insert(key.clone(), value.clone());
+        }
+    }
+    let wanted = Value::Sequence(vec![Value::Mapping(element)]);
+
+    let mut keys = keys.clone();
+    keys.insert(schema_path(path), vec![selector.field.to_string()]);
+
+    match actual.get(selector.element) {
+        Some(list @ Value::Sequence(_)) => compare_values(&wanted, list, path, mismatches, &keys),
+        // Compared against an empty list, so it reads as the element missing, by its selector.
+        None => compare_values(
+            &wanted,
+            &Value::Sequence(Vec::new()),
+            path,
+            mismatches,
+            &keys,
+        ),
+        Some(other) => mismatches.push(Mismatch {
+            segments: path.clone(),
+            expected: format!(
+                "a list to select [{}={}] from",
+                selector.field, selector.value
+            ),
+            actual: format_value(other),
+        }),
+    }
+
+    path.pop();
+}
+
 /// The label and annotation keys an assertion names, so a key the test asks about survives the
 /// strip below.
 ///
@@ -552,6 +715,10 @@ fn compare_values(
                 if key.as_str() == Some(EXACT_KEY) {
                     continue;
                 }
+                if let Some(selector) = list_selector(key, exp_val, act_map) {
+                    compare_selected(&selector, exp_val, act_map, path, mismatches, keys);
+                    continue;
+                }
 
                 path.push(key_name(key));
 
@@ -569,7 +736,7 @@ fn compare_values(
 
             if exact {
                 for (key, act_val) in act_map {
-                    if exp_map.contains_key(key) {
+                    if exp_map.contains_key(key) || selected_from(key, exp_map, act_map) {
                         continue;
                     }
 
@@ -614,18 +781,30 @@ fn compare_values(
                                 .join(",")
                         ));
 
-                        let found = act_seq
+                        let found: Vec<&Value> = act_seq
                             .iter()
-                            .find(|a| key_of(a, key_fields).as_ref() == Some(&wanted));
+                            .filter(|a| {
+                                key_of(a, key_fields).is_some_and(|key| same_key(&key, &wanted))
+                            })
+                            .collect();
 
-                        match found {
-                            Some(act_item) => {
-                                compare_values(exp_item, act_item, path, mismatches, keys);
+                        match found.as_slice() {
+                            [act_item] => {
+                                let exp_item = with_key_of(exp_item, act_item, key_fields);
+                                compare_values(&exp_item, act_item, path, mismatches, keys);
                             }
-                            None => mismatches.push(Mismatch {
+                            [] => mismatches.push(Mismatch {
                                 segments: path.clone(),
                                 expected: format_value(exp_item),
-                                actual: "<missing>".to_string(),
+                                actual: missing_among(act_seq, key_fields),
+                            }),
+                            // The API server usually rejects two under one schema key. A
+                            // selector or a parsed document can hold them, and comparing against
+                            // either one would make the verdict depend on the order.
+                            several => mismatches.push(Mismatch {
+                                segments: path.clone(),
+                                expected: "exactly one element".to_string(),
+                                actual: several_matching(several),
                             }),
                         }
 

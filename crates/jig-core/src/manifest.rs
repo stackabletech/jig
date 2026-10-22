@@ -106,6 +106,10 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
             assertion_mode(&value).with_context(|| format!("in YAML document {}", index + 1))?;
         validate_directives(&value, mode.is_some())
             .with_context(|| format!("in YAML document {}", index + 1))?;
+        if mode.is_some() {
+            validate_list_selectors(&value)
+                .with_context(|| format!("in YAML document {}", index + 1))?;
+        }
         match mode {
             Some(mode) => docs.push(ManifestDocument::Assert(extract_assertion_spec(
                 &value, mode,
@@ -347,6 +351,46 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                     reject_directive_string(text, None)?;
                 }
                 validate_directives(item, is_assertion)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Checks every `list[field=value]` key of an assertion, outside the embedded documents, which
+/// `validate_embedded` checks by their own rules.
+///
+/// Only a key whose value is a mapping of fields can be a selector, so only that key has to be a
+/// well-formed one: a mistyped selector would otherwise poll to the task deadline as a field that
+/// is not there. A key with a scalar or a matcher is a literal key, such as `a[b=c]: "1"` in a
+/// config override, which the matcher compares as written.
+fn validate_list_selectors(value: &Value) -> Result<()> {
+    match value {
+        Value::Mapping(map) => {
+            for (key, val) in map {
+                let Some(name) = key.as_str() else {
+                    continue;
+                };
+                let fields = val.as_mapping().filter(|_| {
+                    !crate::assertion::is_matcher(val)
+                        && crate::assertion::embedded_format(val).is_none()
+                });
+                if let Some(fields) = fields.filter(|_| !is_directive_key(name))
+                    && let Some(selector) = crate::embedded::parse_selector(name)?
+                    && fields.contains_key(selector.field)
+                {
+                    bail!(
+                        "'{name}' already says what '{}' is, so the element cannot declare it again",
+                        selector.field
+                    );
+                }
+                validate_list_selectors(val)?;
+            }
+        }
+        Value::Sequence(items) => {
+            for item in items {
+                validate_list_selectors(item)?;
             }
         }
         _ => {}
