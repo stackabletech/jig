@@ -23,6 +23,11 @@ spec:
             - sh
             - -c
             - echo "starting at $(date -u +%H:%M:%S)"; echo "cannot open /config/server.properties" >&2; exit 1
+          # Without a probe the container counts as ready between starting and exiting, and a poll
+          # landing in that moment passes the assertion below.
+          readinessProbe:
+            exec:
+              command: ["false"]
 ---
 # Asserted: readiness that cannot arrive.
 apiVersion: apps/v1
