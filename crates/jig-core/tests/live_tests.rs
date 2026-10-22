@@ -152,6 +152,58 @@ fn a_manifests_step_counts_its_assertions() {
     assert!(lines[1].contains("1/17"), "{}", lines[1]);
 }
 
+/// A delete waiting for what it took to come back counts them, as a manifests step counts its
+/// assertions.
+#[test]
+fn a_delete_step_counts_what_has_come_back() {
+    let mut u = unit("a", UnitStatus::Running, "sweep");
+    let task = "sweep".to_string();
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: task.clone(),
+            index: 0,
+            label: "delete ConfigMap -l app=x".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::Deleted {
+            task_id: task.clone(),
+            kind: "ConfigMap".to_string(),
+            names: vec!["a".to_string(), "b".to_string()],
+            window: Some(Duration::from_secs(30)),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::StepItems {
+            task_id: task.clone(),
+            index: 0,
+            total: 2,
+        },
+    );
+    let lines = compose_block(&[u.clone()], None, 200, 100, &Style::plain());
+    assert!(lines[1].contains("0/2"), "{}", lines[1]);
+    assert!(
+        lines[1].contains("waiting up to 30s for 2 object(s) to come back"),
+        "{}",
+        lines[1]
+    );
+
+    apply_step_event(
+        &mut u,
+        &Event::Recreated {
+            task_id: task,
+            kind: "ConfigMap".to_string(),
+            name: "a".to_string(),
+            elapsed: Duration::from_secs(1),
+        },
+    );
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(lines[1].contains("1/2"), "{}", lines[1]);
+}
+
 #[test]
 fn a_task_row_without_a_tag_has_no_double_space() {
     let mut u = unit("", UnitStatus::Running, "install-zookeeper");

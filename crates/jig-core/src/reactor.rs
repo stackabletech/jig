@@ -244,6 +244,16 @@ pub trait Reactor: Send + Sync {
         label_selector: Option<&str>,
     ) -> Result<Vec<String>>;
 
+    /// Every object of a kind in the namespace, whole, as `get` returns one. `label_selector` is
+    /// equality only, `key=value` joined by commas.
+    async fn list(
+        &self,
+        namespace: &str,
+        api_version: &str,
+        kind: &str,
+        label_selector: Option<&str>,
+    ) -> Result<Vec<Value>>;
+
     /// Delete every object of `kind` in the namespace, optionally filtered by a label selector.
     async fn delete_collection(
         &self,
@@ -360,6 +370,8 @@ pub struct MockReactor {
     /// models something appearing. This models something that was true going wrong, which is the
     /// only way to test a `remains:` window without a cluster.
     changing_resources: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
+    /// What comes back, and after how long, once `delete` removes the resource under the key.
+    recreations: Arc<Mutex<HashMap<String, (Duration, Value)>>>,
     /// Live objects per kind: (name, labels). Teardown deletes from here.
     objects: Arc<Mutex<HashMap<KindRef, Vec<MockObject>>>>,
     discoverable_kinds: Arc<Mutex<Vec<KindRef>>>,
@@ -427,6 +439,7 @@ impl MockReactor {
             command_stdins: Arc::new(Mutex::new(Vec::new())),
             delayed_resources: Arc::new(Mutex::new(HashMap::new())),
             changing_resources: Arc::new(Mutex::new(HashMap::new())),
+            recreations: Arc::new(Mutex::new(HashMap::new())),
             objects: Arc::new(Mutex::new(HashMap::new())),
             discoverable_kinds: Arc::new(Mutex::new(Vec::new())),
             namespace_live: Arc::new(Mutex::new(true)),
@@ -695,6 +708,23 @@ impl MockReactor {
             .insert(key, (Instant::now() + delay, value));
     }
 
+    /// Once `delete` removes the resource, serve `value` in its place after `delay`, as an operator
+    /// recreating what it owns would. Without this a deleted resource stays gone.
+    pub fn recreate_after_delete(
+        &self,
+        api_version: &str,
+        kind: &str,
+        name: &str,
+        delay: Duration,
+        value: Value,
+    ) {
+        let key = format!("{api_version}/{kind}/{name}");
+        self.recreations
+            .lock()
+            .expect("the lock must not be poisoned")
+            .insert(key, (delay, value));
+    }
+
     /// Let `command` exit 0 for its first `successes` invocations, then exit 1 for good. The
     /// mirror of `fail_command_times`, for the same reason `change_resource_after` mirrors
     /// `set_resource_after`.
@@ -955,7 +985,8 @@ fn cascade_delete(
     }
 }
 
-/// Understands only the two selector forms teardown uses: `key=value` and `key notin (value)`.
+/// Understands only the selector forms jig sends: `key=value` joined by commas, and a lone
+/// `key notin (value)`.
 fn mock_selector_matches(selector: Option<&str>, labels: &HashMap<String, String>) -> bool {
     let Some(selector) = selector else {
         return true;
@@ -966,10 +997,27 @@ fn mock_selector_matches(selector: Option<&str>, labels: &HashMap<String, String
         return labels.get(key.trim()).map(String::as_str) != Some(value);
     }
 
-    match selector.split_once('=') {
-        Some((key, value)) => labels.get(key.trim()).map(String::as_str) == Some(value.trim()),
-        None => true,
-    }
+    selector
+        .split(',')
+        .all(|requirement| match requirement.split_once('=') {
+            Some((key, value)) => labels.get(key.trim()).map(String::as_str) == Some(value.trim()),
+            None => true,
+        })
+}
+
+/// `metadata.labels` of a mock resource, as the selector matcher takes them.
+fn labels_of(value: &Value) -> HashMap<String, String> {
+    value
+        .get("metadata")
+        .and_then(|metadata| metadata.get("labels"))
+        .and_then(Value::as_mapping)
+        .map(|labels| {
+            labels
+                .iter()
+                .filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[async_trait]
@@ -1184,6 +1232,41 @@ impl Reactor for MockReactor {
         Ok(())
     }
 
+    /// What `set_resource` and a ready `set_resource_after` hold under the kind, in name order.
+    async fn list(
+        &self,
+        _namespace: &str,
+        api_version: &str,
+        kind: &str,
+        label_selector: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        let prefix = format!("{api_version}/{kind}/");
+        let mut found: Vec<(String, Value)> = self
+            .resources
+            .lock()
+            .expect("the lock must not be poisoned")
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        found.extend(
+            self.delayed_resources
+                .lock()
+                .expect("the lock must not be poisoned")
+                .iter()
+                .filter(|(key, (ready_at, _))| {
+                    key.starts_with(&prefix) && Instant::now() >= *ready_at
+                })
+                .map(|(key, (_, value))| (key.clone(), value.clone())),
+        );
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(found
+            .into_iter()
+            .map(|(_, value)| value)
+            .filter(|value| mock_selector_matches(label_selector, &labels_of(value)))
+            .collect())
+    }
+
     async fn delete_collection(
         &self,
         _namespace: &str,
@@ -1238,6 +1321,35 @@ impl Reactor for MockReactor {
             .lock()
             .expect("the lock must not be poisoned")
             .push(format!("delete {resource}"));
+
+        let key = format!(
+            "{}/{}/{}",
+            resource.kind.api_version, resource.kind.kind, resource.name
+        );
+        let removed_resource = self
+            .resources
+            .lock()
+            .expect("the lock must not be poisoned")
+            .remove(&key)
+            .is_some();
+        let removed_delayed = self
+            .delayed_resources
+            .lock()
+            .expect("the lock must not be poisoned")
+            .remove(&key)
+            .is_some();
+        if (removed_resource || removed_delayed)
+            && let Some((delay, value)) = self
+                .recreations
+                .lock()
+                .expect("the lock must not be poisoned")
+                .remove(&key)
+        {
+            self.delayed_resources
+                .lock()
+                .expect("the lock must not be poisoned")
+                .insert(key, (Instant::now() + delay, value));
+        }
 
         let mut objects = self.objects.lock().expect("the lock must not be poisoned");
         let mut removed = Vec::new();

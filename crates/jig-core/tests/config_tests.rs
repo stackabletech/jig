@@ -540,6 +540,111 @@ fn a_patch_without_identity_is_a_parse_error() {
     }
 }
 
+/// YAML anchors share the selector between the steps of a sweep, so they have to survive parsing.
+#[test]
+fn a_delete_step_reads_its_target_and_window() {
+    let yaml = r"
+tasks:
+  - id: sweep
+    steps:
+      - delete:
+          apiVersion: policy/v1
+          kind: PodDisruptionBudget
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: test-zk
+              app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
+            ownerReferences:
+              - kind: ZookeeperCluster
+                name: test-zk
+        recreated: 30s
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: {name: test-zk}}
+";
+    let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
+    let targets: Vec<(String, Option<Duration>)> = scenario.tasks[0]
+        .steps
+        .iter()
+        .map(|step| {
+            let Step::Delete(step) = step else {
+                panic!("expected a delete step");
+            };
+            (step.target(), step.recreated)
+        })
+        .collect();
+
+    let selector = "app.kubernetes.io/instance=test-zk,\
+                    app.kubernetes.io/managed-by=zookeeper.stackable.tech_zookeepercluster";
+    assert_eq!(
+        targets,
+        [
+            (
+                format!("PodDisruptionBudget -l {selector}"),
+                Some(Duration::from_secs(30))
+            ),
+            (format!("Service -l {selector}"), None),
+            ("ConfigMap/test-zk".to_string(), None),
+        ]
+    );
+}
+
+/// A delete target is checked before the run, since a mistake in it otherwise fails after the
+/// fixtures are up, or matches more than was meant.
+#[rstest]
+#[case::no_kind("{apiVersion: v1, metadata: {name: x}}", "'kind'")]
+#[case::no_selection(
+    "{apiVersion: v1, kind: ConfigMap, metadata: {}}",
+    "'metadata.name' or 'metadata.labels'"
+)]
+#[case::no_metadata(
+    "{apiVersion: v1, kind: ConfigMap}",
+    "'metadata.name' or 'metadata.labels'"
+)]
+#[case::a_namespace(
+    "{apiVersion: v1, kind: ConfigMap, metadata: {name: x, namespace: y}}",
+    "run's namespace"
+)]
+#[case::a_body(
+    "{apiVersion: v1, kind: ConfigMap, metadata: {name: x}, data: {a: b}}",
+    "\"data\""
+)]
+#[case::an_unquoted_label(
+    "{apiVersion: v1, kind: ConfigMap, metadata: {labels: {a: true}}}",
+    "quote it"
+)]
+#[case::an_owner_without_a_name(
+    "{apiVersion: v1, kind: ConfigMap, metadata: {name: x, ownerReferences: [{kind: A}]}}",
+    "'kind' and 'name'"
+)]
+fn a_malformed_delete_target_is_a_parse_error(#[case] target: &str, #[case] expected: &str) {
+    let yaml = format!("tasks:\n  - id: t\n    steps:\n      - delete: {target}\n");
+    let err = yaml_serde::from_str::<Scenario>(&yaml)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains(expected), "expected {expected:?} in: {err}");
+}
+
+#[rstest]
+#[case::remains_on_a_delete(
+    "delete: {apiVersion: v1, kind: ConfigMap, metadata: {name: x}}\n        remains: 5s",
+    "'remains' is not valid on a 'delete' step"
+)]
+#[case::recreated_elsewhere(
+    "run: 'true'\n        recreated: 5s",
+    "'recreated' is only valid on a 'delete' step"
+)]
+#[case::a_zero_window(
+    "delete: {apiVersion: v1, kind: ConfigMap, metadata: {name: x}}\n        recreated: 0s",
+    "no time"
+)]
+fn recreated_belongs_to_a_delete_and_remains_does_not(#[case] step: &str, #[case] expected: &str) {
+    let yaml = format!("tasks:\n  - id: t\n    steps:\n      - {step}\n");
+    let err = yaml_serde::from_str::<Scenario>(&yaml)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains(expected), "expected {expected:?} in: {err}");
+}
+
 /// `remains:` describes something that has to keep being true. A patch applies once, so a
 /// `remains:` on it would silently do nothing — the vacuous assertion the whole feature exists
 /// to remove.

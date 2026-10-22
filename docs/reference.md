@@ -464,8 +464,8 @@ what you want anyway, since the pod in between may have been recreated.
 
 ## Steps
 
-A step has exactly one of `manifests:`, `run:`, `assert:`, `helm:` or `patch:`, plus optional
-`timeout:` and `remains:`. Steps run in order.
+A step has exactly one of `manifests:`, `run:`, `assert:`, `helm:`, `patch:` or `delete:`, plus
+optional `timeout:` and `remains:`, and `recreated:` on a `delete:`. Steps run in order.
 
 ```yaml
 steps:
@@ -604,6 +604,67 @@ typo in the name is a failure and not a second object.
 Missing `apiVersion`, `kind` or `metadata.name` is a parse error, caught before the run starts
 rather than after its fixtures are up.
 
+### `delete:`
+
+Delete objects in the run's namespace, and optionally require each to come back.
+The document says which objects: `apiVersion` and `kind`, and under `metadata` a `name`, `labels`, or both.
+
+```yaml
+steps:
+  - delete:
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        labels:
+          app.kubernetes.io/instance: test-zk
+        ownerReferences:
+          - kind: ZookeeperCluster
+            name: test-zk
+            controller: true
+    recreated: 30s
+```
+
+`metadata.labels` is a label selector, so the step deletes every object of the kind carrying those labels.
+`metadata.ownerReferences` narrows that to objects with the owners declared: each entry is found among an object's owners by its `kind` and `name`, which it must have, and its other fields must match.
+That is how a sweep leaves out what another controller derives from the operator's objects, such as the Service listener-operator creates for a Listener, which carries the Listener's labels but has the Listener as its owner.
+Labels, owners and name are all matched the way an [assertion](#assertions) matches.
+
+A step that matches nothing fails, naming every labelled object it passed over and why.
+A typo in an owner or a label would otherwise delete nothing and pass.
+That is a floor per kind only: an object that loses its labels or its owner drops out of the selection unnoticed while another of its kind still matches.
+A sweep that has to reach every object asserts them by name first, as each `cluster-operation` case's `owned-assert.yaml` does.
+`metadata.name` without labels deletes that one object, and fails if it is absent or does not match the owners declared.
+Without either, the step is an error, so a missing key cannot delete every object of a kind.
+Other keys, a `metadata.namespace` and a cluster-scoped kind are errors too.
+
+**It never waits**, not even for the objects to go, since a finalizer can hold one for as long as it likes.
+Assert `absent` in a following step when the claim is that they went.
+The propagation is the API server's default, so a deleted StatefulSet's pods are removed by garbage collection after it.
+
+An object jig applied stays in the record teardown works from.
+Teardown deleting it again is not an error when it is gone, and removes it when something has put it back.
+
+#### `recreated:` — the deleted object has to come back
+
+```yaml
+- delete: {apiVersion: v1, kind: ConfigMap, metadata: {name: test-zk}}
+  recreated: 30s
+```
+
+Each object the step deleted has to exist again within the window: under the same name, with a `metadata.uid` other than the one it was deleted with, and still matching the target, owners included.
+So an object an operator recreates without its controller reference fails, because garbage collection would no longer remove it with its owner.
+The UIDs come from the step itself, read before it deletes, so nothing else in the case has to record them.
+
+This is how a test shows that an operator watches a kind: the deletion has to set off a reconcile that recreates the object.
+A reconcile already running or due, set off by something else, recreates it whether or not the operator watches the kind, so it is the case's job to start each deletion from a quiet operator.
+[`tests/zookeeper/cluster-operation`](../tests/zookeeper/cluster-operation/cluster-operation.yaml) waits for the StatefulSets to roll out and five seconds more before every kind.
+
+The window is the claim and is kept short: an object coming back after a minute was more likely recreated by a reconcile that was due anyway.
+Checks run every second, or at `--poll-interval` when that is shorter.
+A task deadline that ends inside the window fails the step and says so, since the claim was never tested in full.
+A failure names each object that did not come back and what is there instead: nothing, the object that was deleted, with its deletion pending or not, or a new one with a diff against the target.
+`recreated:` is an error on any other step, and `remains:` is an error on a `delete:`.
+
 ### `timeout:`
 
 Shortens the deadline for this step. The task deadline still applies.
@@ -620,7 +681,7 @@ stayed.
 
 On a `manifests:` step it holds every assertion in the file at once: for the next 30 seconds, all of
 this stays true. On an `assert:` step the command has to keep exiting 0. It is rejected on a `run:`
-step, which executes once, and on a `helm:` or `patch:` step, which apply once.
+step, which executes once, on a `helm:` or `patch:` step, which apply once, and on a `delete:` step, whose claim is `recreated:`.
 
 Running out of the task deadline mid-window is a failure, not a pass. The message says which
 happened: `held for 10.0s of 20.0s, then stopped matching` with the diff from the moment it broke,
@@ -1508,7 +1569,7 @@ Attributes use OpenTelemetry conventions where they exist — `test.suite.name`,
 Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
 The case root carries neither: it is the parent of every combination, so it belongs to no single one.
 
-Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `var.bound`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`, `assert.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
+Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`, `assert.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
 `command.failed` and `assert.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
 A failed assertion span carries `error.type` `assertion_failed`, and a failed task span `task_failed`.
 
@@ -1538,6 +1599,7 @@ jig run --case regex-drift --test-directory examples/failing/tests   # $jig/rege
 jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
 jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # what --dump-dir keeps
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
+jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
 jig run --case cut-off     --test-directory examples/failing/tests   # an assert: the deadline ends
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document

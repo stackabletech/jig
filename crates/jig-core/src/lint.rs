@@ -345,9 +345,9 @@ fn check_step(
             case_dir,
             paths,
         )),
-        // Nothing to check statically: the target is named in the document itself and the object it
-        // patches is created by an earlier step, which only a cluster can confirm.
-        Step::Patch(_) => {}
+        // Nothing to check statically: the target is named in the document itself, and the objects
+        // a patch or a delete acts on are created by earlier steps, which only a cluster can confirm.
+        Step::Patch(_) | Step::Delete(_) => {}
     }
 
     findings

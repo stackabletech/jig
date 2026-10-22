@@ -1,0 +1,29 @@
+# Shows what a `recreated:` failure looks like, next to a deletion that passes.
+#
+# The StatefulSet controller recreates a deleted pod under the same name, with a new UID, so the
+# first delete passes. Nothing recreates a ConfigMap, which is the failure a missing operator watch
+# produces: the second delete fails after its 10s window, naming the object and that it is gone.
+#
+# Deliberately fails in ~30s. Needs a cluster and pulls busybox, but needs no CRDs.
+tasks:
+  - id: delete-and-wait
+    timeout: 2m
+    steps:
+      - manifests: owner.yaml
+      - delete:
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            labels:
+              app: not-recreated
+            ownerReferences:
+              - kind: StatefulSet
+                name: not-recreated
+        recreated: 30s
+      - delete:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            labels:
+              app: not-recreated
+        recreated: 10s

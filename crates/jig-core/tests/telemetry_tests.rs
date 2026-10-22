@@ -369,6 +369,24 @@ fn runner_actions_are_recorded_as_span_events() {
     );
     telemetry.record(
         None,
+        &Event::Deleted {
+            task_id: "install".into(),
+            kind: "ConfigMap".into(),
+            names: vec!["a".into(), "b".into()],
+            window: Some(std::time::Duration::from_secs(30)),
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::Recreated {
+            task_id: "install".into(),
+            kind: "ConfigMap".into(),
+            name: "a".into(),
+            elapsed: std::time::Duration::from_secs(2),
+        },
+    );
+    telemetry.record(
+        None,
         &Event::StepFinished {
             task_id: "install".into(),
             index: 0,
@@ -388,6 +406,15 @@ fn runner_actions_are_recorded_as_span_events() {
     );
     assert!(events.contains(&"patch.applied".to_string()), "{events:?}");
     assert!(events.contains(&"var.bound".to_string()), "{events:?}");
+    assert_eq!(
+        events.iter().filter(|e| *e == "object.deleted").count(),
+        2,
+        "one span event per deleted object: {events:?}"
+    );
+    assert!(
+        events.contains(&"object.recreated".to_string()),
+        "{events:?}"
+    );
     let event_attribute = |name: &str, key: &str| {
         step.events
             .iter()
@@ -414,6 +441,14 @@ fn runner_actions_are_recorded_as_span_events() {
     assert_eq!(
         event_attribute("kind.served", "jig.elapsed_ms").as_deref(),
         Some("4000")
+    );
+    assert_eq!(
+        event_attribute("object.deleted", "jig.wait.limit_ms").as_deref(),
+        Some("30000")
+    );
+    assert_eq!(
+        event_attribute("object.recreated", "jig.resource.name").as_deref(),
+        Some("a")
     );
 }
 

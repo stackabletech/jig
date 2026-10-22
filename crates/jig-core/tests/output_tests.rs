@@ -322,3 +322,36 @@ fn a_state_dump_says_where_it_went_and_what_it_could_not_save() {
         "{output}"
     );
 }
+
+#[test]
+fn a_delete_names_what_it_took_and_how_long_each_has_to_come_back() {
+    let output = format_event(&Event::Deleted {
+        task_id: "sweep".to_string(),
+        kind: "ConfigMap".to_string(),
+        names: vec!["a".to_string(), "b".to_string()],
+        window: Some(Duration::from_secs(30)),
+    });
+    assert!(
+        output.contains("ConfigMap/a, ConfigMap/b, each has 30s to come back"),
+        "{output}"
+    );
+
+    let output = format_event(&Event::Deleted {
+        task_id: "sweep".to_string(),
+        kind: "ConfigMap".to_string(),
+        names: vec!["a".to_string()],
+        window: None,
+    });
+    assert!(output.ends_with("ConfigMap/a"), "{output}");
+
+    let output = format_event(&Event::Recreated {
+        task_id: "sweep".to_string(),
+        kind: "ConfigMap".to_string(),
+        name: "a".to_string(),
+        elapsed: Duration::from_millis(1200),
+    });
+    assert!(
+        output.contains("ConfigMap/a recreated after 1.2s"),
+        "{output}"
+    );
+}

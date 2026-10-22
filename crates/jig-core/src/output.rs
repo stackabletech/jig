@@ -486,6 +486,36 @@ impl EventFormatter {
             Event::Patched { task_id, target } => {
                 format!("{ts} [{task_id}] {} {target}", s.cyan("patch "))
             }
+            Event::Deleted {
+                task_id,
+                kind,
+                names,
+                window,
+            } => {
+                let objects = names
+                    .iter()
+                    .map(|name| format!("{kind}/{name}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                match window {
+                    Some(window) => format!(
+                        "{ts} [{task_id}] {} {objects}, each has {window:.0?} to come back",
+                        s.cyan("delete")
+                    ),
+                    None => format!("{ts} [{task_id}] {} {objects}", s.cyan("delete")),
+                }
+            }
+            Event::Recreated {
+                task_id,
+                kind,
+                name,
+                elapsed,
+            } => format!(
+                "{ts} [{task_id}] {} {kind}/{name} {} after {:.1}s",
+                s.cyan("delete"),
+                s.green("recreated"),
+                elapsed.as_secs_f64()
+            ),
             Event::AssertionPolling {
                 task_id,
                 kind,

@@ -694,6 +694,36 @@ impl Reactor for KubeReactor {
             .collect())
     }
 
+    async fn list(
+        &self,
+        namespace: &str,
+        api_version: &str,
+        kind: &str,
+        label_selector: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        let (ar, caps) = self.discover(api_version, kind).await?;
+        let api = api_for(&self.client, &ar, &caps, namespace);
+
+        let mut params = ListParams::default();
+        if let Some(selector) = label_selector {
+            params = params.labels(selector);
+        }
+        let list = api
+            .list(&params)
+            .await
+            .map_err(|e| readable(e, format!("failed to list {kind} in {namespace}")))?;
+
+        let mut objects = Vec::new();
+        for item in list.items {
+            let json =
+                serde_json::to_value(&item).context("failed to serialize resource to JSON")?;
+            objects.push(yaml_serde::from_value(
+                serde_json::from_value(json).context("JSON to YAML conversion")?,
+            )?);
+        }
+        Ok(objects)
+    }
+
     async fn delete_collection(
         &self,
         namespace: &str,

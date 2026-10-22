@@ -34,6 +34,11 @@ use crate::{
 /// apiVersion with a typo, before it fails naming the kind.
 pub const UNEXPECTED_KIND_WAIT: Duration = Duration::from_secs(30);
 
+/// The longest gap between checks for a deleted object to be back. An operator recreates what it
+/// watches within a second, and `recreated:` is a claim in seconds, so the assertion interval would
+/// blur it.
+const RECREATION_INTERVAL: Duration = Duration::from_secs(1);
+
 /// A step's command, ready to run.
 struct PreparedCommand {
     /// The shell line the reactor runs.
@@ -700,6 +705,10 @@ impl Runner {
                 }
                 Step::Patch(step) => {
                     self.execute_patch_step(task_id, step, ctx).await?;
+                }
+                Step::Delete(step) => {
+                    self.execute_delete_step(task_id, step, index, deadline, ctx)
+                        .await?;
                 }
             }
         }
@@ -1390,6 +1399,263 @@ impl Runner {
         Ok(())
     }
 
+    /// Delete every object `step.target` describes, then, with `recreated`, wait for each to be
+    /// back under its name with a new UID and still matching the target.
+    ///
+    /// Nothing is taken out of `AppliedLog`. Teardown deleting an object that is already gone is not
+    /// an error, and one that came back under the name is still teardown's to remove.
+    async fn execute_delete_step(
+        &self,
+        task_id: &str,
+        step: &crate::config::DeleteStep,
+        step_index: usize,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let raw =
+            yaml_serde::to_string(&step.target).context("failed to serialise delete target")?;
+        let rendered = ctx
+            .renderer
+            .render_string(&raw)
+            .with_context(|| format!("failed to render delete target {}", step.target()))?;
+        let target: yaml_serde::Value = yaml_serde::from_str(&rendered)
+            .with_context(|| format!("failed to parse rendered delete target {}", step.target()))?;
+        let field = |key: &str| {
+            target
+                .get(key)
+                .and_then(yaml_serde::Value::as_str)
+                .map(str::to_string)
+                .with_context(|| format!("delete target has no '{key}'"))
+        };
+        let (api_version, kind) = (field("apiVersion")?, field("kind")?);
+
+        if self.reactor.scope_of(&api_version, &kind).await? == ResourceScope::Cluster {
+            anyhow::bail!(
+                "{kind} is cluster-scoped, and 'delete' acts in the run's namespace only"
+            );
+        }
+
+        // Only the metadata is matched: a listed object need not carry apiVersion and kind.
+        let mut wanted = yaml_serde::Mapping::new();
+        if let Some(metadata) = target.get("metadata") {
+            wanted.insert("metadata".into(), metadata.clone());
+        }
+        let wanted = yaml_serde::Value::Mapping(wanted);
+        let keys = owner_reference_keys();
+
+        let name = target
+            .get("metadata")
+            .and_then(|metadata| metadata.get("name"))
+            .and_then(yaml_serde::Value::as_str);
+        let selector = crate::config::label_selector(&target);
+        let candidates = match name {
+            Some(name) => match self
+                .reactor
+                .get(ctx.namespace, &api_version, &kind, name)
+                .await
+            {
+                Ok(object) => vec![object],
+                Err(e) => {
+                    let absent = matches!(
+                        self.reactor
+                            .resource_exists(ctx.namespace, &api_version, &kind, name)
+                            .await,
+                        Ok(false)
+                    );
+                    if absent {
+                        anyhow::bail!("{e:#}, so there is nothing to delete");
+                    }
+                    return Err(e);
+                }
+            },
+            None => {
+                self.reactor
+                    .list(ctx.namespace, &api_version, &kind, selector.as_deref())
+                    .await?
+            }
+        };
+
+        let mut doomed: Vec<(String, String)> = Vec::new();
+        let mut passed_over: Vec<(String, crate::assertion::FieldDiff)> = Vec::new();
+        for candidate in &candidates {
+            let metadata = candidate.get("metadata");
+            let object_name = metadata
+                .and_then(|m| m.get("name"))
+                .and_then(yaml_serde::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            match match_fields_with_keys(&wanted, candidate, &keys) {
+                Ok(()) => {
+                    let uid = metadata
+                        .and_then(|m| m.get("uid"))
+                        .and_then(yaml_serde::Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    doomed.push((object_name, uid));
+                }
+                Err(diff) => passed_over.push((object_name, diff)),
+            }
+        }
+
+        if doomed.is_empty() {
+            let selection = match (name, &selector) {
+                (Some(name), _) => format!("{kind}/{name}"),
+                (None, Some(selector)) => format!("{kind} -l {selector}"),
+                (None, None) => kind.clone(),
+            };
+            let mut message =
+                format!("'delete' {selection} matched nothing, so nothing was deleted");
+            for (object_name, diff) in &passed_over {
+                let _ = write!(
+                    message,
+                    "\n\n{kind}/{object_name} does not match the target  (- actual, + expected)\n{diff}"
+                );
+            }
+            anyhow::bail!(message);
+        }
+
+        for (object_name, _) in &doomed {
+            self.reactor
+                .delete(
+                    ctx.namespace,
+                    &ResourceRef {
+                        kind: KindRef::new(&api_version, &kind),
+                        name: object_name.clone(),
+                    },
+                )
+                .await?;
+        }
+        let deleted_at = Instant::now();
+        let _ = ctx.event_tx.send(Event::Deleted {
+            task_id: task_id.to_string(),
+            kind: kind.clone(),
+            names: doomed.iter().map(|(name, _)| name.clone()).collect(),
+            window: step.recreated,
+        });
+
+        let Some(window) = step.recreated else {
+            return Ok(());
+        };
+        let _ = ctx.event_tx.send(Event::StepItems {
+            task_id: task_id.to_string(),
+            index: step_index,
+            total: doomed.len(),
+        });
+
+        let window_ends = deleted_at + window;
+        let pending = std::sync::Mutex::new(doomed);
+        let outcome = poll_until(
+            deadline.min(window_ends),
+            ctx.opts.poll_interval.min(RECREATION_INTERVAL),
+            || async {
+                let waiting = pending
+                    .lock()
+                    .expect("the lock must not be poisoned")
+                    .clone();
+                let mut still = Vec::new();
+                let mut reasons = Vec::new();
+                for (object_name, old_uid) in waiting {
+                    match self
+                        .recreation(
+                            ctx,
+                            &api_version,
+                            &kind,
+                            &object_name,
+                            &old_uid,
+                            &wanted,
+                            &keys,
+                        )
+                        .await
+                    {
+                        Ok(()) => {
+                            let _ = ctx.event_tx.send(Event::Recreated {
+                                task_id: task_id.to_string(),
+                                kind: kind.clone(),
+                                name: object_name,
+                                elapsed: deleted_at.elapsed(),
+                            });
+                        }
+                        Err(reason) => {
+                            reasons.push(reason);
+                            still.push((object_name, old_uid));
+                        }
+                    }
+                }
+                *pending.lock().expect("the lock must not be poisoned") = still;
+                if reasons.is_empty() {
+                    Ok(())
+                } else {
+                    Err(anyhow::anyhow!(reasons.join("\n")))
+                }
+            },
+        )
+        .await;
+
+        match outcome {
+            Ok(()) => Ok(()),
+            Err(e) if crate::interrupt::is_interrupted() => Err(interrupted_waiting(
+                &format!("the deleted {kind} to come back"),
+                Some(&format!("{e:#}")),
+            )),
+            Err(e) if deadline < window_ends => anyhow::bail!(
+                "the task deadline passed {:.1?} into the {window:.0?} the deleted {kind} had to \
+                 come back in, so the claim was never tested in full — give the task a longer \
+                 timeout\n{}",
+                deleted_at.elapsed(),
+                indent(&format!("{e:#}"))
+            ),
+            Err(e) => anyhow::bail!(
+                "deleted {kind} not recreated within {window:.0?}:\n{}",
+                indent(&format!("{e:#}"))
+            ),
+        }
+    }
+
+    /// Whether `name` is back as a different object than the one deleted, matching `wanted`.
+    /// The error says what is there instead, naming the object.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one object's identity and the target it has to match, all from the same step"
+    )]
+    async fn recreation(
+        &self,
+        ctx: &RunContext<'_>,
+        api_version: &str,
+        kind: &str,
+        name: &str,
+        old_uid: &str,
+        wanted: &yaml_serde::Value,
+        keys: &crate::assertion::ListKeys,
+    ) -> std::result::Result<(), String> {
+        let object = self
+            .reactor
+            .get(ctx.namespace, api_version, kind, name)
+            .await
+            .map_err(|e| format!("{e:#}"))?;
+        let metadata = object.get("metadata");
+        let uid = metadata
+            .and_then(|m| m.get("uid"))
+            .and_then(yaml_serde::Value::as_str)
+            .unwrap_or_default();
+        if uid == old_uid {
+            let pending = metadata.and_then(|m| m.get("deletionTimestamp")).is_some();
+            return Err(format!(
+                "{kind}/{name} is still the object that was deleted (uid {old_uid}){}",
+                if pending {
+                    ", its deletion pending"
+                } else {
+                    ""
+                }
+            ));
+        }
+        match_fields_with_keys(wanted, &object, keys).map_err(|diff| {
+            format!(
+                "{kind}/{name} is back with a new uid, but not as the target describes it  \
+                 (- actual, + expected)\n{diff}"
+            )
+        })
+    }
+
     /// Install a chart, and record the release so teardown removes it at its reverse position.
     ///
     /// No deadline is enforced here beyond the task's own: helm blocks until it has applied the
@@ -1902,6 +2168,23 @@ fn fail_task(
             });
         }
     }
+}
+
+/// Every line of `text` indented by two spaces, so it reads as belonging to the line above it.
+fn indent(text: &str) -> String {
+    text.lines()
+        .map(|line| format!("  {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A delete target finds an owner among an object's ownerReferences by `kind` and `name`, which
+/// parsing requires on every entry. The schema keys the list by `uid`, which a test cannot know.
+fn owner_reference_keys() -> crate::assertion::ListKeys {
+    crate::assertion::ListKeys::from([(
+        "metadata.ownerReferences".to_string(),
+        vec!["kind".to_string(), "name".to_string()],
+    )])
 }
 
 /// A step never outlives its task: an explicit per-step timeout can only shorten the window.

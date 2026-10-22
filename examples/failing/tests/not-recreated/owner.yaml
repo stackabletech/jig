@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nobody-recreates-this
+  namespace: "{{ namespace }}"
+  labels:
+    app: not-recreated
+data:
+  k: v
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: not-recreated
+  namespace: "{{ namespace }}"
+spec:
+  replicas: 1
+  serviceName: not-recreated
+  selector:
+    matchLabels:
+      app: not-recreated
+  template:
+    metadata:
+      labels:
+        app: not-recreated
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: main
+          image: busybox:latest
+          command: ["sleep", "3600"]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: not-recreated
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1

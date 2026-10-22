@@ -330,7 +330,7 @@ pub async fn check_kinds_served(
                             installers.push((at(0), Installer::Opaque));
                             continue;
                         }
-                        Step::Patch(_) => continue,
+                        Step::Patch(_) | Step::Delete(_) => continue,
                     };
                     let docs = std::fs::read_to_string(case.dir.join(&manifests.path))
                         .ok()

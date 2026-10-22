@@ -90,6 +90,8 @@ mod event {
         MANIFEST_APPLYING = "manifest.applying";
         MANIFEST_APPLIED = "manifest.applied";
         PATCH_APPLIED = "patch.applied";
+        OBJECT_DELETED = "object.deleted";
+        OBJECT_RECREATED = "object.recreated";
         VAR_BOUND = "var.bound";
         REMAINS_HOLDING = "remains.holding";
         REMAINS_HELD = "remains.held";
@@ -613,6 +615,42 @@ impl State {
                     index,
                     event::PATCH_APPLIED,
                     vec![KeyValue::new(attr::RESOURCE_NAME, target.clone())],
+                );
+            }
+            Event::Deleted {
+                kind,
+                names,
+                window,
+                ..
+            } => {
+                for name in names {
+                    let mut attributes = vec![
+                        KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
+                        KeyValue::new(attr::RESOURCE_NAME, name.clone()),
+                    ];
+                    if let Some(window) = window {
+                        attributes.push(KeyValue::new(
+                            attr::WAIT_LIMIT_MS,
+                            window.as_millis() as i64,
+                        ));
+                    }
+                    self.event(index, event::OBJECT_DELETED, attributes);
+                }
+            }
+            Event::Recreated {
+                kind,
+                name,
+                elapsed,
+                ..
+            } => {
+                self.event(
+                    index,
+                    event::OBJECT_RECREATED,
+                    vec![
+                        KeyValue::new(attr::RESOURCE_KIND, kind.clone()),
+                        KeyValue::new(attr::RESOURCE_NAME, name.clone()),
+                        KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
+                    ],
                 );
             }
             Event::VarBound { name, value, .. } => {

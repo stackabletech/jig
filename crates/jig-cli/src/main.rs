@@ -1914,6 +1914,17 @@ async fn run_command() -> anyhow::Result<()> {
                             let raw = yaml_serde::to_string(&step.body)?;
                             outln!("{}", renderer.render_string(&raw)?);
                         }
+                        jig_core::config::Step::Delete(step) => {
+                            match step.recreated {
+                                Some(window) => outln!(
+                                    "# delete: {}, recreated within {window:.0?}",
+                                    step.target()
+                                ),
+                                None => outln!("# delete: {}", step.target()),
+                            }
+                            let raw = yaml_serde::to_string(&step.target)?;
+                            outln!("{}", renderer.render_string(&raw)?);
+                        }
                     }
                 }
                 outln!();

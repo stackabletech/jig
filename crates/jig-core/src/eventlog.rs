@@ -167,6 +167,22 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.task = Some(task_id.clone());
             record.resource = Some(target.clone());
         }
+        Event::Deleted {
+            task_id,
+            kind,
+            names,
+            window,
+        } => {
+            record.task = Some(task_id.clone());
+            record.resource = Some(
+                names
+                    .iter()
+                    .map(|name| format!("{kind}/{name}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            record.message = window.map(|window| format!("recreated within {window:.0?}"));
+        }
         Event::KindWaiting {
             task_id,
             api_version,
@@ -196,6 +212,12 @@ fn record_for<'a>(case: &'a str, combination: Option<usize>, event: &Event) -> L
             record.resource = Some(format!("{kind}/{name}"));
         }
         Event::AssertionMatched {
+            task_id,
+            kind,
+            name,
+            elapsed,
+        }
+        | Event::Recreated {
             task_id,
             kind,
             name,
@@ -339,6 +361,8 @@ fn kind_of(event: &Event) -> &'static str {
         Event::ManifestApplied { .. } => "manifest_applied",
         Event::AssertionRetrying { .. } => "assertion_retrying",
         Event::Patched { .. } => "patched",
+        Event::Deleted { .. } => "deleted",
+        Event::Recreated { .. } => "recreated",
         Event::KindWaiting { .. } => "kind_waiting",
         Event::KindServed { .. } => "kind_served",
         Event::AssertionPolling { .. } => "assertion_polling",

@@ -1101,6 +1101,158 @@ pub enum Step {
     Helm(HelmStep),
     /// Change fields on an object that already exists.
     Patch(PatchStep),
+    /// Delete every object a target document describes.
+    Delete(DeleteStep),
+}
+
+/// A document describing the objects to delete: `apiVersion`, `kind`, and a `metadata` holding
+/// `name`, `labels` or both, plus optionally `ownerReferences`.
+///
+/// `metadata.labels` is a label selector. Every field, labels included, is matched against each
+/// candidate the way an assertion matches, so `ownerReferences` narrows the selection to objects
+/// carrying those owners. An entry in `ownerReferences` is found by its `kind` and `name`.
+#[derive(Debug, Clone)]
+pub struct DeleteStep {
+    /// Held unrendered, as `PatchStep::body` is.
+    pub target: yaml_serde::Value,
+    pub timeout: Option<Duration>,
+    /// How long each deleted object has to come back under its name, with a new UID and still
+    /// matching `target`. `None` deletes and does not wait, not even for the object to go.
+    pub recreated: Option<Duration>,
+}
+
+impl DeleteStep {
+    /// `Kind/name`, or `Kind -l <selector>`, for output. Best-effort, as `PatchStep::target` is.
+    pub fn target(&self) -> String {
+        let kind = self
+            .target
+            .get("kind")
+            .and_then(|value| value.as_str())
+            .unwrap_or("?");
+        if let Some(name) = self.name() {
+            return format!("{kind}/{name}");
+        }
+        format!("{kind} -l {}", self.label_selector().unwrap_or_default())
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.target
+            .get("metadata")
+            .and_then(|metadata| metadata.get("name"))
+            .and_then(|name| name.as_str())
+    }
+
+    /// `metadata.labels` as `key=value,...`, in declaration order, or `None` without labels.
+    pub fn label_selector(&self) -> Option<String> {
+        label_selector(&self.target)
+    }
+}
+
+/// `metadata.labels` of a delete target as a label selector. Parsing has already checked that every
+/// key and value is a string.
+pub fn label_selector(target: &yaml_serde::Value) -> Option<String> {
+    let labels = target.get("metadata")?.get("labels")?.as_mapping()?;
+    Some(
+        labels
+            .iter()
+            .filter_map(|(key, value)| Some(format!("{}={}", key.as_str()?, value.as_str()?)))
+            .collect::<Vec<_>>()
+            .join(","),
+    )
+}
+
+/// Checks a delete target's shape, so a mistake fails before the fixtures it would act on are up.
+fn validate_delete_target(target: &yaml_serde::Value) -> std::result::Result<(), String> {
+    let Some(root) = target.as_mapping() else {
+        return Err("'delete' must be an object: the document says what to delete".to_string());
+    };
+    for key in root.keys() {
+        match key.as_str() {
+            Some("apiVersion" | "kind" | "metadata") => {}
+            other => {
+                return Err(format!(
+                    "'delete' takes 'apiVersion', 'kind' and 'metadata', not {:?}: the document \
+                     only says which objects to delete",
+                    other.unwrap_or("a non-string key")
+                ));
+            }
+        }
+    }
+    for key in ["apiVersion", "kind"] {
+        if target.get(key).and_then(|value| value.as_str()).is_none() {
+            return Err(format!(
+                "'delete' needs a '{key}' to say what kind of object it deletes"
+            ));
+        }
+    }
+    let Some(metadata) = target.get("metadata").and_then(|m| m.as_mapping()) else {
+        return Err(
+            "'delete' needs 'metadata.name' or 'metadata.labels' to say which objects it deletes"
+                .to_string(),
+        );
+    };
+    for key in metadata.keys() {
+        match key.as_str() {
+            Some("name" | "labels" | "ownerReferences") => {}
+            Some("namespace") => {
+                return Err("'delete' acts in the run's namespace only, so it takes no \
+                     'metadata.namespace'"
+                    .to_string());
+            }
+            other => {
+                return Err(format!(
+                    "'delete' selects by 'metadata.name', 'metadata.labels' and \
+                     'metadata.ownerReferences', not {:?}",
+                    other.unwrap_or("a non-string key")
+                ));
+            }
+        }
+    }
+    let name = metadata.get("name");
+    if name.is_some_and(|name| name.as_str().is_none()) {
+        return Err("'delete' needs 'metadata.name' to be a string".to_string());
+    }
+    let labels = metadata.get("labels");
+    if let Some(labels) = labels {
+        let Some(labels) = labels.as_mapping().filter(|labels| !labels.is_empty()) else {
+            return Err(
+                "'delete' needs 'metadata.labels' to be a mapping of at least one label"
+                    .to_string(),
+            );
+        };
+        for (key, value) in labels {
+            if key.as_str().is_none() || value.as_str().is_none() {
+                return Err(format!(
+                    "'delete' takes labels as strings, and {key:?}: {value:?} is not one — quote it, \
+                     or YAML reads true or 3 as something else"
+                ));
+            }
+        }
+    }
+    if name.is_none() && labels.is_none() {
+        return Err(
+            "'delete' needs 'metadata.name' or 'metadata.labels' to say which objects it deletes, \
+             so a missing key cannot delete every object of the kind"
+                .to_string(),
+        );
+    }
+    if let Some(owners) = metadata.get("ownerReferences") {
+        let Some(owners) = owners.as_sequence() else {
+            return Err("'delete' needs 'metadata.ownerReferences' to be a list".to_string());
+        };
+        for owner in owners {
+            if owner.get("kind").and_then(|v| v.as_str()).is_none()
+                || owner.get("name").and_then(|v| v.as_str()).is_none()
+            {
+                return Err(
+                    "each entry in a 'delete' target's 'metadata.ownerReferences' needs 'kind' \
+                     and 'name', which are what find it among the object's owners"
+                        .to_string(),
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A partial object, sent as a JSON merge patch (RFC 7386).
@@ -1248,6 +1400,7 @@ impl Step {
             Self::Assert(step) => format!("assert {}", short_command(&step.command.describe())),
             Self::Helm(step) => format!("helm {}", step.release),
             Self::Patch(step) => format!("patch {}", step.target()),
+            Self::Delete(step) => format!("delete {}", short_command(&step.target())),
         }
     }
 
@@ -1259,6 +1412,7 @@ impl Step {
             Self::Assert(step) => step.timeout,
             Self::Helm(step) => step.timeout,
             Self::Patch(step) => step.timeout,
+            Self::Delete(step) => step.timeout,
         }
     }
 }
@@ -1276,10 +1430,13 @@ impl<'de> Deserialize<'de> for Step {
             assert: Option<yaml_serde::Value>,
             helm: Option<yaml_serde::Value>,
             patch: Option<yaml_serde::Value>,
+            delete: Option<yaml_serde::Value>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             timeout: Option<Duration>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             remains: Option<Duration>,
+            #[serde(default, deserialize_with = "deserialize_optional_duration")]
+            recreated: Option<Duration>,
         }
 
         let raw = RawStep::deserialize(deserializer)?;
@@ -1294,10 +1451,37 @@ impl<'de> Deserialize<'de> for Step {
             raw.assert.is_some(),
             raw.helm.is_some(),
             raw.patch.is_some(),
+            raw.delete.is_some(),
         ];
         if kinds.iter().filter(|present| **present).count() != 1 {
             return Err(serde::de::Error::custom(
-                "a step must have exactly one of 'manifests', 'run', 'assert', 'helm' or 'patch'",
+                "a step must have exactly one of 'manifests', 'run', 'assert', 'helm', 'patch' or \
+                 'delete'",
+            ));
+        }
+
+        if let Some(target) = raw.delete {
+            if remains.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'remains' is not valid on a 'delete' step, which deletes once — 'recreated' \
+                     says the objects have to come back",
+                ));
+            }
+            validate_delete_target(&target).map_err(serde::de::Error::custom)?;
+            if raw.recreated.is_some_and(|window| window.is_zero()) {
+                return Err(serde::de::Error::custom(
+                    "'recreated: 0s' leaves no time for anything to come back",
+                ));
+            }
+            return Ok(Self::Delete(DeleteStep {
+                target,
+                timeout,
+                recreated: raw.recreated,
+            }));
+        }
+        if raw.recreated.is_some() {
+            return Err(serde::de::Error::custom(
+                "'recreated' is only valid on a 'delete' step, which records what it deleted",
             ));
         }
 

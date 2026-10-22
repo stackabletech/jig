@@ -544,6 +544,12 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
                 step.detail = format!("holding for {window:.0?}");
             });
         }
+        Event::Deleted { names, window, .. } => {
+            running_step(unit, |step| {
+                step.detail = deleted_detail(names.len(), *window);
+            });
+        }
+        Event::Recreated { .. } => running_step(unit, |step| step.done += 1),
         _ => {}
     }
 }
@@ -600,6 +606,8 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
         Event::KindServed { .. } => row.detail.clear(),
         Event::VarBound { name, .. } => row.detail = format!("read {name}"),
         Event::Holding { window, .. } => row.detail = format!("holding for {window:.0?}"),
+        Event::Deleted { names, window, .. } => row.detail = deleted_detail(names.len(), *window),
+        Event::Recreated { kind, name, .. } => row.detail = format!("{kind}/{name} recreated"),
         _ => {}
     }
 }
@@ -610,6 +618,13 @@ pub fn task_rows(task_ids: &[String]) -> Vec<StepState> {
         .iter()
         .map(|id| StepState::new(id.clone()))
         .collect()
+}
+
+fn deleted_detail(count: usize, window: Option<std::time::Duration>) -> String {
+    match window {
+        Some(window) => format!("waiting up to {window:.0?} for {count} object(s) to come back"),
+        None => format!("deleted {count} object(s)"),
+    }
 }
 
 fn kind_waiting_detail(kind: &str, limit: std::time::Duration) -> String {

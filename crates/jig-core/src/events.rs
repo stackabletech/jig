@@ -93,6 +93,22 @@ pub enum Event {
         /// `Kind/name`, as the step labelled it.
         target: String,
     },
+    /// A `delete:` step deleted these objects of one kind. `window` is how long each has to come
+    /// back, when the step expects that, and a `Recreated` follows for each one that does.
+    Deleted {
+        task_id: String,
+        kind: String,
+        names: Vec<String>,
+        window: Option<Duration>,
+    },
+    /// An object a `delete:` step deleted exists again under its name, with a new UID.
+    Recreated {
+        task_id: String,
+        kind: String,
+        name: String,
+        /// Since the deletion.
+        elapsed: Duration,
+    },
     /// An apply is held until the cluster serves its kind, for at most `limit`. Sent only when
     /// the first check finds the kind missing, and followed by `KindServed` unless the step fails.
     KindWaiting {
@@ -255,6 +271,8 @@ impl Event {
             | Self::ManifestApplied { task_id, .. }
             | Self::AssertionRetrying { task_id, .. }
             | Self::Patched { task_id, .. }
+            | Self::Deleted { task_id, .. }
+            | Self::Recreated { task_id, .. }
             | Self::KindWaiting { task_id, .. }
             | Self::KindServed { task_id, .. }
             | Self::AssertionPolling { task_id, .. }
