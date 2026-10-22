@@ -1,0 +1,78 @@
+{
+  "realm" : "my-dataspace",
+  "enabled" : true,
+  "components" : {
+    "org.keycloak.userprofile.UserProfileProvider" : [ {
+      "providerId" : "declarative-user-profile",
+      "subComponents" : { },
+      "config" : {
+        "kc.user.profile.config" : [ "{\"attributes\":[{\"name\":\"username\"},{\"name\":\"email\"},{\"name\":\"firstName\"},{\"name\":\"lastName\"}],\"unmanagedAttributePolicy\":\"ENABLED\"}" ]
+      }
+    } ]
+  },
+  "groups" : [ {
+    "name" : "superset-admin",
+    "path" : "/superset-admin"
+  } ],
+  "users" : [ {
+    "username" : "alice",
+    "enabled" : true,
+    "emailVerified" : true,
+    "firstName" : "Alice",
+    "lastName" : "Adams",
+    "email" : "alice@example.org",
+    "attributes" : {
+      "department" : [ "engineering" ]
+    },
+    "realmRoles" : [ "default-roles-my-dataspace" ],
+    "groups" : [ "/superset-admin" ]
+  }, {
+    "username" : "bob",
+    "enabled" : true,
+    "emailVerified" : true,
+    "firstName" : "Bob",
+    "lastName" : "Bush",
+    "email" : "bob@example.org",
+    "realmRoles" : [ "default-roles-my-dataspace" ],
+    "groups" : [ ]
+  }, {
+    "username" : "service-account-user-info-fetcher",
+    "enabled" : true,
+    "totp" : false,
+    "emailVerified" : false,
+    "serviceAccountClientId" : "user-info-fetcher",
+    "credentials" : [ ],
+    "disableableCredentialTypes" : [ ],
+    "requiredActions" : [ ],
+    "realmRoles" : [ "default-roles-my-dataspace" ],
+    "clientRoles" : {
+      "realm-management" : [
+        "view-users"
+      ]
+    },
+    "notBefore" : 0,
+    "groups" : [ ]
+  } ],
+  "clients" : [ {
+    "clientId" : "${USER_INFO_FETCHER_CLIENT_ID}",
+    "surrogateAuthRequired" : false,
+    "enabled" : true,
+    "alwaysDisplayInConsole" : false,
+    "clientAuthenticatorType" : "client-secret",
+    "secret" : "${USER_INFO_FETCHER_CLIENT_SECRET}",
+    "redirectUris" : [ "/*" ],
+    "webOrigins" : [ "/*" ],
+    "notBefore" : 0,
+    "bearerOnly" : false,
+    "serviceAccountsEnabled" : true,
+    "publicClient" : false,
+    "frontchannelLogout" : true,
+    "protocol" : "openid-connect",
+    "attributes" : {
+      "oidc.ciba.grant.enabled" : "true",
+      "oauth2.device.authorization.grant.enabled" : "false"
+    },
+    "authenticationFlowBindingOverrides" : { },
+    "fullScopeAllowed" : true
+  } ]
+}

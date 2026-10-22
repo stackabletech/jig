@@ -3,6 +3,11 @@
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.opa_version`).
 
+# Fixture versions nothing distinguishes.
+consts:
+  # Upstream pins 23.0.1.
+  keycloak_version: "26.8.1"
+
 dimensions:
   # One dimension, not upstream's `opa` plus `opa-latest`; a case wanting only the newest says
   # `- opa_version: last`. Keep in version order: `last` is positional, not semver.

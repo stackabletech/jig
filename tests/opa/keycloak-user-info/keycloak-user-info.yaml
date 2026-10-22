@@ -1,0 +1,67 @@
+# Ported from opa-operator tests/templates/kuttl/keycloak-user-info: OPA's user-info-fetcher reading
+# users and their groups from Keycloak's admin API.
+#
+# **Needs an opa-operator newer than 26.7.0.** Before stackabletech/opa-operator#863 the user-info
+# rego library hands a failed lookup's error envelope to the policy as if it were user info, which
+# `check-user-info`'s unknown user catches. OPA 1.20.2 has no 26.7.0 image either.
+#
+# Keycloak is `consts.keycloak_version` from jig.yaml, where upstream pins 23.0.1. Its admin user
+# is left out: nothing logs in as it, since the fetcher authenticates as its own client in the user
+# realm.
+#
+# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+#
+# One combination. Upstream's OPA, Keycloak and OpenShift dimensions each have one value here, and
+# OpenShift is a cluster fact.
+dimensions:
+  - opa_version: last
+
+tasks:
+  - id: install-keycloak
+    timeout: 10m
+    steps:
+      - manifests: limit-range.yaml
+      - manifests: keycloak.yaml
+
+  # Before Keycloak is ready the fetcher only fails its lookups, so OPA could start alongside; it
+  # waits instead, so a failure in `check-user-info` is not a Keycloak that never came up.
+  - id: install-opa
+    needs: [install-keycloak]
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: test-runner.yaml
+
+  # Upstream checks groups, and customAttributes only as empty. Here alice carries an attribute, and
+  # a user the realm does not have must come back with no user info rather than an error envelope
+  # read as one. A program because jig cannot send a request to a Service inside the cluster, and
+  # the lookup by id needs the id the lookup by name returned.
+  - id: check-user-info
+    needs: [install-opa, test-runner]
+    timeout: 3m
+    vars:
+      opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
+    steps:
+      - assert:
+          program: user_info.py
+          pod: test-runner-0
+          args: ["{{ vars.opa }}"]
+
+  # The policy sees no user info for an unknown user and for a lookup that failed, such as Keycloak
+  # being unreachable, alike. The fetcher tells them apart by status, 404 against 502, so ask it
+  # directly. It listens on localhost only. Shell because `program:` needs a pod name, and a
+  # DaemonSet's pod has a generated one.
+  - id: check-unknown-user
+    needs: [install-opa]
+    timeout: 3m
+    steps:
+      - assert: |
+          status=$(kubectl exec -n {{ namespace }} --container user-info-fetcher daemonset/test-opa-server-default -- \
+            curl --silent --output /dev/stderr --write-out '%{http_code}' \
+              --header 'Content-Type: application/json' --data '{"username": "carol"}' http://127.0.0.1:9476/user)
+          echo "HTTP $status"
+          test "$status" = 404
