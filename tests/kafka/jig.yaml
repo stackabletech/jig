@@ -4,14 +4,20 @@
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.kafka_version`).
 
 dimensions:
-  # The ZooKeeper-mode brokers only. Kafka 4 removed ZooKeeper, so upstream keeps the KRaft versions
-  # in a second dimension, `kafka-kraft` (3.9.2 and 4.3.1), and a ZooKeeper case must never see 4.x.
-  # A case can select only `last`, so the split stays two dimensions when a KRaft case is ported.
+  # The ZooKeeper-mode brokers only. Kafka 4 removed ZooKeeper, so a ZooKeeper case must never see
+  # 4.x, and the KRaft cases take `kafka_kraft_version` below, as upstream's `kafka-kraft`. A case can
+  # select only `last`, so this stays two dimensions.
   # Keep in version order: `last` is positional, not semver.
   kafka_version:
     type: image
     values: ["3.9.2"]
     default: "3.9.2"
+
+  # Brokers and controllers without ZooKeeper. Keep in version order, as above.
+  kafka_kraft_version:
+    type: image
+    values: ["3.9.2", "4.3.1"]
+    default: "4.3.1"
 
   # The ZooKeeper the brokers register with. One dimension, not upstream's `zookeeper` plus
   # `zookeeper-latest`; a case wanting only the newest says `- zookeeper_version: last`.
@@ -25,6 +31,16 @@ dimensions:
   # Whether the CLIENT listener speaks TLS. The broker-to-broker INTERNAL listener is TLS either way.
   use_client_tls:
     type: bool
+
+  # How a client reaches the CLIENT listener: plaintext, server TLS, or mutual TLS through a TLS
+  # AuthenticationClass. One dimension, not upstream's `use-client-tls` x `use-client-auth-tls` pair,
+  # because a TLS AuthenticationClass makes the operator ignore `serverSecretClass`: the listener's
+  # certificates and the rendered client config both come from the AuthenticationClass's SecretClass.
+  # Two of upstream's four combinations are therefore the same test.
+  # `use_client_tls` stays for the cases upstream runs without an authentication variant.
+  client_security:
+    values: ["none", "tls", "tls_auth"]
+    default: "none"
 
 presets:
   # Every dimension at `last`, as upstream's nightly. For `use_client_tls` that is false, so nightly

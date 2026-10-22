@@ -1,0 +1,66 @@
+# Migrated from kafka-operator tests/templates/kuttl/upgrade.
+#
+# The claim: changing `productVersion` on a KRaft cluster replaces brokers and controllers with the
+# new version, and a record written before the upgrade can be read after it, through the client
+# listener and the client config the operator renders.
+consts:
+  # The version the cluster starts on. The one it upgrades to is the `kafka_kraft_version`
+  # dimension's newest. Upstream has two dimensions for this, `upgrade_old` and `upgrade_new`; a case
+  # can select only `last` from a dimension, so the old side is a const.
+  upgrade_from: "3.9.2"
+
+dimensions:
+  - kafka_kraft_version: last
+  - client_security
+
+tasks:
+
+  - id: install-kafka
+    timeout: 10m
+    steps:
+      - manifests: kafka.yaml
+      - manifests: client-assert.yaml
+
+  - id: write-record
+    needs: [install-kafka]
+    timeout: 3m
+    vars:
+      bootstrap: &bootstrap {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
+    steps:
+      - run:
+          program: records.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: [write, "{{ vars.bootstrap }}", written before the upgrade]
+      # Not upstream's, which writes and only reads after the upgrade: a read that fails there could
+      # as well be a write that never arrived.
+      - &read-record
+        assert:
+          program: records.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: [read, "{{ vars.bootstrap }}", written before the upgrade]
+
+  - id: upgrade-kafka
+    needs: [write-record]
+    timeout: 15m
+    steps:
+      # Only the version. A scenario file is not a template, so the patch cannot add `custom:` when
+      # the dimension carries a custom image, and this case ignores `--image`.
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            image:
+              productVersion: "{{ dimensions.kafka_kraft_version.version }}"
+      - manifests: upgraded-assert.yaml
+
+  - id: read-record
+    needs: [upgrade-kafka]
+    timeout: 3m
+    vars:
+      bootstrap: *bootstrap
+    steps:
+      - *read-record
