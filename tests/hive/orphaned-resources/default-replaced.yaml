@@ -1,0 +1,60 @@
+# Upstream's 04-assert and 04-errors. Its 04-errors names `Service/test-hive-metastore-default`, which
+# the operator never creates; the rolegroup's two Services are asserted instead.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-hive-metastore-newrolegroup
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-hive-metastore-newrolegroup
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-hive-metastore-default-0
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-hive-metastore-default-headless
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-hive-metastore-default-metrics
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: absent

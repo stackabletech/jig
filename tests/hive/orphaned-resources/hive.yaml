@@ -1,0 +1,51 @@
+# Two rolegroups. `remove` is the one `remove-rolegroup` deletes, and `default` the control that has
+# to survive it until `replace-rolegroup` swaps it for `newrolegroup`.
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: test-hive
+  namespace: "{{ namespace }}"
+spec:
+  image:
+{%- if dimensions.hive_version.custom_image %}
+    custom: "{{ dimensions.hive_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.hive_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    metadataDatabase:
+      derby: {}
+  metastore:
+    config:
+      # A pod still running at its SIGKILL holds the listener PVC, and with it the PV and the
+      # Listener's finalizer, long enough for namespace deletion to time out.
+      gracefulShutdownTimeout: 5s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+      remove:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-hive-metastore-remove
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1

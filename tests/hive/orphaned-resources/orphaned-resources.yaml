@@ -1,0 +1,66 @@
+# Migrated from hive-operator tests/templates/kuttl/orphaned-resources.
+#
+# The claim: removing a rolegroup from a HiveCluster removes everything the operator created for it
+# and leaves the other rolegroup alone, and a rolegroup swapped for a new one takes over the role's
+# Listener.
+dimensions:
+  # Newest only, as upstream's `hive-latest` does for this case: it tests rolegroup lifecycle in the
+  # operator, and no assertion here could tell one Hive version from another.
+  - hive_version: last
+
+tasks:
+
+  - id: install-test-metastore
+    timeout: 5m
+    steps:
+      - manifests: ../test-metastore.yaml
+
+  - id: install-hive
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+
+  - id: remove-rolegroup
+    needs: [install-hive]
+    timeout: 10m
+    steps:
+      # A merge patch, so `null` deletes the rolegroup and nothing else in the CR changes.
+      - patch:
+          apiVersion: hive.stackable.tech/v1alpha1
+          kind: HiveCluster
+          metadata:
+            name: test-hive
+          spec:
+            metastore:
+              roleGroups:
+                remove: null
+      - manifests: remove-gone.yaml
+
+  - id: replace-rolegroup
+    needs: [remove-rolegroup]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: hive.stackable.tech/v1alpha1
+          kind: HiveCluster
+          metadata:
+            name: test-hive
+          spec:
+            metastore:
+              roleGroups:
+                default: null
+                newrolegroup:
+                  replicas: 1
+      - manifests: default-replaced.yaml
+
+  # Not upstream, which asserts only that the role's Service `test-hive-metastore` exists. It is
+  # derived from the role's Listener, which no rolegroup change touches, so it exists whether or not
+  # anything answers behind it.
+  - id: check-metastore
+    needs: [replace-rolegroup, install-test-metastore]
+    timeout: 5m
+    steps:
+      - assert:
+          program: ../test_metastore.py
+          pod: test-metastore-0
+          args: ["--local-only", "-m", "test-hive-metastore.{{ namespace }}.svc.cluster.local"]
