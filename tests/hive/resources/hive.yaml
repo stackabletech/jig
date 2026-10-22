@@ -3,7 +3,6 @@ apiVersion: hive.stackable.tech/v1alpha1
 kind: HiveCluster
 metadata:
   name: hive
-  namespace: "{{ namespace }}"
 spec:
   image:
 {%- if dimensions.hive_version.custom_image %}
@@ -56,7 +55,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hive-metastore-{{ row.name }}
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:

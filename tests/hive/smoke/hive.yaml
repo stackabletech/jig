@@ -9,7 +9,6 @@ apiVersion: hive.stackable.tech/v1alpha1
 kind: HiveCluster
 metadata:
   name: hive
-  namespace: "{{ namespace }}"
 spec:
   image:
 {%- if dimensions.hive_version.custom_image %}
@@ -56,7 +55,6 @@ apiVersion: s3.stackable.tech/v1alpha1
 kind: S3Connection
 metadata:
   name: minio
-  namespace: "{{ namespace }}"
 spec:
   host: minio
   port: 9000
@@ -88,7 +86,6 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: test-hive-s3-secret
-  namespace: "{{ namespace }}"
   labels:
     secrets.stackable.tech/class: test-hive-s3-{{ namespace }}
 stringData:
@@ -99,7 +96,6 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: hive-credentials
-  namespace: "{{ namespace }}"
 type: Opaque
 stringData:
   username: hive

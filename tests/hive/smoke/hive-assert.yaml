@@ -12,7 +12,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: hive-metastore
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -26,7 +25,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: hive-metastore-default-headless
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 ---
@@ -34,7 +32,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: hive-metastore-default-metrics
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 ---
@@ -42,7 +39,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hive-metastore-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -72,7 +68,6 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: hive-serviceaccount
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 ---
@@ -80,7 +75,6 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: hive-metastore
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 ---
@@ -99,7 +93,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hive-metastore-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:

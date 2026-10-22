@@ -5,7 +5,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-hive-metastore-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -15,7 +14,6 @@ apiVersion: hive.stackable.tech/v1alpha1
 kind: HiveCluster
 metadata:
   name: test-hive
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
