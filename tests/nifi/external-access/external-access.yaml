@@ -1,0 +1,55 @@
+# Migrated from nifi-operator tests/templates/kuttl/external-access.
+#
+# The claim: a NifiCluster whose role names a ListenerClass of its own is exposed the way that class
+# says, and NiFi answers on the address the Listener publishes.
+#
+# Upstream stops at the Service's type. The login through the published address is not upstream.
+consts:
+  admin_password: 'passwordWithSpecialCharacter\@<&>"'''
+
+dimensions:
+  # Newest only, where upstream runs every version: exposure is the operator's and the listener
+  # operator's doing, and no assertion here could tell one NiFi version from another.
+  - nifi_version: last
+
+tasks:
+
+  - id: setup
+    steps:
+      - manifests: limit-range.yaml
+      - manifests: listener-class.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-nifi
+    needs: [setup, install-zookeeper]
+    # Upstream allows 1200s.
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+      - assert: >
+          kubectl -n {{ namespace }} wait --for=condition=available
+          nificluster/test-nifi --timeout=0
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: login-through-listener
+    needs: [install-nifi, test-helper]
+    timeout: 5m
+    vars:
+      address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: test-nifi-node, field: "status.ingressAddresses[0].address"}
+      port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: test-nifi-node, field: "status.ingressAddresses[0].ports.https"}
+    steps:
+      # From a pod, since a node address is only reachable from inside the cluster's network.
+      # A program only because jig cannot send an HTTP request from inside the cluster and match the
+      # status and body it gets back.
+      - assert:
+          program: "{{ test_dir }}/login.py"
+          pod: test-nifi-0
+          args: ["https://{{ vars.address }}:{{ vars.port }}", "admin", "{{ consts.admin_password }}", "accepted"]
