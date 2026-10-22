@@ -9,7 +9,6 @@ pub mod dag;
 pub mod dump;
 pub mod embedded;
 pub mod environment;
-pub mod eventlog;
 pub mod events;
 pub mod executor;
 pub mod facts;

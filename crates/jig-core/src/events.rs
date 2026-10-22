@@ -1,10 +1,10 @@
 //! Everything a run says about itself, as it happens.
 //!
-//! Four things consume this stream and each is a separate path: [`crate::output`] for a plain run,
-//! [`crate::live`] for the live view, [`crate::eventlog`] for NDJSON and [`crate::telemetry`] for
-//! spans. Adding a variant means visiting all four, and three of them will fail to compile until
-//! you do — [`crate::live`] is the exception, because a row's subtree is built from the events it
-//! recognises and has to ignore the rest. That is the one to check by hand.
+//! Three things consume this stream and each is a separate path: [`crate::output`] for a plain run,
+//! [`crate::live`] for the live view and [`crate::telemetry`] for spans. Adding a variant means
+//! visiting all three, and two of them will fail to compile until you do — [`crate::live`] is the
+//! exception, because a row's subtree is built from the events it recognises and has to ignore the
+//! rest. That is the one to check by hand.
 use std::time::Duration;
 
 use crate::reactor::NamespaceCondition;

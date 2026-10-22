@@ -18,7 +18,6 @@ opentelemetry-otlp.workspace = true
 opentelemetry-semantic-conventions.workspace = true
 petgraph.workspace = true
 quick-xml.workspace = true
-chrono.workspace = true
 rand.workspace = true
 regex.workspace = true
 rustls.workspace = true

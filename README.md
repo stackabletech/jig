@@ -105,7 +105,7 @@ kubectl delete ns -l app.kubernetes.io/managed-by=jig
 - **Cluster facts.** Whether the target is OpenShift is detected, and can be used as a `fact` in tests.
 - **Matchers, for values a test cannot know in advance.** `$jig/regex`, `$jig/lines`, `$jig/notEmpty`, `$jig/exact`, `$jig/fromFile`, `$jig/xml` / `$jig/yaml` / `$jig/json`.
 - **Failure output as a product.** A field-level diff rather than two objects to compare by eye, the Kubernetes events that explain it, and the exact command that reproduces that one combination.
-- **Machine-readable results.** `--report-json` for a retry harness, `--log-json` for NDJSON, `--otlp` for OpenTelemetry spans.
+- **Machine-readable results.** `--report-json` for a retry harness, `--otlp` for OpenTelemetry spans.
 
 ## Why this and not one of the other tools
 

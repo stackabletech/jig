@@ -1152,7 +1152,6 @@ For a local cluster, unset it for the jig process.
 | `--verbose` | off | keep output from passing tasks in the failure report |
 | `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output |
 | `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view; see [JUnit XML](#junit-xml) |
-| `--log-json <path>` | | one JSON object per event (NDJSON), for `jq` and lnav |
 | `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](#saving-a-failed-namespace) |
 | `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
@@ -1255,7 +1254,7 @@ These say which values came from the command line, so a green run is not read as
 - a `--report-json` combination running an added value has `added`, and one using a dimension given an `--image` has `images`, each mapping the dimension to the value or the image;
 - the `jig.stackable.tech/dimensions` annotation marks the value, as in `zookeeper_version=3.9.7 (--add, --image oci.example.com/zk:pr-123)`.
 
-`--otlp` spans and `--log-json` carry the dimension values without saying where they came from.
+`--otlp` spans carry the dimension values without saying where they came from.
 
 `jig render` takes both flags, and refuses an `--add` its combination does not select, as a plain run does.
 `jig list` takes neither, since it takes no `--set` either and lists only what `jig.yaml` declares.

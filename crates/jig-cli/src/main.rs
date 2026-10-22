@@ -15,7 +15,6 @@ use jig_core::{
         parse_duration_str, resolve_dimensions, resolve_overrides, run_combinations,
     },
     errln,
-    eventlog::EventLog,
     events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
@@ -113,11 +112,6 @@ enum Commands {
         /// <PATH>/<namespace>/ before teardown. Secrets are written without their values.
         #[arg(long, value_name = "PATH")]
         dump_dir: Option<PathBuf>,
-
-        /// Append one JSON object per event to this path (NDJSON). Readable by lnav and jq, and
-        /// unlike the in-memory failure report it keeps everything.
-        #[arg(long, value_name = "PATH")]
-        log_json: Option<PathBuf>,
 
         /// Export OpenTelemetry spans for this run to an OTLP endpoint (e.g.
         /// http://localhost:4318). Also enabled by OTEL_EXPORTER_OTLP_ENDPOINT, in which case pass
@@ -649,7 +643,6 @@ async fn run_command() -> anyhow::Result<()> {
             progress,
             report_json,
             report_junit,
-            log_json,
             dump_dir,
             otlp,
             no_assertions,
@@ -957,16 +950,6 @@ async fn run_command() -> anyhow::Result<()> {
                     // Every combination runs the same scenario, so one task list serves them all.
                     let task_ids: Vec<String> =
                         scenario.tasks.iter().map(|t| t.id.clone()).collect();
-                    let event_log = match &log_json {
-                        Some(path) => match EventLog::create(path, &tc.name) {
-                            Ok(log) => Some(Arc::new(log)),
-                            Err(e) => {
-                                errln!("warning: {e:#}");
-                                None
-                            }
-                        },
-                        None => None,
-                    };
                     let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
                     let command_line = config.command_line.clone();
@@ -1093,20 +1076,6 @@ async fn run_command() -> anyhow::Result<()> {
                                 // reason is printed below and again after the summary.
                                 MatrixEvent::Stopped { .. } => {}
                             }
-                            // With the live view up, a routine event belongs in its unit's pane,
-                            // not scrolling past. Only failures interrupt.
-                            if let (
-                                Some(log),
-                                MatrixEvent::Scenario {
-                                    index,
-                                    event: inner,
-                                },
-                            ) = (&event_log, &event)
-                            {
-                                // Losing the log should never fail a run.
-                                let _ = log.write(Some(*index), inner);
-                            }
-
                             if let (
                                 Some(telemetry),
                                 MatrixEvent::Scenario {
@@ -1133,6 +1102,8 @@ async fn run_command() -> anyhow::Result<()> {
                                 });
                             }
 
+                            // With the live view up, a routine event belongs in its unit's pane,
+                            // not scrolling past. Only failures interrupt.
                             let worth_printing = !live.is_enabled()
                                 || match &event {
                                     MatrixEvent::Scenario { event, .. } => {
@@ -1157,9 +1128,6 @@ async fn run_command() -> anyhow::Result<()> {
 
                         for line in live.finish() {
                             outln!("{line}");
-                        }
-                        if let Some(log) = &event_log {
-                            log.flush();
                         }
                         if let Some(telemetry) = &telemetry {
                             telemetry.shutdown();
@@ -1284,16 +1252,6 @@ async fn run_command() -> anyhow::Result<()> {
                     // started yet.
                     let task_ids: Vec<String> =
                         scenario.tasks.iter().map(|t| t.id.clone()).collect();
-                    let event_log = match &log_json {
-                        Some(path) => match EventLog::create(path, &tc.name) {
-                            Ok(log) => Some(Arc::new(log)),
-                            Err(e) => {
-                                errln!("warning: {e:#}");
-                                None
-                            }
-                        },
-                        None => None,
-                    };
                     let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
                     let command_line = config.command_line.clone();
@@ -1344,9 +1302,6 @@ async fn run_command() -> anyhow::Result<()> {
                                 }
                             };
                             report.observe(0, &event);
-                            if let Some(log) = &event_log {
-                                let _ = log.write(None, &event);
-                            }
                             if let Some(telemetry) = &telemetry {
                                 telemetry.record(None, &event);
                             }
@@ -1437,9 +1392,6 @@ async fn run_command() -> anyhow::Result<()> {
 
                         for line in live.finish() {
                             outln!("{line}");
-                        }
-                        if let Some(log) = &event_log {
-                            log.flush();
                         }
                         if let Some(telemetry) = &telemetry {
                             telemetry.shutdown();

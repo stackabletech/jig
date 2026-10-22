@@ -27,10 +27,10 @@ Event-driven with channels. Four main components:
 3. **Reactor** (`reactor.rs` trait, `kube_reactor.rs` impl) — abstracts Kubernetes API calls. `MockReactor` for tests.
 4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
 
-Four things consume the event stream, each on its own path: `output.rs` (plain), `live.rs` (the
-live view), `eventlog.rs` (`--log-json`) and `telemetry.rs` (`--otlp`). Three of them match
-exhaustively, so a new event cannot slip past unhandled. Check `live.rs` by hand. It builds a row's
-subtree from the events it recognises and has to tolerate the rest, so it will compile either way.
+Three things consume the event stream, each on its own path: `output.rs` (plain), `live.rs` (the
+live view) and `telemetry.rs` (`--otlp`). Two of them match exhaustively, so a new event cannot
+slip past unhandled. Check `live.rs` by hand. It builds a row's subtree from the events it
+recognises and has to tolerate the rest, so it will compile either way.
 
 ## Project Structure
 
@@ -61,7 +61,6 @@ jig/
 │   │   │   ├── events.rs       # Event and MatrixEvent enums
 │   │   │   ├── output.rs       # Plain renderer, and `sanitize`
 │   │   │   ├── live.rs         # The live status block
-│   │   │   ├── eventlog.rs     # --log-json (NDJSON)
 │   │   │   ├── telemetry.rs    # --otlp spans
 │   │   │   ├── report.rs       # The failure report and --report-json
 │   │   │   ├── junit.rs        # --report-junit, from the same report
@@ -280,11 +279,10 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
    will fail to compile. `helm:` shipped invisible this way
 4. **Map it in `telemetry.rs`'s `observe`.** Decide whether it is a span (it has a duration and a
    matching finish event) or a span event (it is an instant). This match has no catch-all, and
-   neither do `output.rs` and `eventlog.rs`, so the crate will not compile until all three are
-   handled. Step 3 is the only one you can forget. **Every attribute it carries takes its
-   OpenTelemetry convention name where one exists**, so check `semconv` before adding a constant to
-   `attr`: a `jig.*` duplicate of a convention is a name nobody else's tooling can query, and
-   nothing enforces this
+   neither does `output.rs`, so the crate will not compile until both are handled. Step 3 is the
+   only one you can forget. **Every attribute it carries takes its OpenTelemetry convention name
+   where one exists**, so check `semconv` before adding a constant to `attr`: a `jig.*` duplicate of
+   a convention is a name nobody else's tooling can query, and nothing enforces this
 5. Emit it from `executor.rs` at the right point
 6. Update `output_tests.rs`, `live_tests.rs` and `telemetry_tests.rs`
 
