@@ -456,6 +456,12 @@ The field path is the syntax jig's diffs print: dotted, a quoted segment when it
 `[n]` for an array index. So `data."zoo.cfg"` and `status.ingressAddresses[0].address`. A path
 copied out of a failure pastes straight into a binding.
 
+`[field=value]` reads the list element whose `field` holds `value`, as the [list selector](#selecting-a-list-element) in an assertion does: `status.conditions[type=Available].message`.
+The value is compared as text, so `ports[containerPort=8080]` finds the number.
+`[containerPort=8080,protocol=TCP]`, the form a diff prints for a list keyed on two fields, needs every pair to hold.
+A selector matching no element or several leaves the field unreadable, and the error names the values the list holds or shows each element that matched.
+A key that itself contains `[` is read by quoting it.
+
 Each binding polls until the field is readable, bounded by the task deadline. A missing field names
 the keys that are there. Every bound value is printed.
 

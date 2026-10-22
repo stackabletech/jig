@@ -562,6 +562,70 @@ fn walking_off_the_end_of_a_list_says_how_long_it_is() {
     assert!(err.contains("1 element"), "{err}");
 }
 
+fn with_lists() -> yaml_serde::Value {
+    yaml_serde::from_str(
+        "status:\n  conditions:\n    - type: Available\n      message: all up\n    - type: Degraded\n      message: none\nspec:\n  ports:\n    - containerPort: 8080\n      protocol: TCP\n      name: http\n    - containerPort: 8080\n      protocol: UDP\n      name: dns\n",
+    )
+    .expect("the fixture must be valid")
+}
+
+/// The selector a failure prints, so a path copied out of a diff reads the element it named.
+#[test]
+fn a_field_path_selects_a_list_element_by_its_fields() {
+    use jig_core::assertion::read_field;
+    assert_eq!(
+        read_field(&with_lists(), "status.conditions[type=Degraded].message")
+            .unwrap()
+            .as_str(),
+        Some("none")
+    );
+    // A list keyed on two fields prints both, and a number is found by its text.
+    assert_eq!(
+        read_field(
+            &with_lists(),
+            "spec.ports[containerPort=8080,protocol=UDP].name"
+        )
+        .unwrap()
+        .as_str(),
+        Some("dns")
+    );
+}
+
+#[test]
+fn a_selector_matching_nothing_names_what_the_list_holds() {
+    use jig_core::assertion::read_field;
+    let err = read_field(&with_lists(), "status.conditions[type=available].message").unwrap_err();
+    assert!(err.contains("status.conditions[type=available]"), "{err}");
+    assert!(err.contains("Available, Degraded"), "{err}");
+}
+
+/// The first of several would make the value depend on an order nobody asserted.
+#[test]
+fn a_selector_matching_several_elements_is_an_error() {
+    use jig_core::assertion::read_field;
+    let err = read_field(&with_lists(), "spec.ports[containerPort=8080].name").unwrap_err();
+    assert!(err.contains("2 elements"), "{err}");
+}
+
+/// A free-form map such as a config override may hold a key spelled like a selector.
+#[test]
+fn a_quoted_key_with_brackets_is_a_key() {
+    use jig_core::assertion::read_field;
+    let resource: yaml_serde::Value =
+        yaml_serde::from_str("data:\n  a[b=c]: literal\n").expect("the fixture must be valid");
+    assert_eq!(
+        read_field(&resource, r#"data."a[b=c]""#).unwrap().as_str(),
+        Some("literal")
+    );
+}
+
+#[test]
+fn a_bracket_that_is_neither_an_index_nor_a_selector_is_an_error() {
+    use jig_core::assertion::read_field;
+    assert!(read_field(&with_lists(), "status.conditions[=Available]").is_err());
+    assert!(read_field(&with_lists(), "status.conditions[first]").is_err());
+}
+
 /// What `$jig/notEmpty` accepts and what it rejects.
 ///
 /// The whitespace case is the deliberate difference from the `{$jig/regex: '(?s).+'}` it replaces,

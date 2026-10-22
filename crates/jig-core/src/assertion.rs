@@ -1145,18 +1145,20 @@ fn matcher_summary(value: &Value) -> Option<String> {
 /// Read one field out of a resource, addressed the way jig's diffs print a path.
 ///
 /// Same syntax `Mismatch::path` produces: dotted segments, a quoted segment when it contains a dot,
-/// `[n]` for an array index. `data."zoo.cfg"`, `status.ingressAddresses[0].address`. The quoting is
-/// required, since Kubernetes keys contain dots.
+/// `[n]` for an array index, `[field=value]` or `[a=1,b=2]` for the one list element whose fields
+/// hold those values, compared as text. `data."zoo.cfg"`, `status.ingressAddresses[0].address`,
+/// `status.conditions[type=Available].message`. The quoting is required, since Kubernetes keys
+/// contain dots. A selector matching no element or several is an error.
 pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String> {
     let mut current = value;
     let mut walked = String::new();
 
     for step in parse_path(path)? {
-        if !walked.is_empty() {
-            walked.push('.');
-        }
         match step {
             PathStep::Key(key) => {
+                if !walked.is_empty() {
+                    walked.push('.');
+                }
                 walked.push_str(&key);
                 current = current.get(&key).ok_or_else(|| {
                     // Naming the keys that *are* there turns `ZOOKEEPER_HOST` against
@@ -1183,6 +1185,38 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
                     format!("no '{walked}' — the list has {} element(s)", seq.len())
                 })?;
             }
+            PathStep::Select(pairs) => {
+                let shown = pairs
+                    .iter()
+                    .map(|(field, value)| format!("{field}={value}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let _ = write!(walked, "[{shown}]");
+                let seq = current
+                    .as_sequence()
+                    .ok_or_else(|| format!("no '{walked}' — that level is not a list"))?;
+                let found: Vec<&Value> = seq
+                    .iter()
+                    .filter(|element| {
+                        pairs.iter().all(|(field, value)| {
+                            element.get(field).and_then(scalar_text).as_deref() == Some(value)
+                        })
+                    })
+                    .collect();
+                current = match found.as_slice() {
+                    [only] => only,
+                    [] => {
+                        let fields: Vec<String> = pairs.iter().map(|(f, _)| f.clone()).collect();
+                        return Err(format!("no '{walked}' — {}", missing_among(seq, &fields)));
+                    }
+                    several => {
+                        return Err(format!(
+                            "'{walked}' is ambiguous — {}",
+                            several_matching(several)
+                        ));
+                    }
+                };
+            }
         }
     }
     Ok(current)
@@ -1191,6 +1225,8 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
 enum PathStep {
     Key(String),
     Index(usize),
+    /// `[field=value]`, or `[a=1,b=2]` as a list keyed on two fields prints.
+    Select(Vec<(String, String)>),
 }
 
 fn parse_path(path: &str) -> Result<Vec<PathStep>, String> {
@@ -1225,17 +1261,14 @@ fn parse_path(path: &str) -> Result<Vec<PathStep>, String> {
             '.' => flush!(),
             '[' => {
                 flush!();
-                let mut digits = String::new();
+                let mut inside = String::new();
                 for c in chars.by_ref() {
                     if c == ']' {
                         break;
                     }
-                    digits.push(c);
+                    inside.push(c);
                 }
-                let index = digits
-                    .parse::<usize>()
-                    .map_err(|_| format!("'[{digits}]' in path {path:?} is not an index"))?;
-                steps.push(PathStep::Index(index));
+                steps.push(parse_bracket(&inside, path)?);
             }
             c => segment.push(c),
         }
@@ -1246,6 +1279,30 @@ fn parse_path(path: &str) -> Result<Vec<PathStep>, String> {
         return Err(format!("path {path:?} is empty"));
     }
     Ok(steps)
+}
+
+/// `[n]` or a selector. A value holding a comma is one value unless every comma-separated part
+/// is a `field=value` pair.
+fn parse_bracket(inside: &str, path: &str) -> Result<PathStep, String> {
+    if !inside.contains('=') {
+        return inside
+            .parse::<usize>()
+            .map(PathStep::Index)
+            .map_err(|_| format!("'[{inside}]' in path {path:?} is not an index"));
+    }
+
+    let pair = |part: &str| {
+        part.split_once('=')
+            .filter(|(field, _)| !field.is_empty())
+            .map(|(field, value)| (field.to_string(), value.to_string()))
+    };
+    let pairs: Option<Vec<_>> = inside.split(',').map(pair).collect();
+    match pairs.or_else(|| pair(inside).map(|single| vec![single])) {
+        Some(pairs) => Ok(PathStep::Select(pairs)),
+        None => Err(format!(
+            "'[{inside}]' in path {path:?} must be written [field=value]"
+        )),
+    }
 }
 
 /// Whether this expected value is a `$jig/notEmpty` matcher.
