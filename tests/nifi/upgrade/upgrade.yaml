@@ -35,9 +35,13 @@ tasks:
     timeout: 10m
     steps:
       - assert:
-          program: test_nifi.py
+          program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
-          args: ["-u", "admin", "-p", "supersecretpassword", "-n", "{{ namespace }}", "-c", "3"]
+          args:
+            - https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - admin
+            - supersecretpassword
+            - "3"
       # `run:`, because it uploads a process group: a retry would upload a second one.
       - run:
           program: flow.py
@@ -65,9 +69,13 @@ tasks:
     timeout: 10m
     steps:
       - assert:
-          program: test_nifi.py
+          program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
-          args: ["-u", "admin", "-p", "supersecretpassword", "-n", "{{ namespace }}", "-c", "3"]
+          args:
+            - https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - admin
+            - supersecretpassword
+            - "3"
       # An assertion, so it polls: a node that has just rejoined may not report its queue yet.
       - assert:
           program: flow.py

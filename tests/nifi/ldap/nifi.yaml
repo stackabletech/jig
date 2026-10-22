@@ -25,7 +25,7 @@ spec:
       standard:
         accessPolicyProvider:
           fileBased:
-            # NiFi identifies an LDAP user by DN, so this is what makes the login in test_nifi.py
+            # NiFi identifies an LDAP user by DN, so this is what makes the login in check_cluster.py
             # an admin allowed to read the cluster.
             initialAdminUser: "cn=integrationtest,ou=my users,dc=example,dc=org"
     sensitiveProperties:
