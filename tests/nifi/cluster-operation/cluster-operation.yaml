@@ -88,16 +88,77 @@ tasks:
           kubectl -n {{ namespace }} wait --for=condition=available
           nificluster/test-nifi --timeout=0
 
+  # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
+  # labels for test-nifi and has the NifiCluster as controller owner, and each has to come back within 30s
+  # with a new UID and that owner. Recreation needs a reconcile set off
+  # by the deletion itself, so this fails for any kind the operator applies but does not watch. The
+  # owner reference leaves out what another controller derives from the operator's objects, such as
+  # the Service listener-operator creates for the node Listener, which carries the same labels.
+  #
+  # A reconcile re-applies every object, so one still running, or still due, when an object is
+  # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
+  # from a quiet operator: every StatefulSet rolled out, then a pause longer than one reconcile. That
+  # wait is shell, because jig cannot assert "rolled out", which compares a StatefulSet's fields with
+  # each other.
+  #
+  # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
+  # before any of that starts: a recreated ConfigMap makes the restarter roll the StatefulSets, a
+  # recreated StatefulSet brings new pods, and each StatefulSet status change is a reconcile. The
+  # wait covers that between deletions, but the restarter reacts with a delay it can miss. Listeners
+  # come last of all, because listener-operator writes a recreated Listener's status and the
+  # operator reconciles on that.
+  #
+  # ServiceAccounts go first of these, directly before StatefulSets. NiFi's pods call the API server
+  # with a token bound to their ServiceAccount, so deleting it leaves every running pod unable to
+  # vote while it stays ready, and a restarter roll on such pods deadlocks. Deleting the StatefulSet
+  # next replaces every pod, so the ConfigMap's restarter roll runs on pods with valid tokens.
+  #
+  # `owned-assert.yaml` names every object the sweep has to reach, so one that drops its labels or
+  # its owner fails before the sweep rather than leaving it unnoticed. A kind the operator starts
+  # applying is not deleted until it is added here.
   - id: delete-owned-resources
     needs: [restart-nifi]
-    # The sweep waits for every StatefulSet rollout before each deletion, and a NiFi rollout restarts
-    # two nodes one after the other.
+    # Every deletion waits for the StatefulSet to roll out, and a NiFi rollout restarts two nodes one
+    # after the other. A recreated StatefulSet can start one node alone, and its flow election then
+    # waits out the five-minute maximum for the other before the node turns ready.
     timeout: 30m
     steps:
-      # Shell, because jig has no step that deletes an object, no assertion that an object was
-      # recreated rather than still there, and no assertion over every object matching a selector.
-      - run: ./delete_owned_resources.sh {{ namespace }}
-      - manifests: recreated-assert.yaml
+      - manifests: owned-assert.yaml
+      - run: &settle >-
+          kubectl -n {{ namespace }} rollout status statefulset
+          -l app.kubernetes.io/instance=test-nifi && sleep 5
+      - delete:
+          apiVersion: policy/v1
+          kind: PodDisruptionBudget
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: test-nifi
+              app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+            ownerReferences:
+              - apiVersion: nifi.stackable.tech/v1alpha1
+                kind: NifiCluster
+                name: test-nifi
+                controller: true
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
+        recreated: 30s
+      - manifests: running-assert.yaml
       - assert: >
           kubectl -n {{ namespace }} wait --for=condition=available
           nificluster/test-nifi --timeout=0
