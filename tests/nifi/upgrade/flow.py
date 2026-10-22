@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+# `run` uploads a process group, runs it for five seconds, stops it and records how many flow files
+# it left queued. `check` reads that number back and fails unless the same process group still has
+# exactly that many queued, without running anything.
+
+import nipyapi
+from nipyapi.canvas import (
+    get_root_pg_id,
+    schedule_process_group,
+    list_all_controllers,
+    schedule_controller,
+    recurse_flow,
+)
+from nipyapi.security import service_login
+from nipyapi.nifi.api_client import ApiClient
+
+import os
+import sys
+import time
+import urllib3
+
+ENDPOINT = f"https://test-nifi-node-default-0.test-nifi-node-default-headless.{os.environ['NAMESPACE']}.svc.cluster.local:8443"
+USERNAME = "admin"
+PASSWORD = "supersecretpassword"
+FLOWFILE = "/flow/generate-and-log-flowfiles.json"
+GROUP_NAME = "Upgrade Test"
+CONNECTION_NAME = "output-connection"
+# In the helper pod, which outlives the NiFi pods the upgrade replaces.
+RECORD = "/tmp/queued_before_upgrade"
+
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+def schedule(pg_id: str, toggle: bool) -> bool:
+    for controller in list_all_controllers(pg_id):
+        schedule_controller(controller, scheduled=toggle)
+
+    return schedule_process_group(pg_id, scheduled=toggle)
+
+
+def flow_files_queued() -> int:
+    """The flow files queued on the output connection of the uploaded process group."""
+    groups = recurse_flow().process_group_flow.flow.process_groups or []
+    group = [g for g in groups if g.component.name == GROUP_NAME]
+    if len(group) != 1:
+        sys.exit(f"Expected one process group named '{GROUP_NAME}', found {len(group)}")
+
+    inner_flow = recurse_flow(group[0].id)
+    conn = [
+        conn
+        for conn in inner_flow.process_group_flow.flow.connections
+        if conn.status.name == CONNECTION_NAME
+    ]
+    if not conn:
+        sys.exit(f"No connection named '{CONNECTION_NAME}' found")
+    return int(conn[0].status.aggregate_snapshot.flow_files_queued)
+
+
+def upload_and_run():
+    pg_id = get_root_pg_id()
+    print(f"Got root process group id: {pg_id}")
+
+    if not nipyapi.config.nifi_config.api_client:
+        nipyapi.config.nifi_config.api_client = ApiClient()
+
+    header_params = {}
+    header_params["Accept"] = (
+        nipyapi.config.nifi_config.api_client.select_header_accept(["application/json"])
+    )
+    header_params["Content-Type"] = (
+        nipyapi.config.nifi_config.api_client.select_header_content_type(
+            ["multipart/form-data"]
+        )
+    )
+
+    print("Uploading process group")
+    nipyapi.config.nifi_config.api_client.call_api(
+        "/process-groups/{pg_id}/process-groups/upload",
+        "POST",
+        path_params={"pg_id": pg_id},
+        header_params=header_params,
+        _return_http_data_only=True,
+        post_params=[
+            ("id", pg_id),
+            ("groupName", GROUP_NAME),
+            ("positionX", 100),
+            ("positionY", 10),
+            ("clientId", nipyapi.nifi.FlowApi().generate_client_id()),
+        ],
+        files={"file": FLOWFILE},
+        auth_settings=["tokenAuth"],
+    )
+    print("Process group uploaded")
+
+    schedule(pg_id, True)
+    time.sleep(5)
+    schedule(pg_id, False)
+
+
+def settled_queue() -> int:
+    """The queue once two reads two seconds apart agree.
+
+    Stopping a processor does not interrupt a trigger already running, so one that commits after
+    the first read would leave `check` expecting one flow file too few.
+    """
+    previous = flow_files_queued()
+    for _ in range(15):
+        time.sleep(2)
+        current = flow_files_queued()
+        if current == previous:
+            return current
+        previous = current
+    sys.exit("The queue was still changing 30 seconds after the flow was stopped")
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in ("run", "check"):
+        sys.exit("usage: flow.py run|check")
+
+    nipyapi.config.nifi_config.host = f"{ENDPOINT}/nifi-api"
+    nipyapi.config.nifi_config.verify_ssl = False
+    service_login(username=USERNAME, password=PASSWORD)
+
+    if sys.argv[1] == "run":
+        upload_and_run()
+        queued = settled_queue()
+        if queued == 0:
+            sys.exit("The flow ran for five seconds and queued nothing")
+        with open(RECORD, "w") as f:
+            f.write(str(queued))
+        print(f"{queued} flow files queued")
+    else:
+        with open(RECORD) as f:
+            before = int(f.read())
+        after = flow_files_queued()
+        if after != before:
+            sys.exit(f"{before} flow files were queued before the upgrade, {after} after it")
+        print(f"{after} flow files queued, as before the upgrade")
+
+
+if __name__ == "__main__":
+    main()
