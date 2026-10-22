@@ -1105,6 +1105,31 @@ fn a_selector_finds_a_number_by_its_text() {
     match_fields(&expected, &actual).expect("the selector value is text, the port a number");
 }
 
+/// The form a diff prints for a list keyed on two fields, so it can be pasted back as a key.
+#[test]
+fn a_selector_on_two_fields_needs_both_and_prints_as_written() {
+    let actual = yaml(
+        "ports:\n  - containerPort: 8080\n    protocol: TCP\n    name: http\n  \
+         - containerPort: 8080\n    protocol: UDP\n    name: dns",
+    );
+    let expected = yaml("ports[containerPort=8080,protocol=UDP]:\n  name: http");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(diff.mismatches.len(), 1, "{diff}");
+    assert_eq!(
+        diff.mismatches[0].path(),
+        "ports[containerPort=8080,protocol=UDP].name"
+    );
+    assert_eq!(diff.mismatches[0].actual, "dns");
+}
+
+/// A comma separates pairs only when every part is one, so a value may hold a comma.
+#[test]
+fn a_selector_value_may_hold_a_comma() {
+    let expected = yaml("args[value=a,b]:\n  name: list");
+    let actual = yaml("args:\n  - value: a,b\n    name: list\n  - value: a\n    name: one");
+    match_fields(&expected, &actual).expect("'a,b' is one value");
+}
+
 /// A free-form map such as a config override may hold a key spelled like a selector.
 #[test]
 fn a_live_key_spelled_like_the_selector_is_compared_as_that_key() {
@@ -1182,4 +1207,60 @@ fn a_bracketed_key_with_a_scalar_is_compared_as_a_key() {
     let diff = match_fields(&expected, &yaml("overrides:\n  a:\n    - b: c")).unwrap_err();
     assert_eq!(diff.mismatches[0].path(), "overrides.a[b=c]");
     assert_eq!(diff.mismatches[0].actual, "<missing>");
+}
+
+/// What a diff prints for a keyed element has to select that element again, both as an assertion
+/// key and as a `vars:` path, whatever its key value holds.
+#[rstest]
+#[case::comma("ou=users,dc=example")]
+#[case::bracket("a]b")]
+#[case::quote("say \"hi\"")]
+#[case::backslash_before_a_quote(r#"C:\dir\"x"#)]
+#[case::plain("http")]
+fn a_printed_selector_reads_back_as_the_element_it_named(#[case] name: &str) {
+    use jig_core::assertion::read_field;
+
+    let element = |port: u64| {
+        let mut element = yaml_serde::Mapping::new();
+        element.insert("name".into(), name.into());
+        element.insert("protocol".into(), "TCP".into());
+        element.insert("port".into(), port.into());
+        Value::Sequence(vec![Value::Mapping(element)])
+    };
+    let mut actual = yaml_serde::Mapping::new();
+    actual.insert("ports".into(), element(2));
+    let actual = Value::Mapping(actual);
+    let mut expected = yaml_serde::Mapping::new();
+    expected.insert("ports".into(), element(1));
+
+    let diff = match_fields_with_keys(
+        &Value::Mapping(expected),
+        &actual,
+        &keys(&[("ports", &["name", "protocol"])]),
+    )
+    .unwrap_err();
+    let printed = diff.mismatches[0].path();
+    assert!(printed.ends_with("].port"), "{printed}");
+
+    assert_eq!(read_field(&actual, &printed).unwrap().as_u64(), Some(2));
+
+    let key = printed.strip_suffix(".port").unwrap();
+    let with = |port: u64| {
+        let mut fields = yaml_serde::Mapping::new();
+        fields.insert("port".into(), port.into());
+        let mut expected = yaml_serde::Mapping::new();
+        expected.insert(key.into(), Value::Mapping(fields));
+        Value::Mapping(expected)
+    };
+    match_fields(&with(2), &actual).expect("the printed key must select the element");
+    let diff = match_fields(&with(3), &actual).unwrap_err();
+    assert_eq!(diff.mismatches[0].path(), printed);
+}
+
+/// An unquoted comma splits pairs, so a value holding `=` and `,` needs quotes.
+#[test]
+fn a_quoted_selector_value_is_taken_whole() {
+    let expected = yaml("args[value=\"ou=users,dc=example\"]:\n  name: dn");
+    let actual = yaml("args:\n  - value: ou=users,dc=example\n    name: dn");
+    match_fields(&expected, &actual).expect("the quoted value is one value");
 }

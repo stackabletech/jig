@@ -458,7 +458,7 @@ copied out of a failure pastes straight into a binding.
 
 `[field=value]` reads the list element whose `field` holds `value`, as the [list selector](#selecting-a-list-element) in an assertion does: `status.conditions[type=Available].message`.
 The value is compared as text, so `ports[containerPort=8080]` finds the number.
-`[containerPort=8080,protocol=TCP]`, the form a diff prints for a list keyed on two fields, needs every pair to hold.
+`[containerPort=8080,protocol=TCP]` needs both pairs to hold, as in an assertion.
 A selector matching no element or several leaves the field unreadable, and the error names the values the list holds or shows each element that matched.
 A key that itself contains `[` is read by quoting it.
 
@@ -787,6 +787,13 @@ With a scalar or a matcher on the right, the key is not a selector but an ordina
 The value is compared as text, so `ports[containerPort=8080]` finds the number `8080`.
 It is matched exactly: `kubectl wait --for=condition=available` ignores case, a selector does not.
 
+`ports[containerPort=8080,protocol=TCP]` selects by two fields, and the element has to hold both.
+It is the form a diff prints for an element of a list the schema keys on two fields, so that path pastes back as a key.
+A comma separates pairs only when every comma-separated part is a `field=value` pair, so `args[value=a,b]` selects the value `a,b`.
+A value in double quotes is taken whole, which is how to select one holding `=` and `,`, such as `args[value="ou=users,dc=example"]`, or a `]`.
+Inside the quotes, `\"` stands for `"` and `\\` for `\`.
+A diff prints a value holding `,`, `]` or `"` quoted that way, so the path it prints pastes back.
+
 - **No element matches:** the assertion fails, naming the selector and the values the list holds, so `[type=available]` against a list holding `Available` says so.
 - **Several elements match:** the assertion fails, saying how many and what each one holds.
   A selector names one element, and comparing with whichever came first would make the result depend on an order nobody asserted.
@@ -964,7 +971,7 @@ The field may be an attribute (`@name`) or a child element (`name`, as in the Hi
 scalar on the right is a claim about the element's own text; a mapping is a claim about its children
 and attributes. Write the selector rather than the sequence: XML cannot distinguish one element from
 a list of one, so an element occurring once parses to a mapping and twice to a sequence, and a
-selector reads the same either way. All selectors on the same element must use the same field.
+selector reads the same either way. All selectors on the same element must use the same fields.
 
 There is no positional selection. Every repeated element in every operator's config carries its own
 identity, and `property[2]` would be a claim about generated ordering.

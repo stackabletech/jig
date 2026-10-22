@@ -647,13 +647,13 @@ fn a_selector_without_a_field_is_rejected() {
 }
 
 #[test]
-fn selectors_on_one_element_must_agree_on_the_field() {
+fn selectors_on_one_element_must_agree_on_the_fields() {
     let err = parse_manifest_documents(&assertion_with(
         "  f.xml:\n    $jig/xml:\n      c:\n        property[@name=a]: 1\n        property[@id=b]: 2\n",
     ))
     .unwrap_err();
     let msg = format!("{err:#}");
-    assert!(msg.contains("identified by one field"), "{msg}");
+    assert!(msg.contains("identified by the same fields"), "{msg}");
 }
 
 #[test]
@@ -734,6 +734,16 @@ fn a_list_selector_cannot_redeclare_its_own_field() {
     .unwrap_err();
     let msg = format!("{err:#}");
     assert!(msg.contains("already says what 'type' is"), "{msg}");
+}
+
+#[test]
+fn a_two_field_selector_cannot_redeclare_its_second_field() {
+    let err = parse_manifest_documents(&status_assertion(
+        "  ports[port=8080,protocol=TCP]:\n    protocol: UDP\n",
+    ))
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("already says what 'protocol' is"), "{msg}");
 }
 
 /// An applied document is sent to the API server as written, so a key there is never a selector.

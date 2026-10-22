@@ -378,11 +378,14 @@ fn validate_list_selectors(value: &Value) -> Result<()> {
                 });
                 if let Some(fields) = fields.filter(|_| !is_directive_key(name))
                     && let Some(selector) = crate::embedded::parse_selector(name)?
-                    && fields.contains_key(selector.field)
+                    && let Some((field, _)) = selector
+                        .fields
+                        .iter()
+                        .find(|(field, _)| fields.contains_key(field.as_str()))
                 {
                     bail!(
-                        "'{name}' already says what '{}' is, so the element cannot declare it again",
-                        selector.field
+                        "'{name}' already says what '{field}' is, so the element cannot declare it \
+                         again"
                     );
                 }
                 validate_list_selectors(val)?;

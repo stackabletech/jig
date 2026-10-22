@@ -72,12 +72,18 @@ pub fn parse(format: Format, text: &str) -> Result<Value> {
 }
 
 /// One selected element: `property[@name=Directory]` picks the `property` whose `@name` is
-/// `Directory`.
+/// `Directory`, and `ports[containerPort=8080,protocol=TCP]` the port holding both.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Selector<'a> {
     pub element: &'a str,
-    pub field: &'a str,
-    pub value: &'a str,
+    /// Never empty, in the order written, values unquoted.
+    pub fields: Vec<(String, String)>,
+}
+
+impl Selector<'_> {
+    pub fn field_names(&self) -> Vec<String> {
+        self.fields.iter().map(|(field, _)| field.clone()).collect()
+    }
 }
 
 /// Read a mapping key as a selector, or `None` if it is an ordinary key.
@@ -89,23 +95,106 @@ pub fn parse_selector(key: &str) -> Result<Option<Selector<'_>>> {
         return Ok(None);
     };
 
-    let inside = key[open + 1..]
-        .strip_suffix(']')
-        .with_context(|| format!("selector '{key}' is missing its closing ']'"))?;
-    let (field, value) = inside
-        .split_once('=')
+    let rest = &key[open + 1..];
+    let close = closing_bracket(rest)
+        .filter(|close| close + 1 == rest.len())
+        .with_context(|| format!("selector '{key}' must end with its closing ']'"))?;
+    let fields = selector_fields(&rest[..close])
         .with_context(|| format!("selector '{key}' must be written [field=value]"))?;
     let element = &key[..open];
 
-    if element.is_empty() || field.is_empty() {
+    if element.is_empty() {
         bail!("selector '{key}' must name an element and a field, as element[field=value]");
     }
 
-    Ok(Some(Selector {
-        element,
-        field,
-        value,
-    }))
+    Ok(Some(Selector { element, fields }))
+}
+
+/// The position of the `]` closing a bracket that opened just before `rest`: the first one outside
+/// a double-quoted value.
+pub fn closing_bracket(rest: &str) -> Option<usize> {
+    let mut quoted = false;
+    let mut escaped = false;
+    for (index, c) in rest.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ']' if !quoted => return Some(index),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The `field=value` pairs between a selector's brackets, or `None` when they are not shaped so.
+///
+/// A value in double quotes is taken whole, with `\"` and `\\` standing for `"` and `\`. Unquoted, a
+/// comma separates pairs only when every comma-separated part is a pair, which is how a diff
+/// prints an element of a list keyed on two fields; otherwise the comma belongs to the value.
+pub fn selector_fields(inside: &str) -> Option<Vec<(String, String)>> {
+    split_pairs(inside).or_else(|| {
+        let (field, value) = inside.split_once('=')?;
+        (!field.is_empty()).then(|| vec![(field.to_string(), value.to_string())])
+    })
+}
+
+fn split_pairs(inside: &str) -> Option<Vec<(String, String)>> {
+    let mut pairs = Vec::new();
+    let mut rest = inside;
+    loop {
+        let (field, after) = rest.split_once('=')?;
+        if field.is_empty() {
+            return None;
+        }
+        let (value, after) = if let Some(quoted) = after.strip_prefix('"') {
+            let (value, used) = unquote(quoted)?;
+            (value, &quoted[used..])
+        } else {
+            let end = after.find(',').unwrap_or(after.len());
+            (after[..end].to_string(), &after[end..])
+        };
+        pairs.push((field.to_string(), value));
+        if after.is_empty() {
+            return Some(pairs);
+        }
+        rest = after.strip_prefix(',')?;
+    }
+}
+
+/// The text up to the closing quote, and how many bytes that took including the quote.
+fn unquote(quoted: &str) -> Option<(String, usize)> {
+    let mut value = String::new();
+    let mut escaped = false;
+    for (index, c) in quoted.char_indices() {
+        match c {
+            _ if escaped => {
+                value.push(c);
+                escaped = false;
+            }
+            '\\' => escaped = true,
+            '"' => return Some((value, index + 1)),
+            c => value.push(c),
+        }
+    }
+    None
+}
+
+/// `field=value` pairs as a selector writes them, quoting a value that would not read back
+/// otherwise.
+pub fn format_selector_fields<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    pairs
+        .into_iter()
+        .map(|(field, value)| {
+            if value.contains([',', ']', '"']) {
+                let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("{field}=\"{escaped}\"")
+            } else {
+                format!("{field}={value}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// Rewrite selector keys into the keyed sequences the matcher already walks, collecting the key
@@ -125,9 +214,9 @@ pub fn desugar(
     match expected {
         Value::Mapping(map) => {
             let mut out = Mapping::new();
-            // Element name, its key field, and the elements selected from it — in the order the
+            // Element name, its key fields, and the elements selected from it — in the order the
             // assertion declared them, so a diff reads in the order it was written.
-            let mut selected: Vec<(String, String, Vec<Value>)> = Vec::new();
+            let mut selected: Vec<(String, Vec<String>, Vec<Value>)> = Vec::new();
 
             for (key, value) in map {
                 let Some(name) = key.as_str() else {
@@ -147,20 +236,21 @@ pub fn desugar(
                             .iter_mut()
                             .find(|(element, _, _)| element == selector.element)
                         {
-                            Some((_, field, elements)) => {
-                                if field != selector.field {
+                            Some((_, fields, elements)) => {
+                                if *fields != selector.field_names() {
                                     bail!(
-                                        "selectors on '{}' use both '{field}' and '{}' — one element \
-                                         is identified by one field",
+                                        "selectors on '{}' use both '{}' and '{}' — every element \
+                                         is identified by the same fields",
                                         selector.element,
-                                        selector.field
+                                        fields.join(","),
+                                        selector.field_names().join(",")
                                     );
                                 }
                                 elements.push(element);
                             }
                             None => selected.push((
                                 selector.element.to_string(),
-                                selector.field.to_string(),
+                                selector.field_names(),
                                 vec![element],
                             )),
                         }
@@ -168,14 +258,14 @@ pub fn desugar(
                 }
             }
 
-            for (element, field, elements) in selected {
+            for (element, fields, elements) in selected {
                 if out.contains_key(Value::String(element.clone())) {
                     bail!(
                         "'{element}' is declared both plainly and with a selector — the selector \
                          already says which one is meant"
                     );
                 }
-                keys.insert(child(prefix, &element), vec![field]);
+                keys.insert(child(prefix, &element), fields);
                 out.insert(Value::String(element), Value::Sequence(elements));
             }
 
@@ -202,10 +292,9 @@ fn selected_element(
     keys: &mut crate::assertion::ListKeys,
 ) -> Result<Value> {
     let mut element = Mapping::new();
-    element.insert(
-        Value::String(selector.field.to_string()),
-        Value::String(selector.value.to_string()),
-    );
+    for (field, value) in &selector.fields {
+        element.insert(Value::String(field.clone()), Value::String(value.clone()));
+    }
 
     match declared {
         Value::Mapping(fields) if !crate::assertion::is_matcher(declared) => {

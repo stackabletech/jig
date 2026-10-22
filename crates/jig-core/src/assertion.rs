@@ -377,10 +377,9 @@ fn compare_selected(
     path.push(selector.element.to_string());
 
     let mut element = yaml_serde::Mapping::new();
-    element.insert(
-        Value::String(selector.field.to_string()),
-        Value::String(selector.value.to_string()),
-    );
+    for (field, value) in &selector.fields {
+        element.insert(Value::String(field.clone()), Value::String(value.clone()));
+    }
     if let Some(fields) = declared.as_mapping() {
         for (key, value) in fields {
             element.insert(key.clone(), value.clone());
@@ -389,7 +388,7 @@ fn compare_selected(
     let wanted = Value::Sequence(vec![Value::Mapping(element)]);
 
     let mut keys = keys.clone();
-    keys.insert(schema_path(path), vec![selector.field.to_string()]);
+    keys.insert(schema_path(path), selector.field_names());
 
     match actual.get(selector.element) {
         Some(list @ Value::Sequence(_)) => compare_values(&wanted, list, path, mismatches, &keys),
@@ -404,8 +403,13 @@ fn compare_selected(
         Some(other) => mismatches.push(Mismatch {
             segments: path.clone(),
             expected: format!(
-                "a list to select [{}={}] from",
-                selector.field, selector.value
+                "a list to select [{}] from",
+                crate::embedded::format_selector_fields(
+                    selector
+                        .fields
+                        .iter()
+                        .map(|(field, value)| (field.as_str(), value.as_str()))
+                )
             ),
             actual: format_value(other),
         }),
@@ -771,14 +775,15 @@ fn compare_values(
                     for exp_item in exp_seq {
                         let wanted = key_of(exp_item, key_fields)
                             .expect("every element must carry the key fields, as filtered above");
+                        let values: Vec<String> = wanted.iter().map(format_value).collect();
                         path.push(format!(
                             "[{}]",
-                            key_fields
-                                .iter()
-                                .zip(&wanted)
-                                .map(|(field, value)| format!("{field}={}", format_value(value)))
-                                .collect::<Vec<_>>()
-                                .join(",")
+                            crate::embedded::format_selector_fields(
+                                key_fields
+                                    .iter()
+                                    .map(String::as_str)
+                                    .zip(values.iter().map(String::as_str))
+                            )
                         ));
 
                         let found: Vec<&Value> = act_seq
@@ -1186,11 +1191,11 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
                 })?;
             }
             PathStep::Select(pairs) => {
-                let shown = pairs
-                    .iter()
-                    .map(|(field, value)| format!("{field}={value}"))
-                    .collect::<Vec<_>>()
-                    .join(",");
+                let shown = crate::embedded::format_selector_fields(
+                    pairs
+                        .iter()
+                        .map(|(field, value)| (field.as_str(), value.as_str())),
+                );
                 let _ = write!(walked, "[{shown}]");
                 let seq = current
                     .as_sequence()
@@ -1261,14 +1266,13 @@ fn parse_path(path: &str) -> Result<Vec<PathStep>, String> {
             '.' => flush!(),
             '[' => {
                 flush!();
-                let mut inside = String::new();
-                for c in chars.by_ref() {
-                    if c == ']' {
-                        break;
-                    }
-                    inside.push(c);
+                let rest: String = chars.clone().collect();
+                let close = crate::embedded::closing_bracket(&rest)
+                    .ok_or_else(|| format!("a '[' in path {path:?} is never closed"))?;
+                steps.push(parse_bracket(&rest[..close], path)?);
+                for _ in rest[..=close].chars() {
+                    chars.next();
                 }
-                steps.push(parse_bracket(&inside, path)?);
             }
             c => segment.push(c),
         }
@@ -1281,8 +1285,7 @@ fn parse_path(path: &str) -> Result<Vec<PathStep>, String> {
     Ok(steps)
 }
 
-/// `[n]` or a selector. A value holding a comma is one value unless every comma-separated part
-/// is a `field=value` pair.
+/// `[n]`, or the pairs of a selector as `embedded::selector_fields` reads them.
 fn parse_bracket(inside: &str, path: &str) -> Result<PathStep, String> {
     if !inside.contains('=') {
         return inside
@@ -1291,13 +1294,7 @@ fn parse_bracket(inside: &str, path: &str) -> Result<PathStep, String> {
             .map_err(|_| format!("'[{inside}]' in path {path:?} is not an index"));
     }
 
-    let pair = |part: &str| {
-        part.split_once('=')
-            .filter(|(field, _)| !field.is_empty())
-            .map(|(field, value)| (field.to_string(), value.to_string()))
-    };
-    let pairs: Option<Vec<_>> = inside.split(',').map(pair).collect();
-    match pairs.or_else(|| pair(inside).map(|single| vec![single])) {
+    match crate::embedded::selector_fields(inside) {
         Some(pairs) => Ok(PathStep::Select(pairs)),
         None => Err(format!(
             "'[{inside}]' in path {path:?} must be written [field=value]"
