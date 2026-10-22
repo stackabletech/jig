@@ -1,0 +1,38 @@
+# Migrated from nifi-operator tests/templates/kuttl/orphaned_resources.
+#
+# The claim: removing a rolegroup from a NifiCluster removes everything the operator created for it,
+# and leaves the other rolegroup alone.
+dimensions:
+  # Newest only, where upstream runs every version: this tests rolegroup lifecycle in the operator,
+  # and no assertion here could tell one NiFi version from another.
+  - nifi_version: last
+
+tasks:
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-zookeeper]
+    # Upstream allows 1200s.
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: remove-rolegroup
+    needs: [install-nifi]
+    timeout: 10m
+    steps:
+      # A merge patch, so `null` deletes the rolegroup and nothing else in the CR changes.
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            nodes:
+              roleGroups:
+                throwaway: null
+      - manifests: throwaway-gone.yaml
