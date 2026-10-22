@@ -11,6 +11,8 @@ from thrift_files.libraries.thrift_hive_metastore_client.ttypes import (
     FieldSchema,
     AlreadyExistsException,
     GetTableRequest,
+    UnknownDBException,
+    UnknownTableException,
 )
 import argparse
 
@@ -40,18 +42,23 @@ def table(db_name, table_name, location):
     return test_table
 
 
-def check_table(hive_client, db_name, table_name, location, label):
+def check_table(hive_client, db_name, table_name, location, label, create=True):
     """Create the table if it does not exist yet and assert the metastore returns the
-    expected schema for it.
+    expected schema for it. With `create=False`, a missing table is a failure.
 
     Returns the table metadata so callers can make additional assertions.
     """
-    try:
-        hive_client.create_table(table(db_name, table_name, location))
-    except AlreadyExistsException:
-        print(f"[INFO]: Table {table_name} already existed")
+    if create:
+        try:
+            hive_client.create_table(table(db_name, table_name, location))
+        except AlreadyExistsException:
+            print(f"[INFO]: Table {table_name} already existed")
 
-    schema = hive_client.get_schema(db_name=db_name, table_name=table_name)
+    try:
+        schema = hive_client.get_schema(db_name=db_name, table_name=table_name)
+    except (UnknownDBException, UnknownTableException):
+        print(f"[ERROR]: Table {db_name}.{table_name} does not exist")
+        exit(-1)
     expected = [FieldSchema(name="id", type="string", comment="col comment")]
     if schema != expected:
         print(
@@ -107,6 +114,13 @@ if __name__ == "__main__":
         action="store_true",
         help="Skip the tables at S3 locations",
     )
+    # Not upstream's. A check that creates a missing table cannot tell a table that survived from one
+    # it has just made.
+    all_args.add_argument(
+        "--existing",
+        action="store_true",
+        help="Fail unless the local table already exists, instead of creating it",
+    )
     args = vars(all_args.parse_args())
 
     database_name = args["database"]
@@ -120,7 +134,8 @@ if __name__ == "__main__":
     database = DatabaseBuilder(database_name).build()
 
     with HiveMetastoreClient(host, port) as hive_client:
-        hive_client.create_database_if_not_exists(database)
+        if not args["existing"]:
+            hive_client.create_database_if_not_exists(database)
 
         # Local access
         check_table(
@@ -129,6 +144,7 @@ if __name__ == "__main__":
             local_test_table_name,
             f"/stackable/warehouse/location_{database_name}_{local_test_table_name}",
             "local",
+            create=not args["existing"],
         )
 
         check_legacy_get_table(hive_client, database_name, local_test_table_name)

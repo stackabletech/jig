@@ -1,0 +1,62 @@
+{#- Upgrading to the version already running patches nothing, and every later check passes. #}
+{%- if consts.upgrade_from == dimensions.hive_version.version %}
+{{ throw(message="upgrade_from is " ~ consts.upgrade_from ~ ", the version this run upgrades to") }}
+{%- endif %}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: hive-credentials
+  namespace: "{{ namespace }}"
+type: Opaque
+stringData:
+  username: hive
+  password: hive
+---
+# PostgreSQL rather than Derby, because Derby keeps the metadata inside the pod the upgrade
+# replaces, and the schema upgrade is part of what is under test.
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: hive
+  namespace: "{{ namespace }}"
+spec:
+  image:
+    productVersion: "{{ consts.upgrade_from }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    metadataDatabase:
+      postgresql:
+        host: postgresql
+        database: hive
+        credentialsSecretName: hive-credentials
+  metastore:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hive-metastore-default-0
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  containers:
+    - name: hive
+      image:
+        $jig/regex: '.*/hive:{{ consts.upgrade_from }}-stackable.*'
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hive-metastore-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1

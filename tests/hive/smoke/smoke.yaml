@@ -49,8 +49,8 @@ tasks:
           chart: postgresql
           repo: https://charts.bitnami.com/bitnami
           version: "{{ consts.postgres_chart_version }}"
-          values: postgres-values.yaml
-      - manifests: postgres-assert.yaml
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
 
   - id: install-opa
     needs: [setup]

@@ -1,8 +1,8 @@
 # Level with stackabletech/hive-operator `tests/` at commit a9a1e207aa (2026-10-20), so a sync with
 # upstream starts from there.
 #
-# `test_metastore.py` and `test-metastore.yaml` sit here rather than in `smoke/`, where upstream
-# keeps them, because `cluster-operation` runs the same client.
+# `test_metastore.py`, `test-metastore.yaml` and the PostgreSQL fixture sit here rather than in
+# `smoke/`, where upstream keeps them, because other cases use them too.
 #
 # Hive's equivalent of tests/test-definition.yaml. Third operator ported, after ZooKeeper and Trino.
 #
@@ -17,9 +17,9 @@ consts:
 
 dimensions:
   # Upstream carries `hive` (four versions), `hive-latest`, `hive-old` and `hive-new` because beku
-  # cannot express "newest only" per case. Here it is one dimension and a case selects: `smoke` takes
-  # all four, `cluster-operation` says `- hive_version: last` as `orphaned-resources` would, and
-  # `upgrade` wants first and last, which is the one selector jig does not have yet.
+  # cannot express "newest only" per case. Here it is one dimension and a case selects: `smoke` and
+  # `resources` take all four, `cluster-operation` and `orphaned-resources` say
+  # `- hive_version: last`, and `upgrade` takes `last` and keeps the version it starts on in a const.
   # Keep in version order — `last` is positional, not semver.
   hive_version:
     type: image
