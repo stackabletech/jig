@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hdfs-test-runner
-  namespace: "{{ namespace }}"
   labels:
     app: hdfs-test-runner
 spec:
@@ -24,7 +23,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hdfs-test-runner
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:

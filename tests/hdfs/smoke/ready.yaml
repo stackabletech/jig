@@ -4,7 +4,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: {{ statefulset[0] }}
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:

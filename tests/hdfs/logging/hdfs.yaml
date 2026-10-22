@@ -3,7 +3,6 @@ apiVersion: hdfs.stackable.tech/v1alpha1
 kind: HdfsCluster
 metadata:
   name: test-hdfs-automatic-log
-  namespace: "{{ namespace }}"
 spec:
   image:
     productVersion: "{{ dimensions.hadoop_version.version }}"
@@ -153,7 +152,6 @@ apiVersion: hdfs.stackable.tech/v1alpha1
 kind: HdfsCluster
 metadata:
   name: test-hdfs-custom-log
-  namespace: "{{ namespace }}"
 spec:
   image:
     productVersion: "{{ dimensions.hadoop_version.version }}"
@@ -242,7 +240,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-hdfs-{{ cluster }}-{{ row.role }}-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:

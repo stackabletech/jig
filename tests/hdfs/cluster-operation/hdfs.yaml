@@ -2,7 +2,6 @@ apiVersion: hdfs.stackable.tech/v1alpha1
 kind: HdfsCluster
 metadata:
   name: hdfs
-  namespace: "{{ namespace }}"
 spec:
   image:
     productVersion: "{{ dimensions.hadoop_version.version }}"

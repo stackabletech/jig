@@ -12,7 +12,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hdfs-{{ rolegroup.role }}-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: {{ rolegroup.role }}

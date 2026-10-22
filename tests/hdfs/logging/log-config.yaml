@@ -4,7 +4,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hdfs-log-config
-  namespace: "{{ namespace }}"
 data:
   hdfs.log4j.properties: |
     log4j.rootLogger=INFO, FILE
@@ -16,7 +15,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hdfs-zkfc-log-config
-  namespace: "{{ namespace }}"
 data:
   zkfc.log4j.properties: |
     log4j.rootLogger=INFO, FILE
@@ -28,7 +26,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hdfs-format-namenodes-log-config
-  namespace: "{{ namespace }}"
 data:
   format-namenodes.log4j.properties: |
     log4j.rootLogger=INFO, FILE
@@ -40,7 +37,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hdfs-format-zookeeper-log-config
-  namespace: "{{ namespace }}"
 data:
   format-zookeeper.log4j.properties: |
     log4j.rootLogger=INFO, FILE
@@ -52,7 +48,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hdfs-wait-for-namenodes-log-config
-  namespace: "{{ namespace }}"
 data:
   wait-for-namenodes.log4j.properties: |
     # Set the log level to DEBUG because if the NameNodes are already
@@ -67,7 +62,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hdfs-vector-aggregator-discovery
-  namespace: "{{ namespace }}"
 data:
   ADDRESS: http://hdfs-vector-aggregator:6123
 ---
@@ -77,7 +71,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: prepared-logs
-  namespace: "{{ namespace }}"
 data:
   prepared-logs.log4j.xml:
     $jig/fromFile: prepared-logs.log4j.xml

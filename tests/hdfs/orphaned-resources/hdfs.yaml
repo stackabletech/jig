@@ -4,7 +4,6 @@ apiVersion: hdfs.stackable.tech/v1alpha1
 kind: HdfsCluster
 metadata:
   name: test-hdfs
-  namespace: "{{ namespace }}"
 spec:
   image:
     productVersion: "{{ dimensions.hadoop_version.version }}"
@@ -43,7 +42,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-hdfs-namenode-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -54,7 +52,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-hdfs-journalnode-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -65,7 +62,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-hdfs-datanode-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -76,7 +72,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-hdfs-datanode-remove
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:

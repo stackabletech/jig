@@ -23,7 +23,6 @@ apiVersion: {{ group.apiVersion }}
 kind: {{ group.kind }}
 metadata:
   name: {{ name }}
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: hdfs

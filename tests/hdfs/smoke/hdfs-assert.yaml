@@ -11,7 +11,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: hdfs-{{ role.role }}-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: {{ role.role }}
@@ -47,7 +46,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: hdfs-{{ role.role }}-default-metrics
-  namespace: "{{ namespace }}"
   annotations:
     prometheus.io/path: /prom
     prometheus.io/port: "{{ role.metrics }}"
@@ -88,7 +86,6 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: hdfs-{{ role.role }}
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
   ownerReferences:
@@ -114,7 +111,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hdfs-namenode-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: namenode
@@ -265,7 +261,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hdfs-datanode-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: datanode
@@ -418,7 +413,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hdfs-journalnode-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/component: journalnode
@@ -524,7 +518,6 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: hdfs-serviceaccount
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: hdfs
@@ -540,7 +533,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: hdfs-rolebinding
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     app.kubernetes.io/instance: hdfs
@@ -566,7 +558,6 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ pvc[0] }}-hdfs-datanode-default-{{ i }}
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -584,7 +575,6 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: data-hdfs-datanode-default-{{ i }}
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: absent
 {%- else %}
@@ -593,7 +583,6 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: data-hdfs-datanode-default-{{ i }}
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -611,7 +600,6 @@ apiVersion: hdfs.stackable.tech/v1alpha1
 kind: HdfsCluster
 metadata:
   name: hdfs
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
