@@ -1,0 +1,23 @@
+{% for role in ["namenode", "datanode", "journalnode"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-{{ role }}-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  replicas: 0
+{% endfor %}
+---
+apiVersion: hdfs.stackable.tech/v1alpha1
+kind: HdfsCluster
+metadata:
+  name: hdfs
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Stopped]:
+    status: "True"

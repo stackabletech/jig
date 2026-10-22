@@ -1,6 +1,9 @@
 # Level with stackabletech/hdfs-operator `tests/` at commit 846f48bfe8 (2026-10-22), so a sync with
 # upstream starts from there.
 #
+# `webhdfs.py` and `test-runner.yaml` sit here rather than in `smoke/` because `cluster-operation`
+# uses them too.
+#
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hadoop_version`).
 
 dimensions:
