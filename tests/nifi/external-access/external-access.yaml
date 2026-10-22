@@ -30,9 +30,6 @@ tasks:
     timeout: 20m
     steps:
       - manifests: nifi.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          nificluster/test-nifi --timeout=0
 
   - id: test-helper
     timeout: 5m

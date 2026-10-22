@@ -8,3 +8,14 @@ metadata:
 status:
   readyReplicas: 1
   replicas: 1
+---
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: test-hive
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"

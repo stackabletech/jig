@@ -605,3 +605,15 @@ status:
   phase: Bound
 {%- endif %}
 {%- endfor %}
+---
+# The operator's own claim, beside the observations above.
+apiVersion: hdfs.stackable.tech/v1alpha1
+kind: HdfsCluster
+metadata:
+  name: hdfs
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"

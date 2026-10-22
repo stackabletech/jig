@@ -7,3 +7,14 @@ metadata:
     jig.stackable.tech/assertion: exists
 status:
   replicas: 0
+---
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: test-hive
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Stopped]:
+    status: "True"

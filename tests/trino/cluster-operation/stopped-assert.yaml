@@ -17,3 +17,14 @@ metadata:
     jig.stackable.tech/assertion: exists
 status:
   replicas: 0
+---
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  name: trino
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Stopped]:
+    status: "True"

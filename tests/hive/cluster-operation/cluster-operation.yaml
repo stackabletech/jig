@@ -30,11 +30,7 @@ tasks:
     timeout: 15m
     steps:
       - manifests: hive.yaml
-      # --timeout=0 means "check once": jig's assert: owns the retrying and the deadline, so the
-      # timeout is not declared twice.
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          hivecluster/test-hive --timeout=0
+      - manifests: running-assert.yaml
 
   - id: check-metastore
     needs: [install-hive, install-test-metastore]
@@ -67,9 +63,6 @@ tasks:
               stopped: true
               reconciliationPaused: false
       - manifests: stopped-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=stopped
-          hivecluster/test-hive --timeout=0
 
   - id: pause-hive
     needs: [stop-hive]
@@ -91,9 +84,6 @@ tasks:
       # seconds is comfortably longer than the operator's reconcile loop.
       - manifests: paused-assert.yaml
         remains: 30s
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
-          hivecluster/test-hive --timeout=0
 
   - id: restart-hive
     needs: [pause-hive]
@@ -109,9 +99,6 @@ tasks:
               stopped: false
               reconciliationPaused: false
       - manifests: running-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          hivecluster/test-hive --timeout=0
       # Through the Listener's Service and through the headless one, as `smoke` does.
       - assert:
           program: ../test_metastore.py
@@ -188,9 +175,6 @@ tasks:
       - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
         recreated: 30s
       - manifests: running-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          hivecluster/test-hive --timeout=0
       # Through the headless Service only. The pod mounted the Listener before the sweep deleted it,
       # and listener-operator selects a Listener's pods by a label carrying the Listener's UID, so
       # the recreated Listener's Service has no endpoints until the pod restarts. The metastore is

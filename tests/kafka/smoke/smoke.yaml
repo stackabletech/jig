@@ -24,12 +24,6 @@ tasks:
     timeout: 10m
     steps:
       - manifests: kafka.yaml
-      # The operator's own claim, beside the observations in kafka.yaml. A shell command because
-      # `status.conditions` has no list-map key in the CRD, so an assertion would match it by
-      # position.
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          kafkacluster/test-kafka --timeout=0
 
   - id: check-containerdebug
     needs: [install-kafka]

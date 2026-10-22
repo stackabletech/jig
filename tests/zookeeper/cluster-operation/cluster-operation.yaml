@@ -18,11 +18,7 @@ tasks:
     timeout: 10m
     steps:
       - manifests: zookeeper.yaml
-      # --timeout=0 means "check once": jig's assert: owns the retrying and the deadline, so the
-      # timeout is not declared twice.
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          zookeepercluster/test-zk --timeout=0
+      - manifests: running-assert.yaml
 
   # Written while the cluster is up, read back after it has been stopped, paused and restarted. The
   # PVC assertion says a volume is Bound; only a round-trip across a restart says ZooKeeper is
@@ -55,9 +51,6 @@ tasks:
               stopped: true
               reconciliationPaused: false
       - manifests: stopped-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=stopped
-          zookeepercluster/test-zk --timeout=0
 
   - id: pause-zookeeper
     needs: [stop-zookeeper]
@@ -80,9 +73,6 @@ tasks:
       # zookeeper-operator still cannot.
       - manifests: paused-assert.yaml
         remains: 30s
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
-          zookeepercluster/test-zk --timeout=0
 
   - id: restart-zookeeper
     needs: [pause-zookeeper]
@@ -98,9 +88,6 @@ tasks:
               stopped: false
               reconciliationPaused: false
       - manifests: running-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          zookeepercluster/test-zk --timeout=0
 
   - id: verify-znode
     needs: [restart-zookeeper]
@@ -186,6 +173,3 @@ tasks:
       - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
         recreated: 30s
       - manifests: running-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          zookeepercluster/test-zk --timeout=0

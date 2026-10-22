@@ -7,3 +7,14 @@ metadata:
     jig.stackable.tech/assertion: exists
 status:
   replicas: 0
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Stopped]:
+    status: "True"

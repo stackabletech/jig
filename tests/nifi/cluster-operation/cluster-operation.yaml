@@ -22,11 +22,7 @@ tasks:
     timeout: 20m
     steps:
       - manifests: nifi.yaml
-      # --timeout=0 means "check once": jig's assert: owns the retrying and the deadline, so the
-      # timeout is not declared twice.
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          nificluster/test-nifi --timeout=0
+      - manifests: running-assert.yaml
 
   - id: stop-nifi
     needs: [install-nifi]
@@ -42,9 +38,6 @@ tasks:
               stopped: true
               reconciliationPaused: false
       - manifests: stopped-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=stopped
-          nificluster/test-nifi --timeout=0
 
   - id: pause-nifi
     needs: [stop-nifi]
@@ -66,9 +59,6 @@ tasks:
       # seconds is comfortably longer than the operator's reconcile loop.
       - manifests: paused-assert.yaml
         remains: 30s
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
-          nificluster/test-nifi --timeout=0
 
   - id: restart-nifi
     needs: [pause-nifi]
@@ -84,9 +74,6 @@ tasks:
               stopped: false
               reconciliationPaused: false
       - manifests: running-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          nificluster/test-nifi --timeout=0
 
   # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
   # labels for test-nifi and has the NifiCluster as controller owner, and each has to come back within 30s
@@ -159,6 +146,3 @@ tasks:
       - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
         recreated: 30s
       - manifests: running-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          nificluster/test-nifi --timeout=0

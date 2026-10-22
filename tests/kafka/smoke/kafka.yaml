@@ -451,3 +451,15 @@ data:
   security.properties: |
     networkaddress.cache.negative.ttl=0
     networkaddress.cache.ttl=30
+---
+# The operator's own claim, beside the observations above.
+apiVersion: kafka.stackable.tech/v1alpha1
+kind: KafkaCluster
+metadata:
+  name: test-kafka
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"

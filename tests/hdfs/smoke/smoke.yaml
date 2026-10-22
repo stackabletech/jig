@@ -68,10 +68,6 @@ tasks:
       - manifests: hdfs.yaml
       - manifests: hdfs-assert.yaml
       - manifests: config-assert.yaml
-      # The operator's own claim, beside the observations above. A shell command because
-      # `status.conditions` has no list-map key in the CRD, so an assertion would match it by
-      # position.
-      - assert: kubectl -n {{ namespace }} wait --for=condition=available hdfscluster/hdfs --timeout=0
 
   - id: check-containerdebug
     needs: [install-hdfs]

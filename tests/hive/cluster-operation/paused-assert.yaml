@@ -1,6 +1,6 @@
-# Identical to stopped-assert.yaml, and that is the point rather than an oversight: the CR now says
-# `stopped: false`, so "still zero" is the only observable difference between a paused operator and
-# one that ignored the pause.
+# The StatefulSet claim is identical to stopped-assert.yaml, and that is the point rather than an
+# oversight: the CR now says `stopped: false`, so "still zero" is what tells a paused operator from
+# one that ignored the pause. The condition at the end is only the operator's own claim.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -10,3 +10,14 @@ metadata:
     jig.stackable.tech/assertion: exists
 status:
   replicas: 0
+---
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: test-hive
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=ReconciliationPaused]:
+    status: "True"

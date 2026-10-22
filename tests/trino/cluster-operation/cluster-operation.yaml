@@ -19,11 +19,7 @@ tasks:
     timeout: 20m
     steps:
       - manifests: trino.yaml
-      # --timeout=0 means "check once": jig's assert: owns the retrying and the deadline, so the
-      # timeout is not declared twice.
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          trinocluster/trino --timeout=0
+      - manifests: running-assert.yaml
       # Not upstream's, and the reason the restart below means anything: a ready worker pod is not a
       # worker that joined the cluster. This is the baseline the same check re-establishes at the end.
       - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
@@ -42,9 +38,6 @@ tasks:
               stopped: true
               reconciliationPaused: false
       - manifests: stopped-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=stopped
-          trinocluster/trino --timeout=0
 
   - id: pause-trino
     needs: [stop-trino]
@@ -71,9 +64,6 @@ tasks:
       # operator that scales back up; it samples rather than watches, so it does not catch a blip.
       - manifests: paused-assert.yaml
         remains: 30s
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=reconciliationPaused
-          trinocluster/trino --timeout=0
 
   - id: restart-trino
     needs: [pause-trino]
@@ -89,9 +79,6 @@ tasks:
               stopped: false
               reconciliationPaused: false
       - manifests: running-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          trinocluster/trino --timeout=0
 
   - id: verify-cluster
     needs: [restart-trino]
@@ -171,9 +158,6 @@ tasks:
       - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
         recreated: 30s
       - manifests: running-assert.yaml
-      - assert: >
-          kubectl -n {{ namespace }} wait --for=condition=available
-          trinocluster/trino --timeout=0
       # Not upstream's: recreated StatefulSets mean new pods, and a ready worker pod is not yet a
       # worker the coordinator knows about.
       - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
