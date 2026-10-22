@@ -31,7 +31,7 @@ spec:
       ca:
         secret:
           name: secret-provisioner-tls-zk-client-auth-ca
-          namespace: default
+          namespace: "{{ namespace }}"
         autoGenerate: true
 {% endif %}
 {% if dimensions.use_server_tls %}
@@ -46,7 +46,7 @@ spec:
       ca:
         secret:
           name: secret-provisioner-tls-zk-client-ca
-          namespace: default
+          namespace: "{{ namespace }}"
         autoGenerate: true
 {% endif %}
 ---

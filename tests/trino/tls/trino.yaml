@@ -33,12 +33,9 @@ spec:
   backend:
     autoTls:
       ca:
-        # The CA secret keeps a fixed name deliberately: it lives in `default`, secret-operator
-        # creates it rather than jig, and nothing tears it down — so a per-combination name would
-        # leak one CA per run forever. Sharing is fine, autoGenerate is idempotent.
         secret:
           name: secret-provisioner-trino-tls-ca
-          namespace: default
+          namespace: "{{ namespace }}"
         autoGenerate: true
 {% endif %}
 {% if dimensions.use_internal_tls %}
@@ -53,7 +50,7 @@ spec:
       ca:
         secret:
           name: secret-provisioner-trino-internal-tls-ca
-          namespace: default
+          namespace: "{{ namespace }}"
         autoGenerate: true
 {% endif %}
 ---
