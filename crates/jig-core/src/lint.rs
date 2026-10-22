@@ -16,7 +16,7 @@ use yaml_serde::Value;
 use crate::{
     assertion::{FROM_FILE_KEY, REGEX_KEY},
     config::{Config, Scenario, Step, TestCase, resolve_dimensions},
-    manifest::{ManifestDocument, parse_manifest_documents},
+    manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
     template::TemplateRenderer,
 };
 
@@ -308,11 +308,20 @@ fn check_step(
                                     format!("task '{task}', {}: {error:#}", manifests.path),
                                 ));
                             }
+                            let where_ = format!("{}, {}/{}", manifests.path, spec.kind, spec.name);
                             findings.extend(check_vacuous_patterns(
                                 at,
-                                &format!("{}, {}/{}", manifests.path, spec.kind, spec.name),
+                                &where_,
                                 &spec.expected_fields,
                             ));
+                            // An `absent` assertion reads no fields.
+                            if spec.mode == AssertionMode::Exists {
+                                findings.extend(check_cluster_counters(
+                                    at,
+                                    &where_,
+                                    &spec.expected_fields,
+                                ));
+                            }
                         }
                     }
                 }
@@ -561,6 +570,71 @@ fn classify_pattern(pattern: &str) -> Vacuity {
         ".*" => Vacuity::Anything,
         ".+" => Vacuity::NonEmpty,
         _ => Vacuity::Real,
+    }
+}
+
+/// Fields the cluster advances on its own schedule, pinned to a value anywhere in an assertion. A
+/// matcher such as `$jig/notEmpty` holds whatever the counter reaches, so it is not reported.
+///
+/// `metadata.generation` goes up whenever anything rewrites the spec, including a controller that
+/// restarts pods by annotating their template once a mounted ConfigMap or Secret settles, so a pinned
+/// value holds or fails by timing. `resourceVersion` changes on every write, and every `observedGeneration` under `status`
+/// follows `generation`.
+///
+/// `uid`, `creationTimestamp` and `selfLink` are left out: a pinned value fails on the first run,
+/// every time, which needs no lint. So is `managedFields`, which names who wrote what and can be a
+/// deliberate claim.
+fn check_cluster_counters(at: &str, where_: &str, expected: &Value) -> Vec<Finding> {
+    let mut pinned = Vec::new();
+    if let Some(metadata) = expected.get("metadata") {
+        for field in ["generation", "resourceVersion"] {
+            if metadata
+                .get(field)
+                .is_some_and(|value| !crate::assertion::is_matcher(value))
+            {
+                pinned.push(format!("metadata.{field}"));
+            }
+        }
+    }
+    if let Some(status) = expected.get("status") {
+        walk_observed_generations(status, "status", &mut pinned);
+    }
+
+    pinned
+        .into_iter()
+        .map(|path| {
+            Finding::warning(
+                at,
+                format!(
+                    "{where_}: '{path}' is advanced by the cluster, so whether it matches depends \
+                     on timing"
+                ),
+            )
+        })
+        .collect()
+}
+
+fn walk_observed_generations(value: &Value, path: &str, found: &mut Vec<String>) {
+    match value {
+        Value::Mapping(map) => {
+            for (key, child) in map {
+                let Some(key) = key.as_str() else { continue };
+                let child_path = format!("{path}.{key}");
+                if key == "observedGeneration" {
+                    if !crate::assertion::is_matcher(child) {
+                        found.push(child_path);
+                    }
+                    continue;
+                }
+                walk_observed_generations(child, &child_path, found);
+            }
+        }
+        Value::Sequence(items) => {
+            for (index, item) in items.iter().enumerate() {
+                walk_observed_generations(item, &format!("{path}[{index}]"), found);
+            }
+        }
+        _ => {}
     }
 }
 

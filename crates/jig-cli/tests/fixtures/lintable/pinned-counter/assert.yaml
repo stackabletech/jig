@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pinned
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  generation: 1
+  resourceVersion: "4711"
+status:
+  observedGeneration: 1
+  conditions[type=Available]:
+    observedGeneration: 1
+---
+# The same names outside the places the cluster writes them are data, and not findings.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: data-named-like-counters
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  generation: "7"
+  observedGeneration: "7"
+---
+# An absent assertion reads no fields.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gone
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: absent
+  generation: 1
+---
+# A matcher holds whatever the counter reaches.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: matched
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  generation: {$jig/notEmpty: true}
+status:
+  observedGeneration: {$jig/regex: '[0-9]+'}

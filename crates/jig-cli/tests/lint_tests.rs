@@ -133,6 +133,30 @@ fn a_real_pattern_is_not_reported() {
     );
 }
 
+/// A counter the cluster advances holds or fails by timing. Only where the cluster writes it, and
+/// only a pinned value: a ConfigMap key of the same name is data, an `absent` assertion reads no
+/// fields, and a matcher holds whatever the counter reaches.
+#[test]
+fn a_pinned_cluster_counter_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    for path in [
+        "metadata.generation",
+        "metadata.resourceVersion",
+        "status.observedGeneration",
+        "status.conditions[type=Available].observedGeneration",
+    ] {
+        assert!(
+            out.contains(&format!(
+                "assert.yaml, StatefulSet/pinned: '{path}' is advanced by the cluster"
+            )),
+            "{path}: {out}"
+        );
+    }
+    assert!(!out.contains("data-named-like-counters"), "{out}");
+    assert!(!out.contains("StatefulSet/gone"), "{out}");
+    assert!(!out.contains("StatefulSet/matched"), "{out}");
+}
+
 #[test]
 fn a_dimension_no_case_uses_is_a_warning() {
     assert!(

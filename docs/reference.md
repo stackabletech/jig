@@ -1305,14 +1305,20 @@ run. Errors come before warnings.
 | a dimension declared in `jig.yaml` and used by no case |
 | a `$jig/regex` matching any value, which claims only that the field exists |
 | a `$jig/regex` of `.+`, which `$jig/notEmpty` says directly |
+| an `exists` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
 
 Warnings do not fail: a suite that works is not broken because one pattern is lazy. `--deny-warnings`
 disagrees, which is usually what CI wants.
 
+The cluster advances those counters on its own schedule: `generation` goes up whenever anything rewrites the spec, including a controller that restarts pods by annotating their template once a mounted ConfigMap or Secret settles.
+A pinned value then passes or fails by timing.
+Assert what the rewrite produced instead.
+`uid`, `creationTimestamp` and `selfLink` are not reported, because a pinned value fails on every run, and neither is `managedFields`, which can be a deliberate claim about who wrote a field.
+
 What it deliberately does **not** do is judge whether an assertion is *meaningful*. The cases worth
 catching are not statically visible — a shell script that greps for a string, an assertion on a field
 that is always present — and proving an assertion can fail wants a mutation against a real cluster,
-which is not lint. The one visible slice is the pattern check above.
+which is not lint. The visible slices are the pattern and counter checks above.
 
 One limit worth knowing: with no cluster there are no [cluster facts](#cluster-facts), so a task or a
 namespace label conditioned on one takes its false branch. That bounds what lint can see; it is not a
