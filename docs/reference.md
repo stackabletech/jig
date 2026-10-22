@@ -1092,8 +1092,14 @@ step's strings are rendered individually, so a template only works where it sits
 {% endif %}
 ```
 
-Interpolation (`{{ ... }}`) works everywhere. Control flow (`{% ... %}`) only works in a manifest
-file. In a scenario file, use a task's `if:`.
+Interpolation (`{{ ... }}`) and control flow (`{% ... %}`) both work inside a single value, so an argument can pick between two URLs:
+
+```yaml
+args:
+  - "{% if dimensions.use_tls %}https://opa:8443{% else %}http://opa:8081{% endif %}/metrics"
+```
+
+Control flow cannot produce YAML structure, such as a step or a task. To include a task or not, use its `if:`.
 
 ## Cluster facts
 
