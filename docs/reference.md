@@ -2,6 +2,7 @@
 
 Everything you can write in a jig test, and every flag you can pass.
 
+Running jig in CI, teardown, exit codes and traces: [operations.md](operations.md).
 Working on jig itself: [AGENTS.md](../AGENTS.md).
 
 - [How a run is put together](#how-a-run-is-put-together)
@@ -71,7 +72,7 @@ shell command's own paths: `run: ./check.sh` runs the script sitting next to the
 `run:` and `assert:` execute with the case directory as their working directory.
 
 Each combination gets its own namespace, `jig-<case>-<random>`, labelled `app.kubernetes.io/managed-by=jig`.
-[Teardown and kept namespaces](#teardown-and-kept-namespaces) says when it is left behind and how to delete it.
+[Teardown and kept namespaces](operations.md#teardown-and-kept-namespaces) says when it is left behind and how to delete it.
 
 ### Sharing a file between cases
 
@@ -229,74 +230,10 @@ In a matrix run, dimensions the preset does not pin expand across all their valu
 `default_preset:` names one to use when `--preset` is absent.
 It pins dimensions, and does not turn a plain `jig run` into a matrix run; only `--all` or an explicit `--preset` does that.
 
-### `cluster_scoped:`
+### `cluster_scoped:` and `unserved_kinds:`
 
-Objects exempt from the two safeguards jig applies to cluster-scoped resources.
-You rarely need this.
-
-A namespaced object is isolated by the namespace jig generates per combination.
-A cluster-scoped one is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the *same* object, so the first combination to finish deletes it out from under the others still using it.
-jig guards against that two ways:
-
-- **At startup**, after the [startup block](#the-startup-block) and before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
-  Give every cluster-scoped object a per-combination name, such as `name: nifi-users-{{ namespace }}`.
-  The same check warns about a cluster-scoped object that declares `metadata.namespace`: the API server discards it, so it isolates nothing and only reads as if it did.
-  On an [assertion](#assertions) the same field is an error.
-  Whether a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and does not run under `jig lint`.
-  A kind whose `CustomResourceDefinition` the case applies takes its scope from that CRD's `spec.scope`.
-  Any other kind the cluster cannot resolve is reported as a warning and not checked: one the cluster does not serve yet is named as such, and says so when [`unserved_kinds.allow`](#unserved_kinds) lists it; any other discovery failure carries its reason.
-  The check walks every combination each case expands to under this run's `--set` and preset, even when the run executes only the default one, and ignores `if:` conditions, so a task gated off on this cluster is still checked.
-- **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped object it creates, and deletes the object at teardown.
-  The ownerReference means deleting the namespace collects the object too, including the manual deletion you do later after a kept-failed namespace or `--cleanup never`.
-
-A listed cluster-scoped object gets neither; the list has no effect on namespaced objects.
-jig treats it as owned elsewhere: it does not check the name, attaches no owner and does not delete it at teardown, so an object a test applies under this list stays on the cluster after the run.
-
-```yaml
-cluster_scoped:
-  allow:
-    - kind: AuthenticationClass                            # required
-      name: shared-ldap                                    # optional; omit to exempt every object of this kind
-      apiVersion: authentication.stackable.tech/v1alpha1   # optional; omit to match any group and version
-```
-
-Objects created by a `helm:` step are rendered by the chart and never seen by jig, so neither safeguard covers them.
-A `patch:` step is not covered either, since a patch cannot create an object.
-Neither is anything a `run:` step creates, such as `kubectl apply -f clusterrole.yaml`, since jig does not see it.
-
-A manifest file that reads `{{ vars.* }}` cannot be rendered before its task runs, because the values come from the live cluster.
-The startup check reports such a file as a warning, with the render error, and does not check it.
-The ownerReference is still set at apply time, but the name check is on you: carry `{{ namespace }}` in the name of any cluster-scoped object in such a file.
-
-#### A case that installs its own CRD
-
-A `CustomResourceDefinition` is cluster-scoped, and its name is fixed to `<plural>.<group>`, so the startup check refuses it like any other fixed name.
-Deleting a CRD deletes every object of its kind in every namespace, so one combination tearing it down would take the objects of every other combination with it.
-There are two ways through:
-
-- Put `{{ namespace }}` in `spec.group`, which puts it in the name too: `name: widgets.{{ namespace }}.example.com`, `group: "{{ namespace }}.example.com"`, and `apiVersion: "{{ namespace }}.example.com/v1alpha1"` on each object of the kind.
-  Each combination then has its own CRD, owned by its namespace and deleted with it.
-- List the CRD under `cluster_scoped.allow`, typically an operator's real CRD whose group the test cannot change.
-  Every combination applies the same CRD, nothing deletes it, and it stays on the cluster after the run.
-  Combinations that render it differently overwrite each other's version.
-
-Either way, an object of the kind applied after the CRD waits for the API server to serve it, as described under [`manifests:`](#manifests).
-The CRD has to be applied before that object, in an earlier step or in a task it `needs:`; a CRD applied by a task running alongside gives the object only the 30-second wait.
-
-### `unserved_kinds:`
-
-Kinds the [startup check](#a-kind-the-cluster-does-not-serve) lets through although the cluster does not serve them when the run starts.
-List a kind here when the run installs it in a way jig cannot see, typically an operator that a task deploys and that registers its CRDs once it is running.
-An apply of a listed kind waits for it to be served up to the step's deadline, where an unlisted kind nothing in the run installs gets 30 seconds.
-
-```yaml
-unserved_kinds:
-  allow:
-    - kind: ZookeeperCluster                         # required
-      apiVersion: zookeeper.stackable.tech/v1alpha1  # optional; omit to match any group and version
-```
-
-A listed kind that is still not served when its document is applied fails that task with the discovery error.
+Every cluster-scoped object a case applies needs `{{ namespace }}` in its name, such as `name: nifi-users-{{ namespace }}`, or the run is refused; `cluster_scoped:` exempts an object owned elsewhere, as described in [`cluster_scoped:`](operations.md#cluster_scoped).
+`unserved_kinds:` lets a kind the cluster does not serve at startup past the startup check, for a run that installs it in a way jig cannot see; see [`unserved_kinds:`](operations.md#unserved_kinds).
 
 ## The scenario file
 
@@ -490,7 +427,7 @@ wait for it, then apply the next thing".
 
 A document whose kind the cluster does not serve yet is held until it is served.
 That is what lets a case apply a `CustomResourceDefinition` and then an object of its kind: the API server serves the kind only once the CRD is `Established`, a moment after the apply returns.
-The wait runs to the step's deadline for a kind the run expects to appear: one a CRD applied earlier in the same combination serves, or one listed under [`unserved_kinds.allow`](#unserved_kinds), such as a kind an operator registers once a previous task has deployed it.
+The wait runs to the step's deadline for a kind the run expects to appear: one a CRD applied earlier in the same combination serves, or one listed under [`unserved_kinds.allow`](operations.md#unserved_kinds), such as a kind an operator registers once a previous task has deployed it.
 Any other kind gets 30 seconds, then fails the step naming the kind, so an `apiVersion` with a typo does not hold the step to its deadline.
 A held document says so, with the kind and how long it may wait, and says again once the kind is served.
 
@@ -1151,8 +1088,8 @@ For a local cluster, unset it for the jig process.
 | `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
 | `--verbose` | off | keep output from passing tasks in the failure report |
 | `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output |
-| `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view; see [JUnit XML](#junit-xml) |
-| `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](#saving-a-failed-namespace) |
+| `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view; see [JUnit XML](operations.md#junit-xml) |
+| `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](operations.md#saving-a-failed-namespace) |
 | `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
 | `--config <path>` | `<test-directory>/jig.yaml` | |
@@ -1169,54 +1106,7 @@ that it fails, without waiting out an honest deadline to find out.
 `--parallel` does not cross case boundaries. A run of several cases finishes one before starting the
 next, so it only overlaps combinations within a case.
 
-#### Teardown and kept namespaces
-
-A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is when you want to look at the pods.
-Delete what one run left behind, after a failure or a run killed before its teardown finished, by its run label:
-
-```bash
-kubectl delete ns -l jig.stackable.tech/run=<id>
-```
-
-The id is in the [startup block](#the-startup-block) as `run  jig.stackable.tech/run=<id>`, on the last line of the run as `run  <id>`, in `--report-json` as the top-level `run_id`, and in `--report-junit` as a `jig.stackable.tech/run` property on every `<testsuite>`.
-A second Ctrl+C, which leaves the namespaces behind, prints the delete command as it exits.
-
-`kubectl delete ns -l app.kubernetes.io/managed-by=jig` deletes every namespace jig created on the cluster, including those of another run still going, so use it only on a cluster nobody else is testing on.
-With `--cleanup on-success`, a failed namespace that holds nothing is deleted anyway, and the report says `deleted: nothing was created in it` where it would say `kept`.
-Empty means jig applied nothing in the run and a listing of every namespaced kind finds nothing besides Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap, so a failure before anything was created, such as a chart repository that could not be reached, leaves nothing behind.
-Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
-`--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one whose teardown succeeds.
-A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it, is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
-When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed — once debugged: kubectl delete ns -l jig.stackable.tech/run=<id>)`.
-It deletes the failed combinations' namespaces too, which is why the line counts them; when every kept namespace passed it says only `(2 namespaces kept — kubectl delete ns -l …)`.
-A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
-
-#### A namespace that will not delete
-
-A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
-A namespace still there at `--cleanup-timeout` is reported with the conditions the namespace controller set on it, such as `NamespaceFinalizersRemaining` naming the finalizer that holds it.
-One condition ends the wait early, once it has stayed set for 30 seconds: `NamespaceDeletionDiscoveryFailure`, set while an API group fails discovery, typically an `APIService` whose backend is down.
-The 30 seconds start again whenever it clears, so an `APIService` that flaps does not end the wait.
-The namespace controller cannot finish deleting any namespace until that group is served again, so the report names the group, and the namespace goes by itself once the group recovers.
-A namespace teardown had deleted and that is still terminating is reported as `(terminating, held by <conditions> — kubectl get ns <name> -o yaml)` rather than `kept`, in a failed combination's footer as well as for a passed one, because another `kubectl delete ns` does nothing for it; `kubectl describe ns` does not show the conditions, the YAML does.
-Several such passed combinations are listed under `passed, namespace still terminating:`, each with the conditions holding it.
-`--report-json` gives such a combination `namespace_kept: false`, `namespace_terminating: true` and the conditions under `namespace_conditions`, each a `condition` and its `message`.
-
-#### Interrupting a run
-
-Ctrl+C tears down what the run created instead of leaking it. A second Ctrl+C exits immediately,
-since teardown can hang on the namespace you are trying to escape. SIGTERM does the same, which is
-what a killed CI job sends.
-Commands jig started for `run:`, `assert:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
-An interrupted run prints no failure report and exits with 130.
-It still writes `--report-json` and `--report-junit`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`.
-The teardown covers every namespace the run created that is still there, including those a failure or `--cleanup never` kept, and `--report-json` still marks those `namespace_kept`.
-A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
-The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.
-A step in which an assertion had already failed before the signal stays failed, and its failures are the task's `reason`.
-`--otlp` ends that step's span, and the assertion span it was waiting in, without an error status.
-The tasks after it never start and do not appear in the report.
-Once the signal has arrived, any task that ends with an error counts as stopped by it, including one that would have failed anyway.
+What teardown deletes and keeps, how to delete what a run left behind, a namespace that will not delete and what Ctrl+C does are described in [Teardown and kept namespaces](operations.md#teardown-and-kept-namespaces).
 
 ### Testing a value the suite does not declare
 
@@ -1415,23 +1305,7 @@ Takes `--config`, `--test-directory`.
 
 ### Exit codes
 
-| Code | |
-| --- | --- |
-| `0` | everything passed; for `jig lint`, no errors, and no warnings under `--deny-warnings` |
-| `1` | a combination failed, `jig lint` found an error, including a `jig.yaml` or scenario file that does not load, or `jig render` found a manifest that does not render or parse |
-| `2` | jig refused to start: the command line is wrong, a command other than `jig lint` cannot load `jig.yaml` or a scenario file, a `--set` names a dimension or value that is not declared, the case does not exist or there are no cases, the kubeconfig cannot be read, the cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies, a [cluster-scoped name](#cluster_scoped) does not vary per combination, or when the run starts the kubeconfig's exec plugin or token file gives no credential, the API server rejects the credential (401 or 403), or it presents a certificate the kubeconfig does not accept (an unknown CA, expired, or not valid for the server's name) |
-| `3` | `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests), or the API server did not answer when the run started |
-| `130` | `jig run` was interrupted by Ctrl+C or SIGTERM |
-
-`1` is kept for a red result, so a CI job can tell a broken product from a suite that never ran, which exits `2` with nothing created in the cluster.
-`3` is for a CI job that retries a run the environment broke and reports a red one.
-At startup the API server is asked for `/version` the same way as after a failed combination, and only a server that gives no answer exits `3`.
-One that answers but refuses to list its API groups, rejects the credential or presents a certificate that is not accepted exits `2`, and so does a kubeconfig whose exec plugin or token file gives no credential, because a retry would fail the same way.
-After a failed combination, a credential that is rejected or cannot be got, or a certificate that is not accepted, [stops the run](#a-failure-that-is-not-the-tests) and exits `3`, the same as a server that does not answer.
-An APIService whose backend is down does not stop a run from starting, since startup lists the API groups without asking any of them for its kinds.
-A request the API server answers with 429, 503 or 504 is retried three times over about two seconds, longer only when the server's `Retry-After` asks for it, before it fails.
-A run that stopped after some combinations had already failed exits `3`, because the combinations it did not start have no result.
-An interrupt exits `130` whatever else happened.
+`0` is a pass, `1` a red result, `2` a run that refused to start, `3` a run the environment stopped and `130` an interrupt; what each covers is in [Exit codes](operations.md#exit-codes).
 
 ## Reading the output
 
@@ -1446,7 +1320,7 @@ cluster facts  openshift=false (detected)
 plan           6 cases, 13 combinations
 ```
 
-`run` is the label selector for everything the run creates, which is how to [delete what it left behind](#teardown-and-kept-namespaces).
+`run` is the label selector for everything the run creates, which is how to [delete what it left behind](operations.md#teardown-and-kept-namespaces).
 
 `plan` is what the run is about to do, after `--case`, `--set`, `--preset` and each case's own
 selectors have been applied. It appears even when it says `1 case, 1 combination`, because the
@@ -1458,62 +1332,7 @@ An `added` line appears for each `--add` and a `custom image` line for each `--i
 three change what a green run means. Cluster identity is unconditional and first, being the one that
 makes a run destructive in the wrong place.
 
-### A kind the cluster does not serve
-
-After the startup block and before any namespace is created, jig refuses the run if a case applies a kind the cluster does not serve, which usually means the operator providing it is not installed:
-
-```text
-the cluster does not serve kinds this run applies:
-  KafkaCluster (kafka.stackable.tech/v1alpha1) in kafka.yaml (case smoke, task install-kafka)
-```
-
-Install the operator or CRD for each kind listed, or correct the document's `apiVersion` or `kind` if it is a typo or names a version the operator does not serve.
-The path is relative to the case directory.
-
-The kinds come from the manifest files the run applies, rendered for each combination the run executes, so a kind that only a dimension value or an `if:` this run does not reach would apply is not checked.
-The check refuses only when it knows nothing in the case could install the kind before the document applies it, so a kind is not checked when one of these can run first:
-
-- a `CustomResourceDefinition` the case applies for that group, version and kind;
-- a `helm:`, `run:` or `assert:` step, since jig cannot see what a chart or a command installs;
-- a manifest file that does not render before the run, such as one reading `{{ vars.* }}`.
-
-"First" means earlier in the same task, or in any task that does not need the document's task through `needs:`, directly or through another task.
-A kind discovery cannot answer for, such as when the request is refused, is let through.
-
-Something in the run can make a kind servable in a way the check cannot see: an operator a task deploys through `manifests:` registers its own CRDs once it is running, an APIService adds the kinds of an aggregated API, and a Flux HelmRelease installs whatever CRDs its chart carries.
-List such a kind under [`unserved_kinds.allow`](#unserved_kinds) and the check lets it through.
-
-Only applied documents are checked.
-An assertion, `patch:` or `vars:` on a kind the cluster does not serve is not caught here, and fails when its task reaches it.
-
-### A failure that is not the test's
-
-Some failures say nothing about the combination that hit them and would repeat in every one still to run.
-When a combination fails that way, the run stops:
-
-```text
-[1/2] STOPPED: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: connect: connection refused; no further combination starts
-[2/2] skipped: run stopped: variant=b
-...
-run stopped: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: connect: connection refused
-  It would fail what is left the same way, so jig did not start 1 combination
-```
-
-Two things count, and nothing else does:
-
-- **The cluster does not answer.** After any combination fails, jig asks the API server for `/version`, which every identity may read, three times over about 6s. If every attempt fails, whether the server is unreachable, rejects the credential, presents a certificate that is not accepted or gives no answer within 10s, or the kubeconfig gives no credential, the cluster cannot run what is left.
-- **Helm could not fetch the chart** for a `helm:` step with `repo:`, or with an `oci://` chart: the line of its error that names the repository's or registry's host carries `dial tcp`, which covers a name that does not resolve and a connection refused or timed out, or a TLS handshake timeout. A chart on disk never counts, and neither does an error saying the install or upgrade failed or that a webhook could not be called, because those come from the cluster, often from an operator under test that is not up yet. It does not count when `repo:` or `chart:` is templated either, because the address could then differ between combinations.
-
-Everything else stays a test failure, because stopping on a failure that was the test's would hide the results of everything not yet run.
-That includes an HTTP answer from a chart repository, such as a 404 or a chart version it does not have, a pod whose image cannot be pulled, and a refusal from an admission policy, any of which a dimension value can cause.
-
-Combinations already running when the run stops finish and are reported as usual.
-Those not yet started are `skipped` with the reason `run stopped`, and cases not yet started do not run.
-The run exits 3 (see [Exit codes](#exit-codes)), and `--report-json` has a top-level `stopped`: `null` on a run that did not stop, otherwise its `reason` and `cases_not_started`, the cases that have no entry under `cases` because the run never reached them.
-
-A cluster that cannot be reached when the run starts stops it before anything is created, naming the cluster from the startup block, and also exits 3.
-`--report-json` and `--report-junit` are still written: the JSON has an empty `cases`, `passed: false` and every case the run would have run under `stopped.cases_not_started`, and the [JUnit XML](#junit-xml) has one `<error>` testcase carrying the reason.
-A run that [refused to start](#exit-codes), which exits 2, writes neither, since it has no run to report.
+After the startup block the run is refused if it applies a kind the cluster does not serve, as described in [A kind the cluster does not serve](operations.md#a-kind-the-cluster-does-not-serve).
 
 ### While an assertion is still waiting
 
@@ -1554,114 +1373,12 @@ A converged namespace with a wrong value in it adds nothing here: the diff is th
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
 assertion.
 
-### Saving a failed namespace
+### In CI
 
-`--dump-dir <path>` writes what a failed combination's namespace held before teardown can delete it.
-Point CI's artifact upload at the directory, since a CI job usually deletes the cluster whatever `--cleanup` kept.
-
-```text
-<path>/<namespace>/
-  namespace.yaml                        the case, run and dimensions, as the namespace's labels
-  events.txt                            every event, Normal and Warning, oldest first
-  resources/<Kind>.<group>.yaml         every object of every kind the namespace can hold
-  logs/<pod>/<container>.log
-  logs/<pod>/<container>.previous.log   only for a container that has restarted
-  problems.txt                          only when something could not be saved
-```
-
-Each combination writes to its own namespace's directory, so `--all --parallel` needs nothing extra, and `--report-json` names the directory as `state_dump`, beside its `namespace`.
-The failure report prints it as `state` under the namespace.
-
-- It runs only when a task failed, and under every `--cleanup` mode, before the namespace is kept or deleted.
-- An interrupted run saves nothing, because Ctrl+C starts teardown at once.
-- **The directory can hold credentials.** Only Secrets are redacted: a Secret keeps its keys and loses its values, its `stringData` and every annotation except jig's own. Everything else is written as the cluster holds it, including env values in Pods and StatefulSets, ConfigMaps, custom resources, and whatever a container prints. Before uploading it anywhere others can read, make sure the tests keep credentials in Secrets and the product does not log them.
-- `managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are left out of every object.
-- A log is the last 10,000 lines, and at most 4 MiB of them; past that the newest lines are missing and `problems.txt` says so. Init containers are included. A container that never started has no log and gets no file, and a previous log the kubelet has already discarded is named in `problems.txt` instead.
-- Saving stops after 60 seconds and teardown goes ahead. What was written by then stays, and `problems.txt` says the rest is missing. The namespace, events and objects are written before the logs, so they are the parts most likely to be there.
-- A kind that cannot be listed, or a log that cannot be read, is named in `problems.txt` and the output, and does not stop the rest.
-- When the directory cannot be created, the output says so and the report has no `state` line, and `state_dump` is `null`.
-
-Only the test's namespace is saved. The operator's own log lives in the operator's namespace, and jig does not know which operator a case tests.
-
-### JUnit XML
-
-`--report-junit <path>` writes the run as JUnit XML for a CI system that shows test results as rows, such as a GitHub Actions test reporter, GitLab's test report or Jenkins.
-It is written wherever `--report-json` is: after an interrupt or a stop too, including a cluster that did not answer at startup, but not for a run that refused to start.
-
-Each case is a `<testsuite>` and each combination a `<testcase>`, named by its dimensions as `name=value, name=value`, or by the case when it has none, with the case as its `classname`.
-A task is not a testcase: tasks depend on each other, so one failure would show as a failed row followed by rows skipped because of it, and `--set` reproduces a combination, not a task.
-The tasks are in the failure text instead.
-
-| Combination | JUnit |
-| --- | --- |
-| `passed` | no child element |
-| `failed` | `<failure>`, its `message` the first failed task and the first line of its error |
-| `errored` | `<error>`, its `message` the first line of the error |
-| `skipped` | `<skipped>`, its `message` the reason: `fail-fast`, `interrupted`, or `run stopped:` and why; its text is the task timeline when the combination had started, so an interrupted one shows what its cancelled task was waiting for |
-| no outcome | `<error>` with the `message` `no outcome recorded`, so it never reads as a pass |
-
-The text of a `<failure>` or `<error>` is the combination's section of the failure report without colour: the task timeline, every failed task's error and output, the namespace and whether it was kept, `state` under `--dump-dir`, and the `reproduce` command.
-A passed combination whose namespace is still there names it in `<system-out>`, as the failure report does after the run.
-`time` is the combination's `elapsed_seconds` from `--report-json`, and `0.000` for one that never finished, such as an errored or skipped combination.
-Every `<testsuite>` has a `jig.stackable.tech/run` property, the [run id](#teardown-and-kept-namespaces), because `<testsuites>` cannot carry properties.
-A `<testsuite>` and `<testsuites>` carry the sum of their testcases' `time`, which exceeds the wall clock when combinations ran in parallel.
-When `--report-junit` and `--report-json` are both given and one cannot be written, the other is still written, and the error names every file that could not be.
-
-A case a [stopped run](#a-failure-that-is-not-the-tests) never reached is a `<testsuite>` with one skipped `<testcase>` named after the case, where `--report-json` lists it under `stopped.cases_not_started`.
-A run stopped before its first case also has a `<testsuite>` named `jig` with one `<error>` testcase named `startup`, whose `message` is `run stopped:` and the reason, so the document does not read as nothing but skipped rows.
-A character XML 1.0 does not allow, such as U+FFFF or a control character in a dimension value, is written as U+FFFD, since XML cannot carry it even as a character reference.
-
-### Traces / OpenTelemetry
-
-`--otlp` exports the run as OpenTelemetry spans, so a failure can be read as a waterfall instead of scrollback.
-Nested the way the run is:
-
-```text
-case some-fail                              15132ms
-└── combination variant=a                    15132ms   ERROR
-    └── task check                           15027ms   ERROR
-        └── step manifests config.yaml       15027ms   ERROR
-            └── assert ConfigMap/demo-config 15023ms   ERROR
-```
-
-The task took 15s because its assertion polled to the deadline.
-Failures set the span status to error and propagate outward, so filtering a trace for errors finds the assertion, its step, its task and its combination.
-
-**A failed assertion carries its own diff.**
-`jig.diff` holds the rendered diff and `otel.status_description` says `assertion never matched`, so the trace answers "what was wrong" without going back to the terminal.
-
-| Span | When |
-| --- | --- |
-| `case <name>` | the run; the root |
-| `combination <dims>` | one set of dimension values |
-| `task <id>` | a DAG node |
-| `step <label>` | one action in a task |
-| `assert <Kind>/<name>` | one asserted object, for as long as it is polled |
-| `state_dump` | saving a failed namespace under `--dump-dir`; each thing it could not save is a `state_dump.not_saved` event on it |
-| `cleanup` | the ordered teardown, which is usually the surprise; each delete it could not do is a `cleanup.warning` event on it |
-
-Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `file.path`, `file.directory`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.var.name`, `jig.var.value`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`.
-
-**Every span below the case root names its case, its combination and its namespace.**
-Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
-The case root carries neither: it is the parent of every combination, so it belongs to no single one.
-
-Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`, `assert.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
-`command.failed` and `assert.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
-A failed assertion span carries `error.type` `assertion_failed`, and a failed task span `task_failed`.
-
-To look at one:
-
-```bash
-docker run -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:1.76.0
-jig run --case some-fail --test-directory examples/failing/tests --all --otlp http://localhost:4318
-# then open http://localhost:16686 and pick the service "jig"
-```
-
-`--otlp` with no value uses `OTEL_EXPORTER_OTLP_ENDPOINT`.
-A bare base URL gets `/v1/traces` appended; a URL with a path of its own is used as given.
-Spans left open by an interrupted run are closed on the way out, so Ctrl+C still produces a usable trace.
-Export problems are reported through `tracing`, so `RUST_LOG=warn` reports a collector that is not listening.
+- A run stops on [a failure that is not the test's](operations.md#a-failure-that-is-not-the-tests), such as a cluster that does not answer, rather than failing every combination still to run.
+- `--dump-dir` saves a failed namespace's objects, events and logs for CI to upload; see [Saving a failed namespace](operations.md#saving-a-failed-namespace).
+- `--report-junit` writes the run as JUnit XML; see [JUnit XML](operations.md#junit-xml).
+- `--otlp` exports the run as OpenTelemetry spans; see [Traces / OpenTelemetry](operations.md#traces--opentelemetry).
 
 ### Seeing the failure output without breaking something
 

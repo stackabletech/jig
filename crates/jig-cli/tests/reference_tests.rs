@@ -1,4 +1,4 @@
-//! Every user-visible name has to appear in `docs/reference.md`.
+//! Every user-visible name has to appear in `docs/reference.md` or `docs/operations.md`.
 //!
 //! The reference is only worth having if it stays true, and the way it stops being true is a
 //! feature landing without its section. This catches that, at the cost of nothing: each list below
@@ -11,12 +11,18 @@
 
 use std::{collections::HashMap, path::PathBuf, process::Command};
 
-fn reference() -> String {
+fn doc(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/reference.md")
+        .join("../../docs")
+        .join(name)
         .canonicalize()
-        .expect("docs/reference.md must exist");
-    std::fs::read_to_string(path).expect("docs/reference.md must be readable")
+        .expect("the page must exist under docs/");
+    std::fs::read_to_string(path).expect("the page under docs/ must be readable")
+}
+
+/// Both pages, since a name counts as documented on either.
+fn reference() -> String {
+    doc("reference.md") + &doc("operations.md")
 }
 
 #[test]
@@ -44,10 +50,10 @@ fn every_cluster_fact_is_documented() {
 /// The Traces / OpenTelemetry section alone, so a name mentioned elsewhere, such as a span in an
 /// unrelated table, does not count as documenting it.
 fn traces_section() -> String {
-    let reference = reference();
+    let reference = doc("operations.md");
     let start = reference
-        .find("### Traces / OpenTelemetry")
-        .expect("docs/reference.md must have a Traces / OpenTelemetry section");
+        .find("## Traces / OpenTelemetry")
+        .expect("docs/operations.md must have a Traces / OpenTelemetry section");
     let rest = &reference[start..];
     let end = ["\n## ", "\n### "]
         .iter()
@@ -64,7 +70,7 @@ fn every_telemetry_attribute_is_documented() {
     for name in jig_core::telemetry::ATTRIBUTES {
         assert!(
             section.contains(&format!("`{name}`")) || section.contains(&format!("`{name}.<")),
-            "attribute `{name}` is not in the Traces / OpenTelemetry section of docs/reference.md — add \
+            "attribute `{name}` is not in the Traces / OpenTelemetry section of docs/operations.md — add \
              it to the attribute list"
         );
     }
@@ -76,7 +82,7 @@ fn every_telemetry_span_is_documented() {
     for name in jig_core::telemetry::SPANS {
         assert!(
             section.contains(&format!("| `{name} ")) || section.contains(&format!("| `{name}`")),
-            "span `{name}` is not in the Traces / OpenTelemetry section of docs/reference.md — add a \
+            "span `{name}` is not in the Traces / OpenTelemetry section of docs/operations.md — add a \
              row to the span table"
         );
     }
@@ -88,7 +94,7 @@ fn every_telemetry_span_event_is_documented() {
     for name in jig_core::telemetry::SPAN_EVENTS {
         assert!(
             section.contains(&format!("`{name}`")),
-            "span event `{name}` is not in the Traces / OpenTelemetry section of docs/reference.md"
+            "span event `{name}` is not in the Traces / OpenTelemetry section of docs/operations.md"
         );
     }
 }

@@ -121,6 +121,7 @@ We did not find anything else out that matched what we need.
 
 - **[docs/reference.md](docs/reference.md)** — the language. Every config key, step type, directive,
   template variable and CLI flag.
+- **[docs/operations.md](docs/operations.md)** — what a run leaves on the cluster, exit codes, reports and traces.
 - **[AGENTS.md](AGENTS.md)** — working on jig itself.
 
 ## Licence

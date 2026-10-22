@@ -5,10 +5,14 @@
 - **`docs/reference.md`** is the language. It covers every config key, step type, directive,
   template variable and CLI flag, written for someone writing a test. **A user-visible feature is
   not finished until it is in there.** This file is the contributor half and does not repeat it.
-  `crates/jig-cli/tests/reference_tests.rs` enforces the documentation for directives, cluster
-  facts, template variables, CLI flags and OpenTelemetry span, span event and `jig.*` attribute
-  names. It reads each list from the code that defines it, so a
-  new entry fails the build until it is documented. It checks presence, never correctness.
+- **`docs/operations.md`** is what a run does around the test: teardown, exit codes, the JUnit
+  report, `--dump-dir`, the OpenTelemetry names, `cluster_scoped:` and `unserved_kinds:`. Material
+  a CI job or a cluster owner needs, and a test author does not, goes there, with a one-sentence
+  pointer in the reference.
+- **`crates/jig-cli/tests/reference_tests.rs`** reads both pages and enforces the documentation for
+  directives, cluster facts, template variables, CLI flags and OpenTelemetry span, span event and
+  `jig.*` attribute names. It reads each list from the code that defines it, so a new entry fails
+  the build until it is documented. It checks presence, never correctness.
 - **`git log` is the design record.** The reference says what a feature does. A commit message says
   why it works that way and not the obvious alternative, which option it rejected, and which tests
   were verified against a deliberate break. Read a file's history before changing how it works.
@@ -74,7 +78,8 @@ jig/
 │       └── zk-smoke/           # ZooKeeper smoke test
 ├── examples/demo/              # Self-contained demo (no CRDs needed)
 ├── examples/failing/           # Cases that fail on purpose, for reading the failure UX
-└── docs/reference.md           # The language reference
+├── docs/reference.md           # The language reference
+└── docs/operations.md          # Teardown, exit codes, reports and traces
 ```
 
 ## Build & Test
@@ -98,8 +103,10 @@ a broken test and reading the result, and none of them were visible from the cod
 ## The language
 
 See **[docs/reference.md](docs/reference.md)** for `jig.yaml`, the scenario file, steps,
-assertions, `$jig/` directives, templating, cluster facts and every CLI flag. None of it is repeated
-here, because the second copy of a reference is the one that starts lying.
+assertions, `$jig/` directives, templating, cluster facts and every CLI flag, and
+**[docs/operations.md](docs/operations.md)** for what a run leaves on the cluster, exit codes, the
+reports and traces. None of it is repeated here, because the second copy of a reference is the one
+that starts lying.
 
 The rest of this file is for *changing* jig.
 

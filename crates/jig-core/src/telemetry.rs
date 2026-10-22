@@ -23,7 +23,7 @@ use opentelemetry_semantic_conventions::attribute as semconv;
 use crate::events::{Event, StepOutcome};
 
 /// Declares each name as a constant and collects every one into `ALL`, so a name cannot be added
-/// without joining the list `docs/reference.md` is checked against.
+/// without joining the list `docs/operations.md` is checked against.
 macro_rules! names {
     ($($(#[$doc:meta])* $name:ident = $value:literal;)*) => {
         $($(#[$doc])* pub const $name: &str = $value;)*
