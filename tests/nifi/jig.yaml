@@ -36,17 +36,22 @@ dimensions:
     values: ["cluster-internal", "external-unstable"]
     default: "cluster-internal"
 
+  # Whether NiFi reaches the LDAP server over LDAPS, verified against the server's CA.
+  ldap_use_tls:
+    type: bool
+
 # Upstream's `openshift` dimension is deliberately absent: jig detects it as a cluster fact, so a
 # local run does not expand over a property of the cluster it is pointed at. Use
 # `--fact openshift=true` to exercise the OpenShift path without an OpenShift cluster.
 
 presets:
-  # Upstream's `nightly` also pins ldap-use-tls and oidc-use-tls, which belong to the `ldap` and
-  # `oidc-opa` cases. They are not declared here because no ported case uses them yet; add them with
-  # the case, so `jig lint` never reports a dimension nothing uses.
+  # Upstream's `nightly` also pins oidc-use-tls, which belongs to the `oidc-opa` case. It is not
+  # declared here because no ported case uses it yet; add it with the case, so `jig lint` never
+  # reports a dimension nothing uses.
   nightly:
     set:
       nifi_version: last
+      ldap_use_tls: "true"
 
   # Mirrors upstream's smoke-latest: one case, everything pinned to last.
   smoke_latest:

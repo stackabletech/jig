@@ -1,0 +1,63 @@
+# Migrated from nifi-operator tests/templates/kuttl/ldap.
+#
+# The claim: NiFi behind an LDAP AuthenticationClass lets the directory's user in with the right
+# password and refuses the wrong one, over plain LDAP and over LDAPS.
+#
+# Upstream checks only the successful login. The refused one is not upstream.
+consts:
+  ldap_password: 'bindPasswordWithSpecialCharacter\@<&>"'''
+
+dimensions:
+  # Every version, as upstream: the LDAP login provider is NiFi's own code, and the login checks
+  # run against each version's.
+  - nifi_version
+  - ldap_use_tls
+
+tasks:
+
+  - id: install-openldap
+    timeout: 5m
+    steps:
+      - manifests: openldap.yaml
+      # The fixture, before NiFi depends on it: the seeded user can bind.
+      - assert:
+          program: check_bind.sh
+          pod: openldap-0
+          args: ["{{ namespace }}", "{{ consts.ldap_password }}"]
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-openldap, install-zookeeper]
+    # Upstream allows 1200s.
+    timeout: 20m
+    steps:
+      - manifests: authentication.yaml
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: login
+    needs: [install-nifi, test-helper]
+    timeout: 5m
+    steps:
+      # Programs only because jig cannot send an HTTP request from inside the cluster and match the
+      # status and body it gets back.
+      - assert:
+          program: test_nifi.py
+          pod: test-nifi-0
+          args: ["-u", "integrationtest", "-p", "{{ consts.ldap_password }}", "-n", "{{ namespace }}", "-c", "2"]
+      - assert:
+          program: "{{ test_dir }}/login.py"
+          pod: test-nifi-0
+          args:
+            - https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - integrationtest
+            - "wrong-{{ consts.ldap_password }}"
+            - refused
