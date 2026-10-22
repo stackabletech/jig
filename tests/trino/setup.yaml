@@ -1,5 +1,5 @@
 # Everything the fixtures need before any product starts: the LimitRange every pod in the case is
-# held to, the S3 credentials, and the S3Connection that Hive and Trino both reference.
+# held to, the S3 credentials, and the S3Connection to Garage.
 ---
 # Applies to every container in the namespace, including those the operators create: each has to
 # declare CPU and memory requests and limits, with the memory limit equal to its request and the CPU

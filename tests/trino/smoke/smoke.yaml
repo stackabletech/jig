@@ -14,7 +14,7 @@ tasks:
 
   - id: setup
     steps:
-      - manifests: setup.yaml
+      - manifests: ../setup.yaml
 
   # Everything below hangs off `setup`, and the fixtures that do not depend on each other are
   # independent tasks so the DAG says so. They still run one after another today — jig does not run
@@ -23,7 +23,7 @@ tasks:
     needs: [setup]
     timeout: 10m
     steps:
-      - manifests: garage.yaml
+      - manifests: ../garage.yaml
       # Legitimately imperative: a 451KB CSV has to reach a bucket, and neither half of that is a
       # Kubernetes object. Shell rather than `program:`, because the pod belongs to a Deployment
       # and has no fixed name, and because `program:` cannot ship a data file alongside it.
@@ -102,7 +102,7 @@ tasks:
     needs: [install-trino]
     timeout: 5m
     steps:
-      - manifests: test-helper.yaml
+      - manifests: ../test-helper.yaml
 
   # The four checks upstream copies into the pod with `kubectl cp` and then runs with
   # `kubectl exec`, two steps and eight shell lines. `program:` is both halves.

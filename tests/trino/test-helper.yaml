@@ -58,13 +58,15 @@ spec:
         - name: trino-test-helper
           image: oci.stackable.tech/sdp/testing-tools/trino:0.3.0-stackable0.0.0-dev
           command: ["sleep", "infinity"]
+          # 256Mi, because decoding one spooled result segment of about 44,000 rows peaks at about
+          # 85Mi.
           resources:
             requests:
               cpu: "250m"
-              memory: "64Mi"
+              memory: "256Mi"
             limits:
               cpu: "500m"
-              memory: "64Mi"
+              memory: "256Mi"
 ---
 apiVersion: apps/v1
 kind: StatefulSet
