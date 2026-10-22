@@ -2,7 +2,6 @@ apiVersion: kafka.stackable.tech/v1alpha1
 kind: KafkaCluster
 metadata:
   name: test-kafka
-  namespace: "{{ namespace }}"
 spec:
   image:
     productVersion: "{{ dimensions.kafka_version.version }}"
@@ -75,7 +74,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-kafka-broker-{{ role_group }}
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:

@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: kafka-test-runner
-  namespace: "{{ namespace }}"
   labels:
     app: kafka-test-runner
 spec:
@@ -25,7 +24,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: kafka-test-runner
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:

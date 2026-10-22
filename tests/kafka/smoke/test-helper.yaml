@@ -3,7 +3,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: python
-  namespace: "{{ namespace }}"
   labels:
     app: python
 spec:
@@ -32,7 +31,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: python
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
