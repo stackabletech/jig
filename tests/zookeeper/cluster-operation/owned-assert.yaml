@@ -1,5 +1,7 @@
-# What delete_owned_resources.sh deleted, back with a controller owner reference to the
-# ZookeeperCluster, so garbage collection still removes the recreated objects with the cluster.
+# Every object the delete-owned-resources sweep is expected to delete, each carrying the labels it
+# selects by and the ZookeeperCluster as controller owner. Asserted before the sweep, because a `delete:`
+# step only fails when it matches nothing: an object that lost its labels or its owner would leave
+# the sweep quietly, as long as another object of its kind still matched.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -7,14 +9,13 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
       kind: ZookeeperCluster
       name: test-zk
-status:
-  readyReplicas: 1
-  replicas: 1
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -23,6 +24,8 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
@@ -36,6 +39,8 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
@@ -49,6 +54,8 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
@@ -62,6 +69,8 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
@@ -75,6 +84,8 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
@@ -88,6 +99,8 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
@@ -101,6 +114,8 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
@@ -114,6 +129,8 @@ metadata:
   namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-zk
+    app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
   ownerReferences:
     - apiVersion: zookeeper.stackable.tech/v1alpha1
       controller: true
