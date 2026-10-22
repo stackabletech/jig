@@ -1212,7 +1212,8 @@ claim the branch is dead.
 Each case is rendered under its dimensions' default values only, without `default_preset`, so a manifest or path that only another value reaches is not checked.
 
 A `program:`, helm `values:` or `$jig/fromFile` path is rendered before it is checked, as the run renders it.
-A path is not checked when it renders differently depending on the cluster facts or the namespace, or does not render at all, as with a task's `vars:` or an environment variable lint's process does not have; the run reports what it resolves to.
+A task's `vars:` render as a placeholder naming the binding, as in `jig render`.
+A path is not checked when it renders differently depending on the cluster facts, the namespace or a task's `vars:`, or does not render at all, as with an environment variable lint's process does not have; the run reports what it resolves to.
 
 Takes `--deny-warnings`, `--color`, `--config`, `--test-directory`.
 

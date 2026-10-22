@@ -87,6 +87,21 @@ fn a_missing_from_file_is_an_error() {
     );
 }
 
+/// A task's `vars:` are read from the cluster, so lint renders them as placeholders, as `jig render`
+/// does, rather than failing the manifest on them.
+#[test]
+fn a_manifest_reading_vars_is_rendered_and_checked() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'reads-nothing-with-vars', from-file-with-vars.yaml: '$jig/fromFile' names \
+             'missing-beside-vars.txt', which does not exist"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("`vars` is not defined"), "{out}");
+}
+
 #[test]
 fn a_preset_naming_a_missing_case_or_dimension_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);

@@ -232,12 +232,16 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             return findings;
         }
     };
-    let paths = PathRenderers {
-        renderer: &renderer,
-        other_cluster: &other_cluster,
-    };
-
     for task in &scenario.tasks {
+        // No cluster, so a `vars:` binding cannot be read. A placeholder keeps the rest of the
+        // template renderable, and a different one per rendering leaves a path built from it
+        // unchecked.
+        let renderer = renderer.with_vars(&var_placeholders(task, ""));
+        let other_cluster = other_cluster.with_vars(&var_placeholders(task, "other "));
+        let paths = PathRenderers {
+            renderer: &renderer,
+            other_cluster: &other_cluster,
+        };
         for step in &task.steps {
             findings.extend(check_step(at, &task.id, step, &case.dir, &paths));
         }
@@ -357,6 +361,22 @@ fn program_of(command: &crate::config::Command) -> Option<&str> {
     }
 }
 
+/// Each of the task's `vars:` as `<prefix Kind/name.field>`, the binding it would read.
+fn var_placeholders(task: &crate::config::Task, prefix: &str) -> HashMap<String, String> {
+    task.vars
+        .iter()
+        .map(|(name, binding)| {
+            (
+                name.clone(),
+                format!(
+                    "<{prefix}{}/{}.{}>",
+                    binding.kind, binding.name, binding.field
+                ),
+            )
+        })
+        .collect()
+}
+
 /// The two renderings a templated path is checked under.
 ///
 /// `renderer` sees no cluster facts and a placeholder namespace; `other_cluster` sets every fact and
@@ -381,8 +401,8 @@ fn other_cluster_renderer(
     TemplateRenderer::new("jig-lint-other-ns", consts, dimensions, &facts, case_dir)
 }
 
-/// A path that does not render here is not checked: a task's `vars:` and an environment variable
-/// lint's process lacks are both fine at run time, and the run reports any other render error.
+/// A path that does not render here is not checked: an environment variable lint's process lacks
+/// is fine at run time, and the run reports any other render error.
 fn check_file_exists(
     at: &str,
     task: &str,

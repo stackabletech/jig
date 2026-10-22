@@ -24,3 +24,4 @@ tasks:
       - run:
           program: "{{ vars.script }}"
           pod: somewhere
+      - manifests: from-the-cluster.yaml

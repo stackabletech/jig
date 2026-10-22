@@ -15,3 +15,8 @@ tasks:
   - id: reads-nothing
     steps:
       - manifests: from-file.yaml
+  - id: reads-nothing-with-vars
+    vars:
+      value: {apiVersion: v1, kind: ConfigMap, name: demo, field: data.a}
+    steps:
+      - manifests: from-file-with-vars.yaml

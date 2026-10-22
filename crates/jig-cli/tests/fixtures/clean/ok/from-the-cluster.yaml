@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: from-the-cluster
+  namespace: "{{ namespace }}"
+data:
+  read: "{{ vars.script }}"
+  per-value:
+    $jig/fromFile: "{{ vars.script }}.txt"
