@@ -24,6 +24,7 @@ use jig_core::{
     matrix_runner::{MatrixOptions, MatrixRunner, dimension_pairs},
     out, outln,
     output::{EventFormatter, MatrixFormatter},
+    reactor::ProbeFailureKind,
     report::{RunReport, RunSummary, StopSummary},
     style::{ColorChoice, Style},
     telemetry::Telemetry,
@@ -771,17 +772,17 @@ async fn run_command() -> anyhow::Result<()> {
             {
                 Ok(groups) => groups,
                 // Only `/api` or `/apis` failing gets here. A server that answers `/version` but
-                // refuses those would refuse a retry too, so only the server not answering is the
-                // environment's.
+                // refuses those, a rejected credential or an untrusted certificate would fail a
+                // retry the same way, so only the server not answering is the environment's.
                 Err(error) => {
-                    if jig_core::reactor::Reactor::check_reachable(reactor.as_ref())
-                        .await
-                        .is_ok()
-                    {
-                        return Err(error);
+                    match jig_core::reactor::Reactor::check_reachable(reactor.as_ref()).await {
+                        Ok(()) => return Err(error),
+                        Err(failure) if failure.kind == ProbeFailureKind::NoAnswer => {
+                            errln!("Error: {error:?}");
+                            std::process::exit(jig_core::environment::EXIT_STOPPED);
+                        }
+                        Err(failure) => return Err(failure.error),
                     }
-                    errln!("Error: {error:?}");
-                    std::process::exit(jig_core::environment::EXIT_STOPPED);
                 }
             };
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);

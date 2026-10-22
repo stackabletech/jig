@@ -42,6 +42,9 @@ ignore = [
 
 [bans]
 multiple-versions = "allow"
+# jig recognises a TLS failure by downcasting to kube's rustls error, which never matches a second
+# copy of the crate.
+deny = [{ crate = "rustls", deny-multiple-versions = true }]
 
 [licenses]
 unused-allowed-license = "allow"

@@ -1414,13 +1414,15 @@ Takes `--config`, `--test-directory`.
 | --- | --- |
 | `0` | everything passed; for `jig lint`, no errors, and no warnings under `--deny-warnings` |
 | `1` | a combination failed, `jig lint` found an error, including a `jig.yaml` or scenario file that does not load, or `jig render` found a manifest that does not render or parse |
-| `2` | jig refused to start: the command line is wrong, a command other than `jig lint` cannot load `jig.yaml` or a scenario file, a `--set` names a dimension or value that is not declared, the case does not exist or there are no cases, the kubeconfig cannot be read, the cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies, or a [cluster-scoped name](#cluster_scoped) does not vary per combination |
+| `2` | jig refused to start: the command line is wrong, a command other than `jig lint` cannot load `jig.yaml` or a scenario file, a `--set` names a dimension or value that is not declared, the case does not exist or there are no cases, the kubeconfig cannot be read, the cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies, a [cluster-scoped name](#cluster_scoped) does not vary per combination, or when the run starts the kubeconfig's exec plugin or token file gives no credential, the API server rejects the credential (401 or 403), or it presents a certificate the kubeconfig does not accept (an unknown CA, expired, or not valid for the server's name) |
 | `3` | `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests), or the API server did not answer when the run started |
 | `130` | `jig run` was interrupted by Ctrl+C or SIGTERM |
 
 `1` is kept for a red result, so a CI job can tell a broken product from a suite that never ran, which exits `2` with nothing created in the cluster.
 `3` is for a CI job that retries a run the environment broke and reports a red one.
-At startup the API server is asked for `/version` the same way as after a failed combination, so a server that answers but refuses to list its API groups exits `2`, because a retry would fail the same way.
+At startup the API server is asked for `/version` the same way as after a failed combination, and only a server that gives no answer exits `3`.
+One that answers but refuses to list its API groups, rejects the credential or presents a certificate that is not accepted exits `2`, and so does a kubeconfig whose exec plugin or token file gives no credential, because a retry would fail the same way.
+After a failed combination, a credential that is rejected or cannot be got, or a certificate that is not accepted, [stops the run](#a-failure-that-is-not-the-tests) and exits `3`, the same as a server that does not answer.
 An APIService whose backend is down does not stop a run from starting, since startup lists the API groups without asking any of them for its kinds.
 A request the API server answers with 429, 503 or 504 is retried three times over about two seconds, longer only when the server's `Retry-After` asks for it, before it fails.
 A run that stopped after some combinations had already failed exits `3`, because the combinations it did not start have no result.
@@ -1494,7 +1496,7 @@ run stopped: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: conne
 
 Two things count, and nothing else does:
 
-- **The cluster does not answer.** After any combination fails, jig asks the API server for `/version`, which every identity may read, three times over about 6s. If every attempt fails, whether the server is unreachable, rejects the credential or gives no answer within 10s, the cluster cannot run what is left.
+- **The cluster does not answer.** After any combination fails, jig asks the API server for `/version`, which every identity may read, three times over about 6s. If every attempt fails, whether the server is unreachable, rejects the credential, presents a certificate that is not accepted or gives no answer within 10s, or the kubeconfig gives no credential, the cluster cannot run what is left.
 - **Helm could not fetch the chart** for a `helm:` step with `repo:`, or with an `oci://` chart: the line of its error that names the repository's or registry's host carries `dial tcp`, which covers a name that does not resolve and a connection refused or timed out, or a TLS handshake timeout. A chart on disk never counts, and neither does an error saying the install or upgrade failed or that a webhook could not be called, because those come from the cluster, often from an operator under test that is not up yet. It does not count when `repo:` or `chart:` is templated either, because the address could then differ between combinations.
 
 Everything else stays a test failure, because stopping on a failure that was the test's would hide the results of everything not yet run.

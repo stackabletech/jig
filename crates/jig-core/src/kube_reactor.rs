@@ -25,7 +25,7 @@ use crate::{
     dump,
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, KindRef, NamespaceCondition,
-        PodTrouble, Reactor, ResourceRef, ResourceScope, Stdin,
+        PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef, ResourceScope, Stdin,
     },
 };
 
@@ -891,32 +891,48 @@ impl Reactor for KubeReactor {
     ///
     /// Three attempts, 2s and then 4s apart, so a blip or a server busy under `--parallel` is not
     /// taken for one that is gone.
-    async fn check_reachable(&self) -> Result<()> {
+    async fn check_reachable(&self) -> Result<(), ProbeFailure> {
         const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
         const BACKOFF: [std::time::Duration; 2] = [
             std::time::Duration::from_secs(2),
             std::time::Duration::from_secs(4),
         ];
-        let unanswered = || {
-            format!(
-                "the Kubernetes API server at {} does not answer",
-                self.cluster
-            )
-        };
+        let server = format!("the Kubernetes API server at {}", self.cluster);
         let mut attempt = 0;
         loop {
-            let error = match tokio::time::timeout(PATIENCE, self.client.apiserver_version()).await
-            {
-                Ok(Ok(_)) => return Ok(()),
-                Ok(Err(e)) => readable(e, unanswered()),
-                Err(_) => anyhow::anyhow!(
-                    "{}: no response within {}s",
-                    unanswered(),
-                    PATIENCE.as_secs()
-                ),
-            };
+            let failure =
+                match tokio::time::timeout(PATIENCE, self.client.apiserver_version()).await {
+                    Ok(Ok(_)) => return Ok(()),
+                    Ok(Err(e)) => {
+                        let kind = probe_failure_kind(&e);
+                        let context = match kind {
+                            ProbeFailureKind::NoAnswer => format!("{server} does not answer"),
+                            ProbeFailureKind::CredentialRejected => {
+                                format!("{server} rejected the credential in the kubeconfig")
+                            }
+                            ProbeFailureKind::CredentialUnavailable => format!(
+                                "could not get a credential from the kubeconfig for {}",
+                                self.cluster
+                            ),
+                            ProbeFailureKind::CertificateNotTrusted => format!(
+                                "{server} presented a certificate the kubeconfig does not accept"
+                            ),
+                        };
+                        ProbeFailure {
+                            kind,
+                            error: readable(e, context),
+                        }
+                    }
+                    Err(_) => ProbeFailure {
+                        kind: ProbeFailureKind::NoAnswer,
+                        error: anyhow::anyhow!(
+                            "{server} does not answer: no response within {}s",
+                            PATIENCE.as_secs()
+                        ),
+                    },
+                };
             let Some(wait) = BACKOFF.get(attempt) else {
-                return Err(error);
+                return Err(failure);
             };
             tokio::time::sleep(*wait).await;
             attempt += 1;
@@ -1186,6 +1202,38 @@ fn readable(error: kube::Error, context: String) -> anyhow::Error {
         }
         other => anyhow::Error::new(other).context(context),
     }
+}
+
+/// Which [`ProbeFailureKind`] a failed request is.
+///
+/// Public so the classification can be tested against errors built by hand, since a test cannot
+/// make kube produce a TLS failure without a server.
+pub fn probe_failure_kind(error: &kube::Error) -> ProbeFailureKind {
+    if let kube::Error::Api(status) = error
+        && matches!(status.code, 401 | 403)
+    {
+        return ProbeFailureKind::CredentialRejected;
+    }
+    // rustls's error arrives inside two nested `io::Error`s, and `io::Error::source()` skips the
+    // error it wraps, so the chain is unwrapped by hand.
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(current) = source {
+        let mut unwrapped = current;
+        while let Some(inner) = unwrapped
+            .downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::get_ref)
+        {
+            unwrapped = inner;
+        }
+        if let Some(rustls::Error::InvalidCertificate(_)) = unwrapped.downcast_ref() {
+            return ProbeFailureKind::CertificateNotTrusted;
+        }
+        if unwrapped.is::<kube::client::AuthError>() {
+            return ProbeFailureKind::CredentialUnavailable;
+        }
+        source = current.source();
+    }
+    ProbeFailureKind::NoAnswer
 }
 
 async fn resolve_api_resource(

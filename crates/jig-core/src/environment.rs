@@ -105,5 +105,5 @@ pub async fn stop_reason(reactor: &dyn Reactor, outcome: &Result<RunResult>) -> 
         .check_reachable()
         .await
         .err()
-        .map(|e| format!("{e:#}"))
+        .map(|failure| format!("{:#}", failure.error))
 }

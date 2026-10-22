@@ -175,6 +175,28 @@ pub enum ResourceScope {
     Cluster,
 }
 
+/// Why the API server did not serve `/version`.
+#[derive(Debug)]
+pub struct ProbeFailure {
+    pub kind: ProbeFailureKind,
+    /// Names the server and the cause.
+    pub error: anyhow::Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeFailureKind {
+    /// No connection, or no response in time: the one kind a retry can fix.
+    NoAnswer,
+    /// It answered 401 or 403.
+    CredentialRejected,
+    /// No request was sent, because the kubeconfig's exec plugin or token file did not produce a
+    /// credential.
+    CredentialUnavailable,
+    /// The TLS handshake failed on the server's certificate: an unknown CA, expired, or not valid
+    /// for the server's name.
+    CertificateNotTrusted,
+}
+
 #[async_trait]
 pub trait Reactor: Send + Sync {
     /// Create or update one object, as `kubectl apply` would.
@@ -312,7 +334,7 @@ pub trait Reactor: Send + Sync {
     /// Fails when the API server does not answer a request every identity may make.
     ///
     /// Bounded in time, so an address that drops packets fails rather than hanging the caller.
-    async fn check_reachable(&self) -> Result<()>;
+    async fn check_reachable(&self) -> Result<(), ProbeFailure>;
 
     /// Every object in the namespace as `Kind/name`, leaving out what Kubernetes puts in every
     /// namespace: Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap.
@@ -1430,9 +1452,14 @@ impl Reactor for MockReactor {
             .clone())
     }
 
-    async fn check_reachable(&self) -> Result<()> {
+    async fn check_reachable(&self) -> Result<(), ProbeFailure> {
         if self.is_unreachable() {
-            anyhow::bail!("the Kubernetes API server at mock does not answer: connection refused");
+            return Err(ProbeFailure {
+                kind: ProbeFailureKind::NoAnswer,
+                error: anyhow::anyhow!(
+                    "the Kubernetes API server at mock does not answer: connection refused"
+                ),
+            });
         }
         Ok(())
     }
