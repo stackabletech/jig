@@ -16,7 +16,6 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: nifi-users
-  namespace: "{{ namespace }}"
 stringData:
   # Deliberately awkward: a password carrying the characters that break shell quoting. Upstream
   # passes it to the test script as `-p 'passwordWithSpecialCharacter\@<&>"'"'"'`; jig quotes each
@@ -27,7 +26,6 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: nifi-sensitive-property-key
-  namespace: "{{ namespace }}"
 stringData:
   nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
 {%- if dimensions.use_zookeeper_manager %}
@@ -36,7 +34,6 @@ apiVersion: zookeeper.stackable.tech/v1alpha1
 kind: ZookeeperZnode
 metadata:
   name: nifi-znode
-  namespace: "{{ namespace }}"
 spec:
   clusterRef:
     name: zookeeper
@@ -48,7 +45,6 @@ apiVersion: nifi.stackable.tech/v1alpha1
 kind: NifiCluster
 metadata:
   name: nifi
-  namespace: "{{ namespace }}"
 spec:
   image:
     productVersion: "{{ dimensions.nifi_version.version }}"
@@ -95,7 +91,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: nifi-node-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
     # The operator sets this, and the restarter watches for it. Asserted here because a missing
@@ -127,7 +122,6 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: nifi-node
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -139,7 +133,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: nifi-node-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:
@@ -162,7 +155,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: nifi-node-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:
@@ -180,7 +172,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: nifi-node-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:
@@ -221,7 +212,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nifi-node
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:

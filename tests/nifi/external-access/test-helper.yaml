@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-nifi
-  namespace: "{{ namespace }}"
   labels:
     app: test-nifi
 spec:
@@ -32,7 +31,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-nifi
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:

@@ -10,7 +10,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-nifi-node-throwaway
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: absent
 ---
@@ -18,7 +17,6 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: test-nifi-node-throwaway-0
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: absent
 ---
@@ -26,7 +24,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: test-nifi-node-throwaway
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: absent
 ---
@@ -34,7 +31,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: test-nifi-node-throwaway-headless
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: absent
 ---
@@ -42,7 +38,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: test-nifi-node-throwaway-metrics
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: absent
 #
@@ -54,7 +49,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-nifi-node-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -65,6 +59,5 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: test-nifi-node-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists

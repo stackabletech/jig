@@ -2,7 +2,6 @@ apiVersion: zookeeper.stackable.tech/v1alpha1
 kind: ZookeeperCluster
 metadata:
   name: test-zk
-  namespace: "{{ namespace }}"
 spec:
   image:
     productVersion: "{{ consts.zookeeper_version }}"
@@ -21,7 +20,6 @@ apiVersion: zookeeper.stackable.tech/v1alpha1
 kind: ZookeeperZnode
 metadata:
   name: test-nifi-znode
-  namespace: "{{ namespace }}"
 spec:
   clusterRef:
     name: test-zk
@@ -30,7 +28,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-zk-server-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:

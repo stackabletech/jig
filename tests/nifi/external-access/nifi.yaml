@@ -12,7 +12,6 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: simple-nifi-admin-credentials
-  namespace: "{{ namespace }}"
 stringData:
   # Same value as `consts.admin_password` in the scenario, which login.py is given.
   admin: 'passwordWithSpecialCharacter\@<&>"'''
@@ -21,7 +20,6 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: nifi-sensitive-property-key
-  namespace: "{{ namespace }}"
 stringData:
   nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
 ---
@@ -29,7 +27,6 @@ apiVersion: nifi.stackable.tech/v1alpha1
 kind: NifiCluster
 metadata:
   name: test-nifi
-  namespace: "{{ namespace }}"
 spec:
   image:
     productVersion: "{{ dimensions.nifi_version.version }}"
@@ -59,7 +56,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: test-nifi-node-default
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -70,7 +66,6 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: test-nifi-node
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
@@ -82,7 +77,6 @@ apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:
   name: test-nifi-node
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -93,7 +87,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: test-nifi-node
-  namespace: "{{ namespace }}"
   annotations:
     example.com/listener-class: test-external-unstable
   labels:
@@ -105,7 +98,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: test-nifi-node-default-headless
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -115,7 +107,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: test-nifi-node-default-metrics
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 spec:
@@ -126,7 +117,6 @@ apiVersion: nifi.stackable.tech/v1alpha1
 kind: NifiCluster
 metadata:
   name: test-nifi
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:
