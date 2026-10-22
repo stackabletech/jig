@@ -1,10 +1,8 @@
 # Ported from kafka-operator tests/templates/kuttl/smoke: brokers in ZooKeeper mode, one replica.
 #
-# The Vector agent is off here, and upstream's `VECTOR_AGGREGATOR` branches are not ported. A Kafka
-# `logging` port has to take them over, or they are asserted nowhere: the `vector` container's env
-# (`VECTOR_AGGREGATOR_ADDRESS` from key `ADDRESS` of the discovery ConfigMap, `CLUSTER_NAME`,
-# `ROLE_NAME`, `ROLE_GROUP_NAME`, the log directories and levels), its resources (cpu 250m/500m,
-# memory 128Mi), and the full `vector.yaml` in the rolegroup ConfigMap.
+# The Vector agent is off here, and upstream's `VECTOR_AGGREGATOR` branches are asserted in `logging`
+# instead, the case with an aggregator: the `vector` container's env and resources, and the
+# rolegroup ConfigMap's `vector.yaml`.
 dimensions:
   - kafka_version
   - zookeeper_version

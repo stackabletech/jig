@@ -1,0 +1,50 @@
+# Custom log configuration for the custom-log-config rolegroup. Writes log4j XML to a file that the
+# Vector agent tails.
+#
+# Kafka 3 reads `log4j.properties`. Upstream also carries a `log4j2.properties` branch for Kafka 4,
+# which no ZooKeeper-mode broker runs, so it is not ported.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-log-config
+  namespace: "{{ namespace }}"
+data:
+  log4j.properties: |
+    log4j.rootLogger=INFO, CONSOLE, FILE
+
+    log4j.appender.CONSOLE=org.apache.log4j.ConsoleAppender
+    log4j.appender.CONSOLE.Threshold=INFO
+    log4j.appender.CONSOLE.layout=org.apache.log4j.PatternLayout
+    log4j.appender.CONSOLE.layout.ConversionPattern=[%d] %p %m (%c)%n
+
+    log4j.appender.FILE=org.apache.log4j.RollingFileAppender
+    log4j.appender.FILE.Threshold=INFO
+    log4j.appender.FILE.File=/stackable/log/kafka/kafka.log4j.xml
+    log4j.appender.FILE.MaxFileSize=5MB
+    log4j.appender.FILE.MaxBackupIndex=1
+    log4j.appender.FILE.layout=org.apache.log4j.xml.XMLLayout
+---
+# The operator reads the aggregator address from here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-vector-aggregator-discovery
+  namespace: "{{ namespace }}"
+data:
+  ADDRESS: http://kafka-vector-aggregator:6123
+---
+# Deliberately malformed events, mounted into one pod's vector container so the agent tails them.
+#
+# Both files, on every Kafka version. Upstream mounts only the one matching the Kafka major version,
+# but the agent's config parses `*.log4j.xml` and `*.log4j2.xml` either way, and with Kafka 3 only
+# the log4j2 parser would otherwise see no input at all.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+  namespace: "{{ namespace }}"
+data:
+  prepared-logs.log4j.xml:
+    $jig/fromFile: prepared-logs.log4j.xml
+  prepared-logs.log4j2.xml:
+    $jig/fromFile: prepared-logs.log4j2.xml

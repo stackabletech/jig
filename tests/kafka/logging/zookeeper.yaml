@@ -1,0 +1,40 @@
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: test-zk
+  namespace: "{{ namespace }}"
+spec:
+  image:
+    productVersion: "{{ dimensions.zookeeper_version.version }}"
+{%- if dimensions.zookeeper_version.custom_image %}
+    custom: "{{ dimensions.zookeeper_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  servers:
+    config:
+      logging:
+        # ZooKeeper's own log shipping is the ZooKeeper `logging` case's subject.
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: test-kafka-znode
+  namespace: "{{ namespace }}"
+spec:
+  clusterRef:
+    name: test-zk
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-zk-server-default
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
