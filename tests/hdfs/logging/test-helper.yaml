@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-test-runner
+  namespace: "{{ namespace }}"
+  labels:
+    app: hdfs-test-runner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hdfs-test-runner
+  template:
+    metadata:
+      labels:
+        app: hdfs-test-runner
+    spec:
+      containers:
+        - name: hdfs-test-runner
+          image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+          args: [sleep, infinity]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-test-runner
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1

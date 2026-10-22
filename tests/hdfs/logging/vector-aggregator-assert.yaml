@@ -1,0 +1,10 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-vector-aggregator
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
