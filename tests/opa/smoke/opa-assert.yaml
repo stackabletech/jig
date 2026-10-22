@@ -1,0 +1,311 @@
+{%- if dimensions.use_tls %}
+{%- set port_name = "https" %}{% set port = 8443 %}{% set scheme = "HTTPS" %}
+{%- else %}
+{%- set port_name = "http" %}{% set port = 8081 %}{% set scheme = "HTTP" %}
+{%- endif %}
+# What the operator creates for `test-opa`. `app.kubernetes.io/version` is left out of the labels, so a
+# product version bump does not touch this file.
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+    app.kubernetes.io/name: opa
+    app.kubernetes.io/role-group: default
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: opa.stackable.tech/v1alpha2
+      controller: true
+      kind: OpaCluster
+      name: test-opa
+spec:
+  selector:
+    matchLabels:
+      $jig/exact: true
+      app.kubernetes.io/component: server
+      app.kubernetes.io/instance: test-opa
+      app.kubernetes.io/name: opa
+      app.kubernetes.io/role-group: default
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: server
+        app.kubernetes.io/instance: test-opa
+        app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+        app.kubernetes.io/name: opa
+        app.kubernetes.io/role-group: default
+        stackable.tech/vendor: Stackable
+    spec:
+      serviceAccountName: test-opa-serviceaccount
+      terminationGracePeriodSeconds: 125
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: opa
+          ports:
+            - containerPort: {{ port }}
+              name: {{ port_name }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /
+              port: {{ port_name }}
+              scheme: {{ scheme }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: {{ port_name }}
+              scheme: {{ scheme }}
+          env:
+            - name: SERVER_ROLE_LEVEL_ENV_VAR
+              value: SERVER_ROLE_LEVEL_ENV_VAR
+            - name: SERVER_ROLE_GROUP_LEVEL_ENV_VAR
+              value: SERVER_ROLE_GROUP_LEVEL_ENV_VAR
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 250m
+              memory: 256Mi
+        - name: bundle-builder
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: 3030
+              scheme: HTTP
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: 3030
+              scheme: HTTP
+          resources:
+            limits:
+              cpu: 200m
+              memory: 128Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+      initContainers:
+        - name: prepare
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-opa-server
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+    app.kubernetes.io/name: opa
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: opa.stackable.tech/v1alpha2
+      controller: true
+      kind: OpaCluster
+      name: test-opa
+spec:
+  # Each node's applications ask the OPA on their own node.
+  internalTrafficPolicy: Local
+  ports:
+    - name: {{ port_name }}
+      port: {{ port }}
+      protocol: TCP
+      targetPort: {{ port }}
+  selector:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/name: opa
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-opa-server-default-headless
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+    app.kubernetes.io/name: opa
+    app.kubernetes.io/role-group: default
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: opa.stackable.tech/v1alpha2
+      controller: true
+      kind: OpaCluster
+      name: test-opa
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: {{ port_name }}
+      port: {{ port }}
+      protocol: TCP
+      targetPort: {{ port }}
+  selector:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/name: opa
+    app.kubernetes.io/role-group: default
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-opa-server-default-metrics
+  annotations:
+    prometheus.io/path: /metrics
+    prometheus.io/port: "{{ port }}"
+    prometheus.io/scheme: {{ port_name }}
+    prometheus.io/scrape: "true"
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+    app.kubernetes.io/name: opa
+    app.kubernetes.io/role-group: default
+    prometheus.io/scrape: "true"
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: opa.stackable.tech/v1alpha2
+      controller: true
+      kind: OpaCluster
+      name: test-opa
+spec:
+  clusterIP: None
+  ports:
+    - name: metrics
+      port: {{ port }}
+      protocol: TCP
+      targetPort: {{ port }}
+  selector:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/name: opa
+    app.kubernetes.io/role-group: default
+  type: ClusterIP
+---
+# The OPA config. It does not change with TLS: the bundle is fetched from the bundle builder in the
+# same pod, over localhost.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+    app.kubernetes.io/name: opa
+    app.kubernetes.io/role-group: default
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: opa.stackable.tech/v1alpha2
+      controller: true
+      kind: OpaCluster
+      name: test-opa
+data:
+  config.json:
+    $jig/json:
+      $jig/exact: true
+      bundles:
+        $jig/exact: true
+        stackable:
+          $jig/exact: true
+          persist: true
+          polling:
+            $jig/exact: true
+            max_delay_seconds: 20
+            min_delay_seconds: 10
+          resource: opa/bundle.tar.gz
+          service: stackable
+      services:
+        - $jig/exact: true
+          name: stackable
+          url: http://localhost:3030/opa/v1
+      status:
+        $jig/exact: true
+        prometheus: true
+---
+# The discovery ConfigMap, which is what a client reads to find OPA.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-opa
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+    app.kubernetes.io/name: opa
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: opa.stackable.tech/v1alpha2
+      controller: true
+      kind: OpaCluster
+      name: test-opa
+data:
+  $jig/exact: true
+{%- if dimensions.use_tls %}
+  OPA: https://test-opa-server.{{ namespace }}.svc.cluster.local:8443/
+  OPA_SECRET_CLASS: opa-tls-{{ namespace }}
+{%- else %}
+  OPA: http://test-opa-server.{{ namespace }}.svc.cluster.local:8081/
+{%- endif %}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: test-opa-serviceaccount
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+    app.kubernetes.io/name: opa
+  ownerReferences:
+    - apiVersion: opa.stackable.tech/v1alpha2
+      controller: true
+      kind: OpaCluster
+      name: test-opa
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: test-opa-rolebinding
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+    app.kubernetes.io/name: opa
+  ownerReferences:
+    - apiVersion: opa.stackable.tech/v1alpha2
+      controller: true
+      kind: OpaCluster
+      name: test-opa
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: opa-clusterrole
+subjects:
+  - kind: ServiceAccount
+    name: test-opa-serviceaccount

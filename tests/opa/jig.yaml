@@ -1,0 +1,37 @@
+# Level with stackabletech/opa-operator `tests/` at commit 2f65f48026 (2026-10-22), so a sync with
+# upstream starts from there.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.opa_version`).
+
+dimensions:
+  # One dimension, not upstream's `opa` plus `opa-latest`; a case wanting only the newest says
+  # `- opa_version: last`. Keep in version order: `last` is positional, not semver.
+  opa_version:
+    type: image
+    values: ["1.16.2", "1.20.2"]
+    default: "1.20.2"
+
+  # Whether the OPA server speaks HTTPS, with a certificate from a per-combination SecretClass.
+  use_tls:
+    type: bool
+
+presets:
+  # Every dimension at `last`, as upstream's nightly. For `use_tls` that is false, so nightly runs
+  # without TLS.
+  nightly:
+    default: last
+  # Mirrors upstream's smoke-latest: one case, everything pinned to last.
+  smoke_latest:
+    cases:
+      - smoke
+    default: last
+  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
+  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
+  # other half is what `nightly` already does.
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift

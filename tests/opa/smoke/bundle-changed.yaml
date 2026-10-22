@@ -1,0 +1,18 @@
+---
+# opa.yaml's policy with the allowed user swapped.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test
+  namespace: "{{ namespace }}"
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  test.rego: |
+    package test
+
+    default allow := false
+
+    allow if {
+      input.user == "bob"
+    }

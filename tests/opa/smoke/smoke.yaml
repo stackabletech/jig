@@ -1,0 +1,78 @@
+# Ported from opa-operator tests/templates/kuttl/smoke: one OpaCluster with a one-rule bundle, with and
+# without TLS.
+#
+# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+#
+# What tells each dimension's values apart:
+# - opa_version: `check-decisions`, which reads the version the server reports with each decision.
+# - use_tls: the discovery ConfigMap and the ports and probe schemes in opa-assert.yaml, and
+#   `check-decisions`, which reaches OPA at the discovery ConfigMap's URL and, for https, verifies the
+#   certificate against the SecretClass CA.
+dimensions:
+  - opa_version
+  - use_tls
+
+tasks:
+  - id: install-opa
+    timeout: 10m
+    steps:
+      - manifests: limit-range.yaml
+      - manifests: opa.yaml
+      - manifests: opa-assert.yaml
+
+  - id: check-containerdebug
+    needs: [install-opa]
+    timeout: 2m
+    steps:
+      # A file inside a running container, which no assertion can reach.
+      - assert: |
+          kubectl exec -n {{ namespace }} --container opa daemonset/test-opa-server-default -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  # Mounts the SecretClass CA, which exists once the SecretClass does.
+  - id: test-runner
+    needs: [install-opa]
+    timeout: 5m
+    steps:
+      - manifests: test-runner.yaml
+
+  # Not upstream's in this form. Upstream asks for `data.test` and checks `hello` is true, a rule
+  # with no condition, so any loaded bundle passes and nothing is ever denied. Here one request is
+  # allowed and one denied by the same rule, at the URL the discovery ConfigMap gives a client. A
+  # program because jig cannot send a request to a Service inside the cluster.
+  - id: check-decisions
+    needs: [test-runner]
+    timeout: 3m
+    vars:
+      opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
+    steps:
+      - assert:
+          program: opa.py
+          pod: test-runner-0
+          args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]
+
+  - id: check-metrics
+    needs: [check-decisions]
+    timeout: 2m
+    steps:
+      # A Prometheus scrape and one claim about its text. A program only because jig has no way to
+      # assert a metric.
+      - assert:
+          program: opa.py
+          pod: test-runner-0
+          args:
+            - metrics
+            - "{% if dimensions.use_tls %}https://test-opa-server-default-metrics.{{ namespace }}.svc.cluster.local:8443/metrics{% else %}http://test-opa-server-default-metrics.{{ namespace }}.svc.cluster.local:8081/metrics{% endif %}"
+
+  # Not upstream's. A changed bundle ConfigMap reaches the running server without a restart, so
+  # the decisions flip. OPA polls the bundle builder every 10 to 20 seconds.
+  - id: check-bundle-change
+    needs: [check-decisions]
+    timeout: 3m
+    vars:
+      opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
+    steps:
+      - manifests: bundle-changed.yaml
+      - assert:
+          program: opa.py
+          pod: test-runner-0
+          args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", bob, alice]
