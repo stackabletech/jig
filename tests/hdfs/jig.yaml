@@ -1,0 +1,61 @@
+# Level with stackabletech/hdfs-operator `tests/` at commit 846f48bfe8 (2026-10-22), so a sync with
+# upstream starts from there.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hadoop_version`).
+
+dimensions:
+  # One dimension, not upstream's `hadoop` plus `hadoop-latest`; a case wanting only the newest says
+  # `- hadoop_version: last`. Keep in version order: `last` is positional, not semver.
+  hadoop_version:
+    type: image
+    values: ["3.4.3", "3.5.0"]
+    default: "3.5.0"
+
+  # The ZooKeeper that holds the namenodes' failover lock. One dimension, not upstream's `zookeeper`
+  # plus `zookeeper-latest`. Upstream's `smoke` runs both values, so this does too, though no
+  # assertion tells them apart: both have to hold the lock, and that is all `smoke` observes. It
+  # doubles `smoke` from 16 combinations to 32; a reduced matrix, every pair of values rather than
+  # every combination, is not something jig can express.
+  zookeeper_version:
+    type: image
+    values: ["3.9.5", "3.9.6"]
+    default: "3.9.5"
+
+  number_of_datanodes:
+    values: ["1", "2"]
+    default: "1"
+
+  # `default` is the one `data` PVC the operator gives a datanode, `2hdd-1ssd` is two `Disk` PVCs and
+  # one `SSD` PVC.
+  datanode_pvcs:
+    values: ["default", "2hdd-1ssd"]
+    default: "default"
+
+  # The ListenerClass of the namenodes and the datanodes.
+  listener_class:
+    values: ["cluster-internal", "external-unstable"]
+    default: "cluster-internal"
+
+presets:
+  # As upstream's nightly: the newest Hadoop, two datanodes on three PVCs each, and every ZooKeeper
+  # and ListenerClass.
+  nightly:
+    set:
+      hadoop_version: last
+      number_of_datanodes: "2"
+      datanode_pvcs: 2hdd-1ssd
+  # Mirrors upstream's smoke-latest: one case, everything pinned to last.
+  smoke_latest:
+    cases:
+      - smoke
+    default: last
+  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
+  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
+  # other half is what `nightly` already does.
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
