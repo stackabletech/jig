@@ -3,7 +3,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: drifted-config
-  namespace: "{{ namespace }}"
 data:
   app.properties: |
     listen.port=8080
@@ -21,7 +20,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: second-config
-  namespace: "{{ namespace }}"
 data:
   replicas: "3"
 ---
@@ -29,7 +27,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: second-config
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:
@@ -46,7 +43,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: drifted-config
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:

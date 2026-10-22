@@ -3,7 +3,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: crashing
-  namespace: "{{ namespace }}"
 spec:
   replicas: 1
   serviceName: crashing
@@ -34,7 +33,6 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: crashing
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 status:

@@ -4,7 +4,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: drifting
-  namespace: "{{ namespace }}"
   labels:
     jig.stackable.tech/assertion: exists
 data:
