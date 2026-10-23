@@ -1073,7 +1073,7 @@ For a local cluster, unset it for the jig process.
 | `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
 | `--image <dim>=<image>` | | give a `type: image` dimension a custom image; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
-| `--parallel <n>` | `1` | combinations of one case to run at once |
+| `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
 | `--fail-fast` | off | stop on the first failure |
 | `--timeout <dur>` | `5m` | default task deadline |
 | `--poll-interval <dur>` | `5s` | how often an assertion is re-checked |

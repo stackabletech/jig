@@ -47,6 +47,16 @@ fn an_image_on_an_expanded_dimension_is_refused_without_a_cluster() {
     );
 }
 
+/// No combination could ever acquire a slot, so the run would wait forever.
+#[test]
+fn parallel_zero_is_refused() {
+    let output = run_without_a_cluster(&["--case", "znode", "--parallel", "0"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+    assert!(stderr.contains("--parallel"), "{stderr}");
+}
+
 #[test]
 fn a_cluster_that_does_not_answer_exits_3_rather_than_as_a_red_run() {
     let output = run_without_a_cluster(&["--case", "znode"]);

@@ -153,7 +153,7 @@ enum Commands {
         preset: Option<String>,
 
         /// Number of parallel combinations (default: 1)
-        #[arg(long, default_value = "1")]
+        #[arg(long, default_value = "1", value_parser = parse_parallel)]
         parallel: usize,
     },
 
@@ -591,6 +591,15 @@ async fn exit_after_grace() -> ! {
     // A step that spawned a command after the first terminate would otherwise outlive jig.
     jig_core::interrupt::terminate_process_groups();
     std::process::exit(130);
+}
+
+/// Zero would start no combination and then wait for one forever.
+fn parse_parallel(s: &str) -> Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(0) => Err("must be at least 1".to_string()),
+        Ok(parallel) => Ok(parallel),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn parse_key_value(s: &str) -> Result<(String, String), String> {
