@@ -636,6 +636,113 @@ fn selected_cases(
     selected
 }
 
+/// Everything the run decided before it started, in one block with a blank line under it. Cluster
+/// identity first because it is the one that makes a run destructive in the wrong place, and
+/// `--cleanup`/`--no-assertions` because they silently change what a green run means.
+fn print_startup_block(
+    cluster: &str,
+    opts: &RunOptions,
+    facts: &jig_core::facts::ClusterFacts,
+    planned: &jig_core::plan::Plan,
+    preset_line: Option<&str>,
+    config: &Config,
+) {
+    outln!("cluster        {cluster}");
+    outln!(
+        "run            {}",
+        jig_core::stamp::run_selector(&opts.run_id)
+    );
+    outln!("cluster facts  {}", facts.summary());
+    outln!("plan           {}", planned.summary());
+    if let Some(preset_line) = preset_line {
+        outln!("preset         {preset_line}");
+    }
+    for (name, values) in &config.command_line.added {
+        for value in values {
+            outln!("added          {name}={value} (--add, not declared in jig.yaml)");
+        }
+    }
+    for (name, image) in &config.command_line.images {
+        outln!("custom image   {name}={image} (--image)");
+    }
+    if !opts.assertions_enabled {
+        outln!("assertions     disabled (--no-assertions)");
+    }
+    if !matches!(opts.cleanup, CleanupMode::OnSuccess) {
+        outln!("cleanup        {}", cleanup_description(opts.cleanup));
+    }
+    outln!();
+}
+
+/// Exits refusing the run when it applies a kind the cluster does not serve.
+fn refuse_unserved_kinds(missing: &[jig_core::preflight::MissingKind], style: Style) {
+    if missing.is_empty() {
+        return;
+    }
+    errln!(
+        "{}",
+        style.red("the cluster does not serve kinds this run applies:")
+    );
+    for m in missing {
+        errln!(
+            "  {} ({}) in {} (case {}, task {})",
+            m.kind,
+            m.api_version,
+            m.path,
+            m.case,
+            m.task
+        );
+    }
+    errln!(
+        "Install the operator or CRD that provides each kind, or correct its \
+         apiVersion/kind. If the run itself installs it in a way jig cannot see, such \
+         as an operator a task deploys, list it under unserved_kinds.allow in jig.yaml."
+    );
+    std::process::exit(EXIT_REFUSED);
+}
+
+/// Prints the name check's warnings, and exits refusing the run when combinations would share a
+/// cluster-scoped object.
+fn refuse_shared_names(preflight: &jig_core::preflight::Report, style: Style) {
+    for warning in &preflight.warnings {
+        errln!("{} {warning}", style.yellow("warning:"));
+    }
+    if !preflight.has_violations() {
+        return;
+    }
+    errln!(
+        "{}",
+        style.red("cluster-scoped objects with a name that does not vary per combination:")
+    );
+    for v in &preflight.violations {
+        errln!(
+            "  {}/{} in {} (case {}, task {})",
+            v.kind,
+            v.name,
+            v.path,
+            v.case,
+            v.task
+        );
+    }
+    errln!(
+        "Every combination would create and delete the same object, so one finishing \
+         deletes it under the others. Put {{{{ namespace }}}} in the name, or list it \
+         under cluster_scoped.allow if it is owned elsewhere."
+    );
+    if preflight
+        .violations
+        .iter()
+        .any(|v| v.kind == "CustomResourceDefinition")
+    {
+        errln!(
+            "A CRD's name is <plural>.<group>, so put {{{{ namespace }}}} in its \
+             spec.group to give each combination its own, or list the CRD under \
+             cluster_scoped.allow to share one across combinations."
+        );
+    }
+    std::process::exit(EXIT_REFUSED);
+}
+
 /// Whether to expand the dimension matrix.
 ///
 /// `default_preset` is deliberately not consulted. Only `--all` or an explicit `--preset` expands.
@@ -799,36 +906,14 @@ async fn run_command() -> anyhow::Result<()> {
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
-            // Everything the run decided before it started, in one block with a blank line under
-            // it. Cluster identity first because it is the one that makes a run destructive in the
-            // wrong place, and `--cleanup`/`--no-assertions` because they silently change what a
-            // green run means.
-
-            outln!("cluster        {}", reactor.cluster());
-            outln!(
-                "run            {}",
-                jig_core::stamp::run_selector(&opts.run_id)
+            print_startup_block(
+                reactor.cluster(),
+                &opts,
+                &facts,
+                &planned,
+                preset_line.as_deref(),
+                &config,
             );
-            outln!("cluster facts  {}", facts.summary());
-            outln!("plan           {}", planned.summary());
-            if let Some(preset_line) = preset_line {
-                outln!("preset         {preset_line}");
-            }
-            for (name, values) in &config.command_line.added {
-                for value in values {
-                    outln!("added          {name}={value} (--add, not declared in jig.yaml)");
-                }
-            }
-            for (name, image) in &config.command_line.images {
-                outln!("custom image   {name}={image} (--image)");
-            }
-            if !opts.assertions_enabled {
-                outln!("assertions     disabled (--no-assertions)");
-            }
-            if !matches!(opts.cleanup, CleanupMode::OnSuccess) {
-                outln!("cleanup        {}", cleanup_description(opts.cleanup));
-            }
-            outln!();
 
             // Before any namespace is created, and before the name check, whose warnings about
             // an unresolvable kind would otherwise bury this refusal.
@@ -842,28 +927,7 @@ async fn run_command() -> anyhow::Result<()> {
                 reactor.as_ref(),
             )
             .await?;
-            if !missing.is_empty() {
-                errln!(
-                    "{}",
-                    style.red("the cluster does not serve kinds this run applies:")
-                );
-                for m in &missing {
-                    errln!(
-                        "  {} ({}) in {} (case {}, task {})",
-                        m.kind,
-                        m.api_version,
-                        m.path,
-                        m.case,
-                        m.task
-                    );
-                }
-                errln!(
-                    "Install the operator or CRD that provides each kind, or correct its \
-                     apiVersion/kind. If the run itself installs it in a way jig cannot see, such \
-                     as an operator a task deploys, list it under unserved_kinds.allow in jig.yaml."
-                );
-                std::process::exit(EXIT_REFUSED);
-            }
+            refuse_unserved_kinds(&missing, style);
 
             let preflight = jig_core::preflight::check_cluster_scoped_names(
                 &config,
@@ -874,44 +938,7 @@ async fn run_command() -> anyhow::Result<()> {
                 reactor.as_ref(),
             )
             .await?;
-            for warning in &preflight.warnings {
-                errln!("{} {warning}", style.yellow("warning:"));
-            }
-            if preflight.has_violations() {
-                errln!(
-                    "{}",
-                    style.red(
-                        "cluster-scoped objects with a name that does not vary per combination:"
-                    )
-                );
-                for v in &preflight.violations {
-                    errln!(
-                        "  {}/{} in {} (case {}, task {})",
-                        v.kind,
-                        v.name,
-                        v.path,
-                        v.case,
-                        v.task
-                    );
-                }
-                errln!(
-                    "Every combination would create and delete the same object, so one finishing \
-                     deletes it under the others. Put {{{{ namespace }}}} in the name, or list it \
-                     under cluster_scoped.allow if it is owned elsewhere."
-                );
-                if preflight
-                    .violations
-                    .iter()
-                    .any(|v| v.kind == "CustomResourceDefinition")
-                {
-                    errln!(
-                        "A CRD's name is <plural>.<group>, so put {{{{ namespace }}}} in its \
-                         spec.group to give each combination its own, or list the CRD under \
-                         cluster_scoped.allow to share one across combinations."
-                    );
-                }
-                std::process::exit(EXIT_REFUSED);
-            }
+            refuse_shared_names(&preflight, style);
 
             STARTED.store(true, Ordering::SeqCst);
             tokio::spawn(handle_interrupt(reactor.clone(), opts.clone(), style));
