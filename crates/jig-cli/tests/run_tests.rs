@@ -237,3 +237,77 @@ fn a_report_path_whose_directory_does_not_exist_yet_is_written() {
     assert!(json.is_file(), "stderr: {stderr}");
     assert!(junit.is_file(), "stderr: {stderr}");
 }
+
+/// Answers the startup checks and refuses to create a namespace, so every combination ends in an
+/// error without a real cluster. Returns a kubeconfig that points at it.
+fn cluster_refusing_namespaces(name: &str) -> std::path::PathBuf {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a local port must be free");
+    let address = listener.local_addr().expect("bound");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut request = [0; 8192];
+            let read = std::io::Read::read(&mut stream, &mut request).unwrap_or_default();
+            let request = String::from_utf8_lossy(&request[..read]);
+            let path = request.split_whitespace().nth(1).unwrap_or_default();
+            let path = path.split('?').next().unwrap_or_default();
+            let (status, body) = match path {
+                "/version" => (
+                    "200 OK",
+                    r#"{"major":"1","minor":"35","gitVersion":"v1.35.0"}"#,
+                ),
+                "/api" => ("200 OK", r#"{"kind":"APIVersions","versions":["v1"]}"#),
+                "/apis" => (
+                    "200 OK",
+                    r#"{"kind":"APIGroupList","apiVersion":"v1","groups":[]}"#,
+                ),
+                _ => (
+                    "500 Internal Server Error",
+                    r#"{"kind":"Status","apiVersion":"v1","status":"Failure","message":"refused","reason":"InternalError","code":500}"#,
+                ),
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+        }
+    });
+    let kubeconfig = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("{name}-kubeconfig-{}.yaml", address.port()));
+    std::fs::write(
+        &kubeconfig,
+        std::fs::read_to_string("tests/fixtures/unreachable-kubeconfig.yaml")
+            .expect("the fixture must be readable")
+            .replace("https://127.0.0.1:1", &format!("http://{address}")),
+    )
+    .expect("the target directory must be writable");
+    kubeconfig
+}
+
+/// Without the live block, which is every CI log, nothing else names the case a line belongs to.
+#[test]
+fn output_into_a_pipe_names_each_case() {
+    let kubeconfig = cluster_refusing_namespaces("two-cases");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "tests/fixtures/two-cases",
+            "--all",
+        ])
+        .env("KUBECONFIG", &kubeconfig)
+        .output()
+        .expect("jig must be runnable");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    let first = stdout.find("=== first ===");
+    let second = stdout.find("=== second ===");
+    assert!(
+        first.is_some() && second.is_some() && first < second,
+        "stdout: {stdout}\nstderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

@@ -1083,7 +1083,7 @@ For a local cluster, unset it for the jig process.
 | `--max-timeout <dur>` | | cap *every* task deadline, including one a case declares; for checking that something fails at all |
 | `--cleanup <when>` | `on-success` | `always`, `on-success`, `never` |
 | `--cleanup-timeout <dur>` | `10m` | for the ordered teardown, including waiting for the namespace |
-| `--progress <mode>` | `auto` | `auto` is a live block on a terminal; `plain` is one line per event, for CI |
+| `--progress <mode>` | `auto` | `auto` is a live block when stdout is a terminal and one line per event otherwise; `plain` is always one line per event. Without the block, `--all` and `--preset` head each case with `=== <case> ===` |
 | `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
 | `--verbose` | off | keep output from passing tasks in the failure report |
 | `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output |

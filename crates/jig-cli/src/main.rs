@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    io::IsTerminal,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -391,7 +392,6 @@ impl From<CleanupArg> for CleanupMode {
 enum ProgressArg {
     Auto,
     Plain,
-    Tty,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -891,6 +891,8 @@ async fn run_command() -> anyhow::Result<()> {
             )?;
 
             let style = Style::new(color.into());
+            // Never into a pipe, where cursor movement is garbage in the log.
+            let live_enabled = progress == ProgressArg::Auto && std::io::stdout().is_terminal();
             let reactor = Arc::new(KubeReactor::new().await?);
 
             // Detected once per run: facts describe the cluster, not the test, so they do not vary
@@ -987,9 +989,9 @@ async fn run_command() -> anyhow::Result<()> {
                         preset_others.as_deref(),
                     )?;
 
-                    // Only under `--progress plain`: the live block's summary line names the case,
-                    // live and in the record it leaves behind.
-                    if progress == ProgressArg::Plain {
+                    // The live block's summary line names the case, live and in the record it
+                    // leaves behind. Without it, nothing else in the log does.
+                    if !live_enabled {
                         outln!("=== {} ===", tc.name);
                     }
 
@@ -997,7 +999,6 @@ async fn run_command() -> anyhow::Result<()> {
                     // carries its [i/n].
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                     let case_name = tc.name.clone();
-                    let live_enabled = progress != ProgressArg::Plain;
                     // Every combination runs the same scenario, so one task list serves them all.
                     let task_ids: Vec<String> =
                         scenario.tasks.iter().map(|t| t.id.clone()).collect();
@@ -1268,7 +1269,6 @@ async fn run_command() -> anyhow::Result<()> {
                     // from the task timeline, the namespace and a reproduce command.
                     let case_name = tc.name.clone();
                     let report_dims = dimension_pairs(&dims);
-                    let live_enabled = progress != ProgressArg::Plain;
                     // One combination would be one uninformative row, so for a single run the
                     // unit is the task: the whole DAG is on screen, including what has not
                     // started yet.

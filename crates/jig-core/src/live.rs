@@ -11,10 +11,7 @@
 //! A frame's erase and rows go out in one write wrapped in synchronized output, and only when the
 //! frame differs from the one before it. See `write_frame` and `redraw`.
 
-use std::{
-    io::{IsTerminal, Write},
-    time::Duration,
-};
+use std::{io::Write, time::Duration};
 
 use crate::{plan::NO_DIMENSIONS, style::Style};
 
@@ -738,11 +735,11 @@ pub struct LiveDisplay {
 }
 
 impl LiveDisplay {
-    /// `enabled` is the caller's choice (`--progress`); a non-terminal stdout always wins, since
-    /// cursor movement in a pipe is garbage in the log.
+    /// `enabled` must be false unless stdout is a terminal, since cursor movement in a pipe is
+    /// garbage in the log.
     pub fn new(enabled: bool, style: Style) -> Self {
         Self {
-            enabled: enabled && std::io::stdout().is_terminal(),
+            enabled,
             style,
             units: Vec::new(),
             last_frame: Vec::new(),
