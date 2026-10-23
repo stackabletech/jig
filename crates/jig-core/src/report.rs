@@ -147,6 +147,8 @@ pub struct CombinationReport {
     teardown: Teardown,
     /// Where `--dump-dir` wrote the namespace's state.
     pub state_dump: Option<String>,
+    /// What teardown could not do and carried on past. Whatever it names may be on the cluster.
+    pub cleanup_warnings: Vec<String>,
 }
 
 impl CombinationReport {
@@ -228,6 +230,9 @@ pub struct RunReport {
     test_directory: PathBuf,
     verbose: bool,
     command_line: CommandLineValues,
+    /// `--config` as given, when it was.
+    config: Option<PathBuf>,
+    fact_flags: String,
     pub(crate) combinations: BTreeMap<usize, CombinationReport>,
 }
 
@@ -238,6 +243,8 @@ impl RunReport {
             test_directory: test_directory.to_path_buf(),
             verbose,
             command_line: CommandLineValues::default(),
+            config: None,
+            fact_flags: String::new(),
             combinations: BTreeMap::new(),
         }
     }
@@ -247,6 +254,20 @@ impl RunReport {
     #[must_use]
     pub fn with_command_line(mut self, command_line: &CommandLineValues) -> Self {
         self.command_line = command_line.clone();
+        self
+    }
+
+    /// Puts `--config` into every reproduce command, since another config runs something else.
+    #[must_use]
+    pub fn with_config(mut self, config: Option<&Path>) -> Self {
+        self.config = config.map(Path::to_path_buf);
+        self
+    }
+
+    /// Puts the `--fact` flags that overrode a fact into every reproduce command.
+    #[must_use]
+    pub fn with_facts(mut self, facts: &crate::facts::ClusterFacts) -> Self {
+        self.fact_flags = facts.override_flags();
         self
     }
 
@@ -264,6 +285,7 @@ impl RunReport {
                 namespace_found_empty: false,
                 teardown: Teardown::NotRun,
                 state_dump: None,
+                cleanup_warnings: Vec::new(),
             },
         );
     }
@@ -280,6 +302,7 @@ impl RunReport {
             namespace_found_empty: false,
             teardown: Teardown::NotRun,
             state_dump: None,
+            cleanup_warnings: Vec::new(),
         });
 
         match event {
@@ -292,6 +315,12 @@ impl RunReport {
             Event::CleanupCompleted { .. } => {
                 entry.teardown = Teardown::Completed;
                 entry.namespace_deleted_empty = entry.namespace_found_empty;
+            }
+            // Sanitized because it quotes the API server or helm.
+            Event::CleanupWarning { message } => {
+                entry
+                    .cleanup_warnings
+                    .push(crate::output::sanitize(message));
             }
             Event::CleanupFailed { terminating, .. } => {
                 entry.teardown = match terminating {
@@ -408,6 +437,45 @@ impl RunReport {
         }
 
         out.push_str(&self.render_kept(*style));
+        out.push_str(&self.render_cleanup_warnings(*style));
+        out
+    }
+
+    /// What teardown could not do for a passed combination. A failed one has it in its footer.
+    fn render_cleanup_warnings(&self, style: Style) -> String {
+        let warned: Vec<&CombinationReport> = self
+            .combinations
+            .values()
+            .filter(|c| c.outcome == CombinationOutcome::Passed && !c.cleanup_warnings.is_empty())
+            .collect();
+        let total = self.combinations.len();
+        let mut out = String::new();
+        if warned.is_empty() {
+            return out;
+        }
+        if total == 1 {
+            out.push('\n');
+            for warning in warned.iter().flat_map(|c| &c.cleanup_warnings) {
+                let _ = writeln!(out, "  {}    {warning}", style.yellow("cleanup"));
+            }
+            return out;
+        }
+        let _ = writeln!(out, "\n  {}", style.dim("passed, teardown warned:"));
+        for combination in warned {
+            let label = combination.label();
+            for warning in &combination.cleanup_warnings {
+                let _ = writeln!(
+                    out,
+                    "    [{}/{total}] {}{warning}",
+                    combination.index + 1,
+                    if label.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{label}  ")
+                    }
+                );
+            }
+        }
         out
     }
 
@@ -493,7 +561,8 @@ impl RunReport {
     /// What became of each namespace, for an interrupted run, which prints no failure report.
     ///
     /// Names every combination the interrupt stopped, and every other one whose namespace is still
-    /// there. A combination that finished and was torn down before the signal is left out.
+    /// there or whose teardown warned, each with its teardown's warnings. A combination that
+    /// finished and was torn down cleanly before the signal is left out.
     pub fn render_interrupted(&self, style: Style) -> String {
         let total = self.combinations.len();
         let mut out = String::new();
@@ -503,7 +572,9 @@ impl RunReport {
             };
             let interrupted = matches!(combination.outcome, CombinationOutcome::Skipped(_));
             let note = match &combination.teardown {
-                Teardown::Completed if !interrupted => continue,
+                Teardown::Completed if !interrupted && combination.cleanup_warnings.is_empty() => {
+                    continue;
+                }
                 Teardown::Completed => style.green("(deleted)"),
                 Teardown::Terminating(conditions) => left_behind(namespace, Some(conditions)),
                 Teardown::NotRun | Teardown::FailedBeforeDelete => left_behind(namespace, None),
@@ -517,6 +588,9 @@ impl RunReport {
                 format!("[{}/{total}] {label}", combination.index + 1)
             };
             let _ = writeln!(out, "  {tag}  {namespace}  {note}");
+            for warning in &combination.cleanup_warnings {
+                let _ = writeln!(out, "    {}  {warning}", style.yellow("cleanup"));
+            }
         }
         out
     }
@@ -643,6 +717,9 @@ impl RunReport {
         if let Some(path) = &combination.state_dump {
             let _ = writeln!(out, "  {}      {path}", style.dim("state"));
         }
+        for warning in &combination.cleanup_warnings {
+            let _ = writeln!(out, "  {}    {warning}", style.yellow("cleanup"));
+        }
 
         let _ = writeln!(
             out,
@@ -755,6 +832,10 @@ pub struct CombinationSummary {
     pub namespace_conditions: Vec<NamespaceCondition>,
     /// The directory `--dump-dir` wrote this combination's state to.
     pub state_dump: Option<String>,
+    /// What teardown could not do, such as a delete the cluster refused. Whatever it names may be
+    /// left on the cluster.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cleanup_warnings: Vec<String>,
     pub outcome: &'static str,
     pub elapsed_seconds: Option<f64>,
     pub failed_task: Option<String>,
@@ -822,6 +903,7 @@ impl RunReport {
             namespace_terminating: c.terminating().is_some(),
             namespace_conditions: c.terminating().map(<[_]>::to_vec).unwrap_or_default(),
             state_dump: c.state_dump.clone(),
+            cleanup_warnings: c.cleanup_warnings.clone(),
             outcome: match c.outcome {
                 CombinationOutcome::Passed => "passed",
                 CombinationOutcome::Failed => "failed",
@@ -898,7 +980,15 @@ impl RunReport {
             )
         };
 
-        format!("jig run --case {}{directory}{sets}", self.case)
+        let config = match &self.config {
+            Some(path) => format!(" --config {}", path.display()),
+            None => String::new(),
+        };
+
+        format!(
+            "jig run --case {}{directory}{config}{sets}{}",
+            self.case, self.fact_flags
+        )
     }
 }
 

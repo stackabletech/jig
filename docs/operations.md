@@ -138,6 +138,7 @@ A teardown that failed before it deleted the namespace, such as on a Pod that wi
 ## A namespace that will not delete
 
 A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
+The run's report at the end repeats each warning: in a failed combination's footer as a `cleanup` line, and for a passed one as a `cleanup` line, or under `passed, teardown warned:` when the run has several combinations; `--report-json` lists them under the combination's `cleanup_warnings`.
 A namespace still there at `--cleanup-timeout` is reported with the conditions the namespace controller set on it, such as `NamespaceFinalizersRemaining` naming the finalizer that holds it.
 One condition ends the wait early, once it has stayed set for 30 seconds: `NamespaceDeletionDiscoveryFailure`, set while an API group fails discovery, typically an `APIService` whose backend is down.
 The 30 seconds start again whenever it clears, so an `APIService` that flaps does not end the wait.
@@ -157,7 +158,7 @@ A `helm uninstall` that teardown is already running when the signal arrives is l
 A second Ctrl+C exits immediately and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
 If the run has not ended by itself 10 seconds after `--cleanup-timeout` has passed since the signal, or 10 seconds after the signal under `--cleanup never`, jig exits without writing the reports and prints the same delete command.
 An interrupted run prints no failure report and exits with 130.
-Its last lines name each namespace the signal stopped a combination in, `(deleted)` or what to do about it, and each other namespace the run left behind.
+Its last lines name each namespace the signal stopped a combination in, `(deleted)` or what to do about it, and each other namespace the run left behind, each with any warning its teardown gave.
 It still writes `--report-json` and `--report-junit`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`, and `namespace_kept` when its namespace is still there.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
 The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.

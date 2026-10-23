@@ -7,7 +7,7 @@
 //! declared, and printed at startup with where each value came from: a run that behaves differently
 //! must say why.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, fmt::Write};
 
 use anyhow::{Result, bail};
 
@@ -96,15 +96,28 @@ impl ClusterFacts {
     pub fn summary(&self) -> String {
         KNOWN_FACTS
             .iter()
-            .map(|name| {
-                let value = match *name {
-                    "openshift" => self.openshift,
-                    _ => false,
-                };
-                format!("{name}={value} ({})", self.source_of(name))
-            })
+            .map(|name| format!("{name}={} ({})", self.value(name), self.source_of(name)))
             .collect::<Vec<_>>()
             .join(", ")
+    }
+
+    /// The `--fact` flags that gave a fact its value, each with a leading space. A detected fact
+    /// gets none, since a run on the same cluster detects it again.
+    pub fn override_flags(&self) -> String {
+        let mut flags = String::new();
+        for name in KNOWN_FACTS {
+            if matches!(self.sources.get(*name), Some(Source::Overridden)) {
+                let _ = write!(flags, " --fact {name}={}", self.value(name));
+            }
+        }
+        flags
+    }
+
+    fn value(&self, name: &str) -> bool {
+        match name {
+            "openshift" => self.openshift,
+            _ => false,
+        }
     }
 
     /// The `facts` template value: `facts.cluster.<name>`.

@@ -786,6 +786,7 @@ async fn run_command() -> anyhow::Result<()> {
             preset,
             parallel,
         } => {
+            let config_flag = config.clone();
             let mut config = Config::from_file(&config_path(config, &test_directory))?;
 
             let selection = select_run(
@@ -961,10 +962,14 @@ async fn run_command() -> anyhow::Result<()> {
                     let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
                     let command_line = config.command_line.clone();
+                    let report_config = config_flag.clone();
+                    let report_facts = facts.clone();
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
                         let mut report = RunReport::new(&case_name, &report_dir, verbose)
-                            .with_command_line(&command_line);
+                            .with_command_line(&command_line)
+                            .with_config(report_config.as_deref())
+                            .with_facts(&report_facts);
                         let mut live = LiveDisplay::new(live_enabled, style);
                         let started = std::time::Instant::now();
                         live.set_context(&case_name, started);
@@ -1233,9 +1238,13 @@ async fn run_command() -> anyhow::Result<()> {
                     let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
                     let command_line = config.command_line.clone();
+                    let report_config = config_flag.clone();
+                    let report_facts = facts.clone();
                     let printer = tokio::spawn(async move {
                         let mut report = RunReport::new(&case_name, &report_dir, verbose)
-                            .with_command_line(&command_line);
+                            .with_command_line(&command_line)
+                            .with_config(report_config.as_deref())
+                            .with_facts(&report_facts);
                         report.plan(0, report_dims);
                         let mut live = LiveDisplay::new(live_enabled, style);
                         live.set_units(

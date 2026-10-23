@@ -31,10 +31,12 @@ Event-driven with channels. Four main components:
 3. **Reactor** (`reactor.rs` trait, `kube_reactor.rs` impl) — abstracts Kubernetes API calls. `MockReactor` for tests.
 4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
 
-Three things consume the event stream, each on its own path: `output.rs` (plain), `live.rs` (the
-live view) and `telemetry.rs` (`--otlp`). Two of them match exhaustively, so a new event cannot
-slip past unhandled. Check `live.rs` by hand. It builds a row's subtree from the events it
-recognises and has to tolerate the rest, so it will compile either way.
+Four things consume the event stream, each on its own path: `output.rs` (plain), `live.rs` (the
+live view), `telemetry.rs` (`--otlp`) and `report.rs` (the failure report, `--report-json` and
+`--report-junit`). Two of them match exhaustively, so a new event cannot slip past unhandled. Check
+`live.rs` and `report.rs` by hand. `live.rs` builds a row's subtree from the events it recognises
+and has to tolerate the rest, and `report.rs`'s `observe` keeps the rest only as failure context,
+through `detail_line`, so both compile either way.
 
 ## Project Structure
 
@@ -287,12 +289,16 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
    will fail to compile. `helm:` shipped invisible this way
 4. **Map it in `telemetry.rs`'s `observe`.** Decide whether it is a span (it has a duration and a
    matching finish event) or a span event (it is an instant). This match has no catch-all, and
-   neither does `output.rs`, so the crate will not compile until both are handled. Step 3 is the
-   only one you can forget. **Every attribute it carries takes its OpenTelemetry convention name
-   where one exists**, so check `semconv` before adding a constant to `attr`: a `jig.*` duplicate of
-   a convention is a name nobody else's tooling can query, and nothing enforces this
+   neither does `output.rs`, so the crate will not compile until both are handled. Steps 3 and 6
+   are the ones you can forget. **Every attribute it carries takes its OpenTelemetry convention
+   name where one exists**, so check `semconv` before adding a constant to `attr`: a `jig.*`
+   duplicate of a convention is a name nobody else's tooling can query, and nothing enforces this
 5. Emit it from `executor.rs` at the right point
-6. Update `output_tests.rs`, `live_tests.rs` and `telemetry_tests.rs`
+6. **Decide what the report keeps of it**, in `report.rs`'s `observe` or `detail_line`. Both have a
+   catch-all, so an event that changes a combination's outcome, its namespace or what it left on
+   the cluster is silently missing from `--report-json` until it is handled there
+7. Update `output_tests.rs`, `live_tests.rs`, `telemetry_tests.rs` and, for step 6,
+   `report_tests.rs` or `json_report_tests.rs`
 
 A new `MatrixEvent` variant is different. `main.rs`'s printer loop matches those exhaustively, so a
 combination-level event cannot ship invisible the way `helm:` did.

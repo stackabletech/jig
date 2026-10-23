@@ -215,3 +215,24 @@ fn the_run_selector_matches_the_namespace_label() {
         stamp().labels(None)
     );
 }
+
+/// An overridden fact changes which tasks run, so the flags without it select something else.
+#[test]
+fn the_reproduce_annotation_keeps_an_overridden_fact() {
+    let mut facts = jig_core::facts::ClusterFacts::detect(&[]);
+    facts
+        .apply_overrides(&HashMap::from([(
+            "openshift".to_string(),
+            "true".to_string(),
+        )]))
+        .unwrap();
+    let mut object = configmap();
+    stamp()
+        .with_facts(&facts)
+        .apply_to(&mut object, "t", "zookeeper.yaml");
+
+    assert_eq!(
+        annotations_of(&object)["jig.stackable.tech/reproduce"],
+        "--set use_server_tls=true,zookeeper_version=3.9.4 --fact openshift=true"
+    );
+}

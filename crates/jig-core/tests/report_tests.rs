@@ -1006,3 +1006,73 @@ fn an_interrupted_run_names_what_became_of_each_namespace() {
          kubectl delete ns jig-smoke-c)\n"
     );
 }
+
+#[test]
+fn a_delete_teardown_could_not_do_is_in_the_failure_footer() {
+    let mut report = failed_in("jig-c-1");
+    report.observe(
+        0,
+        &Event::CleanupWarning {
+            message: "failed to delete ConfigMap/held: denied by policy".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(2));
+
+    let rendered = report.render(&Style::plain(), false);
+    assert!(
+        rendered.contains("  cleanup    failed to delete ConfigMap/held: denied by policy\n"),
+        "{rendered}"
+    );
+}
+
+/// A passed combination has no footer, and what its teardown left is still on the cluster.
+#[test]
+fn a_delete_teardown_could_not_do_after_a_pass_is_named_with_its_combination() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    let cleaned = Event::CleanupCompleted {
+        elapsed: Duration::from_secs(1),
+    };
+    combination_in(&mut report, 0, "1", "jig-smoke-a");
+    report.observe(0, &cleaned);
+    report.finish(0, true, Duration::from_secs(5));
+    combination_in(&mut report, 1, "2", "jig-smoke-b");
+    report.observe(
+        1,
+        &Event::CleanupWarning {
+            message: "helm uninstall r failed: denied".to_string(),
+        },
+    );
+    report.observe(1, &cleaned);
+    report.finish(1, true, Duration::from_secs(5));
+
+    assert_eq!(
+        report.render(&Style::plain(), true),
+        "\n  passed, teardown warned:\n    [2/2] version=2  helm uninstall r failed: denied\n"
+    );
+}
+
+/// The live output stops at the interrupt, so this is the only place a refused delete after
+/// Ctrl+C reaches the terminal.
+#[test]
+fn an_interrupted_run_names_what_teardown_could_not_delete() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    combination_in(&mut report, 0, "1", "jig-smoke-a");
+    report.observe(
+        0,
+        &Event::CleanupWarning {
+            message: "failed to delete ConfigMap/held: denied".to_string(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::CleanupCompleted {
+            elapsed: Duration::from_secs(1),
+        },
+    );
+    report.skip(0, "interrupted".to_string());
+
+    assert_eq!(
+        report.render_interrupted(Style::plain()),
+        "  namespace  jig-smoke-a  (deleted)\n    cleanup  failed to delete ConfigMap/held: denied\n"
+    );
+}

@@ -983,7 +983,7 @@ Annotations carry what a label cannot. A label value is capped at 63 characters 
 alphanumerics with `-`, `_` and `.`, so a value that does not fit is **left off rather than trimmed**
 — a label that silently became a different string still answers a selector. The exact value is in
 `jig.stackable.tech/dimensions`, alongside `jig.stackable.tech/reproduce` with the `--set` flags for
-that combination, plus any `--add` and `--image` it needs, and `jig.stackable.tech/manifest` with the file the object came from.
+that combination, plus any `--add`, `--image` and `--fact` it needs, and `jig.stackable.tech/manifest` with the file the object came from.
 
 That is also why an `image` dimension contributes its *version*: the custom image is a registry
 reference with `/` and `:` in it, which no label value may contain.
@@ -1094,8 +1094,8 @@ For a local cluster, unset it for the jig process.
 | `--config <path>` | `<test-directory>/jig.yaml` | |
 | `--test-directory <path>` | `tests` | |
 
-The `reproduce` command in the failure report, in `--report-json` and in `--report-junit` carries `--test-directory` when it is not `tests`, so it runs from the directory jig was run in.
-The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add` and `--image` flags, and the directory is not recorded on the object.
+The `reproduce` command in the failure report, in `--report-json` and in `--report-junit` carries `--test-directory` when it is not `tests` and `--config` when it was given, so it runs from the directory jig was run in, and every `--fact` the run was given.
+The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add`, `--image` and `--fact` flags; neither the directory nor the config is recorded on the object.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
 right, since the case knows how long its product takes. `--max-timeout` is the other thing: a

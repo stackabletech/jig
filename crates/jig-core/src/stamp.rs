@@ -43,6 +43,7 @@ pub struct Stamp {
     /// Every dimension, exactly as declared, for the annotation.
     dimensions_exact: Vec<(String, String)>,
     command_line: CommandLineValues,
+    fact_flags: String,
 }
 
 impl Stamp {
@@ -73,6 +74,7 @@ impl Stamp {
             dimensions: selectable,
             dimensions_exact: exact,
             command_line: CommandLineValues::default(),
+            fact_flags: String::new(),
         }
     }
 
@@ -80,6 +82,13 @@ impl Stamp {
     #[must_use]
     pub fn with_command_line(mut self, command_line: &CommandLineValues) -> Self {
         self.command_line = command_line.clone();
+        self
+    }
+
+    /// Puts the `--fact` flags that overrode a fact into the reproduce annotation.
+    #[must_use]
+    pub fn with_facts(mut self, facts: &crate::facts::ClusterFacts) -> Self {
+        self.fact_flags = facts.override_flags();
         self
     }
 
@@ -134,7 +143,11 @@ impl Stamp {
             // get back to the run that made it. One `--set`, the same spelling `jig list` prints.
             out.push((
                 format!("{PREFIX}reproduce"),
-                crate::plan::reproduce_flags(&self.dimensions_exact, &self.command_line),
+                format!(
+                    "{}{}",
+                    crate::plan::reproduce_flags(&self.dimensions_exact, &self.command_line),
+                    self.fact_flags
+                ),
             ));
         }
 

@@ -442,3 +442,65 @@ fn an_interrupted_combination_is_kept_unless_torn_down(
 
     assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], kept);
 }
+
+/// Another config, or a fact the cluster would not report, runs something other than what failed.
+#[test]
+fn the_reproduce_command_keeps_the_config_and_an_overridden_fact() {
+    let mut facts = jig_core::facts::ClusterFacts::detect(&[]);
+    facts
+        .apply_overrides(&std::collections::HashMap::from([(
+            "openshift".to_string(),
+            "true".to_string(),
+        )]))
+        .unwrap();
+    let mut report = RunReport::new("smoke", Path::new("tests"), false)
+        .with_config(Some(Path::new("ci/jig.yaml")))
+        .with_facts(&facts);
+    report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
+    report.finish(0, false, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
+
+    assert_eq!(
+        json["cases"][0]["combinations"][0]["reproduce"],
+        "jig run --case smoke --config ci/jig.yaml --set openshift=false --fact openshift=true"
+    );
+}
+
+/// A detected fact is detected again by a run on the same cluster, so it is no flag.
+#[test]
+fn the_reproduce_command_leaves_a_detected_fact_out() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false).with_facts(
+        &jig_core::facts::ClusterFacts::detect(&["route.openshift.io/v1".to_string()]),
+    );
+    report.plan(0, Vec::new());
+    report.finish(0, false, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
+
+    assert_eq!(
+        json["cases"][0]["combinations"][0]["reproduce"],
+        "jig run --case smoke"
+    );
+}
+
+/// Whatever teardown could not delete may still be on the cluster, and a retry harness reading
+/// the report is the one that has to know.
+#[test]
+fn a_delete_teardown_could_not_do_is_in_the_json_report() {
+    let mut report = interrupted_in("jig-smoke-1");
+    report.observe(
+        0,
+        &Event::CleanupWarning {
+            message: "failed to delete ConfigMap/held: denied by policy".to_string(),
+        },
+    );
+    report.finish(0, true, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
+
+    assert_eq!(
+        json["cases"][0]["combinations"][0]["cleanup_warnings"],
+        serde_json::json!(["failed to delete ConfigMap/held: denied by policy"])
+    );
+}
