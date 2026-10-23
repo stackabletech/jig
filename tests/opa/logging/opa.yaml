@@ -1,0 +1,195 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  test.rego: |
+    package test
+
+    hello if {
+      true
+    }
+
+    world if {
+      false
+    }
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: datahub-credentials
+stringData:
+  # The resource-info-fetcher only reads this token at startup; this test never sends it a request,
+  # so the token does not have to be valid and the configured DataHub does not have to exist. The
+  # sidecar is only here so that its logs can be asserted on.
+  token: not-a-real-datahub-token
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+spec:
+  image:
+    productVersion: "{{ dimensions.opa_version.version }}"
+{%- if dimensions.opa_version.custom_image %}
+    custom: "{{ dimensions.opa_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    vectorAggregatorConfigMapName: opa-vector-aggregator-discovery
+    # Both info-fetcher sidecars are enabled so that the test covers the collection of their file
+    # logs as well. Neither of them is queried by this test.
+    userInfo:
+      backend:
+        none: {}
+    resourceInfo:
+      backend:
+        dataHub:
+          hostname: datahub-gms
+          credentialsSecretName: datahub-credentials
+  servers:
+    roleGroups:
+      automatic-log-config:
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              opa:
+                console:
+                  level: ERROR
+                file:
+                  level: INFO
+                loggers:
+                  decision:
+                    level: INFO
+              bundle-builder:
+                console:
+                  level: NONE
+                file:
+                  level: INFO
+              user-info-fetcher:
+                console:
+                  level: NONE
+                file:
+                  level: INFO
+              resource-info-fetcher:
+                console:
+                  level: NONE
+                file:
+                  level: INFO
+              vector:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              prepare:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+        podOverrides:
+          spec:
+            initContainers:
+              # Creates the opa container's log directory before the vector container mounts the
+              # prepared OPA log into it. Created by that mount instead, the directory belongs to
+              # root, and OPA cannot write its own log there. The prepared Rust sidecar log goes into
+              # a directory of its own, so it needs nothing like this.
+              - name: create-opa-log-dir
+                image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+                command:
+                  - mkdir
+                  - --parents
+                  - /stackable/log/opa
+                volumeMounts:
+                  - name: log
+                    mountPath: /stackable/log
+            containers:
+              - name: vector
+                volumeMounts:
+                  # `test` is a path the operator's agent config tails beside OPA's `current`.
+                  - name: prepared-logs
+                    mountPath: /stackable/log/opa/test
+                    subPath: prepared-opa-logs.json
+                  - name: prepared-logs
+                    mountPath: /stackable/log/prepared-logs/prepared-bundle-builder-logs.tracing-rs.json
+                    subPath: prepared-bundle-builder-logs.tracing-rs.json
+            volumes:
+              - name: prepared-logs
+                configMap:
+                  name: prepared-logs
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+# The Vector sidecar, which upstream asserts in `smoke` only when run with an aggregator.
+#
+# `check-log-aggregation` proves events arrive. It cannot see an env var that leaves the agent
+# healthy while shipping unattributable events, or the agent's resources, which nothing exercises.
+# The env list is matched by name, since `env` is a list-map keyed on `name`.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: test-opa-server-automatic-log-config
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      containers:
+        # Which OPA runs. Nothing else here tells the `opa_version` values apart.
+        - name: opa
+          image:
+            $jig/regex: '.*/opa:{{ dimensions.opa_version.version | replace(from=".", to="[.]") }}-stackable.*'
+        - name: vector
+          env:
+            # The sidecar finds the aggregator through the ConfigMap named in
+            # `vectorAggregatorConfigMapName`. Pointed at the wrong ConfigMap or key, vector starts,
+            # stays ready, and ships to nowhere.
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: opa-vector-aggregator-discovery
+                  key: ADDRESS
+            # What every event says it came from.
+            - name: CLUSTER_NAME
+              value: test-opa
+            - name: ROLE_NAME
+              value: server
+            - name: ROLE_GROUP_NAME
+              value: automatic-log-config
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: LOG_DIR
+              value: /stackable/log
+            - name: DATA_DIR
+              value: /stackable/log/_vector-state
+            - name: VECTOR_CONFIG_YAML
+              value: /stackable/config/vector.yaml
+            - name: VECTOR_FILE_LOG_LEVEL
+              value: info
+            - name: VECTOR_LOG
+              value: info
+          resources:
+            limits:
+              cpu: 500m
+              memory: 128Mi
+            requests:
+              cpu: 250m
+              memory: 128Mi

@@ -1,0 +1,71 @@
+# Migrated from opa-operator tests/templates/kuttl/logging.
+#
+# Checks that the log output of OPA and of every sidecar reaches a Vector aggregator in the expected
+# shape. The aggregator's Vector config filters events per container, and the python check asserts
+# every one of those counters moved.
+#
+# This is also the only OPA case with a Vector agent, so it owns the sidecar assertions that
+# upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
+# opa.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+#
+# Upstream has no custom-log-config rolegroup here, so neither has the port.
+#
+# What tells the `opa_version` values apart: the `opa` container's image in opa.yaml. The rest is
+# the same claim on every version, run on each because the server and decision logs are OPA's own
+# JSON.
+dimensions:
+  - opa_version
+
+tasks:
+
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - helm:
+          release: opa-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: install-opa
+    needs: [install-vector-aggregator]
+    timeout: 10m
+    steps:
+      - manifests: prepared-logs.yaml
+      - manifests: opa.yaml
+
+  - id: check-vector-config
+    needs: [install-opa]
+    timeout: 1m
+    steps:
+      - manifests: vector-config-assert.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  - id: check-log-aggregation
+    needs: [install-opa, test-runner]
+    timeout: 5m
+    steps:
+      # An assertion, so it polls: a log line still has to be written, tailed, shipped and counted
+      # after OPA is ready. Each attempt asks OPA for a decision, which writes a decision log.
+      - assert:
+          program: test_log_aggregation.py
+          pod: test-runner-0
+      # The console level is ERROR, so the decision logs just counted from the file must not be on
+      # stdout of any server pod. Shell, because jig cannot assert on a container's log. `-l`
+      # reads every pod, where `daemonset/...` reads one; with `-l`, kubectl keeps only the last 10
+      # lines unless `--tail=-1`.
+      - run: |
+          set -eu
+          logs=$(kubectl logs -n {{ namespace }} -c opa --prefix --tail=-1 \
+            -l app.kubernetes.io/instance=test-opa,app.kubernetes.io/role-group=automatic-log-config)
+          if printf '%s\n' "$logs" | grep decision_id; then
+            echo "decision logs printed to the console"
+            exit 1
+          fi

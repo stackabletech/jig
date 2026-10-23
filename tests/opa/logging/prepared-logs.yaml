@@ -1,0 +1,19 @@
+# The operator reads the aggregator address from here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opa-vector-aggregator-discovery
+data:
+  ADDRESS: http://opa-vector-aggregator:6123
+---
+# Deliberately malformed events beside valid ones, mounted into the vector container so the agent
+# tails them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+data:
+  prepared-opa-logs.json:
+    $jig/fromFile: prepared-opa-logs.json
+  prepared-bundle-builder-logs.tracing-rs.json:
+    $jig/fromFile: prepared-bundle-builder-logs.tracing-rs.json
