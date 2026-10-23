@@ -1,7 +1,7 @@
 //! Reading `jig.yaml` and a case's scenario file, and resolving what one run of a case means.
 //!
 //! Dimension resolution is the substantial part: a value comes from a `--set`, else the case's own
-//! selector, else the dimension's default, and an `image` dimension is two fields rather than one
+//! `last`, else the dimension's default, and an `image` dimension is two fields rather than one
 //! packed string.
 use std::{
     collections::{BTreeMap, HashMap},
@@ -484,7 +484,10 @@ impl Config {
                 );
             }
             if value == "last" {
-                anyhow::bail!("--add {name}=last: 'last' is a selector, so it cannot be a value");
+                anyhow::bail!(
+                    "--add {name}=last: 'last' means the last declared value, so it cannot be a \
+                     value itself"
+                );
             }
             if def
                 .values
@@ -682,7 +685,7 @@ pub fn resolve_dimensions(
             anyhow::anyhow!("scenario references dimension '{name}' which is not defined in config")
         })?;
 
-        // Explicit override, then the case's own selector, then the dimension's default. A case that
+        // Explicit override, then the case's own `last`, then the dimension's default. A case that
         // asked for "the newest" should get it on a plain run too, not the declared default.
         let value = match (overrides.get(name), dim.selector.as_deref()) {
             (Some(override_str), _) => parse_dimension_value(name, def, override_str)?,
@@ -840,7 +843,7 @@ pub fn expand_matrix_with_pins(
             anyhow::anyhow!("scenario references dimension '{name}' which is not defined in config")
         })?;
 
-        // A pin from the run wins over the case's selector: whoever is running is being more specific
+        // A pin from the run wins over the case's `last`: whoever is running is being more specific
         // than the case was, and a case asking for "one version" is still satisfied by an older one.
         let values = match (pins.get(name), dim.selector.as_deref()) {
             // `parse_dimension_value` rejects a value this dimension does not declare, on this
@@ -948,7 +951,7 @@ pub fn merge_consts(
     Ok(merged)
 }
 
-/// One entry in a case's `dimensions:` list, either a bare name or a name with a selector:
+/// One entry in a case's `dimensions:` list, either a bare name or a name narrowed with `last`:
 ///
 /// ```yaml
 /// dimensions:
@@ -956,7 +959,7 @@ pub fn merge_consts(
 ///   - openshift                 # every value
 /// ```
 ///
-/// The selector lets a case narrow a dimension the config declares once. A `--set` on the command
+/// `last` lets a case narrow a dimension the config declares once. A `--set` on the command
 /// line beats it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenarioDimension {
@@ -984,15 +987,15 @@ impl<'de> Deserialize<'de> for ScenarioDimension {
 
         let mapping = value.as_mapping().ok_or_else(|| {
             serde::de::Error::custom(
-                "a dimension entry must be a name, or a name with a selector like \
+                "a dimension entry must be a name, or a name narrowed with 'last' like \
                  '- zookeeper_version: last'",
             )
         })?;
 
-        // One key, or there is no way to tell which name the selector belongs to.
+        // One key, or there is no way to tell which name `last` belongs to.
         if mapping.len() != 1 {
             return Err(serde::de::Error::custom(
-                "a dimension entry with a selector must have exactly one key, e.g. \
+                "a dimension entry narrowed with 'last' must have exactly one key, e.g. \
                  '- zookeeper_version: last'",
             ));
         }
@@ -1006,7 +1009,7 @@ impl<'de> Deserialize<'de> for ScenarioDimension {
             .ok_or_else(|| serde::de::Error::custom("a dimension name must be a string"))?;
         let selector = selector.as_str().ok_or_else(|| {
             serde::de::Error::custom(format!(
-                "the selector for dimension '{name}' must be a string, got {selector:?}"
+                "dimension '{name}' can be narrowed only with 'last', got {selector:?}"
             ))
         })?;
 
@@ -1017,9 +1020,9 @@ impl<'de> Deserialize<'de> for ScenarioDimension {
     }
 }
 
-/// The value a case-scoped selector narrows a dimension to.
+/// The value a case's `last` narrows a dimension to.
 ///
-/// An unknown selector is an error, not a silent "take everything".
+/// Anything other than `last` is an error, not a silent "take everything".
 fn resolve_selector(name: &str, def: &DimensionDef, selector: &str) -> Result<yaml_serde::Value> {
     match selector {
         "last" => def
@@ -1027,9 +1030,9 @@ fn resolve_selector(name: &str, def: &DimensionDef, selector: &str) -> Result<ya
             .last()
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has no values")),
-        other => anyhow::bail!(
-            "unknown selector '{other}' on dimension '{name}' — supported selectors are: last"
-        ),
+        other => {
+            anyhow::bail!("dimension '{name}' can be narrowed only with 'last', got '{other}'")
+        }
     }
 }
 

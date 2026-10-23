@@ -151,8 +151,8 @@ version nobody wrote. Quote it. Mapping values mean an image dimension, so they 
 
 `default:` must be one of `values:`, written out. A default outside them is the one combination a
 plain run tests and `--all` never covers, which makes `jig run` and `jig run --all` disagree about
-what the suite is. `last` is not accepted here — it is a selector, and the three places that take
-one are a case's own `dimensions:`, a preset's `set:` and a preset's `others:`.
+what the suite is. `last` is not accepted here — it means the last declared value rather than being one, and the
+three places that take it are a case's own `dimensions:`, a preset's `set:` and a preset's `others:`.
 
 An image dimension is read as two fields, not one string:
 
@@ -181,7 +181,7 @@ A single `"3.9.5,oci.stackable.tech/..."` string, the form kuttl test definition
 `--set zookeeper_version=3.9.5` are the same combination rather than two that differ by a null
 `custom_image`. Declare a custom image in `values:`, never on the `default:`.
 
-Keep `values:` in version order. The `last` selector is positional, not a semver comparison.
+Keep `values:` in version order. `last` is positional, not a semver comparison.
 
 ### `namespace:`
 
@@ -312,16 +312,16 @@ rows are not alternatives.
 
 Which of the config's dimensions this case expands over. A case naming none runs once.
 
-An entry is a bare name, or a name with a selector so the case can narrow a dimension the config
-declares once:
+An entry is a bare name, or a name with `last` so the case can narrow a dimension the config
+declares once to its last declared value:
 
 ```yaml
 dimensions:
   - zookeeper_version: last
 ```
 
-`last` is the only selector. An unknown one is an error, not a silent "take everything". A `--set`
-on the command line beats a selector.
+Any value other than `last` is an error, not a silent "take everything". A `--set`
+on the command line beats it.
 
 A `--set` is checked against the config, on every subcommand that takes one. A key naming no
 declared dimension is an error, and so is a value the dimension does not declare — either would
@@ -1121,7 +1121,7 @@ The value runs wherever the run expands the dimension, alongside the declared on
 To run only the added value, `--set` it too: `--add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7`.
 
 A run in which no combination selects an added value is refused, because the flag would otherwise do nothing.
-That covers a run without `--all` or an explicit `--preset`, which expands no dimension, and a matrix run where every case using the dimension has it narrowed to one value by a `--set`, the preset's `set:` or `others:`, or the case's own selector.
+That covers a run without `--all` or an explicit `--preset`, which expands no dimension, and a matrix run where every case using the dimension has it narrowed to one value by a `--set`, the preset's `set:` or `others:`, or the case's own `last`.
 `last` names the last value `jig.yaml` declares, never an added one, since the order of the command line says nothing about which version is newest.
 
 `--add` is repeatable, also for one dimension.
@@ -1260,7 +1260,7 @@ tls (6 combinations)
 7 cases, 19 combinations
 ```
 
-`--expanded` is how you find out what a case costs before paying for it, and whether a selector or
+`--expanded` is how you find out what a case costs before paying for it, and whether a case's `last` or
 a preset narrowed anything. `(default)` marks the combination a plain `jig run` picks.
 
 Each combination is printed as **exactly one `--set` value**: comma-separated `name=value` pairs, no
@@ -1322,7 +1322,7 @@ plan           6 cases, 13 combinations
 `run` is the label selector for everything the run creates, which is how to [delete what it left behind](operations.md#teardown-and-kept-namespaces).
 
 `plan` is what the run is about to do, after `--case`, `--set`, `--preset` and each case's own
-selectors have been applied. It appears even when it says `1 case, 1 combination`, because the
+`last` have been applied. It appears even when it says `1 case, 1 combination`, because the
 question it answers is whether your narrowing did what you meant.
 
 An `added` line appears for each `--add` and a `custom image` line for each `--image`, since a value the suite does not declare is a run of something the suite does not cover.

@@ -126,7 +126,7 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
             }
 
             // The same two calls the run path makes, in the same order: `resolve_overrides` expands
-            // a selector like `last` into a literal, and only then is the literal checked against the
+            // `last` into a literal, and only then is the literal checked against the
             // declared values. Checking with the second alone reports `last` as an undeclared value,
             // which is how this first went wrong.
             let raw = HashMap::from([(dimension.clone(), value.clone())]);

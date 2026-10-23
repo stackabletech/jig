@@ -177,7 +177,7 @@ pub fn plan(
             }
             let narrowed = if matrix {
                 "every case using it narrows it to one value, with --set, the preset or its own \
-                 selector"
+                 'last'"
             } else {
                 "each case here resolves to one combination"
             };

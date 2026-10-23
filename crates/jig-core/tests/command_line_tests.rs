@@ -327,7 +327,7 @@ fn an_image_replaces_whatever_the_selected_version_declares(
 #[case::a_declared_value(&[("listener_class", "cluster-internal")], &[], "--set listener_class=cluster-internal")]
 #[case::a_declared_image_version(&[("zookeeper_version", "3.9.5")], &[], "already declared")]
 #[case::a_bool_dimension(&[("use_server_tls", "maybe")], &[], "bool dimension")]
-#[case::a_selector(&[("listener_class", "last")], &[], "selector")]
+#[case::last(&[("listener_class", "last")], &[], "last declared value")]
 #[case::an_empty_value(&[("listener_class", "")], &[], "non-empty")]
 #[case::whitespace(&[("listener_class", "a b")], &[], "whitespace")]
 #[case::two_values(&[("listener_class", "a,b")], &[], "one value per --add")]
