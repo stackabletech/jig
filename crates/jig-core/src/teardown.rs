@@ -22,9 +22,9 @@ const STACKABLE_GROUP_SUFFIX: &str = ".stackable.tech";
 /// is served again, which nothing in a test run brings about.
 const DISCOVERY_FAILURE: &str = "NamespaceDeletionDiscoveryFailure";
 
-/// How long [`DISCOVERY_FAILURE`] has to stay set before teardown stops waiting. The controller
-/// sets it on every sync that hits a failing group, so one sighting can be an `APIService` that
-/// flaps, as metrics-server's does while it starts and under load.
+/// How long [`DISCOVERY_FAILURE`] has to stay set before a run's teardown stops waiting. The
+/// controller sets it on every sync that hits a failing group, so one sighting can be an
+/// `APIService` that flaps, as metrics-server's does while it starts and under load.
 pub const DISCOVERY_FAILURE_GRACE: Duration = Duration::from_secs(30);
 
 const STACKABLE_MANAGED: &str = "stackable.tech/vendor=Stackable";
@@ -92,6 +92,9 @@ fn pod() -> KindRef {
 /// `warn` receives each delete that failed but did not stop the teardown, as it happens. What it
 /// names may be left on the cluster even when this returns `Ok`.
 ///
+/// The wait for the namespace stops once [`DISCOVERY_FAILURE`] has been set for `discovery_grace`,
+/// which is [`DISCOVERY_FAILURE_GRACE`] everywhere but in tests.
+///
 /// An error from after the namespace delete was issued is a [`StillTerminating`].
 pub async fn ordered_teardown(
     reactor: &dyn Reactor,
@@ -99,6 +102,7 @@ pub async fn ordered_teardown(
     applied: &[Applied],
     deadline: Instant,
     interval: Duration,
+    discovery_grace: Duration,
     warn: &(dyn Fn(String) + Sync),
 ) -> Result<()> {
     // 0. What we created, newest first. Best-effort and unwaited: the sweep and the waits below
@@ -224,7 +228,7 @@ pub async fn ordered_teardown(
         let mut since = failing_since.lock().expect("the lock must not be poisoned");
         match conditions.iter().find(|c| c.condition == DISCOVERY_FAILURE) {
             Some(failure) => {
-                if since.get_or_insert_with(Instant::now).elapsed() >= DISCOVERY_FAILURE_GRACE {
+                if since.get_or_insert_with(Instant::now).elapsed() >= discovery_grace {
                     return Ok(Some(failure.message.clone()));
                 }
             }

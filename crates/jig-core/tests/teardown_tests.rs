@@ -28,6 +28,8 @@ fn deadline() -> Instant {
 
 const INTERVAL: Duration = Duration::from_millis(5);
 
+const GRACE: Duration = jig_core::teardown::DISCOVERY_FAILURE_GRACE;
+
 /// A ZookeeperCluster owning a StatefulSet owning a Pod — the ownership chain teardown relies on,
 /// since deleting the CR is what removes the operator-managed workload.
 fn populated_reactor() -> MockReactor {
@@ -74,6 +76,7 @@ async fn deletes_recorded_resources_in_reverse_apply_order() {
         &applied,
         deadline(),
         INTERVAL,
+        GRACE,
         &|_| {},
     )
     .await
@@ -101,9 +104,17 @@ async fn deletes_recorded_resources_in_reverse_apply_order() {
 async fn deletes_discovered_stackable_custom_resources() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
-        .await
-        .unwrap();
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        GRACE,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 
     assert!(
         reactor.live_objects(&zk_cluster()).is_empty(),
@@ -115,9 +126,17 @@ async fn deletes_discovered_stackable_custom_resources() {
 async fn deletes_the_namespace_only_after_the_statefulsets_are_gone() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
-        .await
-        .unwrap();
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        GRACE,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 
     let log = reactor.teardown_log();
     let namespace_delete = log
@@ -140,9 +159,17 @@ async fn deletes_the_namespace_only_after_the_statefulsets_are_gone() {
 async fn leaves_stackable_managed_workloads_to_their_operator() {
     let reactor = populated_reactor();
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
-        .await
-        .unwrap();
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        GRACE,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 
     // Deleting a Stackable-managed StatefulSet directly races the operator into recreating it
     // from a stale informer cache. They must go via their CR instead.
@@ -162,9 +189,17 @@ async fn deletes_unmanaged_helper_workloads_directly() {
     // A test helper with no vendor label: nothing owns it, so nothing recreates it.
     reactor.add_object(&statefulset(), "minio", &[]);
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
-        .await
-        .unwrap();
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        GRACE,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 
     assert!(
         reactor.live_objects(&statefulset()).is_empty(),
@@ -185,6 +220,7 @@ async fn fails_when_pods_never_go_away() {
         &[],
         Instant::now() + Duration::from_millis(100),
         INTERVAL,
+        GRACE,
         &|_| {},
     )
     .await
@@ -212,6 +248,7 @@ async fn waits_for_the_namespace_to_actually_go_away() {
         &[],
         Instant::now() + Duration::from_millis(100),
         INTERVAL,
+        GRACE,
         &|_| {},
     )
     .await
@@ -240,6 +277,7 @@ async fn a_namespace_that_will_not_go_is_reported_with_what_holds_it() {
         &[],
         Instant::now() + Duration::from_millis(100),
         INTERVAL,
+        GRACE,
         &|_| {},
     )
     .await
@@ -264,7 +302,7 @@ async fn a_failing_api_group_stops_the_wait_for_the_namespace_after_the_grace_wi
     let reactor = MockReactor::new();
     reactor.keep_namespace_terminating();
     reactor.set_namespace_conditions(&[DISCOVERY_FAILED]);
-    let grace = jig_core::teardown::DISCOVERY_FAILURE_GRACE;
+    let grace = Duration::from_millis(500);
     let start = Instant::now();
 
     let err = ordered_teardown(
@@ -272,7 +310,8 @@ async fn a_failing_api_group_stops_the_wait_for_the_namespace_after_the_grace_wi
         "jig-test",
         &[],
         Instant::now() + grace * 4,
-        Duration::from_millis(100),
+        Duration::from_millis(10),
+        grace,
         &|_| {},
     )
     .await
@@ -300,18 +339,34 @@ async fn a_discovery_failure_seen_once_does_not_stop_the_wait() {
     reactor.keep_namespace_terminating_for(10);
     reactor.set_namespace_conditions_for(1, &[DISCOVERY_FAILED]);
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
-        .await
-        .expect("the namespace goes once the group is served again");
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        GRACE,
+        &|_| {},
+    )
+    .await
+    .expect("the namespace goes once the group is served again");
 }
 
 #[tokio::test]
 async fn succeeds_on_an_already_empty_namespace() {
     let reactor = MockReactor::new();
 
-    ordered_teardown(&reactor, "jig-test", &[], deadline(), INTERVAL, &|_| {})
-        .await
-        .unwrap();
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        GRACE,
+        &|_| {},
+    )
+    .await
+    .unwrap();
 
     assert!(
         Reactor::namespace_status(&reactor, "jig-test")
@@ -331,6 +386,7 @@ async fn is_usable_through_a_trait_object() {
         &[],
         deadline(),
         INTERVAL,
+        GRACE,
         &|_| {},
     )
     .await
@@ -364,6 +420,7 @@ async fn a_helm_release_is_uninstalled_at_its_reverse_position() {
         &applied,
         deadline(),
         INTERVAL,
+        GRACE,
         &|_| {},
     )
     .await
@@ -402,6 +459,7 @@ async fn a_hung_helm_uninstall_ends_at_the_teardown_deadline() {
             &[Applied::Release("minio".to_string())],
             Instant::now() + Duration::from_millis(200),
             INTERVAL,
+            GRACE,
             &|warning| warnings.lock().unwrap().push(warning),
         ),
     )
@@ -430,6 +488,7 @@ async fn a_delete_that_fails_is_reported_and_teardown_carries_on() {
         &[Applied::Release("minio".to_string())],
         deadline(),
         INTERVAL,
+        GRACE,
         &|message| {
             warnings
                 .lock()

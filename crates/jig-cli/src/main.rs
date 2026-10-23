@@ -565,6 +565,7 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
             &[],
             deadline,
             opts.poll_interval,
+            jig_core::teardown::DISCOVERY_FAILURE_GRACE,
             &warn,
         )
         .await

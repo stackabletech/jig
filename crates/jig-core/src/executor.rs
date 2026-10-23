@@ -449,6 +449,7 @@ impl Runner {
             &applied.in_apply_order(),
             deadline,
             opts.poll_interval,
+            crate::teardown::DISCOVERY_FAILURE_GRACE,
             &warn,
         )
         .await

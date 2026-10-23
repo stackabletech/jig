@@ -99,6 +99,7 @@ async fn teardown_waits_for_the_namespace_through_the_interrupt() {
         &[],
         Instant::now() + Duration::from_secs(5),
         Duration::from_millis(5),
+        jig_core::teardown::DISCOVERY_FAILURE_GRACE,
         &|_| {},
     )
     .await
