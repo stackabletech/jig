@@ -23,6 +23,7 @@ use yaml_serde::Value;
 use crate::{
     assertion::ListKeys,
     dump,
+    interrupt::OnInterrupt,
     manifest::{ObjectId, object_id},
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, KindRef, NamespaceCondition,
@@ -471,9 +472,7 @@ impl Reactor for KubeReactor {
     async fn delete_namespace(&self, name: &str) -> Result<()> {
         let ns_api: Api<Namespace> = Api::all(self.client.clone());
 
-        // Already gone is success. The interrupt handler tears down every namespace the run
-        // created, including ones whose combination finished and cleaned up after itself, so on
-        // Ctrl+C the 404 is the normal case rather than the exception.
+        // Already gone is success.
         match ns_api.delete(name, &DeleteParams::default()).await {
             Ok(_) => Ok(()),
             Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
@@ -488,118 +487,8 @@ impl Reactor for KubeReactor {
         stdin: Stdin,
         deadline: Option<std::time::Instant>,
     ) -> Result<CommandOutput> {
-        let started = std::time::Instant::now();
-        let mut builder = tokio::process::Command::new("bash");
-        builder
-            .args(["-euo", "pipefail", "-c", command])
-            .current_dir(cwd)
-            // Its own process group, so Ctrl+C reaches jig and not the child. Sharing jig's group
-            // lets the terminal kill a `helm` first, which arrives as a step failure rather than a
-            // cancellation, and teardown never runs.
-            .process_group(0)
-            .stdin(if stdin == Stdin::Closed {
-                Stdio::null()
-            } else {
-                Stdio::piped()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // Without this a timed-out command keeps running after jig stops waiting for it.
-            .kill_on_drop(true);
-
-        let mut child = builder.spawn().context("failed to execute command")?;
-        // Declared after `child` so it drops first: the leader is at worst an unreaped zombie when
-        // the group is signalled, so its id cannot have been reused.
-        let group = crate::interrupt::ProcessGroup::register(
-            child
-                .id()
-                .expect("a child that has not been awaited must have an id"),
-        );
-
-        // Closing it is the end of file the command waits for, so it lives until the command exits,
-        // or until the deadline returns early and drops it.
-        let held_stdin = match stdin {
-            Stdin::Closed => None,
-            Stdin::Text(input) => {
-                use tokio::io::AsyncWriteExt;
-                // Dropped after writing so the child sees EOF; helm's `-f -` blocks until it does.
-                let mut pipe = child
-                    .stdin
-                    .take()
-                    .expect("stdin must be piped, as set above");
-                pipe.write_all(input.as_bytes())
-                    .await
-                    .context("failed to write stdin to command")?;
-                drop(pipe);
-                None
-            }
-            Stdin::HeldOpen => child.stdin.take(),
-        };
-
-        // Read here rather than by `wait_with_output`, so what the command wrote survives the
-        // deadline ending it: `read_to_end` grows the buffer as bytes arrive.
-        let mut stdout_pipe = child
-            .stdout
-            .take()
-            .expect("stdout must be piped, as set above");
-        let mut stderr_pipe = child
-            .stderr
-            .take()
-            .expect("stderr must be piped, as set above");
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        let exited = async {
-            use tokio::io::AsyncReadExt;
-            let reads = async {
-                let (out, err) = tokio::join!(
-                    stdout_pipe.read_to_end(&mut stdout),
-                    stderr_pipe.read_to_end(&mut stderr),
-                );
-                out.and(err).map(|_| ())
-            };
-            tokio::pin!(reads);
-            let (status, read) = tokio::select! {
-                status = child.wait() => (status, None),
-                read = &mut reads => (child.wait().await, Some(read)),
-            };
-            let status = status.context("failed to execute command")?;
-            // A process the command left in the background can hold the pipes open for as long as
-            // it runs. Its group is left alone, as for any finished command, and only the reading
-            // stops.
-            let read = match read {
-                Some(read) => read,
-                None => tokio::time::timeout(PIPE_GRACE, &mut reads)
-                    .await
-                    .unwrap_or(Ok(())),
-            };
-            read.context("failed to read the command's output")?;
-            Ok::<_, anyhow::Error>(status)
-        };
-        let status = match deadline {
-            Some(deadline) => {
-                match tokio::time::timeout_at(deadline.into(), exited).await {
-                    Ok(status) => status?,
-                    // `group` is dropped unfinished on return, which terminates the process group.
-                    Err(_) => {
-                        return Err(CommandCutOff {
-                            ran_for: started.elapsed(),
-                            stdout: String::from_utf8_lossy(&stdout).to_string(),
-                            stderr: String::from_utf8_lossy(&stderr).to_string(),
-                        }
-                        .into());
-                    }
-                }
-            }
-            None => exited.await?,
-        };
-        group.finished();
-        drop(held_stdin);
-
-        Ok(CommandOutput {
-            exit_code: status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&stdout).to_string(),
-            stderr: String::from_utf8_lossy(&stderr).to_string(),
-        })
+        self.run_in_group(command, cwd, stdin, deadline, OnInterrupt::Terminate)
+            .await
     }
 
     async fn uninstall_release(
@@ -612,11 +501,12 @@ impl Reactor for KubeReactor {
         // is not reported as a teardown failure.
         let command = helm_uninstall_command(release, namespace);
         let output = match self
-            .run_command(
+            .run_in_group(
                 &command,
                 std::path::Path::new("."),
                 Stdin::Closed,
                 Some(deadline),
+                OnInterrupt::RunToDeadline,
             )
             .await
         {
@@ -1148,6 +1038,130 @@ pub fn api_for(
 }
 
 impl KubeReactor {
+    /// [`Reactor::run_command`], with what the first Ctrl+C does to the command.
+    async fn run_in_group(
+        &self,
+        command: &str,
+        cwd: &std::path::Path,
+        stdin: Stdin,
+        deadline: Option<std::time::Instant>,
+        on_interrupt: OnInterrupt,
+    ) -> Result<CommandOutput> {
+        let started = std::time::Instant::now();
+        let mut builder = tokio::process::Command::new("bash");
+        builder
+            .args(["-euo", "pipefail", "-c", command])
+            .current_dir(cwd)
+            // Its own process group, so Ctrl+C reaches jig and not the child. Sharing jig's group
+            // lets the terminal kill a `helm` first, which arrives as a step failure rather than a
+            // cancellation, and teardown never runs.
+            .process_group(0)
+            .stdin(if stdin == Stdin::Closed {
+                Stdio::null()
+            } else {
+                Stdio::piped()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // Without this a timed-out command keeps running after jig stops waiting for it.
+            .kill_on_drop(true);
+
+        let mut child = builder.spawn().context("failed to execute command")?;
+        // Declared after `child` so it drops first: the leader is at worst an unreaped zombie when
+        // the group is signalled, so its id cannot have been reused.
+        let group = crate::interrupt::ProcessGroup::register(
+            child
+                .id()
+                .expect("a child that has not been awaited must have an id"),
+            on_interrupt,
+        );
+
+        // Closing it is the end of file the command waits for, so it lives until the command exits,
+        // or until the deadline returns early and drops it.
+        let held_stdin = match stdin {
+            Stdin::Closed => None,
+            Stdin::Text(input) => {
+                use tokio::io::AsyncWriteExt;
+                // Dropped after writing so the child sees EOF; helm's `-f -` blocks until it does.
+                let mut pipe = child
+                    .stdin
+                    .take()
+                    .expect("stdin must be piped, as set above");
+                pipe.write_all(input.as_bytes())
+                    .await
+                    .context("failed to write stdin to command")?;
+                drop(pipe);
+                None
+            }
+            Stdin::HeldOpen => child.stdin.take(),
+        };
+
+        // Read here rather than by `wait_with_output`, so what the command wrote survives the
+        // deadline ending it: `read_to_end` grows the buffer as bytes arrive.
+        let mut stdout_pipe = child
+            .stdout
+            .take()
+            .expect("stdout must be piped, as set above");
+        let mut stderr_pipe = child
+            .stderr
+            .take()
+            .expect("stderr must be piped, as set above");
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let exited = async {
+            use tokio::io::AsyncReadExt;
+            let reads = async {
+                let (out, err) = tokio::join!(
+                    stdout_pipe.read_to_end(&mut stdout),
+                    stderr_pipe.read_to_end(&mut stderr),
+                );
+                out.and(err).map(|_| ())
+            };
+            tokio::pin!(reads);
+            let (status, read) = tokio::select! {
+                status = child.wait() => (status, None),
+                read = &mut reads => (child.wait().await, Some(read)),
+            };
+            let status = status.context("failed to execute command")?;
+            // A process the command left in the background can hold the pipes open for as long as
+            // it runs. Its group is left alone, as for any finished command, and only the reading
+            // stops.
+            let read = match read {
+                Some(read) => read,
+                None => tokio::time::timeout(PIPE_GRACE, &mut reads)
+                    .await
+                    .unwrap_or(Ok(())),
+            };
+            read.context("failed to read the command's output")?;
+            Ok::<_, anyhow::Error>(status)
+        };
+        let status = match deadline {
+            Some(deadline) => {
+                match tokio::time::timeout_at(deadline.into(), exited).await {
+                    Ok(status) => status?,
+                    // `group` is dropped unfinished on return, which terminates the process group.
+                    Err(_) => {
+                        return Err(CommandCutOff {
+                            ran_for: started.elapsed(),
+                            stdout: String::from_utf8_lossy(&stdout).to_string(),
+                            stderr: String::from_utf8_lossy(&stderr).to_string(),
+                        }
+                        .into());
+                    }
+                }
+            }
+            None => exited.await?,
+        };
+        group.finished();
+        drop(held_stdin);
+
+        Ok(CommandOutput {
+            exit_code: status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&stdout).to_string(),
+            stderr: String::from_utf8_lossy(&stderr).to_string(),
+        })
+    }
+
     /// Discovery for one kind, cached for the rest of the run once it succeeds.
     ///
     /// Fails when the cluster does not serve the kind, and asks again on the next call.

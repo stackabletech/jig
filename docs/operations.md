@@ -148,13 +148,17 @@ Several such passed combinations are listed under `passed, namespace still termi
 
 ## Interrupting a run
 
-Ctrl+C tears down what the run created instead of leaking it. A second Ctrl+C exits immediately,
-since teardown can hang on the namespace you are trying to escape. SIGTERM does the same, which is
-what a killed CI job sends.
+Ctrl+C stops the run and tears down each running combination's namespace the way `--cleanup` says, helm releases included, instead of leaking it.
+SIGTERM does the same, which is what a killed CI job sends.
+A cancelled task is not a failure, so `on-success` deletes an interrupted combination's namespace unless a task failed before the signal, and `never` keeps it.
+A combination that had already finished keeps what its own teardown left.
 Commands jig started for `run:`, `assert:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
+A `helm uninstall` that teardown is already running when the signal arrives is left to finish, bounded by the teardown deadline, because ending it partway leaks what the chart had not deleted yet.
+A second Ctrl+C exits immediately and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
+If the run has not ended by itself 10 seconds after `--cleanup-timeout` has passed since the signal, or 10 seconds after the signal under `--cleanup never`, jig exits without writing the reports and prints the same delete command.
 An interrupted run prints no failure report and exits with 130.
-It still writes `--report-json` and `--report-junit`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`.
-The teardown covers every namespace the run created that is still there, including those a failure or `--cleanup never` kept, and `--report-json` still marks those `namespace_kept`.
+Its last lines name each namespace the signal stopped a combination in, `(deleted)` or what to do about it, and each other namespace the run left behind.
+It still writes `--report-json` and `--report-junit`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`, and `namespace_kept` when its namespace is still there.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
 The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.
 A step in which an assertion had already failed before the signal stays failed, and its failures are the task's `reason`.
@@ -230,7 +234,7 @@ Each combination writes to its own namespace's directory, so `--all --parallel` 
 The failure report prints it as `state` under the namespace.
 
 - It runs only when a task failed, and under every `--cleanup` mode, before the namespace is kept or deleted.
-- An interrupted run saves nothing, because Ctrl+C starts teardown at once.
+- An interrupted run saves nothing, because a save can take a minute and Ctrl+C asked for the run to end.
 - **The directory can hold credentials.** Only Secrets are redacted: a Secret keeps its keys and loses its values, its `stringData` and every annotation except jig's own. Everything else is written as the cluster holds it, including env values in Pods and StatefulSets, ConfigMaps, custom resources, and whatever a container prints. Before uploading it anywhere others can read, make sure the tests keep credentials in Secrets and the product does not log them.
 - `managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are left out of every object.
 - A log is the last 10,000 lines, and at most 4 MiB of them; past that the newest lines are missing and `problems.txt` says so. Init containers are included. A container that never started has no log and gets no file, and a previous log the kubelet has already discarded is named in `problems.txt` instead.

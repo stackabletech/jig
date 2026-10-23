@@ -968,3 +968,41 @@ fn a_dump_that_wrote_nothing_is_not_pointed_at() {
     let rendered = report.render(&Style::plain(), false);
     assert!(!rendered.contains("state "), "{rendered}");
 }
+
+fn combination_in(report: &mut RunReport, index: usize, value: &str, namespace: &str) {
+    report.plan(index, vec![("version".to_string(), value.to_string())]);
+    report.observe(
+        index,
+        &Event::ScenarioStarted {
+            name: "smoke".to_string(),
+            namespace: namespace.to_string(),
+        },
+    );
+}
+
+/// An interrupted run prints no failure report, so this is the only place it says which
+/// namespaces are still there.
+#[test]
+fn an_interrupted_run_names_what_became_of_each_namespace() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    let cleaned = Event::CleanupCompleted {
+        elapsed: Duration::from_secs(1),
+    };
+
+    combination_in(&mut report, 0, "1", "jig-smoke-a");
+    report.observe(0, &cleaned);
+    report.finish(0, true, Duration::from_secs(5));
+
+    combination_in(&mut report, 1, "2", "jig-smoke-b");
+    report.observe(1, &cleaned);
+    report.skip(1, "interrupted".to_string());
+
+    combination_in(&mut report, 2, "3", "jig-smoke-c");
+    report.skip(2, "interrupted".to_string());
+
+    assert_eq!(
+        report.render_interrupted(Style::plain()),
+        "  [2/3] version=2  jig-smoke-b  (deleted)\n  [3/3] version=3  jig-smoke-c  (kept — \
+         kubectl delete ns jig-smoke-c)\n"
+    );
+}

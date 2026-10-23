@@ -10,7 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jig_core::interrupt::{ProcessGroup, terminate_process_groups};
+use jig_core::interrupt::{
+    OnInterrupt, ProcessGroup, terminate_process_groups, terminate_test_process_groups,
+};
 
 /// A shell that backgrounds a `sleep` and waits on it, so the group holds a grandchild too.
 fn spawn_group() -> Child {
@@ -44,10 +46,33 @@ fn gone_within(child: &mut Child, pgid: u32, limit: Duration) -> bool {
 
 #[test]
 fn process_groups_are_terminated_unless_their_command_finished() {
+    // The interrupt ends a test's command and leaves a teardown command to its deadline.
+    let mut step = spawn_group();
+    let step_pgid = step.id();
+    let _step_guard = ProcessGroup::register(step_pgid, OnInterrupt::Terminate);
+    let mut teardown = spawn_group();
+    let teardown_pgid = teardown.id();
+    let teardown_guard = ProcessGroup::register(teardown_pgid, OnInterrupt::RunToDeadline);
+    terminate_test_process_groups();
+    assert!(
+        gone_within(&mut step, step_pgid, Duration::from_secs(5)),
+        "the interrupt left a test's command running"
+    );
+    sleep(Duration::from_millis(300));
+    assert!(
+        matches!(teardown.try_wait(), Ok(None)),
+        "the interrupt ended a teardown command"
+    );
+    drop(teardown_guard);
+    assert!(
+        gone_within(&mut teardown, teardown_pgid, Duration::from_secs(5)),
+        "dropping the teardown guard left its group running"
+    );
+
     // Terminating every registered group reaches the grandchild, not only the shell.
     let mut interrupted = spawn_group();
     let interrupted_pgid = interrupted.id();
-    let _guard = ProcessGroup::register(interrupted_pgid);
+    let _guard = ProcessGroup::register(interrupted_pgid, OnInterrupt::Terminate);
     terminate_process_groups();
     assert!(
         gone_within(&mut interrupted, interrupted_pgid, Duration::from_secs(5)),
@@ -57,7 +82,10 @@ fn process_groups_are_terminated_unless_their_command_finished() {
     // A guard dropped before `finished`, as when a timeout drops the command's future.
     let mut abandoned = spawn_group();
     let abandoned_pgid = abandoned.id();
-    drop(ProcessGroup::register(abandoned_pgid));
+    drop(ProcessGroup::register(
+        abandoned_pgid,
+        OnInterrupt::Terminate,
+    ));
     assert!(
         gone_within(&mut abandoned, abandoned_pgid, Duration::from_secs(5)),
         "dropping an unfinished guard left its group running"
@@ -66,7 +94,7 @@ fn process_groups_are_terminated_unless_their_command_finished() {
     // A finished command's guard deregisters and leaves the group alone.
     let mut finished = spawn_group();
     let finished_pgid = finished.id();
-    ProcessGroup::register(finished_pgid).finished();
+    ProcessGroup::register(finished_pgid, OnInterrupt::Terminate).finished();
     terminate_process_groups();
     sleep(Duration::from_millis(300));
     assert!(

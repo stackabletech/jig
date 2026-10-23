@@ -220,8 +220,6 @@ impl Runner {
             .reactor
             .create_namespace(&namespace, &namespace_labels)
             .await?;
-        // So an interrupt knows what is outstanding and can tear it down.
-        crate::interrupt::register_namespace(&namespace);
 
         let applied = AppliedLog::default();
         let installed_kinds = std::sync::Mutex::new(Vec::new());
@@ -250,8 +248,8 @@ impl Runner {
                 break;
             };
 
-            // Stop starting work once interrupted, so the signal handler tears down a namespace
-            // that is standing still rather than one still being applied to.
+            // Stop starting work once interrupted, so teardown starts on a namespace that is
+            // standing still rather than one still being applied to.
             if crate::interrupt::is_interrupted() {
                 break;
             }
@@ -310,7 +308,8 @@ impl Runner {
         let elapsed = start.elapsed();
 
         // Under every cleanup mode, because a CI job deletes the cluster after the run whatever jig
-        // kept. Not after an interrupt: the signal handler is already tearing the namespace down.
+        // kept. Not after an interrupt, which asked for the run to end rather than for a dump that
+        // can take a minute.
         if any_failed
             && !crate::interrupt::is_interrupted()
             && let Some(dump) = &opts.dump
@@ -320,8 +319,8 @@ impl Runner {
 
         let should_cleanup = match opts.cleanup {
             CleanupMode::Always => true,
-            // An interrupted run tears down here too, although the signal handler also does: a
-            // namespace still being created when the signal arrived is missing from its list.
+            // A cancelled task is not a failure, so an interrupted scenario is torn down unless a
+            // task failed before the signal.
             CleanupMode::OnSuccess => {
                 !any_failed || self.holds_nothing(&namespace, &applied, &event_tx).await
             }
@@ -439,7 +438,7 @@ impl Runner {
     ) -> Duration {
         let started = Instant::now();
         let _ = event_tx.send(Event::CleanupStarted);
-        let deadline = Instant::now() + opts.cleanup_timeout;
+        let deadline = crate::interrupt::teardown_deadline(opts.cleanup_timeout);
         let warn = |message: String| {
             let _ = event_tx.send(Event::CleanupWarning { message });
         };
@@ -455,7 +454,6 @@ impl Runner {
         .await
         {
             Ok(()) => {
-                crate::interrupt::deregister_namespace(namespace);
                 let _ = event_tx.send(Event::CleanupCompleted {
                     elapsed: started.elapsed(),
                 });
@@ -627,7 +625,7 @@ impl Runner {
                 .render_string(&step.label())
                 .unwrap_or_else(|_| step.label());
             // A command started now is not in the process groups the signal handler terminated,
-            // so it would run to its deadline and outlast the handler's wait for the report.
+            // so it would run to its deadline and hold up teardown and the exit.
             if crate::interrupt::is_interrupted() {
                 anyhow::bail!("interrupted before {label}");
             }

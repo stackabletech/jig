@@ -403,3 +403,42 @@ fn json_names_the_state_dump_and_null_without_one() {
         "dump/jig-zk-smoke-868b0000"
     );
 }
+
+fn interrupted_in(namespace: &str) -> RunReport {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "smoke".to_string(),
+            namespace: namespace.to_string(),
+        },
+    );
+    report
+}
+
+/// An interrupted combination is `skipped`, which is neither a pass nor a failure, so whether its
+/// namespace is there has to come from its teardown.
+#[rstest]
+#[case::not_torn_down(false, true)]
+#[case::torn_down(true, false)]
+fn an_interrupted_combination_is_kept_unless_torn_down(
+    #[case] torn_down: bool,
+    #[case] kept: bool,
+) {
+    let mut report = interrupted_in("jig-smoke-1");
+    if torn_down {
+        report.observe(
+            0,
+            &Event::CleanupCompleted {
+                elapsed: Duration::from_secs(1),
+            },
+        );
+    }
+    report.skip(0, "interrupted".to_string());
+
+    let summary = RunSummary::from_reports("4a4abc57", &[report], false);
+    let json = serde_json::to_value(&summary).unwrap();
+
+    assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], kept);
+}

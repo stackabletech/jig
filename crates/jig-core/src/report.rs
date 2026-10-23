@@ -168,6 +168,14 @@ impl CombinationReport {
         matches!(self.teardown, Teardown::FailedBeforeDelete) && self.namespace.is_some()
     }
 
+    /// The interrupt stopped the combination and teardown did not run: `--cleanup never`, or a task
+    /// that failed before the signal under `on-success`.
+    fn interrupted_and_left(&self) -> bool {
+        matches!(self.outcome, CombinationOutcome::Skipped(_))
+            && matches!(self.teardown, Teardown::NotRun)
+            && self.namespace.is_some()
+    }
+
     /// A combination that passed and whose namespace is still there and not being deleted.
     fn passed_and_kept(&self) -> bool {
         self.passed_and_left() && self.terminating().is_none()
@@ -182,6 +190,7 @@ impl CombinationReport {
     pub(crate) fn kept(&self, namespace_kept: bool) -> bool {
         self.passed_and_kept()
             || self.teardown_left_it()
+            || self.interrupted_and_left()
             || (namespace_kept
                 && !self.namespace_deleted_empty
                 && self.terminating().is_none()
@@ -478,6 +487,37 @@ impl RunReport {
         }
 
         out.push_str(&self.render_footer(combination, style, namespace_kept, delete_hint));
+        out
+    }
+
+    /// What became of each namespace, for an interrupted run, which prints no failure report.
+    ///
+    /// Names every combination the interrupt stopped, and every other one whose namespace is still
+    /// there. A combination that finished and was torn down before the signal is left out.
+    pub fn render_interrupted(&self, style: Style) -> String {
+        let total = self.combinations.len();
+        let mut out = String::new();
+        for combination in self.combinations.values() {
+            let Some(namespace) = &combination.namespace else {
+                continue;
+            };
+            let interrupted = matches!(combination.outcome, CombinationOutcome::Skipped(_));
+            let note = match &combination.teardown {
+                Teardown::Completed if !interrupted => continue,
+                Teardown::Completed => style.green("(deleted)"),
+                Teardown::Terminating(conditions) => left_behind(namespace, Some(conditions)),
+                Teardown::NotRun | Teardown::FailedBeforeDelete => left_behind(namespace, None),
+            };
+            let label = combination.label();
+            let tag = if total == 1 {
+                style.dim("namespace")
+            } else if label.is_empty() {
+                format!("[{}/{total}]", combination.index + 1)
+            } else {
+                format!("[{}/{total}] {label}", combination.index + 1)
+            };
+            let _ = writeln!(out, "  {tag}  {namespace}  {note}");
+        }
         out
     }
 

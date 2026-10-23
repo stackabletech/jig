@@ -5,52 +5,32 @@
 //! for it: you interrupt a run when something is hanging, which is also when a namespace is most
 //! at risk of wedging.
 //!
-//! A run registers each namespace as it creates one and deregisters it once teardown has
-//! finished, so the handler knows what is outstanding. Commands register the process group they
-//! run in the same way, because they run in their own group and Ctrl+C never reaches them.
+//! The signal handler only signals: it sets the flag, terminates the test's commands, and leaves
+//! teardown to the run path, which knows what each namespace holds and what the cleanup mode
+//! keeps. Commands register the process group they run in, because they run in their own group
+//! and Ctrl+C never reaches them.
 
 use std::{
-    collections::BTreeSet,
-    sync::{
-        Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    collections::BTreeMap,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
-static LIVE_NAMESPACES: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
-static LIVE_PROCESS_GROUPS: OnceLock<Mutex<BTreeSet<u32>>> = OnceLock::new();
-static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+static LIVE_PROCESS_GROUPS: OnceLock<Mutex<BTreeMap<u32, OnInterrupt>>> = OnceLock::new();
+static INTERRUPTED_AT: OnceLock<Instant> = OnceLock::new();
 
-fn registry() -> &'static Mutex<BTreeSet<String>> {
-    LIVE_NAMESPACES.get_or_init(|| Mutex::new(BTreeSet::new()))
+fn process_groups() -> &'static Mutex<BTreeMap<u32, OnInterrupt>> {
+    LIVE_PROCESS_GROUPS.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
-pub fn register_namespace(namespace: &str) {
-    registry()
-        .lock()
-        .expect("the lock must not be poisoned")
-        .insert(namespace.to_string());
-}
-
-pub fn deregister_namespace(namespace: &str) {
-    registry()
-        .lock()
-        .expect("the lock must not be poisoned")
-        .remove(namespace);
-}
-
-/// Namespaces this process created and has not torn down.
-pub fn outstanding_namespaces() -> Vec<String> {
-    registry()
-        .lock()
-        .expect("the lock must not be poisoned")
-        .iter()
-        .cloned()
-        .collect()
-}
-
-fn process_groups() -> &'static Mutex<BTreeSet<u32>> {
-    LIVE_PROCESS_GROUPS.get_or_init(|| Mutex::new(BTreeSet::new()))
+/// What the first Ctrl+C does to a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnInterrupt {
+    /// A test's command, which the interrupt ends.
+    Terminate,
+    /// A teardown command, which the interrupt leaves to its deadline: a `helm uninstall` ended
+    /// partway leaks whatever of the chart it had not deleted yet.
+    RunToDeadline,
 }
 
 /// A command's process group, registered while the command runs.
@@ -64,11 +44,11 @@ pub struct ProcessGroup {
 
 impl ProcessGroup {
     /// Registers `pgid`, which must be the id of a process started as its own group leader.
-    pub fn register(pgid: u32) -> Self {
+    pub fn register(pgid: u32, on_interrupt: OnInterrupt) -> Self {
         process_groups()
             .lock()
             .expect("the lock must not be poisoned")
-            .insert(pgid);
+            .insert(pgid, on_interrupt);
         Self {
             pgid,
             finished: false,
@@ -95,11 +75,21 @@ impl Drop for ProcessGroup {
 
 /// Sends SIGTERM to every registered process group, so no command outlives the run.
 pub fn terminate_process_groups() {
+    terminate_where(|_| true);
+}
+
+/// Sends SIGTERM to the process groups of the test's commands, and leaves teardown's running.
+pub fn terminate_test_process_groups() {
+    terminate_where(|on_interrupt| on_interrupt == OnInterrupt::Terminate);
+}
+
+fn terminate_where(selected: impl Fn(OnInterrupt) -> bool) {
     let groups: Vec<u32> = process_groups()
         .lock()
         .expect("the lock must not be poisoned")
         .iter()
-        .copied()
+        .filter(|(_, on_interrupt)| selected(**on_interrupt))
+        .map(|(pgid, _)| *pgid)
         .collect();
     for pgid in groups {
         terminate_process_group(pgid);
@@ -116,13 +106,26 @@ fn terminate_process_group(pgid: u32) {
 }
 
 /// Set once SIGINT has been seen. Long waits check it so a run stops promptly rather than sitting
-/// out a ten-minute assertion timeout.
+/// out a ten-minute assertion timeout. A second call keeps the first moment.
 pub fn mark_interrupted() {
-    INTERRUPTED.store(true, Ordering::Relaxed);
+    let _ = INTERRUPTED_AT.set(Instant::now());
 }
 
 pub fn is_interrupted() -> bool {
-    INTERRUPTED.load(Ordering::Relaxed)
+    INTERRUPTED_AT.get().is_some()
+}
+
+/// When a teardown starting now has to end: `cleanup_timeout` from now, and once interrupted no
+/// later than `cleanup_timeout` after the signal.
+///
+/// The signal handler exits a fixed grace after that bound, so it can never cut off a teardown,
+/// a `helm uninstall` included, that keeps to this deadline.
+pub fn teardown_deadline(cleanup_timeout: Duration) -> Instant {
+    let from_now = Instant::now() + cleanup_timeout;
+    match INTERRUPTED_AT.get() {
+        Some(at) => from_now.min(*at + cleanup_timeout),
+        None => from_now,
+    }
 }
 
 /// What a step returns when the interrupt stopped it before it reached a verdict, which makes it
@@ -138,15 +141,3 @@ impl std::fmt::Display for Interrupted {
 }
 
 impl std::error::Error for Interrupted {}
-
-static TEARDOWN_FINISHED: AtomicBool = AtomicBool::new(false);
-
-/// Set by the signal handler once every outstanding namespace has been torn down or given up on,
-/// so the run path knows it may exit.
-pub fn mark_teardown_finished() {
-    TEARDOWN_FINISHED.store(true, Ordering::Relaxed);
-}
-
-pub fn is_teardown_finished() -> bool {
-    TEARDOWN_FINISHED.load(Ordering::Relaxed)
-}

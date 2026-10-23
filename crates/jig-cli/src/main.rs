@@ -503,95 +503,72 @@ async fn wait_for_stop_signal() {
     }
 }
 
-/// How long the signal handler waits, after its teardown, for the run path to write its report and
-/// exit before exiting itself. Covers a run that hangs; a telemetry flush is the slowest normal step.
+/// How long an interrupted run has, past the latest teardown deadline, to write its reports and
+/// exit before the signal handler exits for it. A telemetry flush is the slowest normal step.
 const RUN_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Once interrupted, waits for the signal handler's teardown and exits 130. Call it after the
-/// report has been written; returns at once for a run that was not interrupted.
-async fn exit_if_interrupted() {
+/// Once interrupted, exits 130. Call it after the reports have been written; returns at once for a
+/// run that was not interrupted.
+fn exit_if_interrupted() {
     if !jig_core::interrupt::is_interrupted() {
         return;
-    }
-    while !jig_core::interrupt::is_teardown_finished() {
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     jig_core::interrupt::terminate_process_groups();
     std::process::exit(130);
 }
 
-/// Tear down whatever this run created, then exit.
+/// Stops the run on Ctrl+C or SIGTERM and leaves its teardown to the run path, which uninstalls
+/// what it installed and keeps what the cleanup mode keeps.
 ///
-/// A second Ctrl+C exits immediately, since teardown can hang on the namespace being escaped.
-async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: Style) {
+/// A second signal exits at once and leaves the namespaces behind, since teardown can hang on the
+/// namespace being escaped. Without one, this exits at [`fallback_exit_after`], which covers a run
+/// that hangs and cannot cut off a teardown that keeps to its deadline.
+async fn handle_interrupt(opts: RunOptions, style: Style) {
     wait_for_stop_signal().await;
     jig_core::interrupt::mark_interrupted();
-    // Commands run in their own process groups, so the signal reached only jig.
-    jig_core::interrupt::terminate_process_groups();
+    // Commands run in their own process groups, so the signal reached only jig. Teardown's keep
+    // running to their deadline.
+    jig_core::interrupt::terminate_test_process_groups();
+
+    let selector = jig_core::stamp::run_selector(&opts.run_id);
+    let leave = move || {
+        jig_core::interrupt::terminate_process_groups();
+        outln!("leaving namespaces behind — kubectl delete ns -l {selector}");
+        std::process::exit(130);
+    };
+    let on_second_signal = leave.clone();
+    tokio::spawn(async move {
+        wait_for_stop_signal().await;
+        on_second_signal();
+    });
 
     // The live block repaints on a ticker from the printer task. It stands down as soon as it sees
     // the interrupt flag set above, but that is one tick away — printing before it does means the
     // repaint erases whatever we said.
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-
-    let namespaces = jig_core::interrupt::outstanding_namespaces();
-    if namespaces.is_empty() {
+    if matches!(opts.cleanup, CleanupMode::Never) {
         outln!("\n{}", style.yellow("interrupted"));
-        exit_after_grace().await;
+    } else {
+        outln!(
+            "\n{} tearing down — press Ctrl+C again to leave the namespaces behind",
+            style.yellow("interrupted,")
+        );
     }
 
-    outln!(
-        "\n{} tearing down {} namespace(s) — press Ctrl+C again to leave them",
-        style.yellow("interrupted,"),
-        namespaces.len()
-    );
-
-    let selector = jig_core::stamp::run_selector(&opts.run_id);
-    tokio::spawn(async move {
-        wait_for_stop_signal().await;
-        jig_core::interrupt::terminate_process_groups();
-        outln!("leaving namespaces behind — kubectl delete ns -l {selector}");
-        std::process::exit(130);
-    });
-
-    for namespace in namespaces {
-        let deadline = std::time::Instant::now() + opts.cleanup_timeout;
-        // No applied log: this path empties and deletes the namespace but uninstalls no helm
-        // release, and it can run while the run path is still tearing down the same namespace.
-        let warn = |message: String| outln!("  {} {message}", style.yellow("warning:"));
-        match jig_core::teardown::ordered_teardown(
-            reactor.as_ref(),
-            &namespace,
-            &[],
-            deadline,
-            opts.poll_interval,
-            jig_core::teardown::DISCOVERY_FAILURE_GRACE,
-            &warn,
-        )
-        .await
-        {
-            Ok(()) => outln!("  {} {namespace}", style.green("removed")),
-            Err(e) => match e.downcast_ref::<jig_core::teardown::StillTerminating>() {
-                Some(still) => outln!(
-                    "  {} {namespace}  {}",
-                    style.yellow("deleting"),
-                    jig_core::report::left_behind(&namespace, Some(&still.conditions))
-                ),
-                None => outln!("  {} {namespace}: {e:#}", style.red("left behind")),
-            },
-        }
-    }
-
-    exit_after_grace().await;
+    tokio::time::sleep(fallback_exit_after(opts.cleanup, opts.cleanup_timeout)).await;
+    leave();
 }
 
-/// Lets the run path write its report and exit first, and exits 130 only if it has not.
-async fn exit_after_grace() -> ! {
-    jig_core::interrupt::mark_teardown_finished();
-    tokio::time::sleep(RUN_EXIT_GRACE).await;
-    // A step that spawned a command after the first terminate would otherwise outlive jig.
-    jig_core::interrupt::terminate_process_groups();
-    std::process::exit(130);
+/// How long after the signal the handler exits for a run that has not: [`RUN_EXIT_GRACE`] past the
+/// teardown deadline, or past the signal when there is no teardown to wait for.
+fn fallback_exit_after(
+    cleanup: CleanupMode,
+    cleanup_timeout: std::time::Duration,
+) -> std::time::Duration {
+    match cleanup {
+        CleanupMode::Never => RUN_EXIT_GRACE,
+        CleanupMode::Always | CleanupMode::OnSuccess => cleanup_timeout + RUN_EXIT_GRACE,
+    }
 }
 
 /// Zero would start no combination and then wait for one forever.
@@ -745,7 +722,7 @@ fn refuse_shared_names(preflight: &jig_core::preflight::Report, style: Style) {
 
 /// Writes the reports and prints the run's last lines, then exits with the run's code unless it
 /// passed.
-async fn finish_run(
+fn finish_run(
     reports: &[RunReport],
     stopped: Option<StopSummary>,
     all_passed: bool,
@@ -762,9 +739,17 @@ async fn finish_run(
     // The summary line ends in a blank line; the stop notice and the report lines do not.
     let gap = stopped.is_some() || report_json.is_some() || report_junit.is_some();
     let written = write_reports(report_json, report_junit, reports, opts, stopped);
-    // Last, so the delete command is where the reader's eye ends. An interrupt tears down every
-    // namespace the run kept, so there is nothing to delete by run.
-    if !jig_core::interrupt::is_interrupted() {
+    // Last, so the delete command is where the reader's eye ends. An interrupted run printed no
+    // failure report, so it names each namespace instead.
+    if jig_core::interrupt::is_interrupted() {
+        let namespaces: String = reports
+            .iter()
+            .map(|report| report.render_interrupted(style))
+            .collect();
+        if !namespaces.is_empty() {
+            out!("{}{namespaces}", if gap { "\n" } else { "" });
+        }
+    } else {
         out!(
             "{}{}",
             if gap { "\n" } else { "" },
@@ -777,7 +762,7 @@ async fn finish_run(
         );
     }
     written?;
-    exit_if_interrupted().await;
+    exit_if_interrupted();
 
     if code != 0 {
         std::process::exit(code);
@@ -983,7 +968,7 @@ async fn run_command() -> anyhow::Result<()> {
             refuse_shared_names(&preflight, style);
 
             STARTED.store(true, Ordering::SeqCst);
-            tokio::spawn(handle_interrupt(reactor.clone(), opts.clone(), style));
+            tokio::spawn(handle_interrupt(opts.clone(), style));
 
             if is_matrix {
                 let matrix_opts = MatrixOptions { parallel };
@@ -1259,8 +1244,7 @@ async fn run_command() -> anyhow::Result<()> {
                     report_junit.as_deref(),
                     &opts,
                     style,
-                )
-                .await?;
+                )?;
             } else {
                 let runner = Runner::new(reactor.clone());
                 let mut all_passed = true;
@@ -1516,8 +1500,7 @@ async fn run_command() -> anyhow::Result<()> {
                     report_junit.as_deref(),
                     &opts,
                     style,
-                )
-                .await?;
+                )?;
             }
         }
 
@@ -1934,6 +1917,20 @@ async fn run_command() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nothing is torn down under `never`, so a hung run has no teardown deadline to wait out.
+    #[test]
+    fn a_run_that_keeps_its_namespaces_is_given_up_on_after_the_grace_alone() {
+        let ten_minutes = std::time::Duration::from_mins(10);
+        assert_eq!(
+            fallback_exit_after(CleanupMode::Never, ten_minutes),
+            RUN_EXIT_GRACE
+        );
+        assert_eq!(
+            fallback_exit_after(CleanupMode::OnSuccess, ten_minutes),
+            ten_minutes + RUN_EXIT_GRACE
+        );
+    }
 
     #[test]
     fn a_default_preset_alone_is_not_a_matrix_run() {

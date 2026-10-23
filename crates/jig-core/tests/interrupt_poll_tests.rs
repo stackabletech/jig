@@ -15,8 +15,8 @@ const INTERVAL: Duration = Duration::from_millis(5);
 /// A test's wait stops at the interrupt however long its deadline, and teardown's does not.
 ///
 /// The trap is an exemption keyed on "teardown has started" rather than on which wait is asking:
-/// the signal handler starts its teardown while the run path is still polling an assertion, and
-/// that assertion then sits out its whole deadline, so the run never writes its report.
+/// one combination starts its teardown while another is still polling an assertion, and that
+/// assertion then sits out its whole deadline, so the run never writes its report.
 #[tokio::test]
 async fn an_interrupt_stops_a_test_wait_and_not_a_teardown_wait() {
     jig_core::interrupt::mark_interrupted();

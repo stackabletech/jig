@@ -27,8 +27,7 @@ fn task(id: &str, command: &str) -> Task {
     }
 }
 
-/// The signal handler is already tearing the namespace down, so a dump would race it and hold up
-/// an exit someone asked for.
+/// A dump can take a minute, and holds up an exit someone asked for.
 #[tokio::test]
 async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
     let reactor = Arc::new(MockReactor::new());

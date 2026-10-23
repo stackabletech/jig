@@ -212,8 +212,7 @@ async fn deleting_through_a_path_the_server_does_not_serve_fails() {
     assert_eq!(discoveries(&log), 2, "{:?}", log.lock().unwrap());
 }
 
-/// The interrupt handler deletes every namespace the run created, including ones already torn
-/// down.
+/// A namespace someone else deleted is gone, which is what teardown wanted.
 #[tokio::test]
 async fn deleting_a_namespace_already_gone_succeeds() {
     let (url, _, _) = fake_api_server_answering(true, |method, path| {

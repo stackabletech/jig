@@ -57,7 +57,7 @@ jig/
 │   │   │   ├── teardown.rs     # Ordered teardown of what a run applied
 │   │   │   ├── facts.rs        # Cluster facts, detected from the API group list
 │   │   │   ├── stamp.rs        # The labels and annotations jig puts on what it creates
-│   │   │   ├── interrupt.rs    # Ctrl+C, and the namespaces still outstanding
+│   │   │   ├── interrupt.rs    # Ctrl+C: the flag, and the process groups of running commands
 │   │   │   ├── assertion.rs    # Field matching + diff rendering
 │   │   │   ├── embedded.rs     # XML/YAML/JSON inside a string value
 │   │   │   ├── template.rs     # Tera rendering (namespace, consts, dimensions, facts)

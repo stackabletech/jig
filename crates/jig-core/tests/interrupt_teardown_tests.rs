@@ -17,12 +17,20 @@ use jig_core::{
 };
 use tokio::sync::mpsc;
 
-/// An interrupted scenario tears its own namespace down under `--cleanup on-success`.
-///
-/// The signal handler tears down only the namespaces registered when it looks, and one whose
-/// creation was still in flight then is not among them.
+/// The signal handler tears nothing down, so the run path is the only one that removes an
+/// interrupted scenario's namespace.
 #[tokio::test]
 async fn an_interrupted_scenario_tears_down_under_on_success() {
+    assert!(interrupted_teardown(CleanupMode::OnSuccess).await);
+}
+
+#[tokio::test]
+async fn an_interrupted_scenario_keeps_its_namespace_under_never() {
+    assert!(!interrupted_teardown(CleanupMode::Never).await);
+}
+
+/// Whether the run path deleted the namespace of a scenario interrupted before its first task.
+async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
     jig_core::interrupt::mark_interrupted();
     let reactor = Arc::new(MockReactor::new());
     let runner = Runner::new(reactor.clone());
@@ -53,7 +61,7 @@ async fn an_interrupted_scenario_tears_down_under_on_success() {
     let opts = RunOptions {
         run_id: "testrun".to_string(),
         assertions_enabled: true,
-        cleanup: CleanupMode::OnSuccess,
+        cleanup,
         fail_fast: false,
         timeout: Duration::from_secs(2),
         poll_interval: Duration::from_millis(5),
@@ -74,15 +82,28 @@ async fn an_interrupted_scenario_tears_down_under_on_success() {
             tx,
         )
         .await
-        .unwrap();
+        .expect("an interrupted scenario still returns a result");
 
     assert!(result.cancelled);
+    reactor
+        .teardown_log()
+        .contains(&"delete_namespace".to_string())
+}
+
+/// The signal handler exits a fixed grace after the cleanup timeout has passed since the signal,
+/// so a teardown that started later still has to end by then, or the exit cuts off its
+/// `helm uninstall`.
+#[tokio::test]
+async fn a_teardown_after_the_interrupt_ends_by_the_cleanup_timeout_since_the_signal() {
+    jig_core::interrupt::mark_interrupted();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let cleanup_timeout = Duration::from_secs(5);
+
+    let deadline = jig_core::interrupt::teardown_deadline(cleanup_timeout);
+
     assert!(
-        reactor
-            .teardown_log()
-            .contains(&"delete_namespace".to_string()),
-        "{:?}",
-        reactor.teardown_log()
+        deadline + Duration::from_millis(100) < Instant::now() + cleanup_timeout,
+        "the deadline is counted from now, not from the signal"
     );
 }
 
