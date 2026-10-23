@@ -672,8 +672,8 @@ impl Runner {
                 self.execute_assert_step(task_id, &step.command, deadline, step.remains, ctx)
                     .await
             }
-            Step::Helm(step) => self.execute_helm_step(task_id, step, ctx).await,
-            Step::Patch(step) => self.execute_patch_step(task_id, step, ctx).await,
+            Step::Helm(step) => self.execute_helm_step(task_id, step, deadline, ctx).await,
+            Step::Patch(step) => self.execute_patch_step(task_id, step, deadline, ctx).await,
             Step::Delete(step) => {
                 self.execute_delete_step(task_id, step, index, deadline, ctx)
                     .await
@@ -688,6 +688,7 @@ impl Runner {
     async fn prepare_command(
         &self,
         command: &crate::config::Command,
+        deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<PreparedCommand> {
         use crate::config::Command;
@@ -758,8 +759,9 @@ impl Runner {
         );
         let output = self
             .reactor
-            .run_command(&copy, ctx.case_dir, Stdin::Closed, None)
-            .await?;
+            .run_command(&copy, ctx.case_dir, Stdin::Closed, Some(deadline))
+            .await
+            .with_context(|| format!("could not copy {program} into {pod}"))?;
         if output.exit_code != 0 {
             if crate::interrupt::is_interrupted() {
                 return Err(
@@ -779,8 +781,9 @@ impl Runner {
         );
         let probed = self
             .reactor
-            .run_command(&probe, ctx.case_dir, Stdin::Closed, None)
-            .await?;
+            .run_command(&probe, ctx.case_dir, Stdin::Closed, Some(deadline))
+            .await
+            .with_context(|| format!("could not start {program} in {pod}"))?;
         // Only the runtime's own words for a missing `sh` mean there is none. Any other failure,
         // such as an evicted pod, is no reason to run the program without the wrapper.
         let has_shell = if probed.exit_code == 0 {
@@ -1360,6 +1363,7 @@ impl Runner {
         &self,
         task_id: &str,
         step: &crate::config::PatchStep,
+        deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         // Round-tripped through YAML to template it. The scenario file was parsed before anything
@@ -1374,7 +1378,12 @@ impl Runner {
             .with_context(|| format!("failed to parse rendered patch for {}", step.target()))?;
 
         // No `.context` here: the reactor's error already names the target.
-        self.reactor.patch(ctx.namespace, &body).await?;
+        crate::poll::with_deadline(
+            deadline,
+            &format!("patching {}", step.target()),
+            self.reactor.patch(ctx.namespace, &body),
+        )
+        .await?;
 
         let _ = ctx.event_tx.send(Event::Patched {
             task_id: task_id.to_string(),
@@ -1643,12 +1652,13 @@ impl Runner {
 
     /// Install a chart, and record the release so teardown removes it at its reverse position.
     ///
-    /// No deadline is enforced here beyond the task's own: helm blocks until it has applied the
-    /// chart, and the readiness of what it applied is an assertion's job in a later step.
+    /// helm blocks until it has applied the chart, and no longer than `deadline`. The readiness of
+    /// what it applied is an assertion's job in a later step.
     async fn execute_helm_step(
         &self,
         task_id: &str,
         step: &crate::config::HelmStep,
+        deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         let release = ctx.renderer.render_string(&step.release)?;
@@ -1685,15 +1695,28 @@ impl Runner {
         ctx.applied.record_release(&release);
 
         let started = Instant::now();
-        let output = self
+        let output = match self
             .reactor
             .run_command(
                 &command,
                 ctx.case_dir,
                 values.map_or(Stdin::Closed, Stdin::Text),
-                None,
+                Some(deadline),
             )
-            .await?;
+            .await
+        {
+            Ok(output) => output,
+            Err(e) => match e.downcast_ref::<CommandCutOff>() {
+                Some(cut_off) if cut_off.stderr.trim().is_empty() => {
+                    anyhow::bail!("helm release '{release}' {cut_off}")
+                }
+                Some(cut_off) => anyhow::bail!(
+                    "helm release '{release}' {cut_off}: {}",
+                    cut_off.stderr.trim()
+                ),
+                None => return Err(e),
+            },
+        };
         if output.exit_code != 0 {
             // An interrupt terminates the install, which is a cancellation, not a failed test.
             if crate::interrupt::is_interrupted() {
@@ -1746,7 +1769,7 @@ impl Runner {
             shown: rendered_command,
             described,
             stdin,
-        } = self.prepare_command(command, ctx).await?;
+        } = self.prepare_command(command, deadline, ctx).await?;
 
         let _ = ctx.event_tx.send(Event::RunStarted {
             task_id: task_id.to_string(),
@@ -1864,7 +1887,7 @@ impl Runner {
             shown: rendered_command,
             described,
             stdin,
-        } = self.prepare_command(command, ctx).await?;
+        } = self.prepare_command(command, deadline, ctx).await?;
         let start = Instant::now();
 
         let _ = ctx.event_tx.send(Event::AssertStarted {

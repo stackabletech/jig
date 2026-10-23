@@ -47,6 +47,10 @@ struct MockState {
     /// Command to the attempt number from which it stops returning.
     hanging_commands: HashMap<String, usize>,
     hanging_output: HashMap<String, (String, String)>,
+    /// Commands starting with any of these never exit, from the first attempt.
+    hanging_prefixes: Vec<String>,
+    /// `patch` never returns.
+    patch_hangs: bool,
     interrupting_commands: HashSet<String>,
     /// `Kind/name` of objects whose `get` sets the interrupt flag.
     interrupting_gets: HashSet<String>,
@@ -126,6 +130,8 @@ impl MockReactor {
                 command_successes: HashMap::new(),
                 hanging_commands: HashMap::new(),
                 hanging_output: HashMap::new(),
+                hanging_prefixes: Vec::new(),
+                patch_hangs: false,
                 interrupting_commands: HashSet::new(),
                 interrupting_gets: HashSet::new(),
                 unknown_commands_pass: false,
@@ -408,6 +414,17 @@ impl MockReactor {
             .insert(command.to_string(), attempts + 1);
     }
 
+    /// [`Self::hang_command`] for every command starting with `prefix`, such as one that embeds
+    /// the generated namespace.
+    pub fn hang_commands_starting_with(&self, prefix: &str) {
+        self.state().hanging_prefixes.push(prefix.to_string());
+    }
+
+    /// Make `patch` never return, as an API server that accepts a request and never answers.
+    pub fn hang_patches(&self) {
+        self.state().patch_hangs = true;
+    }
+
     /// The working directory of each command run, in call order.
     pub fn command_dirs(&self) -> Vec<std::path::PathBuf> {
         self.state().command_dirs.clone()
@@ -614,7 +631,14 @@ impl Reactor for MockReactor {
     }
 
     async fn patch(&self, _namespace: &str, resource: &Value) -> Result<()> {
-        self.state().patched.push(resource.clone());
+        let hangs = {
+            let mut state = self.state();
+            state.patched.push(resource.clone());
+            state.patch_hangs
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
         Ok(())
     }
 
@@ -964,7 +988,12 @@ impl Reactor for MockReactor {
 
             let attempts = state.command_attempts.get(command).copied().unwrap_or(0);
             let hangs_from = state.hanging_commands.get(command).copied();
-            hangs_from.is_some_and(|from| attempts >= from).then(|| {
+            let hangs = hangs_from.is_some_and(|from| attempts >= from)
+                || state
+                    .hanging_prefixes
+                    .iter()
+                    .any(|prefix| command.starts_with(prefix.as_str()));
+            hangs.then(|| {
                 state
                     .hanging_output
                     .get(command)

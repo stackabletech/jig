@@ -692,6 +692,34 @@ async fn run_step_is_bounded_by_the_deadline() {
 
 /// One task with one step, run under a 300ms deadline.
 async fn run_under_short_deadline(reactor: MockReactor, step: Step) -> Vec<Event> {
+    run_under_short_deadline_in(reactor, step, Path::new(".")).await
+}
+
+/// [`run_under_short_deadline`], failing rather than hanging when the step ignores the deadline.
+async fn run_bounded(reactor: MockReactor, step: Step, case_dir: &Path) -> Vec<Event> {
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        run_under_short_deadline_in(reactor, step, case_dir),
+    )
+    .await
+    .expect("the step must end at the task deadline, not run on past it")
+}
+
+fn task_error(events: &[Event]) -> String {
+    events
+        .iter()
+        .find_map(|e| match e {
+            Event::TaskFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the task must fail")
+}
+
+async fn run_under_short_deadline_in(
+    reactor: MockReactor,
+    step: Step,
+    case_dir: &Path,
+) -> Vec<Event> {
     let runner = Runner::new(Arc::new(reactor));
     let (tx, rx) = mpsc::unbounded_channel();
     let mut opts = default_opts();
@@ -714,7 +742,7 @@ async fn run_under_short_deadline(reactor: MockReactor, step: Step) -> Vec<Event
             "test",
             &scenario,
             &empty_config(),
-            Path::new("."),
+            case_dir,
             &opts,
             &HashMap::new(),
             &jig_core::facts::ClusterFacts::detect(&[]),
@@ -724,6 +752,91 @@ async fn run_under_short_deadline(reactor: MockReactor, step: Step) -> Vec<Event
         .expect("a failing step must fail its task, not the run");
     assert!(!result.passed, "a step the deadline ended must not pass");
     collect_events(rx)
+}
+
+#[tokio::test]
+async fn a_helm_step_ends_at_the_task_deadline() {
+    let reactor = MockReactor::new();
+    reactor.hang_commands_starting_with("helm upgrade");
+
+    let events = run_bounded(reactor, helm_step("r", "c", None, None), Path::new(".")).await;
+
+    let error = task_error(&events);
+    assert!(
+        error.contains("helm release 'r' was still running at the deadline"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_patch_step_ends_at_the_task_deadline() {
+    let reactor = MockReactor::new();
+    reactor.hang_patches();
+    let body = yaml_serde::from_str(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\ndata:\n  a: b\n",
+    )
+    .unwrap();
+    let step = Step::Patch(jig_core::config::PatchStep {
+        body,
+        timeout: None,
+    });
+
+    let events = run_bounded(reactor, step, Path::new(".")).await;
+
+    let error = task_error(&events);
+    assert!(error.contains("patching ConfigMap/cm timed out"), "{error}");
+}
+
+fn program_step() -> Step {
+    Step::Run(jig_core::config::RunStep {
+        command: jig_core::config::Command::Program(jig_core::config::ProgramSpec {
+            program: "check script.sh".to_string(),
+            pod: "pod".to_string(),
+            container: None,
+            args: vec![],
+        }),
+        timeout: None,
+    })
+}
+
+#[tokio::test]
+async fn copying_a_program_into_its_pod_ends_at_the_task_deadline() {
+    let reactor = MockReactor::new();
+    reactor.hang_commands_starting_with("kubectl cp");
+
+    let events = run_bounded(
+        reactor,
+        program_step(),
+        Path::new("tests/fixtures/spaced path/tests/smoke"),
+    )
+    .await;
+
+    let error = task_error(&events);
+    assert!(
+        error
+            .contains("could not copy check script.sh into pod: was still running at the deadline"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn probing_a_program_pod_for_a_shell_ends_at_the_task_deadline() {
+    let reactor = MockReactor::new();
+    reactor.pass_unknown_commands();
+    reactor.hang_commands_starting_with("kubectl exec");
+
+    let events = run_bounded(
+        reactor,
+        program_step(),
+        Path::new("tests/fixtures/spaced path/tests/smoke"),
+    )
+    .await;
+
+    let error = task_error(&events);
+    assert!(
+        error.contains("could not start check script.sh in pod: was still running at the deadline"),
+        "{error}"
+    );
 }
 
 /// With no attempt finished, the one the deadline ended is all there is to report, so blank
