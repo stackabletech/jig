@@ -351,6 +351,22 @@ fn malformed_flags_are_refused_before_the_run(
     assert!(error.to_string().contains(expected), "{error:#}");
 }
 
+#[rstest]
+#[case::two_values(&[("listener_class", "cluster-internal"), ("listener_class", "external-unstable")])]
+#[case::one_value_twice(&[("listener_class", "cluster-internal"), ("listener_class", "cluster-internal")])]
+fn a_dimension_set_twice_is_refused(#[case] sets: &[(&str, &str)]) {
+    let mut config = config();
+
+    let error = command_line_overrides(&mut config, &pairs(sets), &[], &[], None).unwrap_err();
+
+    assert!(
+        error
+            .to_string()
+            .contains("--set names 'listener_class' twice"),
+        "{error:#}"
+    );
+}
+
 fn zookeeper_case(name: &str) -> Vec<jig_core::config::TestCase> {
     discover_test_cases(Path::new("../../tests/zookeeper"))
         .expect("the fixture must be valid")

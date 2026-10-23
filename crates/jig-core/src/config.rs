@@ -558,7 +558,14 @@ pub fn command_line_overrides(
     preset: Option<&str>,
 ) -> Result<HashMap<String, String>> {
     config.add_command_line_values(adds, images)?;
-    let cli: HashMap<String, String> = sets.iter().cloned().collect();
+    let mut cli: HashMap<String, String> = HashMap::new();
+    for (name, value) in sets {
+        if let Some(first) = cli.insert(name.clone(), value.clone()) {
+            anyhow::bail!(
+                "--set names '{name}' twice ({first} and {value}), and a --set pins one value"
+            );
+        }
+    }
     let raw = match preset {
         Some(name) => {
             let preset = config

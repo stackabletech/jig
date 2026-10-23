@@ -329,6 +329,7 @@ declared dimension is an error, and so is a value the dimension does not declare
 otherwise select nothing, run the default, and report a pass for a test of something else. That
 matters most for the paste-a-combination workflow below: renaming a dimension makes every stale
 paste in a CI job or a runbook fail loudly instead of quietly testing the wrong thing.
+A dimension named by two `--set`s is refused too, even with the same value twice, because a `--set` pins one value; `jig run --all` without that `--set` runs every value.
 
 ### `tasks:`
 
@@ -1072,7 +1073,7 @@ For a local cluster, unset it for the jig process.
 | `--case <name>` | all cases | run one case |
 | `--all` | | run every dimension combination |
 | `--preset <name>` | `default_preset` | pin dimensions and narrow cases; given explicitly, implies `--all` for what it does not pin |
-| `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. `last` is understood |
+| `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. One value per dimension. `last` is understood |
 | `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
 | `--image <dim>=<image>` | | give a `type: image` dimension a custom image; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
