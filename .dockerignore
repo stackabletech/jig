@@ -1,0 +1,5 @@
+/target/
+/dump/
+/.worktrees/
+/.claude/
+/.git/
