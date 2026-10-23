@@ -1,0 +1,245 @@
+# Migrated from airflow-operator tests/templates/kuttl/cluster-operation.
+#
+# Walks the cluster through running -> paused -> stopped -> running, checking both the CR's own
+# conditions and what actually happened to the StatefulSets. While paused, the scheduler process is
+# killed and its container has to restart. The restart turns database initialisation off, and the
+# scheduler must not migrate the database again. Then deletes every object the operator applied and
+# requires each back, which is how a kind the operator applies but does not watch shows up.
+#
+# Not upstream's: a DAG run has to succeed on a Celery worker after the restart. Upstream stops at
+# `readyReplicas` and the `Available` condition, which an Airflow whose workers cannot reach the
+# broker, or whose scheduler cannot reach the metadata database, satisfies as well.
+#
+# kuttl re-declared the whole AirflowCluster for each transition. Here the cluster is declared once
+# and each transition is a `patch:` step, so what changes between states is the only thing written
+# down.
+dimensions:
+  # Newest only, as upstream's `airflow-latest` does for this case. The transitions are the
+  # operator's, but the DAG run is not version-neutral: only Airflow 3 has the execution API.
+  - airflow_version: last
+
+tasks:
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+      - manifests: running-assert.yaml
+      # The control for the check after the restart, which requires this line to be missing. Shell,
+      # because jig cannot assert on a container's log.
+      - assert: >-
+          kubectl -n {{ namespace }} logs airflow-scheduler-default-0 -c airflow
+          | grep -E "Database migrat(ing|ion) done!"
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: pause-airflow
+    needs: [install-airflow]
+    timeout: 5m
+    steps:
+      # The scale-up alongside the pause is the experiment: the CR now asks for three workers, and
+      # the only reason the StatefulSet must keep two is that reconciliation is paused.
+      - patch:
+          apiVersion: airflow.stackable.tech/v1alpha1
+          kind: AirflowCluster
+          metadata:
+            name: airflow
+          spec:
+            clusterOperation:
+              reconciliationPaused: true
+              stopped: false
+            celeryExecutors:
+              roleGroups:
+                default:
+                  replicas: 3
+      # Two workers is already true when this assertion is made, so without `remains:` it matches
+      # on the first poll and an operator that ignored `reconciliationPaused` would pass. Thirty
+      # seconds is comfortably longer than the operator's reconcile loop.
+      - manifests: paused-assert.yaml
+        remains: 30s
+
+  - id: kill-scheduler
+    needs: [pause-airflow, test-helper]
+    timeout: 5m
+    steps:
+      - manifests: scheduler-unrestarted-assert.yaml
+      # Killing a scheduler that is not up yet would prove nothing.
+      - assert:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", --component, scheduler]
+      - run:
+          program: kill_scheduler.sh
+          pod: airflow-scheduler-default-0
+          container: airflow
+      - manifests: scheduler-restarted-assert.yaml
+
+  # A task of its own because `vars:` is read when a task starts, and the time has to be the
+  # restarted container's.
+  - id: check-scheduler-recovered
+    needs: [kill-scheduler]
+    timeout: 3m
+    vars:
+      started:
+        apiVersion: v1
+        kind: Pod
+        name: airflow-scheduler-default-0
+        field: status.containerStatuses[name=airflow].state.running.startedAt
+    steps:
+      # The DAG processor runs in the scheduler's container, so the restart has to bring it back
+      # too. A heartbeat from before the restart can still count as healthy, so each has to be
+      # newer than the container.
+      - assert:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args:
+            - "{{ dimensions.airflow_version.version }}"
+            - --component
+            - scheduler
+            - --component
+            - dag_processor
+            - --heartbeat-after
+            - "{{ vars.started }}"
+
+  - id: stop-airflow
+    needs: [check-scheduler-recovered]
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: airflow.stackable.tech/v1alpha1
+          kind: AirflowCluster
+          metadata:
+            name: airflow
+          spec:
+            clusterOperation:
+              reconciliationPaused: false
+              stopped: true
+      - manifests: stopped-assert.yaml
+
+  - id: restart-airflow
+    needs: [stop-airflow]
+    timeout: 15m
+    steps:
+      - patch:
+          apiVersion: airflow.stackable.tech/v1alpha1
+          kind: AirflowCluster
+          metadata:
+            name: airflow
+          spec:
+            clusterOperation:
+              reconciliationPaused: false
+              stopped: false
+            clusterConfig:
+              databaseInitialization:
+                enabled: false
+      - manifests: restarted-assert.yaml
+      - assert:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", celery, "{{ namespace }}-restarted", registered]
+      - run:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", celery, "{{ namespace }}-restarted", trigger]
+      - assert:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", celery, "{{ namespace }}-restarted", check]
+      # After the DAG run, so the scheduler is past the point where it would have migrated. Shell,
+      # because jig cannot assert on a container's log.
+      - run: |
+          logs=$(kubectl -n {{ namespace }} logs airflow-scheduler-default-0 -c airflow)
+          ! grep -E "Database migrat(ing|ion) done!" <<<"$logs"
+
+  # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
+  # labels for airflow and has the AirflowCluster as controller owner, and each has to come back
+  # within 30s with a new UID and that owner. Recreation needs a reconcile set off by the deletion
+  # itself, so this fails for any kind the operator applies but does not watch. The owner reference
+  # leaves out what another controller derives from the operator's objects, such as the Service
+  # listener-operator creates for the `airflow-webserver` Listener.
+  #
+  # A reconcile re-applies every object, so one still running, or still due, when an object is
+  # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
+  # from a quiet operator: the StatefulSets rolled out, then a pause longer than one reconcile. That
+  # wait is shell, because jig cannot assert "rolled out", which compares a StatefulSet's fields with
+  # each other.
+  #
+  # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
+  # before any of that starts: a recreated ConfigMap makes the restarter roll the StatefulSet, a
+  # recreated StatefulSet brings new pods, and each StatefulSet status change is a reconcile.
+  # The Listener comes last of all, because listener-operator writes a recreated Listener's status and
+  # the operator reconciles on that.
+  #
+  # `owned-assert.yaml` names every object the sweep has to reach, so one that drops its labels or
+  # its owner fails before the sweep rather than leaving it unnoticed. A kind the operator starts
+  # applying is not deleted until it is added here.
+  - id: delete-owned-resources
+    needs: [restart-airflow]
+    timeout: 20m
+    steps:
+      - manifests: lineage-crd-assert.yaml
+      - manifests: owned-assert.yaml
+      - run: &settle >-
+          kubectl -n {{ namespace }} rollout status statefulset
+          -l app.kubernetes.io/instance=airflow && sleep 5
+      - delete:
+          apiVersion: policy/v1
+          kind: PodDisruptionBudget
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: airflow
+              app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+            ownerReferences:
+              - apiVersion: airflow.stackable.tech/v1alpha2
+                kind: AirflowCluster
+                name: airflow
+                controller: true
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
+        recreated: 30s
+      # Readiness only. A DAG run fails here: the workers reach the execution API through the
+      # Listener's Service, whose selector carries the recreated Listener's UID, and the running
+      # webserver pod carries the deleted one's until it restarts. This case does not assert that.
+      - manifests: restarted-assert.yaml

@@ -1,0 +1,53 @@
+# Upstream's cluster, with the example DAGs loaded so a run can be triggered after the restart and
+# after the sweep.
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    loadExamples: true
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+  celeryExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 2
+  schedulers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1

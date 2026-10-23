@@ -1,0 +1,23 @@
+# The CR asks for three workers, and the only reason the StatefulSet must keep two is that
+# reconciliation is paused. The condition at the end is only the operator's own claim.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  replicas: 2
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=ReconciliationPaused]:
+    status: "True"

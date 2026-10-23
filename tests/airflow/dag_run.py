@@ -7,18 +7,19 @@
 # Usage: dag_run.py <airflow version> <executor> <message> registered|trigger|check
 #
 # `registered` and `check` make one attempt each and are meant to be retried. `trigger` starts the
-# run under a fixed ID, so a second trigger is refused with 409 instead of starting another.
+# run with the message as its ID, so a second trigger is refused with 409 instead of starting
+# another.
 import sys
 
 import requests
 
 BASE = "http://airflow-webserver:8080"
 DAG_ID = "example_trigger_target_dag"
-RUN_ID = "jig-smoke"
 CREDENTIALS = {"username": "airflow", "password": "airflow"}
 WORKER_LOG_SERVER = "http://airflow-worker-default-headless:8793/log"
 
 expected_version, executor, message, mode = sys.argv[1:5]
+RUN_ID = message
 airflow3 = not expected_version.startswith("2.")
 api = f"{BASE}/api/v2" if airflow3 else f"{BASE}/api/v1"
 expected_line = f"Here is the message: {message}"

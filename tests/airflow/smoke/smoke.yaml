@@ -69,15 +69,15 @@ tasks:
     timeout: 10m
     steps:
       - assert:
-          program: dag_run.py
+          program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", registered]
       - run:
-          program: dag_run.py
+          program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", trigger]
       - assert:
-          program: dag_run.py
+          program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", check]
 

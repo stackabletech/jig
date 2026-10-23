@@ -1,0 +1,15 @@
+# The start script ends in `wait_for_termination $!` on the scheduler, so the container has to exit
+# when the scheduler dies and Kubernetes has to restart it. A container that outlived the scheduler
+# stays ready, which is why readiness is no evidence here.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-scheduler-default-0
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  containerStatuses[name=airflow]:
+    restartCount: {$jig/regex: '[1-9][0-9]*'}
+    state:
+      running:
+        startedAt: {$jig/notEmpty: true}

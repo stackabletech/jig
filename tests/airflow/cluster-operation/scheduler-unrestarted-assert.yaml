@@ -1,0 +1,10 @@
+# A container that restarted before the kill would make a restart afterwards prove nothing.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-scheduler-default-0
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  containerStatuses[name=airflow]:
+    restartCount: 0

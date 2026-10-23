@@ -1,0 +1,8 @@
+# airflow-operator watches OpenLineageConnections, and without the CRD, which commons-operator
+# installs, every reconcile set off by a deletion arrives too late for `recreated: 30s`.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: openlineageconnections.lineage.stackable.tech
+  labels:
+    jig.stackable.tech/assertion: exists

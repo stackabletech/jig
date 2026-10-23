@@ -1,0 +1,259 @@
+# Every object the delete-owned-resources sweep is expected to delete, each carrying the labels it
+# selects by and the AirflowCluster as controller owner. Asserted before the sweep, because a
+# `delete:` step only fails when it matches nothing: an object that lost its labels or its owner would
+# leave the sweep quietly, as long as another object of its kind still matched.
+#
+# The owner reference names v1alpha2, the version the operator writes, not the v1alpha1 this case
+# applies. The operator's generated Secrets are not here: it does not watch Secrets, so a deletion
+# sets off no reconcile to recreate them.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-webserver-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-scheduler-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: airflow-serviceaccount
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-rolebinding
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-worker
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-scheduler
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-webserver-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-scheduler-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver-default-headless
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver-default-metrics
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-worker-default-headless
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-worker-default-metrics
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-scheduler-default-headless
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-scheduler-default-metrics
+  labels:
+    jig.stackable.tech/assertion: exists
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
+  ownerReferences:
+    - apiVersion: airflow.stackable.tech/v1alpha2
+      controller: true
+      kind: AirflowCluster
+      name: airflow
