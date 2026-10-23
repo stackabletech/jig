@@ -1,5 +1,5 @@
 //! `KubeReactor` against a fake API server that answers 503 wherever it is told to, as an
-//! APIService whose backend is gone does.
+//! APIService whose backend is gone does, and 404 where a test says.
 
 use std::{
     sync::{
@@ -9,7 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jig_core::{kube_reactor::KubeReactor, reactor::Reactor};
+use jig_core::{
+    kube_reactor::KubeReactor,
+    reactor::{KindRef, Reactor, ResourceRef},
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -23,9 +26,31 @@ const GROUPS: &str = r#"{"kind":"APIGroupList","apiVersion":"v1","groups":[
 const ZOOKEEPER: &str = r#"{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"zookeeper.stackable.tech/v1alpha1","resources":[{"name":"zookeeperclusters","singularName":"zookeepercluster","namespaced":true,"kind":"ZookeeperCluster","verbs":["delete","deletecollection","get","list","patch","create","update","watch"]}]}"#;
 const UNAVAILABLE: &str = r#"{"kind":"Status","apiVersion":"v1","status":"Failure","message":"service unavailable","reason":"ServiceUnavailable","code":503}"#;
 
+/// `NotFound` for an object, as the API server answers for a name it does not have.
+const NOT_FOUND: &str = r#"{"kind":"Status","apiVersion":"v1","status":"Failure","message":"zookeeperclusters \"zk\" not found","reason":"NotFound","code":404}"#;
+/// A 404 that is not a `NotFound` status, as for a path the API server no longer serves.
+const NO_ROUTE: &str = "404 page not found";
+const ZK_PATH: &str = "/apis/zookeeper.stackable.tech/v1alpha1/namespaces/ns/zookeeperclusters/zk";
+const ZK_DISCOVERY: &str = "/apis/zookeeper.stackable.tech/v1alpha1";
+
+/// What the fake server answers a method and path with, or `None` for its default.
+type Answer = fn(&str, &str) -> Option<(&'static str, &'static str)>;
+
 /// Serves `/api`, `/apis` and the ZooKeeper group when `lists` is true and 503 for every other path, one request per
 /// connection. Returns the URL and the number of requests answered so far.
 async fn fake_api_server(lists: bool) -> (String, Arc<AtomicUsize>) {
+    let (url, requests, _) = fake_api_server_answering(lists, |_, _| None).await;
+    (url, requests)
+}
+
+/// [`fake_api_server`] with `answer` consulted first. Also returns every request as
+/// `METHOD path`, in order.
+async fn fake_api_server_answering(
+    lists: bool,
+    answer: Answer,
+) -> (String, Arc<AtomicUsize>, Arc<std::sync::Mutex<Vec<String>>>) {
+    let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = log.clone();
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a local port must be free");
@@ -47,6 +72,7 @@ async fn fake_api_server(lists: bool) -> (String, Arc<AtomicUsize>) {
             }
             counter.fetch_add(1, Ordering::SeqCst);
             let request = String::from_utf8_lossy(&buffer[..read]);
+            let method = request.split_whitespace().next().unwrap_or_default();
             let path = request
                 .split_whitespace()
                 .nth(1)
@@ -55,11 +81,15 @@ async fn fake_api_server(lists: bool) -> (String, Arc<AtomicUsize>) {
                 .next()
                 .unwrap_or_default()
                 .to_string();
-            let (status, body) = match path.as_str() {
-                "/api" if lists => ("200 OK", CORE),
-                "/apis" if lists => ("200 OK", GROUPS),
-                "/apis/zookeeper.stackable.tech/v1alpha1" if lists => ("200 OK", ZOOKEEPER),
-                _ => ("503 Service Unavailable", UNAVAILABLE),
+            seen.lock()
+                .expect("the lock must not be poisoned")
+                .push(format!("{method} {path}"));
+            let (status, body) = match (answer(method, &path), path.as_str()) {
+                (Some(answered), _) => answered,
+                (None, "/api") if lists => ("200 OK", CORE),
+                (None, "/apis") if lists => ("200 OK", GROUPS),
+                (None, ZK_DISCOVERY) if lists => ("200 OK", ZOOKEEPER),
+                (None, _) => ("503 Service Unavailable", UNAVAILABLE),
             };
             let response = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
@@ -69,7 +99,169 @@ async fn fake_api_server(lists: bool) -> (String, Arc<AtomicUsize>) {
             let _ = stream.write_all(response.as_bytes()).await;
         }
     });
-    (url, requests)
+    (url, requests, log)
+}
+
+fn zk() -> ResourceRef {
+    ResourceRef {
+        kind: KindRef::new("zookeeper.stackable.tech/v1alpha1", "ZookeeperCluster"),
+        name: "zk".to_string(),
+    }
+}
+
+fn discoveries(log: &std::sync::Mutex<Vec<String>>) -> usize {
+    log.lock()
+        .expect("the lock must not be poisoned")
+        .iter()
+        .filter(|request| *request == &format!("GET {ZK_DISCOVERY}"))
+        .count()
+}
+
+/// An assertion polls through "not found" for as long as an object takes to appear, so the message
+/// is the short one the failure report shows.
+#[tokio::test]
+async fn getting_an_object_that_is_not_there_says_so_briefly() {
+    let (url, _, _) = fake_api_server_answering(true, |method, path| {
+        (method == "GET" && path == ZK_PATH).then_some(("404 Not Found", NOT_FOUND))
+    })
+    .await;
+
+    let error = reactor(&url)
+        .get(
+            "ns",
+            "zookeeper.stackable.tech/v1alpha1",
+            "ZookeeperCluster",
+            "zk",
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(format!("{error:#}"), "ZookeeperCluster/zk not found");
+}
+
+/// A 404 that is not `NotFound` means the cached discovery is stale, so the kind is looked up again.
+#[tokio::test]
+async fn getting_through_a_path_the_server_no_longer_serves_rediscovers_the_kind() {
+    let (url, _, log) = fake_api_server_answering(true, |method, path| {
+        (method == "GET" && path == ZK_PATH).then_some(("404 Not Found", NO_ROUTE))
+    })
+    .await;
+
+    let error = reactor(&url)
+        .get(
+            "ns",
+            "zookeeper.stackable.tech/v1alpha1",
+            "ZookeeperCluster",
+            "zk",
+        )
+        .await
+        .unwrap_err();
+
+    assert!(
+        format!("{error:#}").starts_with("failed to get ZookeeperCluster/zk"),
+        "{error:#}"
+    );
+    assert_eq!(discoveries(&log), 2, "{:?}", log.lock().unwrap());
+}
+
+#[tokio::test]
+async fn patching_an_object_that_is_not_there_says_so_briefly() {
+    let (url, _, _) = fake_api_server_answering(true, |method, path| {
+        (method == "PATCH" && path == ZK_PATH).then_some(("404 Not Found", NOT_FOUND))
+    })
+    .await;
+    let patch = yaml_serde::from_str(
+        "apiVersion: zookeeper.stackable.tech/v1alpha1\nkind: ZookeeperCluster\nmetadata:\n  name: zk\nspec:\n  clusterOperation:\n    stopped: true\n",
+    )
+    .unwrap();
+
+    let error = reactor(&url).patch("ns", &patch).await.unwrap_err();
+
+    assert_eq!(
+        format!("{error:#}"),
+        "ZookeeperCluster/zk not found, so there is nothing to patch"
+    );
+}
+
+/// Owner-reference GC runs concurrently with teardown, so an object already gone is success.
+#[tokio::test]
+async fn deleting_an_object_already_gone_succeeds() {
+    let (url, _, _) = fake_api_server_answering(true, |method, path| {
+        (method == "DELETE" && path == ZK_PATH).then_some(("404 Not Found", NOT_FOUND))
+    })
+    .await;
+
+    reactor(&url).delete("ns", &zk()).await.unwrap();
+}
+
+/// Not "already gone": the request never reached an object, which is how a cluster-scoped object
+/// addressed through a namespace looks, and treating it as success leaves the object behind.
+#[tokio::test]
+async fn deleting_through_a_path_the_server_does_not_serve_fails() {
+    let (url, _, log) = fake_api_server_answering(true, |method, path| {
+        (method == "DELETE" && path == ZK_PATH).then_some(("404 Not Found", NO_ROUTE))
+    })
+    .await;
+
+    let error = reactor(&url).delete("ns", &zk()).await.unwrap_err();
+
+    assert!(
+        format!("{error:#}").starts_with("failed to delete ZookeeperCluster/zk: "),
+        "{error:#}"
+    );
+    assert_eq!(discoveries(&log), 2, "{:?}", log.lock().unwrap());
+}
+
+/// The interrupt handler deletes every namespace the run created, including ones already torn
+/// down.
+#[tokio::test]
+async fn deleting_a_namespace_already_gone_succeeds() {
+    let (url, _, _) = fake_api_server_answering(true, |method, path| {
+        (method == "DELETE" && path == "/api/v1/namespaces/jig-gone").then_some((
+            "404 Not Found",
+            r#"{"kind":"Status","apiVersion":"v1","status":"Failure","message":"namespaces \"jig-gone\" not found","reason":"NotFound","code":404}"#,
+        ))
+    })
+    .await;
+
+    reactor(&url).delete_namespace("jig-gone").await.unwrap();
+}
+
+#[tokio::test]
+async fn an_object_that_is_not_there_does_not_exist() {
+    let (url, _, _) = fake_api_server_answering(true, |method, path| {
+        (method == "GET" && path == ZK_PATH).then_some(("404 Not Found", NOT_FOUND))
+    })
+    .await;
+
+    let exists = reactor(&url)
+        .resource_exists(
+            "ns",
+            "zookeeper.stackable.tech/v1alpha1",
+            "ZookeeperCluster",
+            "zk",
+        )
+        .await
+        .unwrap();
+
+    assert!(!exists);
+}
+
+/// An `absent` assertion must not pass because the API server did not answer.
+#[tokio::test]
+async fn an_object_the_server_cannot_answer_for_is_an_error_not_absent() {
+    let (url, _, _) = fake_api_server_answering(true, |_, _| None).await;
+
+    let result = reactor(&url)
+        .resource_exists(
+            "ns",
+            "zookeeper.stackable.tech/v1alpha1",
+            "ZookeeperCluster",
+            "zk",
+        )
+        .await;
+
+    assert!(result.is_err(), "{result:?}");
 }
 
 fn reactor(url: &str) -> KubeReactor {

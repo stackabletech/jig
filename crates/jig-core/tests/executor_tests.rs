@@ -3814,3 +3814,106 @@ async fn a_kind_nothing_installs_fails_after_the_short_wait_not_the_deadline() {
         "{elapsed:?}"
     );
 }
+
+/// One task, one step, with these facts, under a short deadline. Whether it passed.
+async fn passes(
+    reactor: Arc<MockReactor>,
+    step: Step,
+    if_condition: Option<&str>,
+    facts: &jig_core::facts::ClusterFacts,
+) -> bool {
+    let runner = Runner::new(reactor);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut opts = default_opts();
+    opts.timeout = Duration::from_millis(200);
+    opts.poll_interval = Duration::from_millis(20);
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "only".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![step],
+            if_condition: if_condition.map(str::to_string),
+            vars: HashMap::default(),
+        }],
+    };
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("tests/fixtures/simple/tests/smoke"),
+            &opts,
+            &HashMap::new(),
+            facts,
+            tx,
+        )
+        .await
+        .expect("a failing task must fail the run, not error it")
+        .passed
+}
+
+/// A list the schema keys is matched element by element on its key, wherever the element sits in
+/// the live object. Without the key the same assertion compares by position and fails.
+#[tokio::test]
+async fn a_keyed_list_matches_by_key_not_by_position() {
+    let live: yaml_serde::Value = yaml_serde::from_str(
+        "apiVersion: v1\nkind: Pod\nmetadata:\n  name: keyed\nspec:\n  containers:\n    - name: main\n      env:\n        - name: FIRST\n          value: \"1\"\n        - name: SECOND\n          value: \"2\"\n",
+    )
+    .unwrap();
+    let keyed = jig_core::assertion::ListKeys::from([
+        ("spec.containers".to_string(), vec!["name".to_string()]),
+        ("spec.containers.env".to_string(), vec!["name".to_string()]),
+    ]);
+
+    for (keys, expected) in [(keyed, true), (jig_core::assertion::ListKeys::new(), false)] {
+        let reactor = Arc::new(MockReactor::new());
+        reactor.set_resource("v1", "Pod", "keyed", live.clone());
+        reactor.set_list_keys(keys.clone());
+
+        let passed = passes(
+            reactor,
+            manifests_step("keyed-env.yaml"),
+            None,
+            &jig_core::facts::ClusterFacts::detect(&[]),
+        )
+        .await;
+
+        assert_eq!(passed, expected, "with list keys {keys:?}");
+    }
+}
+
+/// `if:` reads the facts detected from the cluster's API groups, so the same task runs on one
+/// cluster and is skipped on another.
+#[tokio::test]
+async fn a_task_gated_on_a_fact_runs_only_where_the_cluster_has_it() {
+    for (groups, runs) in [(["route.openshift.io/v1"], true), (["apps/v1"], false)] {
+        let reactor = Arc::new(MockReactor::new());
+        reactor.set_api_groups(&groups);
+        reactor.set_command_result("echo on-openshift", 0, "", "");
+        let facts = jig_core::facts::ClusterFacts::detect(
+            &jig_core::reactor::Reactor::api_groups(reactor.as_ref())
+                .await
+                .unwrap(),
+        );
+
+        let passed = passes(
+            reactor.clone(),
+            run_step("echo on-openshift"),
+            Some("facts.cluster.openshift"),
+            &facts,
+        )
+        .await;
+
+        assert!(passed, "a skipped task does not fail the run");
+        assert_eq!(
+            reactor
+                .commands()
+                .contains(&"echo on-openshift".to_string()),
+            runs,
+            "API groups {groups:?}"
+        );
+    }
+}

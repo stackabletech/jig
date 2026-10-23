@@ -1,0 +1,16 @@
+# One container's env, declared in a different order from the live object's. Matched by name when
+# the schema keys the list, and by position, failing, when it does not.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: keyed
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  containers:
+    - name: main
+      env:
+        - name: SECOND
+          value: "2"
+        - name: FIRST
+          value: "1"
