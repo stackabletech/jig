@@ -1,0 +1,197 @@
+//! `jig render`: one combination of a case, templated and checked without a cluster.
+
+use std::{collections::HashMap, fmt::Write, path::Path};
+
+use anyhow::{Context, Result};
+
+use crate::{
+    config::{Command, CommandLineValues, Scenario, Step, TestCase},
+    manifest::{ManifestDocument, parse_manifest_documents},
+    template::TemplateRenderer,
+};
+
+/// What `{{ namespace }}` renders to, where there is no run.
+const PREVIEW_NAMESPACE: &str = "jig-preview-ns";
+
+/// Renders every step of `scenario` for the combination `dimensions` into `out`. `consts` are
+/// `jig.yaml`'s and the case's, merged.
+///
+/// Fails at the first file that cannot be read, rendered or parsed, and on a `program:` that does
+/// not exist. `out` then holds everything up to that point, the rendered document that did not
+/// parse included, so print it before the error.
+///
+/// No cluster is asked anything: facts take their undetected values, so a fact-dependent `if:`
+/// takes its false branch, and each of a task's `vars:` renders as the binding it would read.
+pub fn render(
+    case: &TestCase,
+    scenario: &Scenario,
+    consts: &HashMap<String, yaml_serde::Value>,
+    dimensions: &HashMap<String, yaml_serde::Value>,
+    command_line: &CommandLineValues,
+    out: &mut String,
+) -> Result<()> {
+    let renderer = TemplateRenderer::new(
+        PREVIEW_NAMESPACE,
+        consts,
+        dimensions,
+        &crate::facts::ClusterFacts::detect(&[]),
+        &case.dir,
+    );
+
+    let _ = writeln!(out, "# Scenario: {}", case.name);
+    let _ = writeln!(out, "# Tasks: {}", scenario.tasks.len());
+    let supplied = command_line.flags(&crate::matrix_runner::dimension_pairs(dimensions));
+    if !supplied.is_empty() {
+        let _ = writeln!(out, "# Not declared in jig.yaml:{supplied}");
+    }
+    out.push('\n');
+
+    for task in &scenario.tasks {
+        let _ = writeln!(out, "# Task: {}", task.id);
+        let mut names: Vec<&String> = task.vars.keys().collect();
+        names.sort();
+        for name in names {
+            let binding = &task.vars[name];
+            let _ = writeln!(
+                out,
+                "# reads {name}: {}/{}.{}",
+                binding.kind, binding.name, binding.field
+            );
+        }
+        let renderer = renderer.with_vars(&crate::lint::var_placeholders(task, ""));
+        for step in &task.steps {
+            render_step(step, &renderer, &case.dir, out)?;
+        }
+        out.push('\n');
+    }
+    Ok(())
+}
+
+fn render_step(
+    step: &Step,
+    renderer: &TemplateRenderer,
+    case_dir: &Path,
+    out: &mut String,
+) -> Result<()> {
+    match step {
+        Step::Manifests(step) => {
+            let file = case_dir.join(&step.path);
+            let raw = std::fs::read_to_string(&file)
+                .with_context(|| format!("failed to read manifest file: {}", file.display()))?;
+            let manifest = renderer
+                .render_string(&raw)
+                .with_context(|| format!("in {}", step.path))?;
+            let _ = writeln!(out, "# manifests: {}", step.path);
+            let _ = writeln!(out, "{manifest}");
+
+            // Parsed as well as templated: Tera accepting a file says nothing about whether jig
+            // will. The document is written first because it is what explains the error.
+            let mut docs =
+                parse_manifest_documents(&manifest).with_context(|| format!("in {}", step.path))?;
+            // Resolved without being printed: the file is on disk already, and a 2KB fixture
+            // inlined into the preview buries the document it belongs to.
+            for doc in &mut docs {
+                if let ManifestDocument::Apply(value) = doc {
+                    crate::manifest::resolve_from_file(value, case_dir)
+                        .with_context(|| format!("in {}", step.path))?;
+                }
+            }
+        }
+        Step::Run(step) => {
+            let _ = writeln!(out, "# run:");
+            render_command(&step.command, renderer, case_dir, out)?;
+        }
+        Step::Assert(step) => {
+            let _ = writeln!(out, "# assert:");
+            render_command(&step.command, renderer, case_dir, out)?;
+        }
+        Step::Helm(step) => {
+            let _ = writeln!(out, "# helm:");
+            let _ = writeln!(
+                out,
+                "{}",
+                crate::executor::helm_command(step, PREVIEW_NAMESPACE, renderer)?
+            );
+            if let Some(path) = &step.values {
+                let file = case_dir.join(renderer.render_string(path)?);
+                let raw = std::fs::read_to_string(&file).with_context(|| {
+                    format!(
+                        "failed to read helm values {} — the path is relative to the case \
+                         directory",
+                        file.display()
+                    )
+                })?;
+                let _ = writeln!(out, "# values ({}):", file.display());
+                for line in renderer.render_string(&raw)?.lines() {
+                    let _ = writeln!(out, "  {line}");
+                }
+            }
+        }
+        Step::Patch(step) => {
+            let _ = writeln!(out, "# patch: {}", step.target());
+            let raw = yaml_serde::to_string(&step.body)?;
+            let _ = writeln!(out, "{}", renderer.render_string(&raw)?);
+        }
+        Step::Delete(step) => {
+            match step.recreated {
+                Some(window) => {
+                    let _ = writeln!(
+                        out,
+                        "# delete: {}, recreated within {window:.0?}",
+                        step.target()
+                    );
+                }
+                None => {
+                    let _ = writeln!(out, "# delete: {}", step.target());
+                }
+            }
+            let raw = yaml_serde::to_string(&step.target)?;
+            let _ = writeln!(out, "{}", renderer.render_string(&raw)?);
+        }
+    }
+    Ok(())
+}
+
+/// What a step will execute.
+///
+/// A `program:` is checked for existence only: nothing reads the file, and a compiled binary is as
+/// valid as a script.
+fn render_command(
+    command: &Command,
+    renderer: &TemplateRenderer,
+    case_dir: &Path,
+    out: &mut String,
+) -> Result<()> {
+    match command {
+        Command::Shell(shell) => {
+            let _ = writeln!(out, "{}", renderer.render_string(shell)?);
+        }
+        Command::Program(spec) => {
+            let program = renderer.render_string(&spec.program)?;
+            let path = case_dir.join(&program);
+            if !path.exists() {
+                anyhow::bail!(
+                    "program '{program}' does not exist at {} — the path is relative to the case \
+                     directory",
+                    path.display()
+                );
+            }
+            let mut args = Vec::new();
+            for arg in &spec.args {
+                args.push(renderer.render_string(arg)?);
+            }
+            let container = match &spec.container {
+                Some(c) => format!(", container {}", renderer.render_string(c)?),
+                None => String::new(),
+            };
+            let _ = writeln!(
+                out,
+                "{} {} (in {}{container})",
+                path.display(),
+                args.join(" "),
+                renderer.render_string(&spec.pod)?,
+            );
+        }
+    }
+    Ok(())
+}

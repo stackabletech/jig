@@ -54,6 +54,7 @@ jig/
 │   │   │   ├── poll.rs         # poll-until-deadline, and the `remains:` hold
 │   │   │   ├── reactor.rs      # Reactor trait + MockReactor
 │   │   │   ├── kube_reactor.rs # Real Kubernetes client (kube crate)
+│   │   │   ├── render.rs       # `jig render`: one combination, templated and parsed without a cluster
 │   │   │   ├── teardown.rs     # Ordered teardown of what a run applied
 │   │   │   ├── facts.rs        # Cluster facts, detected from the API group list
 │   │   │   ├── stamp.rs        # The labels and annotations jig puts on what it creates

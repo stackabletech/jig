@@ -171,7 +171,7 @@ Once the signal has arrived, any task that ends with an error counts as stopped 
 | Code | |
 | --- | --- |
 | `0` | everything passed; for `jig lint`, no errors, and no warnings under `--deny-warnings` |
-| `1` | a combination failed, `jig lint` found an error, including a `jig.yaml` or scenario file that does not load, or `jig render` found a manifest that does not render or parse |
+| `1` | a combination failed, `jig lint` found an error, including a `jig.yaml` or scenario file that does not load, or `jig render` found a manifest or helm values file it cannot read, or a manifest that does not render or parse |
 | `2` | jig refused to start: the command line is wrong, a command other than `jig lint` cannot load `jig.yaml` or a scenario file, a `--set` names a dimension or value that is not declared, the case does not exist or there are no cases, the kubeconfig cannot be read, the cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies, a [cluster-scoped name](#cluster_scoped) does not vary per combination, or when the run starts the kubeconfig's exec plugin or token file gives no credential, the API server rejects the credential (401 or 403), or it presents a certificate the kubeconfig does not accept (an unknown CA, expired, or not valid for the server's name) |
 | `3` | `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests), or the API server did not answer when the run started |
 | `130` | `jig run` was interrupted by Ctrl+C or SIGTERM |

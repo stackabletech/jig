@@ -20,7 +20,6 @@ use jig_core::{
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
     live::{LiveDisplay, UnitState, UnitStatus, short_label, varying_dimensions},
-    manifest::parse_manifest_documents,
     matrix_runner::{MatrixOptions, MatrixRunner, dimension_pairs},
     out, outln,
     output::{EventFormatter, MatrixFormatter},
@@ -28,7 +27,6 @@ use jig_core::{
     report::{RunReport, RunSummary, StopSummary},
     style::{ColorChoice, Style},
     telemetry::Telemetry,
-    template::TemplateRenderer,
 };
 
 #[derive(Parser)]
@@ -246,48 +244,6 @@ enum ListCommands {
         #[arg(long)]
         config: Option<PathBuf>,
     },
-}
-
-/// Show what a step will execute, and check what can be checked without a cluster.
-///
-/// A `program:` is checked for existence only: nothing reads the file, and a compiled binary is as
-/// valid as a script.
-fn render_command(
-    command: &jig_core::config::Command,
-    renderer: &TemplateRenderer,
-    case_dir: &Path,
-) -> anyhow::Result<()> {
-    match command {
-        jig_core::config::Command::Shell(shell) => {
-            outln!("{}", renderer.render_string(shell)?);
-        }
-        jig_core::config::Command::Program(spec) => {
-            let program = renderer.render_string(&spec.program)?;
-            let path = case_dir.join(&program);
-            if !path.exists() {
-                anyhow::bail!(
-                    "program '{program}' does not exist at {} — the path is relative to the case \
-                     directory",
-                    path.display()
-                );
-            }
-            let mut args = Vec::new();
-            for arg in &spec.args {
-                args.push(renderer.render_string(arg)?);
-            }
-            outln!(
-                "{} {} (in {}{})",
-                path.display(),
-                args.join(" "),
-                renderer.render_string(&spec.pod)?,
-                match &spec.container {
-                    Some(c) => format!(", container {}", renderer.render_string(c)?),
-                    None => String::new(),
-                }
-            );
-        }
-    }
-    Ok(())
 }
 
 /// Builds the span exporter, if this run was asked to export.
@@ -1762,152 +1718,24 @@ async fn run_command() -> anyhow::Result<()> {
             // Only for its refusals, such as an `--add` the rendered combination does not select.
             jig_core::plan::plan(&config, std::slice::from_ref(tc), &overrides, None, false)?;
             let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
-            // `render` never touches a cluster, so nothing can be detected: facts default to their
-            // undetected values. A case whose `if:` reads a fact renders its false branch here.
-            let renderer = TemplateRenderer::new(
-                "jig-preview-ns",
-                &jig_core::config::merge_consts(
-                    &config.consts,
-                    &scenario.consts,
-                    &config.dimensions,
-                )?,
-                &dims,
-                &jig_core::facts::ClusterFacts::detect(&[]),
-                &tc.dir,
-            );
+            let consts = jig_core::config::merge_consts(
+                &config.consts,
+                &scenario.consts,
+                &config.dimensions,
+            )?;
 
             STARTED.store(true, Ordering::SeqCst);
-            outln!("# Scenario: {}", tc.name);
-            outln!("# Tasks: {}", scenario.tasks.len());
-            let supplied = config.command_line.flags(&dimension_pairs(&dims));
-            if !supplied.is_empty() {
-                outln!("# Not declared in jig.yaml:{supplied}");
-            }
-            outln!();
-
-            for task in &scenario.tasks {
-                outln!("# Task: {}", task.id);
-
-                // No cluster here, so a `vars:` binding cannot be read. Substituting the binding
-                // itself keeps the rest of the template renderable *and* makes `render` the way to
-                // see what a task is about to read out of the cluster.
-                let renderer = if task.vars.is_empty() {
-                    renderer.clone()
-                } else {
-                    let mut names: Vec<&String> = task.vars.keys().collect();
-                    names.sort();
-                    let placeholders: HashMap<String, String> = names
-                        .iter()
-                        .map(|name| {
-                            let b = &task.vars[*name];
-                            outln!("# reads {}: {}/{}.{}", name, b.kind, b.name, b.field);
-                            (
-                                (*name).clone(),
-                                format!("<{}/{}.{}>", b.kind, b.name, b.field),
-                            )
-                        })
-                        .collect();
-                    renderer.with_vars(&placeholders)
-                };
-
-                for step in &task.steps {
-                    match step {
-                        jig_core::config::Step::Manifests(step) => {
-                            let file_path = tc.dir.join(&step.path);
-                            match std::fs::read_to_string(&file_path) {
-                                Ok(content) => {
-                                    let manifest = renderer
-                                        .render_string(&content)
-                                        .with_context(|| format!("in {}", step.path))?;
-                                    outln!("# manifests: {}", step.path);
-                                    outln!("{manifest}");
-
-                                    // Render is the only check that costs no cluster, so it
-                                    // validates rather than only templating: Tera accepting a file
-                                    // says nothing about whether jig will. Printed first on
-                                    // purpose — the rendered document is what you need to see to
-                                    // understand the error, and it goes to stdout while the error
-                                    // goes to stderr.
-                                    let mut docs = parse_manifest_documents(&manifest)
-                                        .with_context(|| format!("in {}", step.path))?;
-
-                                    // Resolved here too, so a `$jig/fromFile` naming a file that
-                                    // is not there fails without a cluster. The contents are not
-                                    // printed: they are on disk already, and a 2KB fixture inlined
-                                    // into the preview buries the document it belongs to.
-                                    for doc in &mut docs {
-                                        if let jig_core::manifest::ManifestDocument::Apply(value) =
-                                            doc
-                                        {
-                                            jig_core::manifest::resolve_from_file(value, &tc.dir)
-                                                .with_context(|| format!("in {}", step.path))?;
-                                        }
-                                    }
-                                }
-                                Err(e) => {
-                                    errln!(
-                                        "# Warning: could not read {}: {e}",
-                                        file_path.display()
-                                    );
-                                }
-                            }
-                        }
-                        jig_core::config::Step::Run(step) => {
-                            outln!("# run:");
-                            render_command(&step.command, &renderer, &tc.dir)?;
-                        }
-                        jig_core::config::Step::Assert(step) => {
-                            outln!("# assert:");
-                            render_command(&step.command, &renderer, &tc.dir)?;
-                        }
-                        jig_core::config::Step::Helm(step) => {
-                            outln!("# helm:");
-                            outln!(
-                                "{}",
-                                jig_core::executor::helm_command(
-                                    step,
-                                    "jig-preview-ns",
-                                    &renderer
-                                )?
-                            );
-                            // The values are the half you cannot otherwise see. Rendered here for
-                            // the same reason `render` exists at all: a mistake in them costs a
-                            // chart install to discover.
-                            if let Some(path) = &step.values {
-                                let file = tc.dir.join(renderer.render_string(path)?);
-                                let raw = std::fs::read_to_string(&file).with_context(|| {
-                                    format!(
-                                        "failed to read helm values {} — the path is relative to \
-                                         the case directory",
-                                        file.display()
-                                    )
-                                })?;
-                                outln!("# values ({}):", file.display());
-                                for line in renderer.render_string(&raw)?.lines() {
-                                    outln!("  {line}");
-                                }
-                            }
-                        }
-                        jig_core::config::Step::Patch(step) => {
-                            outln!("# patch: {}", step.target());
-                            let raw = yaml_serde::to_string(&step.body)?;
-                            outln!("{}", renderer.render_string(&raw)?);
-                        }
-                        jig_core::config::Step::Delete(step) => {
-                            match step.recreated {
-                                Some(window) => outln!(
-                                    "# delete: {}, recreated within {window:.0?}",
-                                    step.target()
-                                ),
-                                None => outln!("# delete: {}", step.target()),
-                            }
-                            let raw = yaml_serde::to_string(&step.target)?;
-                            outln!("{}", renderer.render_string(&raw)?);
-                        }
-                    }
-                }
-                outln!();
-            }
+            let mut out = String::new();
+            let rendered = jig_core::render::render(
+                tc,
+                &scenario,
+                &consts,
+                &dims,
+                &config.command_line,
+                &mut out,
+            );
+            out!("{out}");
+            rendered?;
         }
     }
 

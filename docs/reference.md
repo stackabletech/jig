@@ -1156,7 +1156,8 @@ jig render --case zk-smoke --test-directory tests/zookeeper
 
 The cluster-free check on a case. It renders the templates, then puts every manifest through the
 same parser `run` uses. That catches a malformed assertion label, an `absent` assertion declaring
-fields, an unknown or broken `$jig/` directive, and a `program:` that does not exist. It stops at
+fields, an unknown or broken `$jig/` directive, a manifest or helm values file that cannot be read,
+and a `program:` that does not exist. It stops at
 the first bad file rather than collecting every error, since each rerun is instant.
 
 It cannot tell you whether the fields you declared match a live object. That needs a cluster.
