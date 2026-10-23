@@ -1,0 +1,33 @@
+# Level with stackabletech/spark-k8s-operator `tests/` at commit cf958eb55f (2026-10-22), so a sync
+# with upstream starts from there.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.spark_version`).
+
+dimensions:
+  # Upstream's `spark` dimension. A case wanting only the newest says `- spark_version: last`.
+  # Keep in version order: `last` is positional, not semver.
+  spark_version:
+    type: image
+    values: ["4.1.2", "4.1.3", "4.2.0"]
+    default: "4.2.0"
+
+presets:
+  nightly:
+    set:
+      spark_version: last
+  # Upstream's smoke-latest, one case pinned to last; upstream's case is `smoke`, so this preset
+  # points at `smoke` once that case exists here.
+  smoke_latest:
+    cases:
+      - spark-examples
+    default: last
+  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
+  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
+  # other half is what `nightly` already does.
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
