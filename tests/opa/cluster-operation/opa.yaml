@@ -1,0 +1,34 @@
+# A one-rule bundle, so a running server has a decision to give.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  test.rego: |
+    package test
+
+    default allow := false
+
+    allow if {
+      input.user == "alice"
+    }
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+spec:
+  image:
+    productVersion: "{{ dimensions.opa_version.version }}"
+{%- if dimensions.opa_version.custom_image %}
+    custom: "{{ dimensions.opa_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default: {}

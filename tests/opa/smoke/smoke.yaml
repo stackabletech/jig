@@ -33,7 +33,7 @@ tasks:
     needs: [install-opa]
     timeout: 5m
     steps:
-      - manifests: test-runner.yaml
+      - manifests: ../test-runner.yaml
 
   # Not upstream's in this form. Upstream asks for `data.test` and checks `hello` is true, a rule
   # with no condition, so any loaded bundle passes and nothing is ever denied. Here one request is
@@ -46,7 +46,7 @@ tasks:
       opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
       - assert:
-          program: opa.py
+          program: ../opa.py
           pod: test-runner-0
           args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]
 
@@ -57,7 +57,7 @@ tasks:
       # A Prometheus scrape and one claim about its text. A program only because jig has no way to
       # assert a metric.
       - assert:
-          program: opa.py
+          program: ../opa.py
           pod: test-runner-0
           args:
             - metrics
@@ -73,6 +73,6 @@ tasks:
     steps:
       - manifests: bundle-changed.yaml
       - assert:
-          program: opa.py
+          program: ../opa.py
           pod: test-runner-0
           args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", bob, alice]

@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  desiredNumberScheduled: 0
+  numberReady: 0
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Stopped]:
+    status: "True"

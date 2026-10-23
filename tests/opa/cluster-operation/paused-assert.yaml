@@ -1,0 +1,23 @@
+# The DaemonSet claim is identical to stopped-assert.yaml, and that is the point rather than an
+# oversight: the CR now says `stopped: false`, so "still nothing scheduled" is what tells a paused
+# operator from one that ignored the pause. The condition at the end is only the operator's own
+# claim.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  desiredNumberScheduled: 0
+  numberReady: 0
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=ReconciliationPaused]:
+    status: "True"

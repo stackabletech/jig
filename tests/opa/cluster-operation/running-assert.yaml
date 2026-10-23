@@ -1,0 +1,12 @@
+# Only the operator's own claim. A DaemonSet runs one pod per node, so a `numberReady` count holds
+# on one cluster size only, and "ready" compares two status fields, which an assertion cannot. The
+# decisions checked after this are what show a server serves.
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"

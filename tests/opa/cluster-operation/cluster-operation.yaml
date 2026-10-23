@@ -1,0 +1,160 @@
+# Migrated from opa-operator tests/templates/kuttl/cluster-operation.
+#
+# Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
+# conditions and what actually happened to the DaemonSet. Then deletes every object the operator
+# applied and requires each back, which is how a kind the operator applies but does not watch shows
+# up.
+#
+# Not upstream's: one user allowed and one denied, at the URL the discovery ConfigMap gives a
+# client, before the stop, after the restart and after the sweep. Upstream checks that a pod named
+# like a server is Running and the `Available` condition, which a server with no bundle loaded, or a
+# discovery ConfigMap naming the wrong Service, satisfies as well.
+#
+# kuttl re-declared the whole OpaCluster for each transition. Here the cluster is declared once and
+# each transition is a `patch:` step, so what changes between states is the only thing written down.
+dimensions:
+  # Newest only, as upstream's `opa-latest` does for this case: it tests operator behaviour, which
+  # does not vary by OPA version.
+  - opa_version: last
+
+tasks:
+
+  - id: install-opa
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+      - manifests: running-assert.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  - id: check-decisions
+    needs: [install-opa, test-runner]
+    timeout: 3m
+    vars:
+      opa: &discovery {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
+    steps:
+      - &decide
+        assert:
+          program: ../opa.py
+          pod: test-runner-0
+          args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]
+
+  - id: stop-opa
+    needs: [check-decisions]
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: opa.stackable.tech/v1alpha1
+          kind: OpaCluster
+          metadata:
+            name: test-opa
+          spec:
+            clusterOperation:
+              stopped: true
+              reconciliationPaused: false
+      - manifests: stopped-assert.yaml
+
+  - id: pause-opa
+    needs: [stop-opa]
+    timeout: 5m
+    steps:
+      # Note `stopped: false` alongside the pause. That is the actual experiment: the CR now says
+      # "run", and the only reason the cluster must stay down is that reconciliation is paused.
+      - patch:
+          apiVersion: opa.stackable.tech/v1alpha1
+          kind: OpaCluster
+          metadata:
+            name: test-opa
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: true
+      # Nothing scheduled is already true when this assertion is made, so without `remains:` it
+      # matches on the first poll and an operator that ignored `reconciliationPaused` would pass.
+      # Thirty seconds is comfortably longer than the operator's reconcile loop.
+      - manifests: paused-assert.yaml
+        remains: 30s
+
+  - id: restart-opa
+    needs: [pause-opa]
+    timeout: 5m
+    vars:
+      opa: *discovery
+    steps:
+      - patch:
+          apiVersion: opa.stackable.tech/v1alpha1
+          kind: OpaCluster
+          metadata:
+            name: test-opa
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: false
+      - manifests: running-assert.yaml
+      - *decide
+
+  # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
+  # labels for test-opa and has the OpaCluster as controller owner, and each has to come back within
+  # 30s with a new UID and that owner. Recreation needs a reconcile set off by the deletion itself,
+  # so this fails for any kind the operator applies but does not watch.
+  #
+  # A reconcile re-applies every object, so one still running, or still due, when an object is
+  # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
+  # from a quiet operator: the DaemonSet rolled out, then a pause longer than one reconcile. That
+  # wait is shell, because jig cannot assert "rolled out", which compares a DaemonSet's fields with
+  # each other.
+  #
+  # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
+  # before any of that starts: a recreated ConfigMap makes the restarter roll the DaemonSet, a
+  # recreated DaemonSet brings a new pod, and each DaemonSet status change is a reconcile.
+  #
+  # `owned-assert.yaml` names every object the sweep has to reach, so one that drops its labels or
+  # its owner fails before the sweep rather than leaving it unnoticed. A kind the operator starts
+  # applying is not deleted until it is added here.
+  - id: delete-owned-resources
+    needs: [restart-opa]
+    timeout: 10m
+    steps:
+      - manifests: owned-assert.yaml
+      - run: &settle >-
+          kubectl -n {{ namespace }} rollout status daemonset
+          -l app.kubernetes.io/instance=test-opa && sleep 5
+      - delete:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: test-opa
+              app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
+            ownerReferences:
+              - apiVersion: opa.stackable.tech/v1alpha2
+                kind: OpaCluster
+                name: test-opa
+                controller: true
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: apps/v1, kind: DaemonSet, metadata: *owned}
+        recreated: 30s
+
+  # A task of its own because `vars:` is read when a task starts: inside the sweep it would hold the
+  # URL from the discovery ConfigMap the sweep deletes, not from the one the operator recreated.
+  - id: check-after-sweep
+    needs: [delete-owned-resources]
+    timeout: 5m
+    vars:
+      opa: *discovery
+    steps:
+      - manifests: running-assert.yaml
+      - *decide
