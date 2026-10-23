@@ -726,10 +726,7 @@ It is matched exactly: `kubectl wait --for=condition=available` ignores case, a 
 
 `ports[containerPort=8080,protocol=TCP]` selects by two fields, and the element has to hold both.
 It is the form a diff prints for an element of a list the schema keys on two fields, so that path pastes back as a key.
-A comma separates pairs only when every comma-separated part is a `field=value` pair, so `args[value=a,b]` selects the value `a,b`.
-A value in double quotes is taken whole, which is how to select one holding `=` and `,`, such as `args[value="ou=users,dc=example"]`, or a `]`.
-Inside the quotes, `\"` stands for `"` and `\\` for `\`.
-A diff prints a value holding `,`, `]` or `"` quoted that way, so the path it prints pastes back.
+To select a value holding `,`, `=`, `]` or `"`, see [Quoting a selector value](#quoting-a-selector-value).
 
 - **No element matches:** the assertion fails, naming the selector and the values the list holds, so `[type=available]` against a list holding `Available` says so.
 - **Several elements match:** the assertion fails, saying how many and what each one holds.
@@ -1405,3 +1402,12 @@ jig run --case crowded --test-directory examples/failing/tests --all --parallel 
 jig run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 jig run --case unreachable-repo --test-directory examples/failing/tests --all  # a failure that stops the run
 ```
+
+## Quoting a selector value
+
+These rules apply to every `[field=value]` selector: in an assertion, in a `vars:` path and inside `$jig/xml`.
+
+A comma separates pairs only when every comma-separated part is a `field=value` pair, so `args[value=a,b]` selects the value `a,b`.
+A value in double quotes is taken whole, which is how to select one holding `=` and `,`, such as `args[value="ou=users,dc=example"]`, or a `]`.
+Inside the quotes, `\"` stands for `"` and `\\` for `\`.
+A diff prints a value holding `,`, `]` or `"` quoted that way, so the path it prints pastes back.
