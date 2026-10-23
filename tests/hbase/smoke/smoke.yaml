@@ -27,13 +27,13 @@ dimensions:
 tasks:
   - id: setup
     steps:
-      - manifests: limit-range.yaml
+      - manifests: ../limit-range.yaml
 
   - id: install-zookeeper
     needs: [setup]
     timeout: 10m
     steps:
-      - manifests: zookeeper.yaml
+      - manifests: ../zookeeper.yaml
 
   - id: install-hdfs
     needs: [install-zookeeper]
@@ -71,7 +71,7 @@ tasks:
     needs: [install-hdfs]
     timeout: 5m
     steps:
-      - manifests: test-runner.yaml
+      - manifests: ../test-runner.yaml
 
   # HBase's own view of the cluster: the version, the master election, every region server live.
   # A program because jig cannot assert on an HTTP endpoint inside the cluster.
