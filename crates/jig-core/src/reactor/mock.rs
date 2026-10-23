@@ -53,6 +53,8 @@ struct MockState {
     hanging_prefixes: Vec<String>,
     /// `patch` never returns.
     patch_hangs: bool,
+    /// How many of the next `create_namespace` calls panic.
+    panicking_namespace_creations: usize,
     interrupting_commands: HashSet<String>,
     /// `Kind/name` of objects whose `get` sets the interrupt flag.
     interrupting_gets: HashSet<String>,
@@ -135,6 +137,7 @@ impl MockReactor {
                 hanging_output: HashMap::new(),
                 hanging_prefixes: Vec::new(),
                 patch_hangs: false,
+                panicking_namespace_creations: 0,
                 interrupting_commands: HashSet::new(),
                 interrupting_gets: HashSet::new(),
                 unknown_commands_pass: false,
@@ -421,6 +424,11 @@ impl MockReactor {
     /// the generated namespace.
     pub fn hang_commands_starting_with(&self, prefix: &str) {
         self.state().hanging_prefixes.push(prefix.to_string());
+    }
+
+    /// Make the next `create_namespace` panic, as a bug anywhere under a combination would.
+    pub fn panic_on_next_namespace_creation(&self) {
+        self.state().panicking_namespace_creations += 1;
     }
 
     /// Make `patch` never return, as an API server that accepts a request and never answers.
@@ -710,6 +718,15 @@ impl Reactor for MockReactor {
     }
 
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<String> {
+        // Outside the lock, or the panic poisons it for every combination after this one.
+        let panics = {
+            let mut state = self.state();
+            let panics = state.panicking_namespace_creations > 0;
+            state.panicking_namespace_creations =
+                state.panicking_namespace_creations.saturating_sub(1);
+            panics
+        };
+        assert!(!panics, "mock: creating namespace {name} panicked");
         let mut state = self.state();
         if state.unreachable {
             anyhow::bail!("failed to create namespace: {name}: mock: connection refused");
