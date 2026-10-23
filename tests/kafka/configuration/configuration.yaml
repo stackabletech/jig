@@ -1,0 +1,50 @@
+# Migrated from kafka-operator tests/templates/kuttl/configuration.
+#
+# **Needs a kafka-operator newer than 26.7.0**, whose CRD takes `metadataManager: kraft` but not
+# `KRaft` (stackabletech/kafka-operator#1034). Kafka 4.3.1 has no 26.7.0 image either.
+#
+# The claim: resources and log-dir storage arrive from three levels — the operator's defaults, the
+# role's config and a rolegroup override of it — each where it should, for brokers and controllers
+# alike, and inside a LimitRange that refuses a memory request below its limit. Then the operator's
+# heap arithmetic has to follow the memory limit it ended up with, and the JVM has to run with that
+# heap.
+#
+# One row per role and what the operator should compute for it, written once and read by kafka.yaml
+# and the `check-heap` task. `cpu_min` is the operator's default, `cpu_max` the role's, `memory` and
+# `log_dirs` the rolegroup's.
+#
+# `heap` is 80% of the memory limit rounded down to whole MiB. It is written out rather than
+# computed here on purpose: a table that derives the expected value the same way the operator does
+# asserts nothing.
+consts:
+  roles:
+    - {name: broker,     cpu_min: 250m, cpu_max: 500m, memory: 3Gi, log_dirs: 1Gi, heap: 2457}
+    - {name: controller, cpu_min: 250m, cpu_max: 500m, memory: 2Gi, log_dirs: 1Gi, heap: 1638}
+
+dimensions:
+  # Every KRaft version. Upstream runs `kafka-latest`, which is 3.9.2, and sets no
+  # `metadataManager`, so its cluster is in ZooKeeper mode with no ZooKeeper and its controllers are
+  # never used; it asserts no readiness, so that goes unnoticed. Here the cluster is KRaft, and both
+  # versions run so a plain run covers 3.9.2, whose default would be ZooKeeper.
+  - kafka_kraft_version
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: limit-range.yaml
+
+  - id: install-kafka
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: kafka.yaml
+
+  - id: check-heap
+    needs: [install-kafka]
+    timeout: 2m
+    steps:
+      # Not upstream. `run:`, not `assert:`: install-kafka already asserted readiness, so every JVM
+      # has started with whatever flags it was going to get.
+      - run: >
+          ./check_heap.sh {{ namespace }}
+          {% for row in consts.roles %}test-kafka-{{ row.name }}-default-0:{{ row.heap }} {% endfor %}
