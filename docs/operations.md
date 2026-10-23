@@ -12,6 +12,7 @@ The language a test is written in is in [the reference](reference.md).
 - [Saving a failed namespace](#saving-a-failed-namespace)
 - [JUnit XML](#junit-xml)
 - [Traces / OpenTelemetry](#traces--opentelemetry)
+- [Running jig in CI](#running-jig-in-ci)
 
 ## `cluster_scoped:`
 
@@ -318,3 +319,79 @@ jig run --case some-fail --test-directory examples/failing/tests --all --otlp ht
 A bare base URL gets `/v1/traces` appended; a URL with a path of its own is used as given.
 Spans left open by an interrupted run are closed on the way out, so Ctrl+C still produces a usable trace.
 Export problems are reported through `tracing`, so `RUST_LOG=warn` reports a collector that is not listening.
+
+## Running jig in CI
+
+A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release.
+It uses the container image, which carries jig with pinned kubectl and helm, so nothing but Docker is needed on the runner:
+
+```yaml
+jobs:
+  jig:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      JIG_IMAGE: oci.stackable.tech/sdp/jig:0.1.0
+      KIND_VERSION: v0.33.0
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+      OPERATOR_VERSION: 26.7.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create a kind cluster
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/kind" "https://github.com/kubernetes-sigs/kind/releases/download/$KIND_VERSION/kind-linux-amd64"
+          echo "$KIND_SHA256  $RUNNER_TEMP/kind" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/kind" /usr/local/bin/kind
+          kind create cluster --image "$KIND_NODE_IMAGE" --wait 120s
+
+      - name: Install the operators
+        run: |
+          for operator in commons secret listener zookeeper; do
+            helm install --wait "$operator-operator" \
+              "oci://oci.stackable.tech/sdp-charts/$operator-operator" --version "$OPERATOR_VERSION"
+          done
+
+      - name: Run jig
+        run: |
+          mkdir -p "$RUNNER_TEMP/jig"
+          docker run --rm --init --network host --user "$(id -u):$(id -g)" \
+            -v "$HOME/.kube/config:/kubeconfig:ro" -e KUBECONFIG=/kubeconfig \
+            -v "$GITHUB_WORKSPACE:/work:ro" -v "$RUNNER_TEMP/jig:/results" \
+            "$JIG_IMAGE" run --all --test-directory tests/jig --parallel 2 \
+            --report-junit /results/junit.xml --dump-dir /results/dump
+
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jig-results
+          path: ${{ runner.temp }}/jig/
+          if-no-files-found: ignore
+```
+
+- The image path is not final: it is whatever `IMAGE_REGISTRY` and `IMAGE_REPOSITORY` in jig's `release.yml` publish to.
+- `--network host` lets the container reach the API server at the `127.0.0.1` address kind writes into the kubeconfig. `--user` makes the results belong to the runner, and the image's `HOME` is writable by any UID for the helm and kubectl caches.
+- To test the pull request's own operator build, set its version for that operator instead, such as `0.0.0-pr123`, and keep a released version for the others.
+- kubectl supports an API server one minor version either side of its own, so the node image's Kubernetes version has to stay within one minor of the image's kubectl, which `jig --version` does not show: `docker run --rm --entrypoint kubectl "$JIG_IMAGE" version --client` does.
+- A k3d cluster works the same way: `k3d cluster create jig --image rancher/k3s:<version>` in place of the kind step.
+- Without a TTY the output is one line per event, which is what a CI log wants, so `--progress plain` is not needed.
+- The step fails on any exit code other than `0`. To retry only a run the environment broke, check for [`3`](#exit-codes) in a wrapper; a red result is `1`.
+- [The dump directory can hold credentials](#saving-a-failed-namespace), and an artifact can be downloaded by anyone who can read the repository.
+
+The release also has static Linux binaries, for a job that runs jig directly with the runner's own kubectl and helm.
+Downloading one needs `stackabletech/jig` to be public, or a token that can read it: the `github.token` of another repository cannot read a private one, and `gh release download` then fails with a 404.
+
+```yaml
+      - name: Install jig
+        env:
+          GH_TOKEN: ${{ secrets.JIG_READ_TOKEN }} # any token that can read stackabletech/jig
+        run: |
+          gh release download "jig-0.1.0" --repo stackabletech/jig \
+            --pattern jig-x86_64-unknown-linux-musl --dir "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/jig-x86_64-unknown-linux-musl" /usr/local/bin/jig
+```
