@@ -578,6 +578,62 @@ impl Config {
     }
 }
 
+/// What a run selects before anything is expanded.
+pub struct RunSelection {
+    /// `--preset`, or else `default_preset` unless `--all` was given.
+    pub preset: Option<String>,
+    /// From [`command_line_overrides`].
+    pub overrides: HashMap<String, String>,
+    /// The preset's `others:`.
+    pub others: Option<String>,
+    /// The preset's `cases:`. `None` runs every case.
+    pub cases: Option<Vec<String>>,
+}
+
+impl RunSelection {
+    /// Whether `name` is one of the cases this selection runs.
+    pub fn runs_case(&self, name: &str) -> bool {
+        self.cases
+            .as_ref()
+            .is_none_or(|cases| cases.iter().any(|case| case == name))
+    }
+}
+
+/// Resolves the preset in effect and the run's overrides, as `jig run` does and as `jig list`
+/// describes. Refuses `case` together with a preset that has `cases:`, and whatever
+/// [`command_line_overrides`] refuses.
+pub fn select_run(
+    config: &mut Config,
+    sets: &[(String, String)],
+    adds: &[(String, String)],
+    images: &[(String, String)],
+    preset: Option<&str>,
+    all: bool,
+    case: Option<&str>,
+) -> Result<RunSelection> {
+    let preset = match preset {
+        Some(name) => Some(name.to_string()),
+        None if !all => config.default_preset.clone(),
+        None => None,
+    };
+    let overrides = command_line_overrides(config, sets, adds, images, preset.as_deref())?;
+    let declared = preset.as_ref().and_then(|name| config.presets.get(name));
+    let others = declared.and_then(|p| p.others.clone());
+    let cases = declared.and_then(|p| p.cases.clone());
+    if cases.is_some() && case.is_some() {
+        anyhow::bail!(
+            "cannot use --case with a preset that has cases:. Use --set to override individual \
+             dimensions instead."
+        );
+    }
+    Ok(RunSelection {
+        preset,
+        overrides,
+        others,
+        cases,
+    })
+}
+
 /// Applies `--add` and `--image` to `config`, then returns the run's overrides: `--set` over the
 /// named preset's `set:`, resolved by [`resolve_overrides`].
 pub fn command_line_overrides(

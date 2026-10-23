@@ -118,6 +118,29 @@ pub fn plan(
     preset_others: Option<&str>,
     matrix: bool,
 ) -> Result<Plan> {
+    plan_with_default(
+        config,
+        cases,
+        overrides,
+        preset_others,
+        matrix,
+        overrides,
+        preset_others,
+    )
+}
+
+/// [`plan`], with the combination marked [`Combination::is_default`] chosen by
+/// `default_overrides` and `default_others` rather than the plan's own. A listing expands every
+/// combination but marks the one a plain `jig run` picks, which applies `default_preset`.
+pub fn plan_with_default(
+    config: &Config,
+    cases: &[TestCase],
+    overrides: &HashMap<String, String>,
+    preset_others: Option<&str>,
+    matrix: bool,
+    default_overrides: &HashMap<String, String>,
+    default_others: Option<&str>,
+) -> Result<Plan> {
     let mut planned = Vec::new();
     // Dimension given an `--image`, to each version the run selects and the cases selecting it.
     let mut imaged: BTreeMap<&String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
@@ -130,7 +153,8 @@ pub fn plan(
             .with_context(|| format!("failed to plan case '{}'", case.name))?;
 
         let default =
-            run_combinations(config, &scenario, overrides, preset_others, false)?.remove(0);
+            run_combinations(config, &scenario, default_overrides, default_others, false)?
+                .remove(0);
         let expanded = run_combinations(config, &scenario, overrides, preset_others, matrix)?;
 
         for name in config.command_line.images.keys() {

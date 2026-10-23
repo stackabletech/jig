@@ -123,6 +123,107 @@ fn a_combination_is_printed_as_the_pairs_set_takes() {
     }
 }
 
+const DEFAULT_PRESET: &str = "tests/fixtures/default-preset";
+
+fn jig_in(directory: &str, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args(args)
+        .args(["--test-directory", directory])
+        .env("KUBECONFIG", "tests/fixtures/unreachable-kubeconfig.yaml")
+        .output()
+        .expect("jig must be runnable")
+}
+
+/// "(default)" and the example both name what a plain `jig run` picks, and that run applies
+/// `default_preset`.
+#[test]
+fn the_default_combination_is_the_one_default_preset_picks() {
+    let output = jig_in(DEFAULT_PRESET, &["list", "cases", "--expanded"]);
+    let out = String::from_utf8_lossy(&output.stdout);
+
+    assert!(out.contains("product_version=2.0.0  (default)"), "{out}");
+    assert!(!out.contains("product_version=1.0.0  (default)"), "{out}");
+    assert!(
+        out.lines()
+            .nth(1)
+            .unwrap_or_default()
+            .ends_with("--set product_version=2.0.0"),
+        "{out}"
+    );
+}
+
+/// `default_preset` runs only `a`, so a plain run picks no combination of `b`, and `--case b` is
+/// refused there as it is by `jig run`.
+#[test]
+fn a_case_the_default_preset_leaves_out_has_no_default() {
+    let output = jig_in(DEFAULT_PRESET, &["list", "cases", "--expanded"]);
+    let out = String::from_utf8_lossy(&output.stdout);
+    let b: Vec<&str> = out
+        .lines()
+        .skip_while(|line| !line.starts_with("b ("))
+        .skip(1)
+        .take_while(|line| line.starts_with("  "))
+        .collect();
+
+    assert_eq!(b.len(), 2, "{out}");
+    assert!(b.iter().all(|line| !line.contains("(default)")), "{out}");
+
+    for command in [
+        &["list", "cases", "--expanded", "--case", "b"][..],
+        &["run", "--case", "b"][..],
+    ] {
+        let output = jig_in(DEFAULT_PRESET, command);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{command:?}: {stderr}");
+        assert!(
+            stderr.contains("cannot use --case with a preset that has cases:"),
+            "{command:?}: {stderr}"
+        );
+    }
+}
+
+/// `jig run` refuses this, so a listing of it would describe a run that cannot happen.
+#[test]
+fn a_case_and_a_preset_with_cases_are_refused_together() {
+    let output = jig_in(
+        DEFAULT_PRESET,
+        &[
+            "list",
+            "cases",
+            "--expanded",
+            "--preset",
+            "only_a",
+            "--case",
+            "b",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("cannot use --case with a preset that has cases:"),
+        "{stderr}"
+    );
+}
+
+/// No `--case` was given, so the refusal names the preset rather than a case called `?`.
+#[test]
+fn a_preset_whose_cases_match_nothing_says_so() {
+    for args in [
+        &["list", "cases", "--expanded", "--preset", "matches_nothing"][..],
+        &["run", "--preset", "matches_nothing"][..],
+    ] {
+        let output = jig_in(DEFAULT_PRESET, args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains("preset 'matches_nothing' selects no case"),
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
 #[test]
 fn the_plain_listing_also_says_how_to_run_one() {
     let out = list(&["cases"]);

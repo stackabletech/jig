@@ -11,8 +11,8 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        Config, Scenario, command_line_overrides, discover_test_cases, matrix_combinations,
-        parse_duration_str, resolve_dimensions, resolve_overrides, run_combinations,
+        Config, RunSelection, Scenario, command_line_overrides, discover_test_cases,
+        matrix_combinations, parse_duration_str, resolve_dimensions, run_combinations, select_run,
     },
     errln,
     events::{Event, MatrixEvent},
@@ -609,6 +609,32 @@ fn parse_key_value(s: &str) -> Result<(String, String), String> {
     Ok((s[..pos].to_string(), s[pos + 1..].to_string()))
 }
 
+/// The cases `selection` runs, out of `cases`, narrowed to `case` when one is named. Exits
+/// refusing the command when that leaves none.
+fn selected_cases(
+    cases: Vec<jig_core::config::TestCase>,
+    case: Option<&str>,
+    selection: &RunSelection,
+    test_directory: &Path,
+) -> Vec<jig_core::config::TestCase> {
+    let selected: Vec<_> = cases
+        .into_iter()
+        .filter(|c| case.is_none_or(|name| c.name == name) && selection.runs_case(&c.name))
+        .collect();
+    if selected.is_empty() {
+        match (case, &selection.preset) {
+            (Some(name), _) => errln!("Test case '{name}' not found"),
+            (None, Some(preset)) => errln!(
+                "The preset '{preset}' selects no case in {}",
+                test_directory.display()
+            ),
+            (None, None) => errln!("No test cases found in {}", test_directory.display()),
+        }
+        std::process::exit(EXIT_REFUSED);
+    }
+    selected
+}
+
 /// Whether to expand the dimension matrix.
 ///
 /// `default_preset` is deliberately not consulted. Only `--all` or an explicit `--preset` expands.
@@ -671,49 +697,24 @@ async fn run_command() -> anyhow::Result<()> {
         } => {
             let mut config = Config::from_file(&config_path(config, &test_directory))?;
 
-            // Resolve preset: explicit --preset > default_preset (unless --all)
-            let effective_preset = if preset.is_some() {
-                preset.clone()
-            } else if !all {
-                config.default_preset.clone()
-            } else {
-                None
-            };
-
-            let preset_line = effective_preset.as_ref().map(|name| {
+            let selection = select_run(
+                &mut config,
+                &sets,
+                &adds,
+                &images,
+                preset.as_deref(),
+                all,
+                case.as_deref(),
+            )?;
+            let preset_line = selection.preset.as_ref().map(|name| {
                 if preset.is_some() {
                     name.clone()
                 } else {
                     format!("{name} (default)")
                 }
             });
-
-            let overrides = command_line_overrides(
-                &mut config,
-                &sets,
-                &adds,
-                &images,
-                effective_preset.as_deref(),
-            )?;
-            let preset_others = effective_preset
-                .as_ref()
-                .and_then(|name| config.presets.get(name))
-                .and_then(|p| p.others.clone());
-            let preset_cases = match effective_preset
-                .as_ref()
-                .and_then(|name| config.presets.get(name))
-            {
-                Some(p) => {
-                    if p.cases.is_some() && case.is_some() {
-                        anyhow::bail!(
-                            "cannot use --case with a preset that has cases:. \
-                             Use --set to override individual dimensions instead."
-                        );
-                    }
-                    p.cases.clone()
-                }
-                None => None,
-            };
+            let overrides = selection.overrides.clone();
+            let preset_others = selection.others.clone();
 
             let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
@@ -721,21 +722,7 @@ async fn run_command() -> anyhow::Result<()> {
                 std::process::exit(EXIT_REFUSED);
             }
 
-            let filtered: Vec<_> = if let Some(ref name) = case {
-                cases.into_iter().filter(|c| c.name == *name).collect()
-            } else if let Some(ref preset_cases) = preset_cases {
-                cases
-                    .into_iter()
-                    .filter(|c| preset_cases.contains(&c.name))
-                    .collect()
-            } else {
-                cases
-            };
-
-            if filtered.is_empty() {
-                errln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
-                std::process::exit(EXIT_REFUSED);
-            }
+            let filtered = selected_cases(cases, case.as_deref(), &selection, &test_directory);
 
             // One id for the whole invocation, so every combination's objects share it and
             // `-l jig.stackable.tech/run=<id>` selects the run rather than one namespace.
@@ -1540,35 +1527,50 @@ async fn run_command() -> anyhow::Result<()> {
                 }
 
                 if expanded {
-                    let config = Config::from_file(&config_path(config, &test_directory))?;
+                    let mut config = Config::from_file(&config_path(config, &test_directory))?;
 
-                    let (preset_pins, preset_cases, preset_others) =
-                        if let Some(ref preset_name) = preset {
-                            let p = config.presets.get(preset_name).ok_or_else(|| {
-                                anyhow::anyhow!("preset '{preset_name}' not found")
-                            })?;
-                            let resolved = resolve_overrides(&config.dimensions, &p.set)?;
-                            (resolved, p.cases.clone(), p.others.clone())
-                        } else {
-                            (HashMap::new(), None, None)
-                        };
+                    // Every combination, as `--all` would run them, or the named preset's.
+                    let listed = select_run(
+                        &mut config,
+                        &[],
+                        &[],
+                        &[],
+                        preset.as_deref(),
+                        true,
+                        case.as_deref(),
+                    )?;
+                    // What the same command without `--all` picks, which is what "(default)" and
+                    // the example name. It refuses what that run refuses.
+                    let plain_run = select_run(
+                        &mut config,
+                        &[],
+                        &[],
+                        &[],
+                        preset.as_deref(),
+                        false,
+                        case.as_deref(),
+                    )?;
 
-                    let cases_to_show: Vec<_> = if let Some(ref pc) = preset_cases {
-                        filtered
-                            .into_iter()
-                            .filter(|c| pc.contains(&c.name))
-                            .collect()
-                    } else {
-                        filtered
-                    };
+                    let cases_to_show =
+                        selected_cases(filtered, case.as_deref(), &listed, &test_directory);
 
-                    let plan = jig_core::plan::plan(
+                    let mut plan = jig_core::plan::plan_with_default(
                         &config,
                         &cases_to_show,
-                        &preset_pins,
-                        preset_others.as_deref(),
+                        &listed.overrides,
+                        listed.others.as_deref(),
                         true,
+                        &plain_run.overrides,
+                        plain_run.others.as_deref(),
                     )?;
+                    // A case the plain run leaves out has no combination it picks.
+                    for case in &mut plan.cases {
+                        if !plain_run.runs_case(&case.name) {
+                            for combination in &mut case.combinations {
+                                combination.is_default = false;
+                            }
+                        }
+                    }
 
                     // A listed combination is space-separated `name=value` pairs and `--set` takes
                     // exactly that, so the transformation is mechanical. Say it once, with a real

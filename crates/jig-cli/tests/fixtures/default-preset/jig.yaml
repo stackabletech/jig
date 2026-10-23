@@ -1,0 +1,18 @@
+# `default_preset` pins a value that is not the dimension's default, so a listing that ignores it
+# marks a different combination from the one a plain `jig run` picks.
+dimensions:
+  product_version:
+    values: ["1.0.0", "2.0.0"]
+    default: "1.0.0"
+
+presets:
+  newest:
+    cases: [a]
+    set:
+      product_version: "2.0.0"
+  only_a:
+    cases: [a]
+  matches_nothing:
+    cases: [no-such-case]
+
+default_preset: newest
