@@ -371,7 +371,10 @@ fn program_of(command: &crate::config::Command) -> Option<&str> {
 }
 
 /// Each of the task's `vars:` as `<prefix Kind/name.field>`, the binding it would read.
-fn var_placeholders(task: &crate::config::Task, prefix: &str) -> HashMap<String, String> {
+pub(crate) fn var_placeholders(
+    task: &crate::config::Task,
+    prefix: &str,
+) -> HashMap<String, String> {
     task.vars
         .iter()
         .map(|(name, binding)| {

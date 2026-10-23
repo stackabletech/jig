@@ -1,8 +1,8 @@
-# setup's file reads {{ vars.* }}, so what it applies is unknown and could be the CRD.
+# setup's file cannot be rendered, so what it applies is unknown and could be the CRD.
 tasks:
   - id: setup
     steps:
-      - manifests: vars-name.yaml
+      - manifests: unrenderable.yaml
   - id: apply
     steps:
       - manifests: bad-name.yaml

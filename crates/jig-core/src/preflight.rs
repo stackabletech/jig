@@ -12,6 +12,7 @@ use crate::{
         Config, Scenario, Step, Task, TestCase, matrix_combinations, merge_consts, run_combinations,
     },
     facts::ClusterFacts,
+    lint::var_placeholders,
     manifest::{ManifestDocument, parse_manifest_documents},
     reactor::{Reactor, ResourceScope},
     template::TemplateRenderer,
@@ -33,7 +34,7 @@ pub struct Violation {
 }
 
 /// What the check found. `warnings` names what it could not judge, a kind the cluster could not
-/// resolve or a file that only renders once its task runs, and a cluster-scoped object that declares
+/// resolve or a file that cannot be rendered, and a cluster-scoped object that declares
 /// a `metadata.namespace`, which the API server discards.
 #[derive(Debug, Default)]
 pub struct Report {
@@ -52,8 +53,8 @@ impl Report {
 /// Walks every combination each case expands to under `overrides` and `preset_default`, even when
 /// the run executes only one, and ignores `if:` conditions. A kind whose CRD the case applies takes
 /// the scope that CRD declares, whether or not the cluster serves it yet. Files that cannot be read
-/// or parsed are skipped, since the run reports the same error; a file that cannot be rendered yet,
-/// because it reads `{{ vars.* }}`, becomes a warning.
+/// or parsed are skipped, since the run reports the same error, and a file that cannot be rendered
+/// becomes a warning. A `vars:` binding renders as a placeholder carrying no namespace.
 /// Fails only when a scenario file or its dimensions are invalid.
 pub async fn check_cluster_scoped_names(
     config: &Config,
@@ -78,6 +79,10 @@ pub async fn check_cluster_scoped_names(
             // Collected first, so a kind can take its scope from a CRD anywhere in the case.
             let mut documents: Vec<(&str, &str, usize, Value)> = Vec::new();
             for task in &scenario.tasks {
+                // A `vars:` binding is read from the cluster once its task runs. Its placeholder
+                // keeps the file renderable, and carries no namespace, so a name built from it is a
+                // violation.
+                let renderer = renderer.with_vars(&var_placeholders(task, ""));
                 for step in &task.steps {
                     let Step::Manifests(manifests) = step else {
                         continue;
@@ -92,10 +97,9 @@ pub async fn check_cluster_scoped_names(
                             if warned.insert(key) {
                                 report.warnings.push(format!(
                                     "{} in case {} could not be rendered before the run ({e:#}), \
-                                     so its objects were not checked. A file reading \
-                                     {{{{ vars.* }}}} renders only once its task runs. A \
-                                     cluster-scoped object in it must carry {{{{ namespace }}}} \
-                                     in its name or be listed under cluster_scoped.allow.",
+                                     so its objects were not checked. A cluster-scoped object in \
+                                     it must carry {{{{ namespace }}}} in its name or be listed \
+                                     under cluster_scoped.allow.",
                                     manifests.path, case.name
                                 ));
                             }
@@ -306,6 +310,7 @@ pub async fn check_kinds_served(
             let mut applies: Vec<(Position, String, String, String)> = Vec::new();
 
             for (task_index, task) in scenario.tasks.iter().enumerate() {
+                let task_renderer = renderer.with_vars(&var_placeholders(task, ""));
                 // An `if:` that fails to evaluate fails its task when the executor reaches it, so its
                 // documents are never applied; its steps still count as installers.
                 let runs = match &task.if_condition {
@@ -334,7 +339,7 @@ pub async fn check_kinds_served(
                     };
                     let docs = std::fs::read_to_string(case.dir.join(&manifests.path))
                         .ok()
-                        .and_then(|raw| renderer.render_string(&raw).ok())
+                        .and_then(|raw| task_renderer.render_string(&raw).ok())
                         .and_then(|yaml| parse_manifest_documents(&yaml).ok());
                     let Some(docs) = docs else {
                         installers.push((at(0), Installer::Opaque));

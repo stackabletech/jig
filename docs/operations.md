@@ -48,9 +48,9 @@ Objects created by a `helm:` step are rendered by the chart and never seen by ji
 A `patch:` step is not covered either, since a patch cannot create an object.
 Neither is anything a `run:` step creates, such as `kubectl apply -f clusterrole.yaml`, since jig does not see it.
 
-A manifest file that reads `{{ vars.* }}` cannot be rendered before its task runs, because the values come from the live cluster.
-The startup check reports such a file as a warning, with the render error, and does not check it.
-The ownerReference is still set at apply time, but the name check is on you: carry `{{ namespace }}` in the name of any cluster-scoped object in such a file.
+A `{{ vars.* }}` binding is read from the live cluster only once its task runs, so the startup check renders a placeholder in its place.
+The placeholder carries no namespace, so a cluster-scoped name built only from a binding is refused; carry `{{ namespace }}` in it as well.
+A manifest file that does not render before the run is reported as a warning, with the render error, and is not checked.
 
 ### A case that installs its own CRD
 
@@ -99,7 +99,9 @@ The check refuses only when it knows nothing in the case could install the kind 
 
 - a `CustomResourceDefinition` the case applies for that group, version and kind;
 - a `helm:`, `run:` or `assert:` step, since jig cannot see what a chart or a command installs;
-- a manifest file that does not render before the run, such as one reading `{{ vars.* }}`.
+- a manifest file that does not render before the run.
+
+A `{{ vars.* }}` binding is read from the cluster only once its task runs, so the check renders a placeholder in its place, and a file reading one is checked like any other.
 
 "First" means earlier in the same task, or in any task that does not need the document's task through `needs:`, directly or through another task.
 A kind discovery cannot answer for, such as when the request is refused, is let through.

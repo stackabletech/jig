@@ -285,9 +285,7 @@ dimensions:
 }
 
 #[tokio::test]
-async fn a_file_reading_vars_is_a_warning_not_a_silent_pass() {
-    // The manifest's fixed name would be a violation, but the file reads {{ vars.server }} and so
-    // cannot render before its task runs. That must surface as a warning, not pass unchecked.
+async fn a_file_reading_vars_is_still_checked() {
     let reactor = MockReactor::new();
     reactor.mark_cluster_scoped("AuthenticationClass");
 
@@ -295,13 +293,39 @@ async fn a_file_reading_vars_is_a_warning_not_a_silent_pass() {
         .await
         .unwrap();
 
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(report.violations.len(), 1, "{:?}", report.violations);
+    assert_eq!(report.violations[0].name, "nifi-users");
+}
+
+#[tokio::test]
+async fn an_assertion_only_file_reading_vars_is_not_warned_about() {
+    let reactor = MockReactor::new();
+
+    let report = run(&config(), "scenario-vars-assert.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     assert!(report.violations.is_empty(), "{:?}", report.violations);
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_rendered_is_a_warning_not_a_silent_pass() {
+    let reactor = MockReactor::new();
+    reactor.mark_cluster_scoped("AuthenticationClass");
+
+    let report = run(&config(), "scenario-unrenderable-first.yaml", &reactor)
+        .await
+        .unwrap();
+
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     assert!(
-        report.warnings[0].contains("vars-name.yaml"),
+        report.warnings[0].contains("unrenderable.yaml"),
         "the warning must name the file: {}",
         report.warnings[0]
     );
+    assert_eq!(report.violations.len(), 1, "{:?}", report.violations);
 }
 
 #[tokio::test]
@@ -358,6 +382,18 @@ async fn a_kind_the_cluster_does_not_serve_is_reported_with_who_applies_it() {
             path: "bad-name.yaml".to_string(),
         }]
     );
+}
+
+#[tokio::test]
+async fn a_kind_applied_from_a_file_reading_vars_is_reported() {
+    let reactor = MockReactor::new();
+    reactor.mark_not_served("AuthenticationClass");
+
+    let found = missing(&config(), "scenario-vars.yaml", false, &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(found.len(), 1, "{found:?}");
 }
 
 #[tokio::test]

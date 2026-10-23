@@ -1,0 +1,6 @@
+# Reads a name no template context has, so the preflight cannot render it, and what it applies is
+# unknown.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: "{{ nosuch.name }}"

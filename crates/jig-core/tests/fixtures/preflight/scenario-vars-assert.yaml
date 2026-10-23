@@ -1,0 +1,10 @@
+tasks:
+  - id: apply
+    vars:
+      server:
+        apiVersion: v1
+        kind: ConfigMap
+        name: discovery
+        field: .data.server
+    steps:
+      - manifests: vars-assert.yaml

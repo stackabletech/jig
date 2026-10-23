@@ -1,0 +1,10 @@
+# Assertions only, reading {{ vars.server }}: nothing here is applied, so there is nothing to warn
+# about.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: discovery-copy
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  server: "{{ vars.server }}"

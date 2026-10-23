@@ -1,5 +1,5 @@
-# Reads {{ vars.server }}, which only exists once the task has read it from the live cluster, so
-# the preflight cannot render this file and must warn instead of silently passing the fixed name.
+# Reads {{ vars.server }}, which only exists once the task has read it from the live cluster. The
+# preflight renders a placeholder for it, so the fixed name is still checked.
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
