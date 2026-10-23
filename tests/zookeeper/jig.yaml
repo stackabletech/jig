@@ -42,7 +42,7 @@ presets:
   smoke_latest:
     cases:
       - zk-smoke
-    default: last
+    others: last
 
 # Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
 # opened every case in this directory with the same `kubectl patch`: jig applies what is declared

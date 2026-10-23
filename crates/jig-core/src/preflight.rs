@@ -50,7 +50,7 @@ impl Report {
 
 /// Finds every cluster-scoped object in `cases` whose name does not carry `{{ namespace }}`.
 ///
-/// Walks every combination each case expands to under `overrides` and `preset_default`, even when
+/// Walks every combination each case expands to under `overrides` and `preset_others`, even when
 /// the run executes only one, and ignores `if:` conditions. A kind whose CRD the case applies takes
 /// the scope that CRD declares, whether or not the cluster serves it yet. Files that cannot be read
 /// or parsed are skipped, since the run reports the same error, and a file that cannot be rendered
@@ -60,7 +60,7 @@ pub async fn check_cluster_scoped_names(
     config: &Config,
     cases: &[TestCase],
     overrides: &HashMap<String, String>,
-    preset_default: Option<&str>,
+    preset_others: Option<&str>,
     facts: &ClusterFacts,
     reactor: &dyn Reactor,
 ) -> Result<Report> {
@@ -71,7 +71,7 @@ pub async fn check_cluster_scoped_names(
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)?;
         let consts = merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
-        let combinations = matrix_combinations(config, &scenario, overrides, preset_default)?;
+        let combinations = matrix_combinations(config, &scenario, overrides, preset_others)?;
 
         for dimensions in &combinations {
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)?;
@@ -290,7 +290,7 @@ pub async fn check_kinds_served(
     config: &Config,
     cases: &[TestCase],
     overrides: &HashMap<String, String>,
-    preset_default: Option<&str>,
+    preset_others: Option<&str>,
     matrix: bool,
     facts: &ClusterFacts,
     reactor: &dyn Reactor,
@@ -302,7 +302,7 @@ pub async fn check_kinds_served(
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)?;
         let consts = merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
-        let combinations = run_combinations(config, &scenario, overrides, preset_default, matrix)?;
+        let combinations = run_combinations(config, &scenario, overrides, preset_others, matrix)?;
 
         for dimensions in &combinations {
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)?;

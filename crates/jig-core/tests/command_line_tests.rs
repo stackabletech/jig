@@ -164,13 +164,13 @@ fn zookeeper_plan(
 ) -> anyhow::Result<Plan> {
     let mut config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))?;
     let overrides = command_line_overrides(&mut config, &pairs(sets), &pairs(adds), &[], preset)?;
-    let preset_default = preset.and_then(|name| config.presets[name].default.clone());
+    let preset_others = preset.and_then(|name| config.presets[name].others.clone());
     let cases: Vec<_> = cases.iter().flat_map(|name| zookeeper_case(name)).collect();
     plan(
         &config,
         &cases,
         &overrides,
-        preset_default.as_deref(),
+        preset_others.as_deref(),
         matrix,
     )
 }
@@ -205,7 +205,7 @@ fn a_run_selecting_the_added_value_in_one_case_is_accepted() {
 #[case::a_case_selector(&["znode"], &[], None, true, "narrows it")]
 #[case::a_set_naming_another_value(&["delete-rolegroup"], &[("zookeeper_version", "3.9.5")], None, true, "narrows it")]
 #[case::a_preset_set(&["delete-rolegroup"], &[], Some("nightly"), true, "narrows it")]
-#[case::a_preset_default(&["zk-smoke"], &[], Some("smoke_latest"), true, "narrows it")]
+#[case::a_preset_others(&["zk-smoke"], &[], Some("smoke_latest"), true, "narrows it")]
 fn an_added_value_no_combination_selects_is_refused(
     #[case] cases: &[&str],
     #[case] sets: &[(&str, &str)],

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use jig_core::config::{
-    Config, apply_preset_default, expand_matrix_with_pins, resolve_dimensions, resolve_overrides,
+    Config, apply_preset_others, expand_matrix_with_pins, resolve_dimensions, resolve_overrides,
 };
 use rstest::rstest;
 
@@ -260,11 +260,11 @@ dimensions:
 }
 
 #[test]
-fn preset_default_pins_every_unset_dimension() {
+fn preset_others_pins_every_unset_dimension() {
     // beku's unnamed patch: `- expr: last` with no name pins all dimensions at once. Used by the
     // smoke-latest and openshift suites in all seven operator repos.
     let config = parity_config();
-    let pins = apply_preset_default(
+    let pins = apply_preset_others(
         &config.dimensions,
         &scenario_dims(),
         &HashMap::new(),
@@ -278,12 +278,12 @@ fn preset_default_pins_every_unset_dimension() {
 }
 
 #[test]
-fn explicit_set_overrides_the_preset_default() {
+fn explicit_set_overrides_preset_others() {
     // The openshift suite is exactly this: pin everything to last, then force openshift=true.
     let config = parity_config();
     let explicit = HashMap::from([("openshift".to_string(), "true".to_string())]);
 
-    let pins = apply_preset_default(
+    let pins = apply_preset_others(
         &config.dimensions,
         &scenario_dims(),
         &explicit,
@@ -299,9 +299,9 @@ fn explicit_set_overrides_the_preset_default() {
 }
 
 #[test]
-fn preset_default_collapses_the_matrix_to_one_combination() {
+fn preset_others_collapses_the_matrix_to_one_combination() {
     let config = parity_config();
-    let pins = apply_preset_default(
+    let pins = apply_preset_others(
         &config.dimensions,
         &scenario_dims(),
         &HashMap::new(),
@@ -322,7 +322,7 @@ fn without_a_default_unset_dimensions_still_expand() {
     let config = parity_config();
     let explicit = HashMap::from([("openshift".to_string(), "false".to_string())]);
 
-    let pins = apply_preset_default(&config.dimensions, &scenario_dims(), &explicit, None).unwrap();
+    let pins = apply_preset_others(&config.dimensions, &scenario_dims(), &explicit, None).unwrap();
     assert_eq!(pins, explicit, "no default means no extra pins");
 
     let combos = expand_matrix_with_pins(&config.dimensions, &scenario_dims(), &pins).unwrap();

@@ -24,12 +24,12 @@ presets:
   # Every dimension at `last`, as upstream's nightly. For `use_tls` that is false, so nightly runs
   # without TLS.
   nightly:
-    default: last
+    others: last
   # Mirrors upstream's smoke-latest: one case, everything pinned to last.
   smoke_latest:
     cases:
       - smoke
-    default: last
+    others: last
   # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
   # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
   # other half is what `nightly` already does.

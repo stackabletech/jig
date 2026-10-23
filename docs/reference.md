@@ -117,7 +117,7 @@ presets:
       zookeeper_version: last
   smoke_latest:
     cases: [zk-smoke]
-    default: last
+    others: last
 
 default_preset: nightly
 ```
@@ -152,8 +152,7 @@ version nobody wrote. Quote it. Mapping values mean an image dimension, so they 
 `default:` must be one of `values:`, written out. A default outside them is the one combination a
 plain run tests and `--all` never covers, which makes `jig run` and `jig run --all` disagree about
 what the suite is. `last` is not accepted here — it is a selector, and the three places that take
-one are a case's own `dimensions:`, a preset's `set:` and a preset's `default:`. That last one is a
-different key with the same name.
+one are a case's own `dimensions:`, a preset's `set:` and a preset's `others:`.
 
 An image dimension is read as two fields, not one string:
 
@@ -216,15 +215,15 @@ A named way to run the suite.
 | --- | --- |
 | `set:` | pin dimensions to values |
 | `cases:` | only run these cases |
-| `default:` | an expression for every dimension a case uses that `set:` does not name |
+| `others:` | an expression for every dimension a case uses that `set:` does not name |
 
 ```yaml
 smoke_latest:
   cases: [zk-smoke]
-  default: last       # pin everything to its newest value
+  others: last        # pin everything to its newest value
 ```
 
-In a matrix run, dimensions the preset does not pin expand across all their values unless `default:` says otherwise.
+In a matrix run, dimensions the preset does not pin expand across all their values unless `others:` says otherwise.
 `last` is the only expression.
 
 `default_preset:` names one to use when `--preset` is absent.
@@ -1122,7 +1121,7 @@ The value runs wherever the run expands the dimension, alongside the declared on
 To run only the added value, `--set` it too: `--add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7`.
 
 A run in which no combination selects an added value is refused, because the flag would otherwise do nothing.
-That covers a run without `--all` or an explicit `--preset`, which expands no dimension, and a matrix run where every case using the dimension has it narrowed to one value by a `--set`, the preset's `set:` or `default:`, or the case's own selector.
+That covers a run without `--all` or an explicit `--preset`, which expands no dimension, and a matrix run where every case using the dimension has it narrowed to one value by a `--set`, the preset's `set:` or `others:`, or the case's own selector.
 `last` names the last value `jig.yaml` declares, never an added one, since the order of the command line says nothing about which version is newest.
 
 `--add` is repeatable, also for one dimension.

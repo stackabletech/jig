@@ -88,7 +88,7 @@ pub fn plan(
     config: &Config,
     cases: &[TestCase],
     overrides: &HashMap<String, String>,
-    preset_default: Option<&str>,
+    preset_others: Option<&str>,
     matrix: bool,
 ) -> Result<Plan> {
     let mut planned = Vec::new();
@@ -103,8 +103,8 @@ pub fn plan(
             .with_context(|| format!("failed to plan case '{}'", case.name))?;
 
         let default =
-            run_combinations(config, &scenario, overrides, preset_default, false)?.remove(0);
-        let expanded = run_combinations(config, &scenario, overrides, preset_default, matrix)?;
+            run_combinations(config, &scenario, overrides, preset_others, false)?.remove(0);
+        let expanded = run_combinations(config, &scenario, overrides, preset_others, matrix)?;
 
         for name in config.command_line.images.keys() {
             for version in expanded

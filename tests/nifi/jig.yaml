@@ -57,7 +57,7 @@ presets:
   smoke_latest:
     cases:
       - smoke
-    default: last
+    others: last
 
 # Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`,
 # a conditional `kubectl patch namespace` that opens every case in every operator repository.

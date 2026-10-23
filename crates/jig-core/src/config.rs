@@ -143,19 +143,46 @@ pub struct NamespaceLabel {
     pub if_condition: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct Preset {
     /// Dimensions pinned to a value, or to `last`. What this does not name expands across all its
-    /// values unless `default` says otherwise.
-    #[serde(default)]
+    /// values unless `others` says otherwise.
     pub set: HashMap<String, String>,
 
     /// Only these cases run. `None` means every case in the directory.
     pub cases: Option<Vec<String>>,
     /// Expression applied to every dimension a case uses that `set:` does not name — `last`, or a
     /// literal value. Without it, unnamed dimensions expand across all their values.
-    pub default: Option<String>,
+    pub others: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for Preset {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            #[serde(default)]
+            set: HashMap<String, String>,
+            cases: Option<Vec<String>>,
+            others: Option<String>,
+            default: Option<serde::de::IgnoredAny>,
+        }
+
+        let raw = Raw::deserialize(deserializer)?;
+        if raw.default.is_some() {
+            return Err(serde::de::Error::custom(
+                "a preset takes 'others:', not 'default:', for the dimensions 'set:' does not name",
+            ));
+        }
+        Ok(Self {
+            set: raw.set,
+            cases: raw.cases,
+            others: raw.others,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -615,21 +642,21 @@ pub fn resolve_overrides(
     Ok(resolved)
 }
 
-/// Fill in a preset's `default:` expression for every scenario dimension that is not explicitly
+/// Fill in a preset's `others:` expression for every scenario dimension that is not explicitly
 /// pinned, then let the explicit pins win.
 ///
 /// `expr: first` and patches scoped to a single test via `test:` are not supported.
-pub fn apply_preset_default(
+pub fn apply_preset_others(
     definitions: &HashMap<String, DimensionDef>,
     scenario_dims: &[ScenarioDimension],
     explicit_pins: &HashMap<String, String>,
-    default_expr: Option<&str>,
+    others_expr: Option<&str>,
 ) -> Result<HashMap<String, String>> {
-    let Some(expr) = default_expr else {
+    let Some(expr) = others_expr else {
         return Ok(explicit_pins.clone());
     };
 
-    // A preset `default:` fills in every dimension the run did not pin, including ones a case
+    // A preset `others:` fills in every dimension the run did not pin, including ones a case
     // narrowed itself — the preset is the outer scope and says what the whole run is about.
     let unpinned: HashMap<String, String> = scenario_dims
         .iter()
@@ -837,19 +864,19 @@ pub fn expand_matrix_with_pins(
     Ok(combos)
 }
 
-/// Every combination of one case that a matrix run expands to: the preset's `default:` filled in,
+/// Every combination of one case that a matrix run expands to: the preset's `others:` filled in,
 /// explicit pins on top, every other dimension expanded.
 pub fn matrix_combinations(
     config: &Config,
     scenario: &Scenario,
     overrides: &HashMap<String, String>,
-    preset_default: Option<&str>,
+    preset_others: Option<&str>,
 ) -> Result<Vec<HashMap<String, yaml_serde::Value>>> {
-    let pins = apply_preset_default(
+    let pins = apply_preset_others(
         &config.dimensions,
         &scenario.dimensions,
         overrides,
-        preset_default,
+        preset_others,
     )?;
     expand_matrix_with_pins(&config.dimensions, &scenario.dimensions, &pins)
 }
@@ -860,17 +887,17 @@ pub fn run_combinations(
     config: &Config,
     scenario: &Scenario,
     overrides: &HashMap<String, String>,
-    preset_default: Option<&str>,
+    preset_others: Option<&str>,
     matrix: bool,
 ) -> Result<Vec<HashMap<String, yaml_serde::Value>>> {
     if matrix {
-        return matrix_combinations(config, scenario, overrides, preset_default);
+        return matrix_combinations(config, scenario, overrides, preset_others);
     }
-    let pins = apply_preset_default(
+    let pins = apply_preset_others(
         &config.dimensions,
         &scenario.dimensions,
         overrides,
-        preset_default,
+        preset_others,
     )?;
     Ok(vec![resolve_dimensions(
         &config.dimensions,

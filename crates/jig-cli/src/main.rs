@@ -679,10 +679,10 @@ async fn run_command() -> anyhow::Result<()> {
                 &images,
                 effective_preset.as_deref(),
             )?;
-            let preset_default = effective_preset
+            let preset_others = effective_preset
                 .as_ref()
                 .and_then(|name| config.presets.get(name))
-                .and_then(|p| p.default.clone());
+                .and_then(|p| p.others.clone());
             let preset_cases = match effective_preset
                 .as_ref()
                 .and_then(|name| config.presets.get(name))
@@ -750,7 +750,7 @@ async fn run_command() -> anyhow::Result<()> {
                 &config,
                 &filtered,
                 &overrides,
-                preset_default.as_deref(),
+                preset_others.as_deref(),
                 is_matrix,
             )?;
 
@@ -837,7 +837,7 @@ async fn run_command() -> anyhow::Result<()> {
                 &config,
                 &filtered,
                 &overrides,
-                preset_default.as_deref(),
+                preset_others.as_deref(),
                 is_matrix,
                 &facts,
                 reactor.as_ref(),
@@ -870,7 +870,7 @@ async fn run_command() -> anyhow::Result<()> {
                 &config,
                 &filtered,
                 &overrides,
-                preset_default.as_deref(),
+                preset_others.as_deref(),
                 &facts,
                 reactor.as_ref(),
             )
@@ -925,13 +925,13 @@ async fn run_command() -> anyhow::Result<()> {
 
                 for (case_index, tc) in filtered.iter().enumerate() {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
-                    // The preset's `default:` has to be applied per case: it pins whatever
+                    // The preset's `others:` has to be applied per case: it pins whatever
                     // dimensions *this* case declares, which the preset cannot know up front.
                     let combinations = matrix_combinations(
                         &config,
                         &scenario,
                         &overrides,
-                        preset_default.as_deref(),
+                        preset_others.as_deref(),
                     )?;
 
                     // Only when there is no live block. The summary line names the case, live and
@@ -1235,7 +1235,7 @@ async fn run_command() -> anyhow::Result<()> {
                         &config,
                         &scenario,
                         &overrides,
-                        preset_default.as_deref(),
+                        preset_others.as_deref(),
                         false,
                     )?
                     .remove(0);
@@ -1539,13 +1539,13 @@ async fn run_command() -> anyhow::Result<()> {
                 if expanded {
                     let config = Config::from_file(&config_path(config, &test_directory))?;
 
-                    let (preset_pins, preset_cases, preset_default) =
+                    let (preset_pins, preset_cases, preset_others) =
                         if let Some(ref preset_name) = preset {
                             let p = config.presets.get(preset_name).ok_or_else(|| {
                                 anyhow::anyhow!("preset '{preset_name}' not found")
                             })?;
                             let resolved = resolve_overrides(&config.dimensions, &p.set)?;
-                            (resolved, p.cases.clone(), p.default.clone())
+                            (resolved, p.cases.clone(), p.others.clone())
                         } else {
                             (HashMap::new(), None, None)
                         };
@@ -1563,7 +1563,7 @@ async fn run_command() -> anyhow::Result<()> {
                         &config,
                         &cases_to_show,
                         &preset_pins,
-                        preset_default.as_deref(),
+                        preset_others.as_deref(),
                         true,
                     )?;
 

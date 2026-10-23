@@ -333,6 +333,35 @@ presets:
 }
 
 #[test]
+fn parse_preset_with_others() {
+    let yaml = r"
+consts: {}
+presets:
+  smoke_latest:
+    others: last
+";
+    let config: Config = yaml_serde::from_str(yaml).unwrap();
+    assert_eq!(
+        config.presets["smoke_latest"].others.as_deref(),
+        Some("last")
+    );
+}
+
+#[test]
+fn a_preset_default_key_is_refused_and_names_others() {
+    let yaml = r"
+consts: {}
+presets:
+  smoke_latest:
+    default: last
+";
+    let error = yaml_serde::from_str::<Config>(yaml)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("'others:'"), "{error}");
+}
+
+#[test]
 fn parse_config_without_presets() {
     let yaml = "consts: {}";
     let config: Config = yaml_serde::from_str(yaml).unwrap();

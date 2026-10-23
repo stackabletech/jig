@@ -42,7 +42,7 @@ presets:
   smoke_latest:
     cases:
       - smoke
-    default: last
+    others: last
   # Upstream's `openshift` suite is not translated, for the same reason as in the other two repos:
   # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
   # other half is what `nightly` already does.
