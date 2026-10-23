@@ -351,7 +351,7 @@ impl Reactor for KubeReactor {
         let _: DynamicObject = api
             .patch(name, &patch_params, &Patch::Apply(&json_value))
             .await
-            .with_context(|| format!("failed to apply {kind}/{name}"))?;
+            .map_err(|e| readable(e, format!("failed to apply {kind}/{name}")))?;
 
         Ok(())
     }
@@ -385,7 +385,7 @@ impl Reactor for KubeReactor {
             Err(kube::Error::Api(e)) if e.code == 404 => {
                 anyhow::bail!("{kind}/{name} not found, so there is nothing to patch")
             }
-            Err(e) => Err(e).with_context(|| format!("failed to patch {kind}/{name}")),
+            Err(e) => Err(readable(e, format!("failed to patch {kind}/{name}"))),
         }
     }
 
@@ -409,10 +409,12 @@ impl Reactor for KubeReactor {
             }
             Err(kube::Error::Api(e)) if e.code == 404 => {
                 self.rediscover(api_version, kind).await?;
-                return Err(kube::Error::Api(e))
-                    .with_context(|| format!("failed to get {kind}/{name}"));
+                return Err(readable(
+                    kube::Error::Api(e),
+                    format!("failed to get {kind}/{name}"),
+                ));
             }
-            Err(e) => return Err(e).with_context(|| format!("failed to get {kind}/{name}")),
+            Err(e) => return Err(readable(e, format!("failed to get {kind}/{name}"))),
         };
 
         let json = serde_json::to_value(&obj).context("failed to serialize resource to JSON")?;
@@ -462,7 +464,7 @@ impl Reactor for KubeReactor {
         let created: Namespace = ns_api
             .create(&PostParams::default(), &ns)
             .await
-            .with_context(|| format!("failed to create namespace: {name}"))?;
+            .map_err(|e| readable(e, format!("failed to create namespace: {name}")))?;
 
         created.metadata.uid.with_context(|| {
             format!("namespace {name} came back from the API server without a uid")
@@ -476,7 +478,7 @@ impl Reactor for KubeReactor {
         match ns_api.delete(name, &DeleteParams::default()).await {
             Ok(_) => Ok(()),
             Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
-            Err(e) => Err(e).with_context(|| format!("failed to delete namespace: {name}")),
+            Err(e) => Err(readable(e, format!("failed to delete namespace: {name}"))),
         }
     }
 
@@ -577,7 +579,7 @@ impl Reactor for KubeReactor {
         let list = api
             .list(&params)
             .await
-            .with_context(|| format!("failed to list {kind} in {namespace}"))?;
+            .map_err(|e| readable(e, format!("failed to list {kind} in {namespace}")))?;
 
         Ok(list
             .items
@@ -657,7 +659,7 @@ impl Reactor for KubeReactor {
         api.get_opt(name)
             .await
             .map(|found| found.is_some())
-            .with_context(|| format!("failed to check whether {kind}/{name} exists"))
+            .map_err(|e| readable(e, format!("failed to check whether {kind}/{name} exists")))
     }
 
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
@@ -764,7 +766,7 @@ impl Reactor for KubeReactor {
         let events = api
             .list(&ListParams::default().fields("type=Warning"))
             .await
-            .with_context(|| format!("failed to list events in {namespace}"))?;
+            .map_err(|e| readable(e, format!("failed to list events in {namespace}")))?;
 
         let now = k8s_openapi::jiff::Timestamp::now();
         let mut collected: Vec<_> = events
@@ -874,7 +876,7 @@ impl Reactor for KubeReactor {
         let pods = api
             .list(&ListParams::default())
             .await
-            .with_context(|| format!("failed to list pods in {namespace}"))?;
+            .map_err(|e| readable(e, format!("failed to list pods in {namespace}")))?;
 
         let mut troubled = Vec::new();
         for pod in pods {
@@ -970,7 +972,7 @@ impl Reactor for KubeReactor {
         let namespace = ns_api
             .get_opt(name)
             .await
-            .with_context(|| format!("failed to check namespace: {name}"))?;
+            .map_err(|e| readable(e, format!("failed to check namespace: {name}")))?;
         Ok(namespace.map(|namespace| {
             namespace
                 .status
@@ -1202,8 +1204,8 @@ impl KubeReactor {
     }
 }
 
-/// `context` and the API server's own account of the failure, for an error a person reads in a
-/// warning. kube's Display repeats the message and appends a Debug dump of the response.
+/// `context` and the API server's own account of the failure, for an error a person reads. kube's
+/// Display repeats the message and appends a Debug dump of the response.
 fn readable(error: kube::Error, context: String) -> anyhow::Error {
     match error {
         kube::Error::Api(status) => {

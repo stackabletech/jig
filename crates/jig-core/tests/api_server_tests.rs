@@ -28,6 +28,8 @@ const UNAVAILABLE: &str = r#"{"kind":"Status","apiVersion":"v1","status":"Failur
 
 /// `NotFound` for an object, as the API server answers for a name it does not have.
 const NOT_FOUND: &str = r#"{"kind":"Status","apiVersion":"v1","status":"Failure","message":"zookeeperclusters \"zk\" not found","reason":"NotFound","code":404}"#;
+const INVALID: &str = r#"{"kind":"Status","apiVersion":"v1","status":"Failure","message":"spec.replicas: Invalid value: -1","reason":"Invalid","code":422}"#;
+const FORBIDDEN: &str = r#"{"kind":"Status","apiVersion":"v1","status":"Failure","message":"zookeeperclusters \"zk\" is forbidden","reason":"Forbidden","code":403}"#;
 /// A 404 that is not a `NotFound` status, as for a path the API server no longer serves.
 const NO_ROUTE: &str = "404 page not found";
 const ZK_PATH: &str = "/apis/zookeeper.stackable.tech/v1alpha1/namespaces/ns/zookeeperclusters/zk";
@@ -180,6 +182,56 @@ async fn patching_an_object_that_is_not_there_says_so_briefly() {
     assert_eq!(
         format!("{error:#}"),
         "ZookeeperCluster/zk not found, so there is nothing to patch"
+    );
+}
+
+/// The API server's message is what a reader needs. kube's own Display repeats it and appends a
+/// Debug dump of the whole `Status`.
+#[tokio::test]
+async fn a_rejected_apply_or_patch_reads_as_the_api_servers_message() {
+    let (url, _, _) = fake_api_server_answering(true, |method, path| {
+        (method == "PATCH" && path == ZK_PATH).then_some(("422 Unprocessable Entity", INVALID))
+    })
+    .await;
+    let object = yaml_serde::from_str(
+        "apiVersion: zookeeper.stackable.tech/v1alpha1\nkind: ZookeeperCluster\nmetadata:\n  name: zk\nspec:\n  replicas: -1\n",
+    )
+    .unwrap();
+    let reactor = reactor(&url);
+
+    let applied = reactor.apply("ns", &object).await.unwrap_err();
+    let patched = reactor.patch("ns", &object).await.unwrap_err();
+
+    assert_eq!(
+        format!("{applied:#}"),
+        "failed to apply ZookeeperCluster/zk: spec.replicas: Invalid value: -1"
+    );
+    assert_eq!(
+        format!("{patched:#}"),
+        "failed to patch ZookeeperCluster/zk: spec.replicas: Invalid value: -1"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_get_reads_as_the_api_servers_message() {
+    let (url, _, _) = fake_api_server_answering(true, |method, path| {
+        (method == "GET" && path == ZK_PATH).then_some(("403 Forbidden", FORBIDDEN))
+    })
+    .await;
+
+    let error = reactor(&url)
+        .get(
+            "ns",
+            "zookeeper.stackable.tech/v1alpha1",
+            "ZookeeperCluster",
+            "zk",
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        format!("{error:#}"),
+        "failed to get ZookeeperCluster/zk: zookeeperclusters \"zk\" is forbidden"
     );
 }
 
