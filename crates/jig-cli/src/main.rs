@@ -743,6 +743,48 @@ fn refuse_shared_names(preflight: &jig_core::preflight::Report, style: Style) {
     std::process::exit(EXIT_REFUSED);
 }
 
+/// Writes the reports and prints the run's last lines, then exits with the run's code unless it
+/// passed.
+async fn finish_run(
+    reports: &[RunReport],
+    stopped: Option<StopSummary>,
+    all_passed: bool,
+    report_json: Option<&Path>,
+    report_junit: Option<&Path>,
+    opts: &RunOptions,
+    style: Style,
+) -> anyhow::Result<()> {
+    let code = jig_core::environment::run_exit_code(
+        jig_core::interrupt::is_interrupted(),
+        stopped.is_some(),
+        all_passed,
+    );
+    // The summary line ends in a blank line; the stop notice and the report lines do not.
+    let gap = stopped.is_some() || report_json.is_some() || report_junit.is_some();
+    let written = write_reports(report_json, report_junit, reports, opts, stopped);
+    // Last, so the delete command is where the reader's eye ends. An interrupt tears down every
+    // namespace the run kept, so there is nothing to delete by run.
+    if !jig_core::interrupt::is_interrupted() {
+        out!(
+            "{}{}",
+            if gap { "\n" } else { "" },
+            jig_core::report::render_run(
+                &opts.run_id,
+                reports,
+                !matches!(opts.cleanup, CleanupMode::Always),
+                style
+            )
+        );
+    }
+    written?;
+    exit_if_interrupted().await;
+
+    if code != 0 {
+        std::process::exit(code);
+    }
+    Ok(())
+}
+
 /// Whether to expand the dimension matrix.
 ///
 /// `default_preset` is deliberately not consulted. Only `--all` or an explicit `--preset` expands.
@@ -1209,41 +1251,16 @@ async fn run_command() -> anyhow::Result<()> {
                     }
                 }
 
-                let code = jig_core::environment::run_exit_code(
-                    jig_core::interrupt::is_interrupted(),
-                    stopped.is_some(),
+                finish_run(
+                    &reports,
+                    stopped,
                     all_passed,
-                );
-                // The summary line ends in a blank line; the stop notice and the report lines do
-                // not.
-                let gap = stopped.is_some() || report_json.is_some() || report_junit.is_some();
-                let written = write_reports(
                     report_json.as_deref(),
                     report_junit.as_deref(),
-                    &reports,
                     &opts,
-                    stopped,
-                );
-                // Last, so the delete command is where the reader's eye ends. An interrupt tears
-                // down every namespace the run kept, so there is nothing to delete by run.
-                if !jig_core::interrupt::is_interrupted() {
-                    out!(
-                        "{}{}",
-                        if gap { "\n" } else { "" },
-                        jig_core::report::render_run(
-                            &opts.run_id,
-                            &reports,
-                            !matches!(opts.cleanup, CleanupMode::Always),
-                            style
-                        )
-                    );
-                }
-                written?;
-                exit_if_interrupted().await;
-
-                if code != 0 {
-                    std::process::exit(code);
-                }
+                    style,
+                )
+                .await?;
             } else {
                 let runner = Runner::new(reactor.clone());
                 let mut all_passed = true;
@@ -1491,41 +1508,16 @@ async fn run_command() -> anyhow::Result<()> {
                     }
                 }
 
-                let code = jig_core::environment::run_exit_code(
-                    jig_core::interrupt::is_interrupted(),
-                    stopped.is_some(),
+                finish_run(
+                    &reports,
+                    stopped,
                     all_passed,
-                );
-                // The summary line ends in a blank line; the stop notice and the report lines do
-                // not.
-                let gap = stopped.is_some() || report_json.is_some() || report_junit.is_some();
-                let written = write_reports(
                     report_json.as_deref(),
                     report_junit.as_deref(),
-                    &reports,
                     &opts,
-                    stopped,
-                );
-                // Last, so the delete command is where the reader's eye ends. An interrupt tears
-                // down every namespace the run kept, so there is nothing to delete by run.
-                if !jig_core::interrupt::is_interrupted() {
-                    out!(
-                        "{}{}",
-                        if gap { "\n" } else { "" },
-                        jig_core::report::render_run(
-                            &opts.run_id,
-                            &reports,
-                            !matches!(opts.cleanup, CleanupMode::Always),
-                            style
-                        )
-                    );
-                }
-                written?;
-                exit_if_interrupted().await;
-
-                if code != 0 {
-                    std::process::exit(code);
-                }
+                    style,
+                )
+                .await?;
             }
         }
 
