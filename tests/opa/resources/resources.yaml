@@ -1,0 +1,30 @@
+# Migrated from opa-operator tests/templates/kuttl/resources.
+#
+# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride — and each one arrives where it should without leaking into the
+# others.
+#
+# OPA derives nothing from its resources, so there is no runtime check to add: what the operator
+# writes on the container is the whole claim.
+#
+# The three rolegroups and what the operator should write for each, read by opa.yaml.
+consts:
+  rolegroups:
+    - {name: resources-from-role,          cpu_min: 50m, cpu_max: 110m, memory: 256Mi}
+    - {name: resources-from-role-group,    cpu_min: 60m, cpu_max: 130m, memory: 284Mi}
+    - {name: resources-from-pod-overrides, cpu_min: 70m, cpu_max: 150m, memory: 256Mi}
+
+dimensions:
+  # Newest only, as upstream's `opa-latest` does for this case: it tests how the operator computes
+  # resources, and no assertion here could tell one OPA version from another.
+  - opa_version: last
+
+tasks:
+
+  - id: install-opa
+    timeout: 10m
+    steps:
+      # Upstream's: rejects a container whose cpu limit is more than five times its request, or
+      # whose memory limit differs from its request.
+      - manifests: limit-range.yaml
+      - manifests: opa.yaml

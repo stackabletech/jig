@@ -1,0 +1,83 @@
+# Three rolegroups, one per way of arriving at a resource setting.
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: opa
+spec:
+  image:
+    productVersion: "{{ dimensions.opa_version.version }}"
+{%- if dimensions.opa_version.custom_image %}
+    custom: "{{ dimensions.opa_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+      resources:
+        cpu:
+          min: 50m
+          max: 110m
+        memory:
+          limit: 256Mi
+    roleGroups:
+      # Inherits the role's resources untouched.
+      resources-from-role: {}
+      # Overrides cpu and memory, so the role's 50m/110m/256Mi must not survive here.
+      resources-from-role-group:
+        config:
+          resources:
+            cpu:
+              min: 60m
+              max: 130m
+            memory:
+              limit: 284Mi
+      # Overrides only cpu, through the Kubernetes-level escape hatch rather than the operator's
+      # `resources`, so memory has to stay at the role's 256Mi.
+      resources-from-pod-overrides:
+        podOverrides:
+          spec:
+            containers:
+              - name: opa
+                resources:
+                  requests:
+                    cpu: 70m
+                  limits:
+                    cpu: 150m
+---
+# The operator's claim that every rolegroup's pods are ready. Upstream waits for the rollout of two
+# of the three DaemonSets.
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: opa
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"
+{% for row in consts.rolegroups %}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: opa-server-{{ row.name }}
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      containers:
+        - name: opa
+          # `$jig/exact`: the claim is what the operator computed, so a request or limit it adds is
+          # a change worth seeing here. Upstream matches these as a subset.
+          resources:
+            requests:
+              $jig/exact: true
+              cpu: {{ row.cpu_min }}
+              memory: {{ row.memory }}
+            limits:
+              $jig/exact: true
+              cpu: {{ row.cpu_max }}
+              memory: {{ row.memory }}
+{% endfor %}
