@@ -242,7 +242,7 @@ impl Runner {
             std::collections::HashSet::new();
         let mut any_failed = false;
         let mut environmental = None;
-        'dag: while !dag.is_done() {
+        while !dag.is_done() {
             // One task per pass, so a task unblocked by the one that just finished takes its
             // declared place immediately rather than waiting behind tasks declared after it.
             let ready = dag.ready_tasks();
@@ -250,152 +250,57 @@ impl Runner {
                 break;
             };
 
-            {
-                // Stop starting work once interrupted, so the signal handler tears down a
-                // namespace that is standing still rather than one still being applied to.
-                if crate::interrupt::is_interrupted() {
-                    break 'dag;
+            // Stop starting work once interrupted, so the signal handler tears down a namespace
+            // that is standing still rather than one still being applied to.
+            if crate::interrupt::is_interrupted() {
+                break;
+            }
+
+            let task = scenario
+                .tasks
+                .iter()
+                .find(|t| t.id == *task_id)
+                .expect("task must exist in scenario");
+
+            dag.mark_running(task_id);
+            match self.run_task(task, &ctx).await {
+                TaskVerdict::Skipped => {
+                    dag.mark_skipped_conditional(task_id);
+                    reported_skips.insert(task_id.clone());
                 }
-
-                let task = scenario
-                    .tasks
-                    .iter()
-                    .find(|t| t.id == *task_id)
-                    .expect("task must exist in scenario");
-
-                // Evaluate if: condition
-                if let Some(condition) = &task.if_condition {
-                    let holds = match renderer.evaluate_condition(condition).with_context(|| {
-                        format!("failed to evaluate if condition for task '{task_id}'")
-                    }) {
-                        Ok(holds) => holds,
-                        // The namespace exists by now, so returning the error would skip teardown.
-                        Err(e) => {
-                            any_failed = true;
-                            dag.mark_running(task_id);
-                            let _ = event_tx.send(Event::TaskStarted {
-                                task_id: task_id.clone(),
-                            });
-                            fail_task(
-                                &mut dag,
-                                scenario,
-                                &mut reported_skips,
-                                &event_tx,
-                                task_id,
-                                &e,
-                            );
-                            if opts.fail_fast {
-                                break 'dag;
-                            }
-                            continue;
-                        }
-                    };
-
-                    if !holds {
-                        dag.mark_skipped_conditional(task_id);
-                        reported_skips.insert(task_id.clone());
-                        let _ = event_tx.send(Event::TaskSkipped {
-                            task_id: task_id.clone(),
-                            reason: format!("condition '{condition}' is false"),
-                        });
-                        continue;
-                    }
-
-                    // Without this, a task that ran because of an `if:` looks identical to one with
-                    // no condition, and with facts in play "why did this run here and not there" is
-                    // the question being asked.
-                    let _ = event_tx.send(Event::TaskConditionMet {
+                TaskVerdict::Passed => {
+                    dag.mark_completed(task_id);
+                    let _ = event_tx.send(Event::TaskCompleted {
                         task_id: task_id.clone(),
-                        condition: condition.clone(),
                     });
                 }
-
-                dag.mark_running(task_id);
-                let _ = event_tx.send(Event::TaskStarted {
-                    task_id: task_id.clone(),
-                });
-
-                let task_timeout = match opts.max_timeout {
-                    Some(ceiling) => task.timeout.unwrap_or(opts.timeout).min(ceiling),
-                    None => task.timeout.unwrap_or(opts.timeout),
-                };
-
-                // Read the task's `vars:` before its steps, and hand them a renderer that knows
-                // them. Done here rather than in `execute_task` so the borrow of the per-task
-                // renderer lives exactly as long as the task does.
-                let task_renderer;
-                let mut task_ctx = ctx;
-                if !task.vars.is_empty() {
-                    let deadline = Instant::now() + task_timeout;
-                    match self.resolve_vars(task_id, &task.vars, deadline, &ctx).await {
-                        Ok(vars) => {
-                            task_renderer = renderer.with_vars(&vars);
-                            task_ctx.renderer = &task_renderer;
-                        }
-                        Err(e) if crate::interrupt::is_interrupted() => {
-                            let _ = event_tx.send(Event::TaskCancelled {
-                                task_id: task_id.clone(),
-                                reason: format!("{e:#}"),
-                            });
-                            break 'dag;
-                        }
-                        Err(e) => {
-                            any_failed = true;
-                            fail_task(
-                                &mut dag,
-                                scenario,
-                                &mut reported_skips,
-                                &event_tx,
-                                task_id,
-                                &e,
-                            );
-                            if opts.fail_fast {
-                                break 'dag;
-                            }
-                            continue;
-                        }
-                    }
+                // The interrupt is what made the step return, so this is not the task's verdict,
+                // and its dependents did not lose a dependency.
+                TaskVerdict::Cancelled(e) => {
+                    let _ = event_tx.send(Event::TaskCancelled {
+                        task_id: task_id.clone(),
+                        reason: format!("{e:#}"),
+                    });
+                    break;
                 }
-
-                match self
-                    .execute_task(task_id, &task.steps, task_timeout, &task_ctx)
-                    .await
-                {
-                    Ok(()) => {
-                        dag.mark_completed(task_id);
-                        let _ = event_tx.send(Event::TaskCompleted {
-                            task_id: task_id.clone(),
-                        });
+                TaskVerdict::Failed(e) => {
+                    any_failed = true;
+                    if environmental.is_none()
+                        && let Some(failure) =
+                            e.downcast_ref::<crate::environment::EnvironmentalFailure>()
+                    {
+                        environmental = Some(failure.reason.clone());
                     }
-                    // The interrupt is what made the step return, so this is not the task's
-                    // verdict, and its dependents did not lose a dependency.
-                    Err(e) if crate::interrupt::is_interrupted() => {
-                        let _ = event_tx.send(Event::TaskCancelled {
-                            task_id: task_id.clone(),
-                            reason: format!("{e:#}"),
-                        });
-                        break 'dag;
-                    }
-                    Err(e) => {
-                        any_failed = true;
-                        if environmental.is_none()
-                            && let Some(failure) =
-                                e.downcast_ref::<crate::environment::EnvironmentalFailure>()
-                        {
-                            environmental = Some(failure.reason.clone());
-                        }
-                        fail_task(
-                            &mut dag,
-                            scenario,
-                            &mut reported_skips,
-                            &event_tx,
-                            task_id,
-                            &e,
-                        );
-
-                        if opts.fail_fast {
-                            break 'dag;
-                        }
+                    fail_task(
+                        &mut dag,
+                        scenario,
+                        &mut reported_skips,
+                        &event_tx,
+                        task_id,
+                        &e,
+                    );
+                    if opts.fail_fast {
+                        break;
                     }
                 }
             }
@@ -423,46 +328,11 @@ impl Runner {
             CleanupMode::Never => false,
         };
 
-        let mut cleanup_elapsed = None;
-        if should_cleanup {
-            let cleanup_started = Instant::now();
-            let _ = event_tx.send(Event::CleanupStarted);
-            // Ordered teardown, not a bare namespace delete — see teardown.rs. A failure here does
-            // not fail the run: the scenario already passed or failed on its own merits. It is
-            // reported rather than discarded, because a wedged namespace is otherwise invisible.
-            let cleanup_deadline = Instant::now() + opts.cleanup_timeout;
-            let warn = |message: String| {
-                let _ = event_tx.send(Event::CleanupWarning { message });
-            };
-            match ordered_teardown(
-                self.reactor.as_ref(),
-                &namespace,
-                &applied.in_apply_order(),
-                cleanup_deadline,
-                opts.poll_interval,
-                &warn,
-            )
-            .await
-            {
-                Ok(()) => {
-                    crate::interrupt::deregister_namespace(&namespace);
-                    let _ = event_tx.send(Event::CleanupCompleted {
-                        elapsed: cleanup_started.elapsed(),
-                    });
-                }
-                Err(e) => {
-                    let _ = event_tx.send(Event::CleanupFailed {
-                        error: format!("{e:#}"),
-                        terminating: e
-                            .downcast_ref::<StillTerminating>()
-                            .map(|still| still.conditions.clone()),
-                    });
-                }
-            }
-            // Recorded either way: a teardown that failed still consumed the wall clock, and then
-            // you want to know how long it spent before giving up.
-            cleanup_elapsed = Some(cleanup_started.elapsed());
-        }
+        let cleanup_elapsed = if should_cleanup {
+            Some(self.tear_down(&namespace, &applied, opts, &event_tx).await)
+        } else {
+            None
+        };
 
         let cancelled = crate::interrupt::is_interrupted();
         let result = RunResult {
@@ -483,6 +353,122 @@ impl Runner {
         });
 
         Ok(result)
+    }
+
+    /// Runs one task: its `if:`, its `vars:` and its steps. Sends every event up to the verdict
+    /// and none after it; the caller marks the DAG and reports the outcome.
+    async fn run_task(&self, task: &crate::config::Task, ctx: &RunContext<'_>) -> TaskVerdict {
+        let task_id = &task.id;
+        if let Some(condition) = &task.if_condition {
+            let holds = ctx
+                .renderer
+                .evaluate_condition(condition)
+                .with_context(|| format!("failed to evaluate if condition for task '{task_id}'"));
+            match holds {
+                Err(e) => {
+                    let _ = ctx.event_tx.send(Event::TaskStarted {
+                        task_id: task_id.clone(),
+                    });
+                    return TaskVerdict::Failed(e);
+                }
+                Ok(false) => {
+                    let _ = ctx.event_tx.send(Event::TaskSkipped {
+                        task_id: task_id.clone(),
+                        reason: format!("condition '{condition}' is false"),
+                    });
+                    return TaskVerdict::Skipped;
+                }
+                // Without this, a task that ran because of an `if:` looks identical to one with no
+                // condition, and with facts in play "why did this run here and not there" is the
+                // question being asked.
+                Ok(true) => {
+                    let _ = ctx.event_tx.send(Event::TaskConditionMet {
+                        task_id: task_id.clone(),
+                        condition: condition.clone(),
+                    });
+                }
+            }
+        }
+
+        let _ = ctx.event_tx.send(Event::TaskStarted {
+            task_id: task_id.clone(),
+        });
+
+        let opts = ctx.opts;
+        let task_timeout = match opts.max_timeout {
+            Some(ceiling) => task.timeout.unwrap_or(opts.timeout).min(ceiling),
+            None => task.timeout.unwrap_or(opts.timeout),
+        };
+
+        // Read the task's `vars:` before its steps, and hand them a renderer that knows them. Done
+        // here rather than in `execute_task` so the borrow of the per-task renderer lives exactly
+        // as long as the task does.
+        let task_renderer;
+        let mut task_ctx = *ctx;
+        if !task.vars.is_empty() {
+            let deadline = Instant::now() + task_timeout;
+            match self.resolve_vars(task_id, &task.vars, deadline, ctx).await {
+                Ok(vars) => {
+                    task_renderer = ctx.renderer.with_vars(&vars);
+                    task_ctx.renderer = &task_renderer;
+                }
+                Err(e) => return TaskVerdict::of_error(e),
+            }
+        }
+
+        match self
+            .execute_task(task_id, &task.steps, task_timeout, &task_ctx)
+            .await
+        {
+            Ok(()) => TaskVerdict::Passed,
+            Err(e) => TaskVerdict::of_error(e),
+        }
+    }
+
+    /// Ordered teardown, not a bare namespace delete — see teardown.rs.
+    ///
+    /// Never fails: the scenario already passed or failed on its own merits. A failure is reported
+    /// rather than discarded, because a wedged namespace is otherwise invisible. Returns the time
+    /// spent either way, since a teardown that failed still consumed the wall clock.
+    async fn tear_down(
+        &self,
+        namespace: &str,
+        applied: &AppliedLog,
+        opts: &RunOptions,
+        event_tx: &mpsc::UnboundedSender<Event>,
+    ) -> Duration {
+        let started = Instant::now();
+        let _ = event_tx.send(Event::CleanupStarted);
+        let deadline = Instant::now() + opts.cleanup_timeout;
+        let warn = |message: String| {
+            let _ = event_tx.send(Event::CleanupWarning { message });
+        };
+        match ordered_teardown(
+            self.reactor.as_ref(),
+            namespace,
+            &applied.in_apply_order(),
+            deadline,
+            opts.poll_interval,
+            &warn,
+        )
+        .await
+        {
+            Ok(()) => {
+                crate::interrupt::deregister_namespace(namespace);
+                let _ = event_tx.send(Event::CleanupCompleted {
+                    elapsed: started.elapsed(),
+                });
+            }
+            Err(e) => {
+                let _ = event_tx.send(Event::CleanupFailed {
+                    error: format!("{e:#}"),
+                    terminating: e
+                        .downcast_ref::<StillTerminating>()
+                        .map(|still| still.conditions.clone()),
+                });
+            }
+        }
+        started.elapsed()
     }
 
     /// Whether a failed scenario's namespace has nothing in it to inspect, which is announced with
@@ -1127,115 +1113,32 @@ impl Runner {
         for doc in &docs {
             match doc {
                 ManifestDocument::Apply(value) => {
-                    // Stamped rather than applied as declared, so an object can be traced back to
-                    // the run, combination and task that made it. Declared labels win, and
-                    // assertions strip jig's own before matching.
-                    let mut stamped = value.clone();
-                    ctx.stamp.apply_to(&mut stamped, task_id, path);
-                    self.wait_until_served(task_id, &stamped, deadline, ctx)
+                    self.apply_document(task_id, path, value, deadline, ctx)
                         .await?;
-                    let owned = self.claim_ownership(&mut stamped, ctx).await?;
-                    self.reactor.apply(ctx.namespace, &stamped).await?;
-                    if owned {
-                        ctx.applied.record(&stamped);
-                    }
-                    ctx.installed_kinds
-                        .lock()
-                        .expect("the lock must not be poisoned")
-                        .extend(crate::preflight::crd_kinds(&stamped));
                 }
                 ManifestDocument::Assert(spec) if ctx.opts.assertions_enabled => {
                     // Again, because a kind this file installs had no scope before it was applied.
                     self.check_assertion_namespace(spec, ctx)
                         .await
                         .with_context(|| format!("in {}", file_path.display()))?;
-                    let _ = ctx.event_tx.send(Event::AssertionPolling {
-                        task_id: task_id.to_string(),
-                        kind: spec.kind.clone(),
-                        name: spec.name.clone(),
-                    });
-
-                    let start = Instant::now();
-
-                    // Reported while polling rather than only at the end. The diff is computed on
-                    // every attempt anyway, and a ten-minute wait that says what is wrong at second
-                    // five is the difference between watching and guessing.
-                    let mut last_reported: Option<String> = None;
-                    let outcome = poll_until_reporting(
-                        deadline,
-                        ctx.opts.poll_interval,
-                        || self.check_assertion(spec, ctx),
-                        |error| {
-                            let Some(failure) = error.downcast_ref::<AssertionFailure>() else {
-                                return;
-                            };
-                            if last_reported.as_deref() == Some(failure.summary.as_str()) {
-                                return;
-                            }
-                            last_reported = Some(failure.summary.clone());
-                            let _ = ctx.event_tx.send(Event::AssertionRetrying {
-                                task_id: task_id.to_string(),
-                                detail: failure.summary.clone(),
-                            });
-                        },
-                    )
-                    .await;
-
-                    match outcome {
-                        Ok(()) => {
-                            let _ = ctx.event_tx.send(Event::AssertionMatched {
-                                task_id: task_id.to_string(),
-                                kind: spec.kind.clone(),
-                                name: spec.name.clone(),
-                                elapsed: start.elapsed(),
-                            });
-                            held.push(spec);
-                        }
+                    match self
+                        .poll_assertion(task_id, spec, deadline, failures.is_empty(), ctx)
+                        .await
+                    {
+                        PollOutcome::Matched => held.push(spec),
                         // The rest of the file is not polled, since nobody let its waits run to
                         // their deadline. A failure already reported stays the step's verdict.
-                        Err(_) if crate::interrupt::is_interrupted() => {
+                        PollOutcome::Interrupted(e) => {
                             if failures.is_empty() {
-                                return Err(interrupted_waiting(
-                                    &format!("{}/{}", spec.kind, spec.name),
-                                    last_reported.as_deref(),
-                                ));
+                                return Err(e);
                             }
                             break;
                         }
-                        Err(e) => {
-                            // What the cluster is complaining about is a property of the namespace,
-                            // not of one assertion, so it is fetched for the first failure and not
-                            // repeated underneath every one after it.
-                            let complaints = if failures.is_empty() {
-                                self.cluster_complaints(ctx.namespace).await
-                            } else {
-                                String::new()
-                            };
-                            // An `Absent` assertion and a failure reaching the cluster produce
-                            // ordinary errors, which have nothing structured to summarise — their
-                            // message is already the whole story.
-                            let failure = e.downcast_ref::<AssertionFailure>();
-                            let diff = match failure {
-                                Some(failure) => failure.diff.clone(),
-                                None => format!("{e:#}"),
-                            };
-                            let summary = match failure {
-                                Some(failure) => failure.summary.clone(),
-                                None => format!("{e:#}"),
-                            };
-
-                            let _ = ctx.event_tx.send(Event::AssertionFailed {
-                                task_id: task_id.to_string(),
-                                kind: spec.kind.clone(),
-                                name: spec.name.clone(),
-                                diff: format!("{diff}{complaints}"),
-                            });
-                            failures.push(summary);
-                            // Deliberately no bail, so one run reports every wrong assertion in
-                            // the file. The deadline has usually gone by now, which is fine:
-                            // `poll_until` still attempts once, and anything the cluster already
-                            // satisfies matches on it.
-                        }
+                        // Deliberately no bail, so one run reports every wrong assertion in the
+                        // file. The deadline has usually gone by now, which is fine: `poll_until`
+                        // still attempts once, and anything the cluster already satisfies matches
+                        // on it.
+                        PollOutcome::Failed(summary) => failures.push(summary),
                     }
                 }
                 ManifestDocument::Assert(_) => {
@@ -1245,86 +1148,14 @@ impl Runner {
         }
 
         if !failures.is_empty() {
-            // Named rather than counted: the report replays each diff above this line, and the
-            // names are what tie this summary to them.
-            if failures.len() == 1 {
-                anyhow::bail!("{}", failures[0]);
-            }
-            // Each failure may itself be several lines, so every line is indented rather than
-            // only the first — otherwise a nested field list sits at the same level as the
-            // assertion it belongs to.
-            let indented: Vec<String> = failures
-                .iter()
-                .map(|failure| {
-                    failure
-                        .lines()
-                        .map(|line| format!("    {line}"))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .collect();
-            anyhow::bail!(
-                "{} assertions in {path} never matched:\n{}",
-                failures.len(),
-                indented.join("\n")
-            );
+            return Err(never_matched(path, &failures));
         }
 
         // Every assertion in the file is now true. If the step asked for it, keep all of them under
         // observation together — one window covering the file, not one window each.
         if let Some(window) = remains.filter(|_| !held.is_empty()) {
-            let what = format!("{} assertion(s) in {path}", held.len());
-            let _ = ctx.event_tx.send(Event::Holding {
-                task_id: task_id.to_string(),
-                what: what.clone(),
-                window,
-            });
-
-            // Which assertion gave way, so the failure can name it the way any other assertion
-            // failure does rather than pointing at the file.
-            let broke: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
-            let outcome = hold_for(window, deadline, ctx.opts.poll_interval, &what, || async {
-                for spec in &held {
-                    if let Err(e) = self.check_assertion(spec, ctx).await {
-                        *broke.lock().expect("the lock must not be poisoned") =
-                            Some((spec.kind.clone(), spec.name.clone()));
-                        return Err(e);
-                    }
-                }
-                Ok(())
-            })
-            .await;
-
-            match outcome {
-                Ok(()) => {
-                    let _ = ctx.event_tx.send(Event::Held {
-                        task_id: task_id.to_string(),
-                        what,
-                        window,
-                    });
-                }
-                Err(_) if crate::interrupt::is_interrupted() => {
-                    return Err(Interrupted(format!("interrupted while holding {what}")).into());
-                }
-                Err(e) => {
-                    let (kind, name) = broke
-                        .lock()
-                        .expect("the lock must not be poisoned")
-                        .clone()
-                        .unwrap_or_else(|| ("remains".to_string(), path.to_string()));
-                    let _ = ctx.event_tx.send(Event::AssertionFailed {
-                        task_id: task_id.to_string(),
-                        kind: kind.clone(),
-                        name: name.clone(),
-                        diff: format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await),
-                    });
-                    // `{e}` rather than `{e:#}`: the top of the chain says which of the two
-                    // happened — the claim gave way, or the task ran out of deadline before the
-                    // window could prove anything — and the diff underneath it is already on the
-                    // event above, so the whole chain would print it twice.
-                    anyhow::bail!("{kind}/{name}: {e}");
-                }
-            }
+            self.hold_assertions(task_id, path, &held, window, deadline, ctx)
+                .await?;
         }
 
         let _ = ctx.event_tx.send(Event::ManifestApplied {
@@ -1333,6 +1164,192 @@ impl Runner {
         });
 
         Ok(())
+    }
+
+    /// Stamps one document and applies it, once the cluster serves its kind.
+    async fn apply_document(
+        &self,
+        task_id: &str,
+        path: &str,
+        value: &yaml_serde::Value,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        // Stamped rather than applied as declared, so an object can be traced back to the run,
+        // combination and task that made it. Declared labels win, and assertions strip jig's own
+        // before matching.
+        let mut stamped = value.clone();
+        ctx.stamp.apply_to(&mut stamped, task_id, path);
+        self.wait_until_served(task_id, &stamped, deadline, ctx)
+            .await?;
+        let owned = self.claim_ownership(&mut stamped, ctx).await?;
+        self.reactor.apply(ctx.namespace, &stamped).await?;
+        if owned {
+            ctx.applied.record(&stamped);
+        }
+        ctx.installed_kinds
+            .lock()
+            .expect("the lock must not be poisoned")
+            .extend(crate::preflight::crd_kinds(&stamped));
+        Ok(())
+    }
+
+    /// Polls one assertion to the deadline and reports how it went. `first_failure` says whether
+    /// an earlier assertion in the file has failed, which decides whether the cluster's complaints
+    /// go under this one.
+    async fn poll_assertion(
+        &self,
+        task_id: &str,
+        spec: &crate::manifest::AssertionSpec,
+        deadline: Instant,
+        first_failure: bool,
+        ctx: &RunContext<'_>,
+    ) -> PollOutcome {
+        let _ = ctx.event_tx.send(Event::AssertionPolling {
+            task_id: task_id.to_string(),
+            kind: spec.kind.clone(),
+            name: spec.name.clone(),
+        });
+
+        let start = Instant::now();
+
+        // Reported while polling rather than only at the end. The diff is computed on every
+        // attempt anyway, and a ten-minute wait that says what is wrong at second five is the
+        // difference between watching and guessing.
+        let mut last_reported: Option<String> = None;
+        let outcome = poll_until_reporting(
+            deadline,
+            ctx.opts.poll_interval,
+            || self.check_assertion(spec, ctx),
+            |error| {
+                let Some(failure) = error.downcast_ref::<AssertionFailure>() else {
+                    return;
+                };
+                if last_reported.as_deref() == Some(failure.summary.as_str()) {
+                    return;
+                }
+                last_reported = Some(failure.summary.clone());
+                let _ = ctx.event_tx.send(Event::AssertionRetrying {
+                    task_id: task_id.to_string(),
+                    detail: failure.summary.clone(),
+                });
+            },
+        )
+        .await;
+
+        match outcome {
+            Ok(()) => {
+                let _ = ctx.event_tx.send(Event::AssertionMatched {
+                    task_id: task_id.to_string(),
+                    kind: spec.kind.clone(),
+                    name: spec.name.clone(),
+                    elapsed: start.elapsed(),
+                });
+                PollOutcome::Matched
+            }
+            Err(_) if crate::interrupt::is_interrupted() => {
+                PollOutcome::Interrupted(interrupted_waiting(
+                    &format!("{}/{}", spec.kind, spec.name),
+                    last_reported.as_deref(),
+                ))
+            }
+            Err(e) => {
+                // What the cluster is complaining about is a property of the namespace, not of one
+                // assertion, so it is fetched for the first failure and not repeated underneath
+                // every one after it.
+                let complaints = if first_failure {
+                    self.cluster_complaints(ctx.namespace).await
+                } else {
+                    String::new()
+                };
+                // An `Absent` assertion and a failure reaching the cluster produce ordinary errors,
+                // which have nothing structured to summarise — their message is already the whole
+                // story.
+                let failure = e.downcast_ref::<AssertionFailure>();
+                let diff = match failure {
+                    Some(failure) => failure.diff.clone(),
+                    None => format!("{e:#}"),
+                };
+                let summary = match failure {
+                    Some(failure) => failure.summary.clone(),
+                    None => format!("{e:#}"),
+                };
+
+                let _ = ctx.event_tx.send(Event::AssertionFailed {
+                    task_id: task_id.to_string(),
+                    kind: spec.kind.clone(),
+                    name: spec.name.clone(),
+                    diff: format!("{diff}{complaints}"),
+                });
+                PollOutcome::Failed(summary)
+            }
+        }
+    }
+
+    /// Keeps every assertion in `held` under observation for `window`, as one claim about the
+    /// file. Fails naming the first assertion that gave way.
+    async fn hold_assertions(
+        &self,
+        task_id: &str,
+        path: &str,
+        held: &[&crate::manifest::AssertionSpec],
+        window: Duration,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let what = format!("{} assertion(s) in {path}", held.len());
+        let _ = ctx.event_tx.send(Event::Holding {
+            task_id: task_id.to_string(),
+            what: what.clone(),
+            window,
+        });
+
+        // Which assertion gave way, so the failure can name it the way any other assertion failure
+        // does rather than pointing at the file.
+        let broke: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+        let outcome = hold_for(window, deadline, ctx.opts.poll_interval, &what, || async {
+            for spec in held {
+                if let Err(e) = self.check_assertion(spec, ctx).await {
+                    *broke.lock().expect("the lock must not be poisoned") =
+                        Some((spec.kind.clone(), spec.name.clone()));
+                    return Err(e);
+                }
+            }
+            Ok(())
+        })
+        .await;
+
+        match outcome {
+            Ok(()) => {
+                let _ = ctx.event_tx.send(Event::Held {
+                    task_id: task_id.to_string(),
+                    what,
+                    window,
+                });
+                Ok(())
+            }
+            Err(_) if crate::interrupt::is_interrupted() => {
+                Err(Interrupted(format!("interrupted while holding {what}")).into())
+            }
+            Err(e) => {
+                let (kind, name) = broke
+                    .lock()
+                    .expect("the lock must not be poisoned")
+                    .clone()
+                    .unwrap_or_else(|| ("remains".to_string(), path.to_string()));
+                let _ = ctx.event_tx.send(Event::AssertionFailed {
+                    task_id: task_id.to_string(),
+                    kind: kind.clone(),
+                    name: name.clone(),
+                    diff: format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await),
+                });
+                // `{e}` rather than `{e:#}`: the top of the chain says which of the two happened —
+                // the claim gave way, or the task ran out of deadline before the window could prove
+                // anything — and the diff underneath it is already on the event above, so the
+                // whole chain would print it twice.
+                anyhow::bail!("{kind}/{name}: {e}");
+            }
+        }
     }
 
     /// Send a partial object to the cluster as a merge patch.
@@ -1805,6 +1822,30 @@ impl Runner {
         }
     }
 
+    /// Sends `AssertFailed` and returns its error text, which carries what the cluster is
+    /// complaining about: like a failed manifest assertion, an `assert:` that never went green is
+    /// usually waiting on something the cluster has already explained.
+    async fn report_assert_failed(
+        &self,
+        task_id: &str,
+        command: String,
+        e: &anyhow::Error,
+        start: Instant,
+        (stdout, stderr): (&str, &str),
+        ctx: &RunContext<'_>,
+    ) -> String {
+        let error = format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
+        let _ = ctx.event_tx.send(Event::AssertFailed {
+            task_id: task_id.to_string(),
+            command,
+            error: error.clone(),
+            elapsed: start.elapsed(),
+            stdout: stdout.to_string(),
+            stderr: stderr.to_string(),
+        });
+        error
+    }
+
     /// Run a command until it exits 0 or the deadline passes.
     ///
     /// For a check that is legitimately false for the first seconds after a deploy, where running
@@ -1920,16 +1961,16 @@ impl Runner {
                             ))
                             .into());
                         }
-                        let error =
-                            format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
-                        let _ = ctx.event_tx.send(Event::AssertFailed {
-                            task_id: task_id.to_string(),
-                            command: rendered_command,
-                            error: error.clone(),
-                            elapsed: start.elapsed(),
-                            stdout: stdout.clone(),
-                            stderr: stderr.clone(),
-                        });
+                        let error = self
+                            .report_assert_failed(
+                                task_id,
+                                rendered_command,
+                                &e,
+                                start,
+                                (&stdout, &stderr),
+                                ctx,
+                            )
+                            .await;
                         anyhow::bail!("{error}");
                     }
 
@@ -1979,17 +2020,16 @@ impl Runner {
                     ),
                     (None, _) => (e, stdout, stderr),
                 };
-                // Same reasoning as a failed manifest assertion: an `assert:` that never went green
-                // is usually waiting on something the cluster has already explained.
-                let error = format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
-                let _ = ctx.event_tx.send(Event::AssertFailed {
-                    task_id: task_id.to_string(),
-                    command: rendered_command,
-                    error: error.clone(),
-                    elapsed: start.elapsed(),
-                    stdout: stdout.clone(),
-                    stderr: stderr.clone(),
-                });
+                let error = self
+                    .report_assert_failed(
+                        task_id,
+                        rendered_command,
+                        &e,
+                        start,
+                        (&stdout, &stderr),
+                        ctx,
+                    )
+                    .await;
                 anyhow::bail!("{error}\nstdout: {stdout}\nstderr: {stderr}")
             }
         }
@@ -2108,6 +2148,60 @@ fn format_scalar(value: &yaml_serde::Value) -> String {
             .unwrap_or_default()
             .trim_end()
             .to_string(),
+    }
+}
+
+/// How polling one assertion of a manifests step ended.
+enum PollOutcome {
+    Matched,
+    /// The assertion's summary line. Its diff has been reported already.
+    Failed(String),
+    Interrupted(anyhow::Error),
+}
+
+/// The step's error for the assertions in `path` that never matched, named rather than counted:
+/// the report replays each diff above this line, and the names are what tie this summary to them.
+fn never_matched(path: &str, failures: &[String]) -> anyhow::Error {
+    if let [failure] = failures {
+        return anyhow::anyhow!("{failure}");
+    }
+    // Each failure may itself be several lines, so every line is indented rather than only the
+    // first — otherwise a nested field list sits at the same level as the assertion it belongs to.
+    let indented: Vec<String> = failures
+        .iter()
+        .map(|failure| {
+            failure
+                .lines()
+                .map(|line| format!("    {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect();
+    anyhow::anyhow!(
+        "{} assertions in {path} never matched:\n{}",
+        failures.len(),
+        indented.join("\n")
+    )
+}
+
+/// How a task ended. A task that fails never returns an error to `run_scenario`, because the
+/// namespace exists by then and returning one would skip teardown.
+enum TaskVerdict {
+    Passed,
+    /// Its `if:` is false. Its dependents still run.
+    Skipped,
+    Failed(anyhow::Error),
+    /// Stopped by an interrupt, which is not the task's verdict.
+    Cancelled(anyhow::Error),
+}
+
+impl TaskVerdict {
+    fn of_error(error: anyhow::Error) -> Self {
+        if crate::interrupt::is_interrupted() {
+            Self::Cancelled(error)
+        } else {
+            Self::Failed(error)
+        }
     }
 }
 
