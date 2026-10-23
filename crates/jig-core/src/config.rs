@@ -1480,8 +1480,8 @@ impl<'de> Deserialize<'de> for Step {
         let timeout = raw.timeout;
         let remains = raw.remains;
 
-        // Counted rather than matched as a tuple: with five kinds the tuple arms outnumber the
-        // cases they describe, and what the reader needs is the "exactly one" rule.
+        // Counted rather than matched as a tuple: the tuple arms would outnumber the cases they
+        // describe, and what the reader needs is the "exactly one" rule.
         let kinds = [
             raw.manifests.is_some(),
             raw.run.is_some(),

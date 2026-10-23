@@ -127,8 +127,7 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
 
             // The same two calls the run path makes, in the same order: `resolve_overrides` expands
             // `last` into a literal, and only then is the literal checked against the
-            // declared values. Checking with the second alone reports `last` as an undeclared value,
-            // which is how this first went wrong.
+            // declared values. Checking with the second alone reports `last` as an undeclared value.
             let raw = HashMap::from([(dimension.clone(), value.clone())]);
             match crate::config::resolve_overrides(&config.dimensions, &raw) {
                 Err(error) => findings.push(Finding::error(&at, format!("{error:#}"))),
@@ -212,19 +211,13 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
 
     // The same undetected facts `render` uses: no cluster, so a fact-dependent `if:` takes its false
     // branch. That is a limit on what lint can see, not a claim that the branch is dead.
-    let renderer = match TemplateRenderer::new(
+    let renderer = TemplateRenderer::new(
         LINT_NAMESPACE,
         &consts,
         &dimensions,
         &crate::facts::ClusterFacts::detect(&[]),
         &case.dir,
-    ) {
-        Ok(renderer) => renderer,
-        Err(error) => {
-            findings.push(Finding::error(at, format!("{error:#}")));
-            return findings;
-        }
-    };
+    );
     let other_cluster = match other_cluster_renderer(&consts, &dimensions, &case.dir) {
         Ok(renderer) => renderer,
         Err(error) => {
@@ -410,7 +403,13 @@ fn other_cluster_renderer(
         .map(|name| (name.to_string(), "true".to_string()))
         .collect();
     facts.apply_overrides(&every_fact_set)?;
-    TemplateRenderer::new("jig-lint-other-ns", consts, dimensions, &facts, case_dir)
+    Ok(TemplateRenderer::new(
+        "jig-lint-other-ns",
+        consts,
+        dimensions,
+        &facts,
+        case_dir,
+    ))
 }
 
 /// A path that does not render here is not checked: an environment variable lint's process lacks

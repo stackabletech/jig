@@ -26,7 +26,7 @@ impl TemplateRenderer {
         dimensions: &HashMap<String, yaml_serde::Value>,
         facts: &crate::facts::ClusterFacts,
         case_dir: &Path,
-    ) -> Result<Self> {
+    ) -> Self {
         let mut renderer = Self {
             context: TeraContext::new(),
             names: Vec::new(),
@@ -44,7 +44,7 @@ impl TemplateRenderer {
         // what jig found when it looked.
         renderer.bind("facts", &facts.to_template_value());
 
-        Ok(renderer)
+        renderer
     }
 
     /// Binds one top-level name, and records it.

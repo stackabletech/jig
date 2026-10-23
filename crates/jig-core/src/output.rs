@@ -691,9 +691,3 @@ impl EventFormatter {
         }
     }
 }
-
-/// Simple stateless formatter for tests.
-pub fn format_event(event: &Event) -> String {
-    let formatter = EventFormatter::new();
-    formatter.format(event)
-}

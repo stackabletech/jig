@@ -1048,7 +1048,6 @@ dependencies = [
  "jig-core",
  "serde_json",
  "tokio",
- "tracing",
  "tracing-subscriber",
  "yaml_serde",
 ]

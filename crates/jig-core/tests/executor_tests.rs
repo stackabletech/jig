@@ -2453,8 +2453,7 @@ fn a_helm_step_builds_an_idempotent_pinned_install() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         Path::new("."),
-    )
-    .unwrap();
+    );
 
     let Step::Helm(step) = helm_step(
         "vector-aggregator",
@@ -2481,8 +2480,7 @@ fn helm_values_are_passed_on_stdin() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         Path::new("."),
-    )
-    .unwrap();
+    );
 
     let step = jig_core::config::HelmStep {
         release: "r".to_string(),

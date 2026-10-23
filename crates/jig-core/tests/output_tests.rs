@@ -66,7 +66,11 @@ fn a_combination_without_dimensions_is_named_as_such() {
 
 use std::time::Duration;
 
-use jig_core::output::format_event;
+use jig_core::output::EventFormatter;
+
+fn format_event(event: &Event) -> String {
+    EventFormatter::new().format(event)
+}
 
 #[test]
 fn format_scenario_started() {

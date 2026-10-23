@@ -111,7 +111,6 @@ fn every_template_variable_is_documented() {
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("."),
     )
-    .unwrap()
     .with_vars(&HashMap::default());
 
     for name in renderer.variable_names() {

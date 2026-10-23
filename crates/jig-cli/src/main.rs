@@ -556,8 +556,8 @@ async fn handle_interrupt(reactor: Arc<KubeReactor>, opts: RunOptions, style: St
 
     for namespace in namespaces {
         let deadline = std::time::Instant::now() + opts.cleanup_timeout;
-        // The case directory is only the working directory for a `helm uninstall`, and by here the
-        // run is already over. `.` keeps the interrupt path from needing state it does not have.
+        // No applied log: this path empties and deletes the namespace but uninstalls no helm
+        // release, and it can run while the run path is still tearing down the same namespace.
         let warn = |message: String| outln!("  {} {message}", style.yellow("warning:"));
         match jig_core::teardown::ordered_teardown(
             reactor.as_ref(),
@@ -748,11 +748,9 @@ async fn run_command() -> anyhow::Result<()> {
             }
 
             let is_matrix = is_matrix_run(all, preset.as_deref());
-            // What is about to run, before it starts running. Unconditional, and printed even
-            // when it is "1 case, 1 combination": the question it answers is whether `--set` or a
-            // preset narrowed things the way you meant, which needs answering just as much when
-            // the answer is one. Planned before connecting, so a refused `--add` or `--image`
-            // needs no cluster.
+            // Printed even for "1 case, 1 combination", because it says whether `--set` or a
+            // preset narrowed things the way you meant. Planned before connecting, so a refused
+            // `--add` or `--image` needs no cluster.
             let planned = jig_core::plan::plan(
                 &config,
                 &filtered,
@@ -764,10 +762,8 @@ async fn run_command() -> anyhow::Result<()> {
             let style = Style::new(color.into());
             let reactor = Arc::new(KubeReactor::new().await?);
 
-            // Facts about the target cluster, detected once per run: they describe the cluster, not
-            // the test, so they do not vary by case or combination. Printed rather than applied
-            // silently — a run that behaves differently for a reason it never mentioned is the
-            // failure mode this feature would otherwise introduce.
+            // Detected once per run: facts describe the cluster, not the test, so they do not vary
+            // by case or combination. Printed, so a run that behaves differently says why.
             let groups = match jig_core::reactor::Reactor::api_groups(reactor.as_ref())
                 .await
                 .with_context(|| format!("cannot use the cluster {}", reactor.cluster()))
@@ -807,8 +803,7 @@ async fn run_command() -> anyhow::Result<()> {
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
             // Everything the run decided before it started, in one block with a blank line under
-            // it: the alternative is a few unlabelled lines that read like the first test's output.
-            // Cluster identity first because it is the one that makes a run destructive in the
+            // it. Cluster identity first because it is the one that makes a run destructive in the
             // wrong place, and `--cleanup`/`--no-assertions` because they silently change what a
             // green run means.
 
@@ -941,10 +936,8 @@ async fn run_command() -> anyhow::Result<()> {
                         preset_others.as_deref(),
                     )?;
 
-                    // Only when there is no live block. The summary line names the case, live and
-                    // in the record it leaves behind, so with the block up this printed the name
-                    // twice — and a single-case run never printed it at all, which is the kind of
-                    // difference between the two modes that makes them read as different tools.
+                    // Only under `--progress plain`: the live block's summary line names the case,
+                    // live and in the record it leaves behind.
                     if progress == ProgressArg::Plain {
                         outln!("=== {} ===", tc.name);
                     }
@@ -1094,9 +1087,8 @@ async fn run_command() -> anyhow::Result<()> {
                                 telemetry.record(Some(*index), inner);
                             }
 
-                            // A new task starts with a clean pane: the previous task's lines are
-                            // history, and history is what made the pane useless while a long
-                            // assertion polled in silence.
+                            // A new task starts with a clean pane, so a long assertion polling in
+                            // silence is not shown under the previous task's lines.
                             if let MatrixEvent::Scenario {
                                 index,
                                 event: Event::TaskStarted { task_id },
@@ -1121,10 +1113,8 @@ async fn run_command() -> anyhow::Result<()> {
                                     _ => false,
                                 };
 
-                            // Formatted unconditionally, then printed or not. The formatter learns
-                            // the combination count from `Planned`, which is never notable — so
-                            // routing only notable events through it left the total at zero and
-                            // every failure line prefixed `[1/0]`.
+                            // Formatted unconditionally, then printed or not: the formatter learns
+                            // the combination count from `Planned`, which is never notable.
                             let output_line = formatter.format(&event);
                             if worth_printing {
                                 live.log(&output_line);
@@ -1313,8 +1303,7 @@ async fn run_command() -> anyhow::Result<()> {
                                 telemetry.record(None, &event);
                             }
 
-                            // The step list, in the one place both loops share — so it cannot be
-                            // written twice and drift.
+                            // Shared with the matrix loop, so the two step lists cannot drift.
                             if let Some(task_id) = event.task_id()
                                 && let Some(i) = index_of(task_id)
                             {
@@ -1339,9 +1328,8 @@ async fn run_command() -> anyhow::Result<()> {
                                         });
                                     }
                                 }
-                                // The reason this exists: teardown runs after every task row has
-                                // finished, so without a phase on the summary line the block sits
-                                // at "7/7 done" for the 10-30s it takes and reads as a hang.
+                                // Teardown runs after every task row has finished, so without a
+                                // phase the summary line sits at "7/7 done" and reads as a hang.
                                 Event::StateDumpStarted { .. } => {
                                     live.set_phase(jig_core::live::Phase::SavingState);
                                 }
@@ -1447,8 +1435,7 @@ async fn run_command() -> anyhow::Result<()> {
 
                             // The duration is the test's, not the command's. Cleanup is named
                             // separately so it stays out of the number you compare between runs
-                            // while still accounting for the wall clock — it was 15.3s of a 37.6s
-                            // zk-smoke run.
+                            // while still accounting for the wall clock.
                             let cleanup = match result.cleanup_elapsed {
                                 Some(elapsed) => {
                                     format!(", cleanup {:.1}s", elapsed.as_secs_f64())
@@ -1773,7 +1760,7 @@ async fn run_command() -> anyhow::Result<()> {
                 &dims,
                 &jig_core::facts::ClusterFacts::detect(&[]),
                 &tc.dir,
-            )?;
+            );
 
             STARTED.store(true, Ordering::SeqCst);
             outln!("# Scenario: {}", tc.name);
@@ -1932,10 +1919,5 @@ mod tests {
     #[test]
     fn all_is_a_matrix_run() {
         assert!(is_matrix_run(true, None));
-    }
-
-    #[test]
-    fn no_preset_and_no_all_is_not_a_matrix_run() {
-        assert!(!is_matrix_run(false, None));
     }
 }

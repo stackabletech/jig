@@ -12,8 +12,7 @@ fn interpolate_bool_dimension() {
         &dims,
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer
         .render_string("{% if dimensions.use_tls %}yes{% endif %}")
         .unwrap();
@@ -30,8 +29,7 @@ fn interpolate_false_bool_dimension() {
         &dims,
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer
         .render_string("{% if dimensions.use_tls %}yes{% else %}no{% endif %}")
         .unwrap();
@@ -74,8 +72,7 @@ dimensions:
         &dims,
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer.render_string(IMAGE_BLOCK).unwrap();
 
     assert_eq!(
@@ -108,8 +105,7 @@ dimensions:
         &dims,
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer.render_string(IMAGE_BLOCK).unwrap();
 
     assert_eq!(
@@ -131,8 +127,7 @@ fn interpolate_string_dimension() {
         &dims,
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer
         .render_string("v: {{ dimensions.zk_version }}")
         .unwrap();
@@ -149,8 +144,7 @@ fn interpolate_consts() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer
         .render_string("version: {{ consts.zk_version }}")
         .unwrap();
@@ -165,8 +159,7 @@ fn interpolate_namespace() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer.render_string("ns: {{ namespace }}").unwrap();
     assert_eq!(result, "ns: jig-smoke-abc");
 }
@@ -179,8 +172,7 @@ fn passthrough_without_templates() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let input = "apiVersion: v1\nkind: Pod";
     let result = renderer.render_string(input).unwrap();
     assert_eq!(result, input);
@@ -194,8 +186,7 @@ fn error_on_undefined_variable() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer.render_string("{{ consts.nonexistent }}");
     assert!(result.is_err());
 }
@@ -210,8 +201,7 @@ fn interpolate_env_var() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer
         .render_string("val: {{ env.JIG_TEST_VAR }}")
         .unwrap();
@@ -228,8 +218,7 @@ fn conditional_on_missing_env_var() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer
         .render_string("{% if env.JIG_TEST_MISSING %}yes{% endif %}")
         .unwrap();
@@ -246,8 +235,7 @@ fn conditional_on_present_env_var() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let result = renderer
         .render_string("{% if env.JIG_TEST_COND %}yes{% endif %}")
         .unwrap();
@@ -266,8 +254,7 @@ fn test_dir_is_the_parent_of_the_case_directory() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         case_dir,
-    )
-    .unwrap();
+    );
 
     let path = renderer
         .render_string("{{ test_dir }}/shared.sh")
@@ -292,8 +279,7 @@ fn test_dir_falls_back_when_the_case_directory_is_missing() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("no/such/place/case"),
-    )
-    .unwrap();
+    );
 
     assert_eq!(
         renderer.render_string("{{ test_dir }}").unwrap(),
@@ -315,8 +301,7 @@ fn an_unset_env_var_is_named_without_listing_the_environment() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let error = renderer
         .render_string("a: b\nc: {{ env.JIG_TEST_UNSET }}\n")
         .unwrap_err();
@@ -343,8 +328,7 @@ fn an_undefined_const_still_lists_the_consts() {
         &HashMap::new(),
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("tests/fixtures/simple/tests/smoke"),
-    )
-    .unwrap();
+    );
     let message = format!(
         "{:#}",
         renderer.render_string("{{ consts.hepa }}").unwrap_err()

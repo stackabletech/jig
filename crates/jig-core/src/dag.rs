@@ -106,10 +106,9 @@ impl TaskDag {
                 ready.push(id.clone());
             }
         }
-        // Declaration order, not alphabetical. A scenario is a written list, and running the
-        // unblocked part of it in the order it is written is what a reader assumes — sorting by id
-        // put `install-opa` before `install-postgres` for no reason anyone could name, while the
-        // live view listed them the other way round because it shows file order.
+        // Declaration order, not alphabetical. A scenario is a written list, running the unblocked
+        // part of it in the order it is written is what a reader assumes, and the live view lists
+        // tasks in file order too.
         ready.sort_by_key(|id| self.declared.get(id).copied().unwrap_or(usize::MAX));
         ready
     }

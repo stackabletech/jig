@@ -205,7 +205,7 @@ impl Runner {
         // before a namespace is created rather than orphaning one.
         let consts =
             crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
-        let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir)?;
+        let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir);
 
         let mut namespace_labels = stamp.labels(None);
         namespace_labels.extend(declared_namespace_labels(&config.namespace, &renderer)?);
@@ -244,10 +244,7 @@ impl Runner {
         let mut environmental = None;
         'dag: while !dag.is_done() {
             // One task per pass, so a task unblocked by the one that just finished takes its
-            // declared place immediately rather than waiting for the next batch. Without this,
-            // `install-hdfs` ran after `install-opa` despite being declared before it, because it
-            // was still blocked on ZooKeeper when the batch was chosen — true, and not something a
-            // reader should have to reconstruct.
+            // declared place immediately rather than waiting behind tasks declared after it.
             let ready = dag.ready_tasks();
             let Some(task_id) = ready.first() else {
                 break;
@@ -306,10 +303,9 @@ impl Runner {
                         continue;
                     }
 
-                    // Say so when a condition *passes* too. A skip explains itself today; a task
-                    // that ran because of an `if:` looks identical to one with no condition at all,
-                    // and with facts in play "why did this run here and not there" is the question
-                    // being asked.
+                    // Without this, a task that ran because of an `if:` looks identical to one with
+                    // no condition, and with facts in play "why did this run here and not there" is
+                    // the question being asked.
                     let _ = event_tx.send(Event::TaskConditionMet {
                         task_id: task_id.clone(),
                         condition: condition.clone(),
@@ -422,7 +418,7 @@ impl Runner {
         let should_cleanup = match opts.cleanup {
             CleanupMode::Always => true,
             // An interrupted run tears down here too, although the signal handler also does: a
-            // namespace whose creation was still in flight is missing from the handler's list.
+            // namespace still being created when the signal arrived is missing from its list.
             CleanupMode::OnSuccess => {
                 !any_failed || self.holds_nothing(&namespace, &applied, &event_tx).await
             }
@@ -679,40 +675,26 @@ impl Runner {
         deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
-        {
-            match step {
-                Step::Manifests(step) => {
-                    self.execute_manifests_step(
-                        task_id,
-                        &step.path,
-                        index,
-                        deadline,
-                        step.remains,
-                        ctx,
-                    )
-                    .await?;
-                }
-                Step::Run(step) => {
-                    self.execute_run_step(task_id, &step.command, deadline, ctx)
-                        .await?;
-                }
-                Step::Assert(step) => {
-                    self.execute_assert_step(task_id, &step.command, deadline, step.remains, ctx)
-                        .await?;
-                }
-                Step::Helm(step) => {
-                    self.execute_helm_step(task_id, step, ctx).await?;
-                }
-                Step::Patch(step) => {
-                    self.execute_patch_step(task_id, step, ctx).await?;
-                }
-                Step::Delete(step) => {
-                    self.execute_delete_step(task_id, step, index, deadline, ctx)
-                        .await?;
-                }
+        match step {
+            Step::Manifests(step) => {
+                self.execute_manifests_step(task_id, &step.path, index, deadline, step.remains, ctx)
+                    .await
+            }
+            Step::Run(step) => {
+                self.execute_run_step(task_id, &step.command, deadline, ctx)
+                    .await
+            }
+            Step::Assert(step) => {
+                self.execute_assert_step(task_id, &step.command, deadline, step.remains, ctx)
+                    .await
+            }
+            Step::Helm(step) => self.execute_helm_step(task_id, step, ctx).await,
+            Step::Patch(step) => self.execute_patch_step(task_id, step, ctx).await,
+            Step::Delete(step) => {
+                self.execute_delete_step(task_id, step, index, deadline, ctx)
+                    .await
             }
         }
-        Ok(())
     }
 
     /// Turn a step's command into the shell line that runs it, plus how to describe it.
@@ -1260,11 +1242,10 @@ impl Runner {
                                 diff: format!("{diff}{complaints}"),
                             });
                             failures.push(summary);
-                            // Deliberately no bail. Stopping here is what made a wrong assertion
-                            // cost one cluster round-trip *per mistake*: the rest of the file was
-                            // never evaluated, so three typos took three runs to find. The deadline
-                            // has usually gone by now, which is fine — `poll_until` still attempts
-                            // once, and anything the cluster already satisfies matches on it.
+                            // Deliberately no bail, so one run reports every wrong assertion in
+                            // the file. The deadline has usually gone by now, which is fine:
+                            // `poll_until` still attempts once, and anything the cluster already
+                            // satisfies matches on it.
                         }
                     }
                 }
@@ -1351,8 +1332,7 @@ impl Runner {
                     // `{e}` rather than `{e:#}`: the top of the chain says which of the two
                     // happened — the claim gave way, or the task ran out of deadline before the
                     // window could prove anything — and the diff underneath it is already on the
-                    // event above. Flattening the whole chain into the task error is what printed
-                    // one failure three times.
+                    // event above, so the whole chain would print it twice.
                     anyhow::bail!("{kind}/{name}: {e}");
                 }
             }
@@ -1387,8 +1367,7 @@ impl Runner {
         let body: yaml_serde::Value = yaml_serde::from_str(&rendered)
             .with_context(|| format!("failed to parse rendered patch for {}", step.target()))?;
 
-        // No `.context` here: the reactor's error already names the target, and adding a second
-        // "failed to patch X" printed it twice.
+        // No `.context` here: the reactor's error already names the target.
         self.reactor.patch(ctx.namespace, &body).await?;
 
         let _ = ctx.event_tx.send(Event::Patched {
@@ -2274,6 +2253,24 @@ fn random_suffix() -> String {
     format!("{random:04x}{seq:04x}")
 }
 
+/// An assertion that did not match, carrying both registers the report needs.
+///
+/// The full diff goes under the failure; the one-line summary goes in the task list above it. A
+/// summary derived from `Kind/name` alone would only repeat the diff's heading.
+#[derive(Debug)]
+pub struct AssertionFailure {
+    pub summary: String,
+    pub diff: String,
+}
+
+impl std::fmt::Display for AssertionFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.diff)
+    }
+}
+
+impl std::error::Error for AssertionFailure {}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -2308,21 +2305,3 @@ mod tests {
         );
     }
 }
-
-/// An assertion that did not match, carrying both registers the report needs.
-///
-/// The full diff goes under the failure; the one-line summary goes in the task list above it. A
-/// summary derived from `Kind/name` alone would only repeat the diff's heading.
-#[derive(Debug)]
-pub struct AssertionFailure {
-    pub summary: String,
-    pub diff: String,
-}
-
-impl std::fmt::Display for AssertionFailure {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.diff)
-    }
-}
-
-impl std::error::Error for AssertionFailure {}

@@ -758,9 +758,8 @@ fn compare_values(
             // Keying only applies if every declared element carries the key fields. `ownerReferences`
             // is keyed by `uid` and every assertion in the suite omits it deliberately — the uid is
             // random per install — so without this the element can never be found and the assertion
-            // polls to its deadline instead of matching. Falling back to positional is both the old
-            // behaviour and the only thing that can be right when the assertion has not said which
-            // element it means.
+            // polls to its deadline instead of matching. Positional is the only thing that can be
+            // right when the assertion has not said which element it means.
             let usable = keys.get(&schema_path(path)).filter(|key_fields| {
                 exp_seq
                     .iter()
