@@ -1,0 +1,132 @@
+# Three Celery worker rolegroups, one per way of arriving at a resource setting.
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+  celeryExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+      resources:
+        cpu:
+          min: 100m
+          max: "1"
+        memory:
+          limit: 3001Mi
+    roleGroups:
+      # Inherits the role's resources untouched.
+      resources-from-role:
+        replicas: 1
+      # Overrides cpu and memory, so the role's 100m/1/3001Mi must not survive here.
+      resources-from-role-group:
+        replicas: 1
+        config:
+          resources:
+            cpu:
+              min: 200m
+              max: "2"
+            memory:
+              limit: 3002Mi
+      # Overrides only cpu, through the Kubernetes-level escape hatch rather than the operator's
+      # `resources`, so memory has to stay at the role's 3001Mi.
+      resources-from-pod-overrides:
+        replicas: 1
+        podOverrides:
+          spec:
+            containers:
+              - name: airflow
+                resources:
+                  requests:
+                    cpu: 300m
+                  limits:
+                    cpu: 900m
+  schedulers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- for role in ["webserver", "scheduler"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}
+{%- for row in consts.rolegroups %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-worker-{{ row.name }}
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  template:
+    spec:
+      containers:
+        - name: airflow
+          # `$jig/exact`: the claim is what the operator computed, so a request or limit it adds is
+          # a change worth seeing here. Upstream matches these as a subset.
+          resources:
+            requests:
+              $jig/exact: true
+              cpu: {{ row.cpu_min }}
+              memory: {{ row.memory }}
+            limits:
+              $jig/exact: true
+              cpu: "{{ row.cpu_max }}"
+              memory: {{ row.memory }}
+        - name: metrics
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}

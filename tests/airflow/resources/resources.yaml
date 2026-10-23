@@ -1,0 +1,51 @@
+# Migrated from airflow-operator tests/templates/kuttl/resources.
+#
+# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride — and each one arrives where it should without leaking into the
+# others.
+#
+# Airflow derives nothing from its resources, unlike the JVM products' heap, so there is no runtime
+# check to add: what the operator writes on the container is the whole claim.
+#
+# The three Celery worker rolegroups and what the operator should write for each, read by
+# airflow.yaml.
+consts:
+  rolegroups:
+    - {name: resources-from-role,          cpu_min: 100m, cpu_max: "1",  memory: 3001Mi}
+    - {name: resources-from-role-group,    cpu_min: 200m, cpu_max: "2",  memory: 3002Mi}
+    - {name: resources-from-pod-overrides, cpu_min: 300m, cpu_max: 900m, memory: 3001Mi}
+
+dimensions:
+  # Newest only, as upstream's `airflow-latest` does for this case: it tests how the operator
+  # computes resources, and no assertion here could tell one Airflow version from another.
+  - airflow_version: last
+
+tasks:
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
