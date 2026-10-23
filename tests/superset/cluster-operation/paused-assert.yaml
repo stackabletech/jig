@@ -1,0 +1,21 @@
+# One replica, while the CR asks for two: the scale-up arrives during the pause, so "still one" is
+# what tells a paused operator from one that ignored the pause. The condition at the end is only the
+# operator's own claim.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: superset-node-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  replicas: 1
+---
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=ReconciliationPaused]:
+    status: "True"

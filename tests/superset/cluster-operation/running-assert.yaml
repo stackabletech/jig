@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: superset-node-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"

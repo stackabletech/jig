@@ -1,0 +1,25 @@
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+spec:
+  image:
+{%- if dimensions.superset_version.custom_image %}
+    custom: "{{ dimensions.superset_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.superset_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    credentialsSecret: superset-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: superset-postgresql
+        database: superset
+        credentialsSecretName: superset-postgresql-credentials
+  nodes:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1

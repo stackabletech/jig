@@ -45,7 +45,7 @@ tasks:
     needs: [setup]
     timeout: 5m
     steps:
-      - manifests: test-helper.yaml
+      - manifests: ../test-helper.yaml
 
   # Upstream copies each script in with `kubectl cp` as its own step, then execs it from an assert.
   # `program:` is both halves.

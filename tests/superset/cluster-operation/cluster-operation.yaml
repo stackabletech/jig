@@ -1,0 +1,189 @@
+# Migrated from superset-operator tests/templates/kuttl/cluster-operation.
+#
+# Walks the cluster through running -> paused -> stopped -> running, checking both the CR's own
+# conditions and what actually happened to the StatefulSet. Then deletes every object the operator
+# applied and requires each back, which is how a kind the operator applies but does not watch shows
+# up.
+#
+# Not upstream's: a dashboard stored before the pause has to read back through the API after the
+# restart and after the sweep. Upstream stops at `readyReplicas` and the `Available` condition,
+# which a Superset that cannot reach its metadata database, or whose admin login broke, satisfies as
+# well.
+#
+# kuttl re-declared the whole SupersetCluster for each transition. Here the cluster is declared once
+# and each transition is a `patch:` step, so what changes between states is the only thing written
+# down.
+dimensions:
+  # Newest only, as upstream's `superset-latest` does for this case: it tests operator behaviour,
+  # which does not vary by Superset version.
+  - superset_version: last
+
+tasks:
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-superset
+    needs: [install-postgres]
+    timeout: 10m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: superset.yaml
+      - manifests: running-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: write-dashboard
+    needs: [install-superset, test-helper]
+    timeout: 3m
+    steps:
+      - run:
+          program: dashboard.py
+          pod: python-0
+          args: [create, "http://superset-node:8088", written-before-the-pause]
+      - &read-dashboard
+        assert:
+          program: dashboard.py
+          pod: python-0
+          args: [read, "http://superset-node:8088", written-before-the-pause]
+
+  - id: pause-superset
+    needs: [write-dashboard]
+    timeout: 5m
+    steps:
+      # The scale-up alongside the pause is the experiment: the CR now asks for two replicas, and the
+      # only reason the StatefulSet must keep one is that reconciliation is paused.
+      - patch:
+          apiVersion: superset.stackable.tech/v1alpha1
+          kind: SupersetCluster
+          metadata:
+            name: superset
+          spec:
+            clusterConfig:
+              clusterOperation:
+                reconciliationPaused: true
+                stopped: false
+            nodes:
+              roleGroups:
+                default:
+                  replicas: 2
+      # One replica is already true when this assertion is made, so without `remains:` it matches
+      # on the first poll and an operator that ignored `reconciliationPaused` would pass. Thirty
+      # seconds is comfortably longer than the operator's reconcile loop.
+      - manifests: paused-assert.yaml
+        remains: 30s
+
+  - id: stop-superset
+    needs: [pause-superset]
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: superset.stackable.tech/v1alpha1
+          kind: SupersetCluster
+          metadata:
+            name: superset
+          spec:
+            clusterConfig:
+              clusterOperation:
+                reconciliationPaused: false
+                stopped: true
+      - manifests: stopped-assert.yaml
+
+  - id: restart-superset
+    needs: [stop-superset]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: superset.stackable.tech/v1alpha1
+          kind: SupersetCluster
+          metadata:
+            name: superset
+          spec:
+            clusterConfig:
+              clusterOperation:
+                reconciliationPaused: false
+                stopped: false
+      - manifests: restarted-assert.yaml
+      - *read-dashboard
+
+  # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
+  # labels for superset and has the SupersetCluster as controller owner, and each has to come back
+  # within 30s with a new UID and that owner. Recreation needs a reconcile set off by the deletion
+  # itself, so this fails for any kind the operator applies but does not watch. The owner reference
+  # leaves out what another controller derives from the operator's objects, such as the Service
+  # listener-operator creates for the `superset-node` Listener.
+  #
+  # A reconcile re-applies every object, so one still running, or still due, when an object is
+  # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
+  # from a quiet operator: the StatefulSet rolled out, then a pause longer than one reconcile. That
+  # wait is shell, because jig cannot assert "rolled out", which compares a StatefulSet's fields with
+  # each other.
+  #
+  # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
+  # before any of that starts: a recreated ConfigMap makes the restarter roll the StatefulSet, a
+  # recreated StatefulSet brings new pods, and each StatefulSet status change is a reconcile.
+  # The Listener comes last of all, because listener-operator writes a recreated Listener's status and
+  # the operator reconciles on that.
+  #
+  # `owned-assert.yaml` names every object the sweep has to reach, so one that drops its labels or
+  # its owner fails before the sweep rather than leaving it unnoticed. A kind the operator starts
+  # applying is not deleted until it is added here.
+  - id: delete-owned-resources
+    needs: [restart-superset]
+    timeout: 15m
+    steps:
+      - manifests: owned-assert.yaml
+      - run: &settle >-
+          kubectl -n {{ namespace }} rollout status statefulset
+          -l app.kubernetes.io/instance=superset && sleep 5
+      - delete:
+          apiVersion: policy/v1
+          kind: PodDisruptionBudget
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: superset
+              app.kubernetes.io/managed-by: superset.stackable.tech_supersetcluster
+            ownerReferences:
+              - apiVersion: superset.stackable.tech/v1alpha1
+                kind: SupersetCluster
+                name: superset
+                controller: true
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
+        recreated: 30s
+      - run: *settle
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
+        recreated: 30s
+      - manifests: restarted-assert.yaml
+      # Through the headless Service rather than the Listener's. The pods mounted the Listener
+      # before the sweep deleted it, and listener-operator selects a Listener's pods by a label
+      # carrying the Listener's UID, so the recreated Listener's Service has no endpoints until the
+      # pods restart.
+      - assert:
+          program: dashboard.py
+          pod: python-0
+          args: [read, "http://superset-node-default-headless:8088", written-before-the-pause]
