@@ -619,3 +619,73 @@ fn a_selected_list_element_renders_under_its_selector() {
          \x20   +   conditions[type=Stopped]: {type: Stopped, status: \"False\"}\n"
     );
 }
+
+fn string_values(expected: &str, actual: &str) -> (String, String) {
+    let mut expected_map = yaml_serde::Mapping::new();
+    expected_map.insert(Value::from("data"), Value::from(expected));
+    let mut actual_map = yaml_serde::Mapping::new();
+    actual_map.insert(Value::from("data"), Value::from(actual));
+    let diff = match_fields(&Value::Mapping(expected_map), &Value::Mapping(actual_map))
+        .expect_err("the values differ");
+    (
+        render_diff("ConfigMap", "cm", &diff),
+        summarise_diff("ConfigMap", "cm", &diff),
+    )
+}
+
+/// `str::lines` drops a `\r`, so a file differing only in its line endings would show no line.
+#[test]
+fn a_file_differing_only_in_line_endings_shows_where() {
+    let (output, summary) = string_values("a=1\nb=2\n", "a=1\r\nb=2\r\n");
+
+    assert!(
+        output.contains("differs only in line endings, trailing whitespace or blank lines"),
+        "{output}"
+    );
+    assert!(output.contains("-   \"a=1\\r\""), "{output}");
+    assert!(output.contains("+   a=1\n"), "{output}");
+    assert_eq!(
+        summary,
+        "ConfigMap/cm: data differs only in line endings, trailing whitespace or blank lines"
+    );
+}
+
+#[test]
+fn a_trailing_space_is_shown_on_one_line_values() {
+    let (output, summary) = string_values("value", "value ");
+
+    assert!(output.contains("-   data: \"value \""), "{output}");
+    assert!(output.contains("+   data: value\n"), "{output}");
+    assert_eq!(
+        summary,
+        "ConfigMap/cm: data differs only in line endings, trailing whitespace or blank lines"
+    );
+}
+
+#[test]
+fn a_control_character_is_shown_escaped() {
+    let (output, _) = string_values("a\nb\n", "a\x07\nb\n");
+
+    assert!(output.contains("-   \"a\\x07\""), "{output}");
+}
+
+/// A byte order mark is not a control character, and a terminal shows it as nothing.
+#[test]
+fn a_byte_order_mark_is_shown_escaped() {
+    let (output, _) = string_values("a\nb\n", "\u{feff}a\nb\n");
+    assert!(output.contains("-   \"\\ufeffa\""), "{output}");
+
+    let (output, _) = string_values("value", "\u{feff}value");
+    assert!(output.contains("-   data: \"\\ufeffvalue\""), "{output}");
+}
+
+#[test]
+fn a_missing_final_newline_is_shown() {
+    let (output, _) = string_values("a\nb\n", "a\nb");
+
+    assert!(
+        output.contains("differs only in line endings, trailing whitespace or blank lines"),
+        "{output}"
+    );
+    assert!(output.contains("+   \"\""), "{output}");
+}

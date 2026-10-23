@@ -1,0 +1,10 @@
+# Shows a value that differs only in its line endings: a properties file checked out with CRLF,
+# asserted against the same lines with LF.
+#
+# Deliberately fails in ~15s. Needs a cluster but pulls no images and needs no CRDs.
+tasks:
+  - id: crlf
+    # Short: the assertion can never pass, so this is how long the demo takes.
+    timeout: 15s
+    steps:
+      - manifests: config.yaml

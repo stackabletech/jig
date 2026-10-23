@@ -1395,6 +1395,7 @@ jig run --case nothing-generated --test-directory examples/failing/tests  # $jig
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 jig run --case wrong-element --test-directory examples/failing/tests  # a list element picked by a selector
 jig run --case nested-drift --test-directory examples/failing/tests  # a declared mapping or list
+jig run --case line-endings --test-directory examples/failing/tests  # a file differing only in CRLF
 jig run --case wrong-level --test-directory examples/failing/tests  # $jig/lines on a short line
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check
 jig run --case missing-crd --test-directory examples/failing/tests  # a kind the cluster does not serve

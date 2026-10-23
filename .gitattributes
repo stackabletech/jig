@@ -4,3 +4,5 @@
 # Byte-exact. The Vector agent splits these on "\r\n", so with CRLF converted to LF on commit it
 # reads not one event from them.
 **/prepared-logs.* -text
+# Byte-exact: the failing example shows a value that differs from its assertion only in CRLF.
+examples/failing/tests/line-endings/app.properties -text

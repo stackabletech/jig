@@ -584,6 +584,10 @@ pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
 
 /// One mismatch as a sentence: what the field is, and what it was declared to be.
 fn describe(mismatch: &Mismatch) -> String {
+    if differs_only_in_whitespace(&mismatch.actual, &mismatch.expected) {
+        return format!("{} {WHITESPACE_ONLY}", mismatch.path());
+    }
+
     let actual = short_value(&mismatch.actual);
     let expected = short_value(&mismatch.expected);
 
@@ -656,6 +660,9 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
                 // what exact matching exists to catch, so show only what differs.
                 let _ = writeln!(output, "{indent}{segment}:");
                 let inner = "  ".repeat(i + 2);
+                if differs_only_in_whitespace(&m.actual, &m.expected) {
+                    let _ = writeln!(output, "{inner}{WHITESPACE_ONLY}");
+                }
                 write_lines(
                     &mut output,
                     &inner,
@@ -669,8 +676,8 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
                     &lines_only_in(&m.expected, &m.actual),
                 );
             } else {
-                let _ = writeln!(output, "{indent}-   {segment}: {}", m.actual);
-                let _ = writeln!(output, "{indent}+   {segment}: {}", m.expected);
+                let _ = writeln!(output, "{indent}-   {segment}: {}", visible(&m.actual));
+                let _ = writeln!(output, "{indent}+   {segment}: {}", visible(&m.expected));
             }
         }
 
@@ -681,24 +688,69 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
 
 fn write_lines(output: &mut String, indent: &str, marker: char, lines: &[&str]) {
     for line in lines.iter().take(MAX_DIFF_LINES) {
-        let _ = writeln!(output, "{indent}{marker}   {line}");
+        let _ = writeln!(output, "{indent}{marker}   {}", visible(line));
     }
     if let Some(elided) = lines.len().checked_sub(MAX_DIFF_LINES).filter(|n| *n > 0) {
         let _ = writeln!(output, "{indent}{marker}   ... {elided} more line(s)");
     }
 }
 
+/// `text` as a diff line shows it: quoted with YAML's escapes when it is empty or holds something
+/// a terminal does not show, an [`unprintable`] character such as `\r` or a trailing space or tab,
+/// and as itself otherwise.
+fn visible(text: &str) -> String {
+    let hides_something = text.is_empty()
+        || text.ends_with([' ', '\t'])
+        || text.chars().any(|c| c != '\n' && unprintable(c));
+    if hides_something {
+        flow_string(text)
+    } else {
+        text.to_string()
+    }
+}
+
+/// Outside YAML's printable set, so a parser would reject or fold it unescaped, and a terminal
+/// shows it as nothing or as something else.
+fn unprintable(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0}'..='\u{1f}'
+            | '\u{7f}'..='\u{9f}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{feff}'
+            | '\u{fffe}'
+            | '\u{ffff}'
+    )
+}
+
+/// What the diff and the summary say when [`differs_only_in_whitespace`] holds.
+const WHITESPACE_ONLY: &str = "differs only in line endings, trailing whitespace or blank lines";
+
+/// Whether `a` and `b` differ, but not once trailing spaces, tabs and `\r` are dropped from each
+/// line and blank lines are skipped.
+fn differs_only_in_whitespace(a: &str, b: &str) -> bool {
+    fn significant(text: &str) -> Vec<&str> {
+        text.split('\n')
+            .map(|line| line.trim_end_matches([' ', '\t', '\r']))
+            .filter(|line| !line.is_empty())
+            .collect()
+    }
+    a != b && significant(a) == significant(b)
+}
+
 /// Lines occurring in `a` more often than in `b`, in their original order.
 ///
 /// A multiset difference, not a positional one: an inserted line must not report every line after
-/// it as changed.
+/// it as changed. Split on `\n` alone, so a `\r` stays part of its line and a missing final newline
+/// is an empty line: `str::lines` hides both.
 fn lines_only_in<'a>(a: &'a str, b: &str) -> Vec<&'a str> {
     let mut available: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for line in b.lines() {
+    for line in b.split('\n') {
         *available.entry(line).or_default() += 1;
     }
 
-    a.lines()
+    a.split('\n')
         .filter(|line| match available.get_mut(line) {
             Some(count) if *count > 0 => {
                 *count -= 1;
@@ -1168,11 +1220,12 @@ fn flow_entries(entries: impl Iterator<Item = String>, total: usize) -> String {
 /// Plain where the plain spelling reads back as this same string inside a flow sequence, double
 /// quoted otherwise: `${ADDRESS}`, `a, b`, `true` and `8080` all need quotes there.
 fn flow_string(s: &str) -> String {
-    let plain = yaml_serde::from_str::<Value>(&format!("[{s}]")).is_ok_and(|parsed| {
-        parsed
-            .as_sequence()
-            .is_some_and(|seq| seq.len() == 1 && seq[0].as_str() == Some(s))
-    });
+    let plain = !s.chars().any(unprintable)
+        && yaml_serde::from_str::<Value>(&format!("[{s}]")).is_ok_and(|parsed| {
+            parsed
+                .as_sequence()
+                .is_some_and(|seq| seq.len() == 1 && seq[0].as_str() == Some(s))
+        });
     if plain {
         return s.to_string();
     }
@@ -1186,11 +1239,10 @@ fn flow_string(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
-            // Outside YAML's printable set, so a parser would reject or fold them unescaped.
-            '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' => {
+            c if unprintable(c) && u32::from(c) <= 0x9f => {
                 let _ = write!(out, "\\x{:02x}", u32::from(c));
             }
-            '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}' => {
+            c if unprintable(c) => {
                 let _ = write!(out, "\\u{:04x}", u32::from(c));
             }
             c => out.push(c),

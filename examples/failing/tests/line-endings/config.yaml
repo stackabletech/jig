@@ -1,0 +1,20 @@
+# app.properties has CRLF line endings, kept byte-exact by .gitattributes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: line-endings
+data:
+  app.properties:
+    $jig/fromFile: app.properties
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: line-endings
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  app.properties: |
+    listen.port=8080
+    log.level=INFO
+    retries=3
