@@ -265,12 +265,10 @@ impl Runner {
 
                 // Evaluate if: condition
                 if let Some(condition) = &task.if_condition {
-                    let verdict = match renderer
-                        .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
-                        .with_context(|| {
-                            format!("failed to evaluate if condition for task '{task_id}'")
-                        }) {
-                        Ok(verdict) => verdict,
+                    let holds = match renderer.evaluate_condition(condition).with_context(|| {
+                        format!("failed to evaluate if condition for task '{task_id}'")
+                    }) {
+                        Ok(holds) => holds,
                         // The namespace exists by now, so returning the error would skip teardown.
                         Err(e) => {
                             any_failed = true;
@@ -293,7 +291,7 @@ impl Runner {
                         }
                     };
 
-                    if verdict.trim() != "true" {
+                    if !holds {
                         dag.mark_skipped_conditional(task_id);
                         reported_skips.insert(task_id.clone());
                         let _ = event_tx.send(Event::TaskSkipped {
@@ -969,24 +967,15 @@ impl Runner {
         object: &mut yaml_serde::Value,
         ctx: &RunContext<'_>,
     ) -> Result<bool> {
-        let (Some(api_version), Some(kind), Some(name)) = (
-            object
-                .get("apiVersion")
-                .and_then(yaml_serde::Value::as_str)
-                .map(str::to_string),
-            object
-                .get("kind")
-                .and_then(yaml_serde::Value::as_str)
-                .map(str::to_string),
-            object
-                .get("metadata")
-                .and_then(|m| m.get("name"))
-                .and_then(yaml_serde::Value::as_str)
-                .map(str::to_string),
-        ) else {
+        let Ok(id) = crate::manifest::object_id(object, "resource") else {
             // A missing field is the apply's error to report, with the message it already has.
             return Ok(true);
         };
+        let (api_version, kind, name) = (
+            id.api_version.to_string(),
+            id.kind.to_string(),
+            id.name.to_string(),
+        );
 
         if self.reactor.scope_of(&api_version, &kind).await? != ResourceScope::Cluster {
             return Ok(true);
@@ -2035,14 +2024,12 @@ impl AppliedLog {
     }
 
     fn record(&self, resource: &yaml_serde::Value) {
-        let (Some(api_version), Some(kind), Some(name)) = (
-            resource.get("apiVersion").and_then(|v| v.as_str()),
-            resource.get("kind").and_then(|v| v.as_str()),
-            resource
-                .get("metadata")
-                .and_then(|m| m.get("name"))
-                .and_then(|n| n.as_str()),
-        ) else {
+        let Ok(crate::manifest::ObjectId {
+            api_version,
+            kind,
+            name,
+        }) = crate::manifest::object_id(resource, "resource")
+        else {
             // apply() would have rejected it; nothing to record.
             return;
         };
@@ -2185,15 +2172,13 @@ fn declared_namespace_labels(
     let mut out = Vec::new();
     for label in &config.labels {
         if let Some(condition) = &label.if_condition {
-            let verdict = renderer
-                .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
-                .with_context(|| {
-                    format!(
-                        "failed to evaluate if condition for namespace label '{}'",
-                        label.name
-                    )
-                })?;
-            if verdict.trim() != "true" {
+            let holds = renderer.evaluate_condition(condition).with_context(|| {
+                format!(
+                    "failed to evaluate if condition for namespace label '{}'",
+                    label.name
+                )
+            })?;
+            if !holds {
                 continue;
             }
         }
@@ -2215,13 +2200,7 @@ fn declared_namespace_labels(
 fn append_owner_reference(object: &mut yaml_serde::Value, namespace: &str, uid: &str) {
     use yaml_serde::Value;
 
-    let Value::Mapping(root) = object else {
-        return;
-    };
-    let metadata = root
-        .entry(Value::String("metadata".to_string()))
-        .or_insert_with(|| Value::Mapping(yaml_serde::Mapping::default()));
-    let Value::Mapping(metadata) = metadata else {
+    let Some(metadata) = crate::stamp::metadata_entry(object) else {
         return;
     };
     let references = metadata

@@ -83,6 +83,12 @@ impl TemplateRenderer {
             .map_err(|error| unset_env_error(template, error))
             .context("failed to render template")
     }
+
+    /// Whether an `if:` expression holds, with the same variables a template sees.
+    pub fn evaluate_condition(&self, condition: &str) -> Result<bool> {
+        let verdict = self.render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))?;
+        Ok(verdict.trim() == "true")
+    }
 }
 
 /// Tera reports an undefined field with every field its parent has, which for `env` is the name of

@@ -314,9 +314,7 @@ pub async fn check_kinds_served(
                 // An `if:` that fails to evaluate fails its task when the executor reaches it, so its
                 // documents are never applied; its steps still count as installers.
                 let runs = match &task.if_condition {
-                    Some(condition) => renderer
-                        .render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))
-                        .map(|verdict| verdict.trim() == "true"),
+                    Some(condition) => renderer.evaluate_condition(condition),
                     None => Ok(true),
                 };
                 if matches!(runs, Ok(false)) {

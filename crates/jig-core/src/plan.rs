@@ -38,12 +38,39 @@ impl Combination {
         if self.dimensions.is_empty() {
             return NO_DIMENSIONS.to_string();
         }
-        self.dimensions
-            .iter()
-            .map(|(name, value)| format!("{name}={value}"))
-            .collect::<Vec<_>>()
-            .join(",")
+        set_value(&self.dimensions)
     }
+}
+
+/// `name=value` pairs joined by `,`, the value `--set` takes. Empty for no dimensions.
+pub fn set_value(dimensions: &[(String, String)]) -> String {
+    join_dimensions(dimensions, ",")
+}
+
+/// `name=value` pairs joined by `, `, for reading rather than pasting. Empty for no dimensions.
+pub fn dimensions_label(dimensions: &[(String, String)]) -> String {
+    join_dimensions(dimensions, ", ")
+}
+
+fn join_dimensions(dimensions: &[(String, String)], separator: &str) -> String {
+    dimensions
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+/// The flags that select this one combination again: `--set`, plus the `--add` and `--image` its
+/// values came from.
+pub fn reproduce_flags(
+    dimensions: &[(String, String)],
+    command_line: &crate::config::CommandLineValues,
+) -> String {
+    format!(
+        "--set {}{}",
+        set_value(dimensions),
+        command_line.flags(dimensions)
+    )
 }
 
 #[derive(Debug, Clone)]

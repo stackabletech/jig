@@ -151,11 +151,7 @@ pub struct CombinationReport {
 
 impl CombinationReport {
     pub fn label(&self) -> String {
-        self.dimensions
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        crate::plan::dimensions_label(&self.dimensions)
     }
 
     /// A combination that passed and whose namespace is still there: `--cleanup never`, or a
@@ -853,16 +849,13 @@ impl RunReport {
         // Re-running one combination out of N is otherwise a matter of working out which --set
         // flags reproduce it. One comma-separated value, the same spelling `jig list` prints, so
         // what you read in a failure is what you paste.
-        let pairs = c
-            .dimensions
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        let sets = if pairs.is_empty() {
+        let sets = if c.dimensions.is_empty() {
             String::new()
         } else {
-            format!(" --set {pairs}{}", self.command_line.flags(&c.dimensions))
+            format!(
+                " {}",
+                crate::plan::reproduce_flags(&c.dimensions, &self.command_line)
+            )
         };
 
         format!("jig run --case {}{directory}{sets}", self.case)
@@ -919,14 +912,9 @@ fn first_line(prefix: &str, command: &str) -> String {
 
 /// Both streams as `out |` / `err |` lines, blank lines dropped.
 fn labelled_streams(stdout: &str, stderr: &str) -> String {
-    let mut lines = Vec::new();
-    for (label, stream) in [("out", stdout), ("err", stderr)] {
-        for line in crate::output::sanitize(stream)
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-        {
-            lines.push(format!("{label} | {line}"));
-        }
-    }
-    lines.join("\n")
+    crate::output::stream_lines(stdout, stderr)
+        .iter()
+        .map(|(label, line)| format!("{label} | {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }

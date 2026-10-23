@@ -36,7 +36,7 @@ pub struct ClusterFacts {
 }
 
 /// Every fact jig knows how to report, so a typo in an override can be caught and named.
-/// Public so a test can check each one is documented; see `KNOWN_DIRECTIVES` for the same idea.
+/// Public so a test can check each one is documented; see `Directive::ALL` for the same idea.
 pub const KNOWN_FACTS: &[&str] = &["openshift"];
 
 impl ClusterFacts {

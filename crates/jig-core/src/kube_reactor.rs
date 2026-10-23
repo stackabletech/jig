@@ -23,6 +23,7 @@ use yaml_serde::Value;
 use crate::{
     assertion::ListKeys,
     dump,
+    manifest::{ObjectId, object_id},
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, KindRef, NamespaceCondition,
         PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef, ResourceScope, Stdin,
@@ -336,19 +337,11 @@ impl Reactor for KubeReactor {
         let json_value: serde_json::Value =
             yaml_serde::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
 
-        let api_version = resource
-            .get("apiVersion")
-            .and_then(|v| v.as_str())
-            .context("resource missing apiVersion")?;
-        let kind = resource
-            .get("kind")
-            .and_then(|v| v.as_str())
-            .context("resource missing kind")?;
-        let name = resource
-            .get("metadata")
-            .and_then(|m| m.get("name"))
-            .and_then(|n| n.as_str())
-            .context("resource missing metadata.name")?;
+        let ObjectId {
+            api_version,
+            kind,
+            name,
+        } = object_id(resource, "resource")?;
 
         let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);
@@ -366,19 +359,11 @@ impl Reactor for KubeReactor {
         let json_value: serde_json::Value =
             yaml_serde::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
 
-        let api_version = resource
-            .get("apiVersion")
-            .and_then(|v| v.as_str())
-            .context("patch missing apiVersion")?;
-        let kind = resource
-            .get("kind")
-            .and_then(|v| v.as_str())
-            .context("patch missing kind")?;
-        let name = resource
-            .get("metadata")
-            .and_then(|m| m.get("name"))
-            .and_then(|n| n.as_str())
-            .context("patch missing metadata.name")?;
+        let ObjectId {
+            api_version,
+            kind,
+            name,
+        } = object_id(resource, "patch")?;
 
         let (ar, caps) = self.discover(api_version, kind).await?;
         let api = api_for(&self.client, &ar, &caps, namespace);

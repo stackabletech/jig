@@ -134,15 +134,7 @@ impl Stamp {
             // get back to the run that made it. One `--set`, the same spelling `jig list` prints.
             out.push((
                 format!("{PREFIX}reproduce"),
-                format!(
-                    "--set {}{}",
-                    self.dimensions_exact
-                        .iter()
-                        .map(|(name, value)| format!("{name}={value}"))
-                        .collect::<Vec<_>>()
-                        .join(","),
-                    self.command_line.flags(&self.dimensions_exact)
-                ),
+                crate::plan::reproduce_flags(&self.dimensions_exact, &self.command_line),
             ));
         }
 
@@ -200,19 +192,27 @@ pub fn label_value(raw: &str) -> Option<String> {
     Some(raw.to_string())
 }
 
+/// `metadata`, inserted empty when the object has none. `None` when the object or its `metadata`
+/// is not a mapping, which the API server rejects anyway.
+pub(crate) fn metadata_entry(object: &mut Value) -> Option<&mut Mapping> {
+    let Value::Mapping(root) = object else {
+        return None;
+    };
+    let metadata = root
+        .entry(Value::String("metadata".to_string()))
+        .or_insert_with(|| Value::Mapping(Mapping::default()));
+    let Value::Mapping(metadata) = metadata else {
+        return None;
+    };
+    Some(metadata)
+}
+
 /// Merge entries under `metadata.<field>`, leaving anything already declared alone.
 fn merge_into(object: &mut Value, field: &str, entries: Vec<(String, String)>) {
     if entries.is_empty() {
         return;
     }
-    let Value::Mapping(root) = object else {
-        return;
-    };
-
-    let metadata = root
-        .entry(Value::String("metadata".to_string()))
-        .or_insert_with(|| Value::Mapping(Mapping::default()));
-    let Value::Mapping(metadata) = metadata else {
+    let Some(metadata) = metadata_entry(object) else {
         return;
     };
 

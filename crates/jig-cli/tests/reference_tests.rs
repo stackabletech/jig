@@ -28,7 +28,7 @@ fn reference() -> String {
 #[test]
 fn every_directive_is_documented() {
     let reference = reference();
-    for (directive, _) in jig_core::assertion::KNOWN_DIRECTIVES {
+    for directive in jig_core::assertion::Directive::ALL.map(jig_core::assertion::Directive::key) {
         assert!(
             reference.contains(directive),
             "`{directive}` is not in docs/reference.md — add it under Matchers and directives"

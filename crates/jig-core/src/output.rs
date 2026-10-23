@@ -59,10 +59,7 @@ fn join_pairs(dims: &[(String, String)]) -> String {
     if dims.is_empty() {
         return NO_DIMENSIONS.to_string();
     }
-    dims.iter()
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect::<Vec<_>>()
-        .join(", ")
+    crate::plan::dimensions_label(dims)
 }
 
 /// Strip escape sequences and control characters from text jig did not produce.
@@ -119,21 +116,30 @@ pub fn sanitize(text: &str) -> String {
 /// from. Empty streams render as nothing, so quiet commands stay one line.
 fn render_output(stdout: &str, stderr: &str, style: Style) -> String {
     let mut out = String::new();
-    for (label, stream, is_err) in [("out", stdout, false), ("err", stderr, true)] {
-        for line in sanitize(stream)
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-        {
-            // Among hundreds of stdout lines, the stderr ones are what you are looking for.
-            let rendered = if is_err {
-                style.yellow(&format!("{label} | {line}"))
-            } else {
-                format!("{}{line}", style.dim(&format!("{label} | ")))
-            };
-            let _ = write!(out, "\n      {rendered}");
-        }
+    for (label, line) in stream_lines(stdout, stderr) {
+        // Among hundreds of stdout lines, the stderr ones are what you are looking for.
+        let rendered = if label == "err" {
+            style.yellow(&format!("{label} | {line}"))
+        } else {
+            format!("{}{line}", style.dim(&format!("{label} | ")))
+        };
+        let _ = write!(out, "\n      {rendered}");
     }
     out
+}
+
+/// Both streams' non-blank lines, sanitized, each with `out` or `err`, stdout first.
+pub(crate) fn stream_lines(stdout: &str, stderr: &str) -> Vec<(&'static str, String)> {
+    let mut lines = Vec::new();
+    for (label, stream) in [("out", stdout), ("err", stderr)] {
+        lines.extend(
+            sanitize(stream)
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| (label, line.to_string())),
+        );
+    }
+    lines
 }
 
 /// How much of a multi-line error to show inline. The failure report keeps the whole thing.

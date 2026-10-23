@@ -9,8 +9,8 @@ use yaml_serde::Value;
 
 use crate::{
     assertion::{
-        EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY, NOT_EMPTY_KEY, REGEX_KEY, XML_KEY, YAML_KEY,
-        compile_pattern,
+        Directive, EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY, NOT_EMPTY_KEY, REGEX_KEY,
+        XML_KEY, YAML_KEY, compile_pattern,
     },
     embedded::Format,
     reactor::ResourceScope,
@@ -24,6 +24,36 @@ const JIG_LABEL_PREFIX: &str = "jig.stackable.tech/";
 
 /// Reserved prefix for directives written inside a document body rather than in its labels.
 const JIG_DIRECTIVE_PREFIX: &str = "$jig/";
+
+/// The fields that address an object in the API server.
+pub struct ObjectId<'a> {
+    pub api_version: &'a str,
+    pub kind: &'a str,
+    pub name: &'a str,
+}
+
+/// Fails naming the first of `apiVersion`, `kind` and `metadata.name` that is missing or not a
+/// string, as "`what` missing <field>".
+pub fn object_id<'a>(object: &'a Value, what: &str) -> Result<ObjectId<'a>> {
+    let api_version = object
+        .get("apiVersion")
+        .and_then(Value::as_str)
+        .with_context(|| format!("{what} missing apiVersion"))?;
+    let kind = object
+        .get("kind")
+        .and_then(Value::as_str)
+        .with_context(|| format!("{what} missing kind"))?;
+    let name = object
+        .get("metadata")
+        .and_then(|m| m.get("name"))
+        .and_then(Value::as_str)
+        .with_context(|| format!("{what} missing metadata.name"))?;
+    Ok(ObjectId {
+        api_version,
+        kind,
+        name,
+    })
+}
 
 /// What an assertion document claims about its resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,34 +245,34 @@ fn is_directive_key(key: &str) -> bool {
         return false;
     };
     let name = normalize_directive_name(name);
-    crate::assertion::KNOWN_DIRECTIVES
-        .iter()
-        .any(|(directive, _)| {
-            normalize_directive_name(&directive[JIG_DIRECTIVE_PREFIX.len()..]) == name
-        })
+    Directive::ALL.iter().any(|directive| {
+        normalize_directive_name(&directive.key()[JIG_DIRECTIVE_PREFIX.len()..]) == name
+    })
 }
 
 /// The directive `key` names, or an error naming the closest one.
 ///
 /// `key` starts with `$jig` in any case, so byte 4 is a char boundary.
-fn known_directive(key: &str) -> Result<(&'static str, crate::assertion::DirectiveScope)> {
-    let known = crate::assertion::KNOWN_DIRECTIVES;
-    if let Some(found) = known.iter().find(|(directive, _)| *directive == key) {
-        return Ok(*found);
+fn known_directive(key: &str) -> Result<Directive> {
+    if let Some(found) = Directive::ALL.into_iter().find(|d| d.key() == key) {
+        return Ok(found);
     }
 
     let name = normalize_directive_name(&key[4..]);
-    let nearest = known.iter().find(|(directive, _)| {
-        normalize_directive_name(&directive[JIG_DIRECTIVE_PREFIX.len()..]) == name
+    let nearest = Directive::ALL.into_iter().find(|directive| {
+        normalize_directive_name(&directive.key()[JIG_DIRECTIVE_PREFIX.len()..]) == name
     });
-    if let Some((directive, _)) = nearest {
-        bail!("unknown directive '{key}' — did you mean '{directive}'?");
+    if let Some(directive) = nearest {
+        bail!(
+            "unknown directive '{key}' — did you mean '{}'?",
+            directive.key()
+        );
     }
     bail!(
         "unknown directive '{key}' — known directives are {}",
-        known
+        Directive::ALL
             .iter()
-            .map(|(d, _)| format!("'{d}'"))
+            .map(|d| format!("'{}'", d.key()))
             .collect::<Vec<_>>()
             .join(", ")
     )
@@ -265,7 +295,7 @@ fn reject_directive_string(text: &str, key: Option<&str>) -> Result<()> {
         Some(key) => (format!("'{key}'"), format!("{key}:")),
         None => ("a list entry".to_string(), "-".to_string()),
     };
-    let (directive, _) =
+    let directive =
         known_directive(&format!("{JIG_DIRECTIVE_PREFIX}{name}")).with_context(|| {
             format!(
                 "{subject} is the string {text:?}, and a string starting with \
@@ -274,17 +304,20 @@ fn reject_directive_string(text: &str, key: Option<&str>) -> Result<()> {
             )
         })?;
 
+    let key = directive.key();
     let mapping_form = match directive {
-        EXACT_KEY => bail!(
+        Directive::Exact => bail!(
             "{subject} is the string {text:?}, which is applied or compared as literal text. \
              '{EXACT_KEY}' is a key flagging the mapping it sits in: add '{EXACT_KEY}: true' to \
              that mapping"
         ),
-        NOT_EMPTY_KEY => format!("{{{directive}: true}}"),
-        REGEX_KEY | FROM_FILE_KEY => {
-            format!("{{{directive}: '{}'}}", argument.replace('\'', "''"))
+        Directive::NotEmpty => format!("{{{key}: true}}"),
+        Directive::Regex | Directive::FromFile => {
+            format!("{{{key}: '{}'}}", argument.replace('\'', "''"))
         }
-        _ => format!("{{{directive}: ...}}"),
+        Directive::Lines | Directive::Xml | Directive::Yaml | Directive::Json => {
+            format!("{{{key}: ...}}")
+        }
     };
     bail!(
         "{subject} is the string {text:?}, which is applied or compared as literal text. A \
@@ -304,10 +337,9 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                     reject_directive_string(text, Some(key.as_str().unwrap_or("?")))?;
                 }
                 if let Some(full) = key.as_str().filter(|k| is_directive_key(k)) {
-                    let (_, scope) = known_directive(full)?;
-                    let name = &full[JIG_DIRECTIVE_PREFIX.len()..];
+                    let directive = known_directive(full)?;
 
-                    match scope {
+                    match directive.scope() {
                         crate::assertion::DirectiveScope::Assertion if !is_assertion => {
                             bail!(
                                 "'{full}' is an assertion directive, but this document is not \
@@ -323,8 +355,8 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         _ => {}
                     }
 
-                    match name {
-                        "exact" => {
+                    match directive {
+                        Directive::Exact => {
                             if val.as_bool().is_none() {
                                 bail!(
                                     "'{EXACT_KEY}' must be true or false, got {val:?} \
@@ -332,14 +364,13 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                                 );
                             }
                         }
-                        "regex" => validate_regex(map, val)?,
-                        "lines" => validate_lines(map, val)?,
-                        "fromFile" => validate_from_file(map, val)?,
-                        "notEmpty" => validate_not_empty(map, val)?,
-                        "xml" => validate_embedded(map, val, Format::Xml)?,
-                        "yaml" => validate_embedded(map, val, Format::Yaml)?,
-                        "json" => validate_embedded(map, val, Format::Json)?,
-                        _ => unreachable!("scope lookup above rejects anything not in the list"),
+                        Directive::Regex => validate_regex(map, val)?,
+                        Directive::Lines => validate_lines(map, val)?,
+                        Directive::FromFile => validate_from_file(map, val)?,
+                        Directive::NotEmpty => validate_not_empty(map, val)?,
+                        Directive::Xml => validate_embedded(map, val, Format::Xml)?,
+                        Directive::Yaml => validate_embedded(map, val, Format::Yaml)?,
+                        Directive::Json => validate_embedded(map, val, Format::Json)?,
                     }
                 }
                 validate_directives(val, is_assertion)?;

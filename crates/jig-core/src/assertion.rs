@@ -68,20 +68,58 @@ pub enum DirectiveScope {
     Applied,
 }
 
-/// Every `$jig/` directive there is, and where it belongs.
-///
-/// A directive not listed here is rejected by the parser, so adding one anywhere else has no
-/// effect.
-pub const KNOWN_DIRECTIVES: &[(&str, DirectiveScope)] = &[
-    (EXACT_KEY, DirectiveScope::Assertion),
-    (REGEX_KEY, DirectiveScope::Assertion),
-    (LINES_KEY, DirectiveScope::Assertion),
-    (NOT_EMPTY_KEY, DirectiveScope::Assertion),
-    (XML_KEY, DirectiveScope::Assertion),
-    (YAML_KEY, DirectiveScope::Assertion),
-    (JSON_KEY, DirectiveScope::Assertion),
-    (FROM_FILE_KEY, DirectiveScope::Applied),
-];
+/// A `$jig/` directive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Directive {
+    Exact,
+    Regex,
+    Lines,
+    NotEmpty,
+    Xml,
+    Yaml,
+    Json,
+    FromFile,
+}
+
+impl Directive {
+    /// Every directive there is. One missing here is rejected by the parser as unknown.
+    pub const ALL: [Self; 8] = [
+        Self::Exact,
+        Self::Regex,
+        Self::Lines,
+        Self::NotEmpty,
+        Self::Xml,
+        Self::Yaml,
+        Self::Json,
+        Self::FromFile,
+    ];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Exact => EXACT_KEY,
+            Self::Regex => REGEX_KEY,
+            Self::Lines => LINES_KEY,
+            Self::NotEmpty => NOT_EMPTY_KEY,
+            Self::Xml => XML_KEY,
+            Self::Yaml => YAML_KEY,
+            Self::Json => JSON_KEY,
+            Self::FromFile => FROM_FILE_KEY,
+        }
+    }
+
+    pub const fn scope(self) -> DirectiveScope {
+        match self {
+            Self::Exact
+            | Self::Regex
+            | Self::Lines
+            | Self::NotEmpty
+            | Self::Xml
+            | Self::Yaml
+            | Self::Json => DirectiveScope::Assertion,
+            Self::FromFile => DirectiveScope::Applied,
+        }
+    }
+}
 
 /// The format a parse directive names, if this expected value is one.
 ///
