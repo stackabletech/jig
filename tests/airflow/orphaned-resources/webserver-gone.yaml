@@ -1,0 +1,76 @@
+# Everything the operator built for the removed webserver role has to go. Upstream's 40-errors.yaml
+# lists four objects, and one of them cannot fail: `Service/airflow-webserver-default` is a name the
+# operator never creates. A rolegroup gets a `-headless` and a `-metrics` Service, and both are
+# asserted here, as are the role's Listener and PodDisruptionBudget, which upstream does not name.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-webserver-default
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-webserver-default-0
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-webserver-default
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver-default-headless
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver-default-metrics
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: absent
+#
+# Not upstream: the other roles have to survive. "Everything is gone" passes just as well if the
+# operator tore down the whole cluster.
+#
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-scheduler-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 2
+  replicas: 2

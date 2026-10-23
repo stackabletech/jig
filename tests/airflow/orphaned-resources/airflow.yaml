@@ -1,0 +1,140 @@
+# A webserver for `remove-webserver` to delete, and a worker rolegroup of two for
+# `replace-worker-rolegroup` to swap for `newrolegroup`.
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+  celeryExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 2
+  schedulers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-webserver-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-scheduler-default
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+# The controls for webserver-gone.yaml and default-replaced.yaml: an object the operator names
+# differently would otherwise pass there as absent.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-webserver-default
+  labels:
+    jig.stackable.tech/assertion: exists
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver-default-headless
+  labels:
+    jig.stackable.tech/assertion: exists
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver-default-metrics
+  labels:
+    jig.stackable.tech/assertion: exists
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: exists
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: exists
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: exists
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-worker-default-headless
+  labels:
+    jig.stackable.tech/assertion: exists
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-worker-default-metrics
+  labels:
+    jig.stackable.tech/assertion: exists

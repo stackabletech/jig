@@ -1,0 +1,81 @@
+# Migrated from airflow-operator tests/templates/kuttl/orphaned-resources.
+#
+# The claim: removing a role, or replacing a rolegroup, removes everything the operator created for
+# it and leaves the rest alone.
+dimensions:
+  # Newest only, as upstream's `airflow-latest` does for this case: it tests role and rolegroup
+  # lifecycle in the operator, and no assertion here could tell one Airflow version from another.
+  - airflow_version: last
+
+tasks:
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+
+  - id: remove-webserver
+    needs: [install-airflow]
+    timeout: 10m
+    steps:
+      # A merge patch, so `null` deletes the role and nothing else in the CR changes.
+      - patch:
+          apiVersion: airflow.stackable.tech/v1alpha1
+          kind: AirflowCluster
+          metadata:
+            name: airflow
+          spec:
+            webservers: null
+      - manifests: webserver-gone.yaml
+      # Not upstream: the workers still serve.
+      - assert:
+          program: celery_workers.sh
+          pod: airflow-scheduler-default-0
+          container: airflow
+          args: [airflow-worker-default-0, airflow-worker-default-1]
+
+  - id: replace-worker-rolegroup
+    needs: [remove-webserver]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: airflow.stackable.tech/v1alpha1
+          kind: AirflowCluster
+          metadata:
+            name: airflow
+          spec:
+            celeryExecutors:
+              roleGroups:
+                default: null
+                newrolegroup:
+                  replicas: 1
+      - manifests: default-replaced.yaml
+      # Not upstream: the replaced workers stopped serving, and the new one reached the broker.
+      - assert:
+          program: celery_workers.sh
+          pod: airflow-scheduler-default-0
+          container: airflow
+          args: [airflow-worker-newrolegroup-0]
