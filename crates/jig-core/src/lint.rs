@@ -283,6 +283,13 @@ fn check_step(
                     at,
                     format!("task '{task}', {}: {error:#}", manifests.path),
                 )),
+                Ok(documents) if documents.is_empty() => findings.push(Finding::error(
+                    at,
+                    format!(
+                        "task '{task}', {}",
+                        crate::executor::no_documents(&manifests.path)
+                    ),
+                )),
                 Ok(documents) => {
                     findings.extend(check_from_files(
                         at,

@@ -28,6 +28,19 @@ fn a_needs_naming_no_task_is_an_error() {
     );
 }
 
+/// A file whose documents were all commented out would pass its step having done nothing.
+#[test]
+fn a_manifest_with_no_documents_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'install', nothing.yaml has no documents, so the step would apply and assert \
+             nothing"
+        ),
+        "{out}"
+    );
+}
+
 #[test]
 fn a_dependency_cycle_is_an_error() {
     assert!(

@@ -1080,6 +1080,9 @@ impl Runner {
 
         let rendered = ctx.renderer.render_string(&raw_content)?;
         let mut docs = parse_manifest_documents(&rendered)?;
+        if docs.is_empty() {
+            anyhow::bail!("{}", no_documents(path));
+        }
 
         // After parsing, so a fixture's quoting and indentation cannot change the document's shape.
         for doc in &mut docs {
@@ -2173,6 +2176,11 @@ fn format_scalar(value: &yaml_serde::Value) -> String {
             .trim_end()
             .to_string(),
     }
+}
+
+/// Why a `manifests:` step whose file renders to no document fails rather than passing.
+pub(crate) fn no_documents(path: &str) -> String {
+    format!("{path} has no documents, so the step would apply and assert nothing")
 }
 
 /// How polling one assertion of a manifests step ended.

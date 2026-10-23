@@ -427,6 +427,9 @@ wait for it, then apply the next thing".
 
 A namespaced object is applied into the run's namespace, so `metadata.namespace` can be left out.
 
+A file that renders to no document fails the step, since a step that applies and asserts nothing is almost always a file emptied by mistake.
+To skip a file for some combinations, put the step in a task with an [`if:`](#tasks), not the whole file inside a `{% if %}`: the file then renders to nothing and fails the step, and `jig lint`, which renders only the default dimensions, does not see it coming.
+
 A document whose kind the cluster does not serve yet is held until it is served.
 That is what lets a case apply a `CustomResourceDefinition` and then an object of its kind: the API server serves the kind only once the CRD is `Established`, a moment after the apply returns.
 The wait runs to the step's deadline for a kind the run expects to appear: one a CRD applied earlier in the same combination serves, or one listed under [`unserved_kinds.allow`](operations.md#unserved_kinds), such as a kind an operator registers once a previous task has deployed it.
@@ -1196,6 +1199,7 @@ run. Errors come before warnings.
 | a `manifests:`, `program:`, helm `values:` or `$jig/fromFile` file that is not there |
 | a scenario using a dimension `jig.yaml` does not declare |
 | a manifest that does not render, or does not survive the parser, including a `$jig/` directive written as a string |
+| a manifest that renders to no document |
 | an assertion declaring a namespace other than `{{ namespace }}` |
 | a const, dimension or `vars:` name a template cannot read, such as `coordinator-heap` |
 | a `jig.yaml` that does not load, reported alone, since no case can be checked without it |

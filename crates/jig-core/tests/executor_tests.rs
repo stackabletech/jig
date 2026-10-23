@@ -3855,6 +3855,49 @@ async fn passes(
         .passed
 }
 
+/// A `manifests:` step that applies nothing is almost always a file emptied by mistake, so it
+/// fails rather than reading as done.
+#[tokio::test]
+async fn a_manifest_with_no_documents_fails_its_step() {
+    let reactor = Arc::new(MockReactor::new());
+    let runner = Runner::new(reactor.clone());
+    let (tx, rx) = mpsc::unbounded_channel();
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "install".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![manifests_step("empty.yaml")],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("tests/fixtures/simple/tests/smoke"),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    let events = collect_events(rx);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::TaskFailed { error, .. }
+            if error == "empty.yaml has no documents, so the step would apply and assert nothing"
+    )));
+}
+
 /// A list the schema keys is matched element by element on its key, wherever the element sits in
 /// the live object. Without the key the same assertion compares by position and fails.
 #[tokio::test]
