@@ -120,7 +120,10 @@ pub async fn ordered_teardown(
             // created, which nothing else in teardown can see because jig never applied it.
             Applied::Release(release) => {
                 tracing::debug!("teardown: uninstalling release {release}");
-                if let Err(e) = reactor.uninstall_release(namespace, release).await {
+                if let Err(e) = reactor
+                    .uninstall_release(namespace, release, deadline)
+                    .await
+                {
                     warn(format!("{e:#}"));
                 }
             }

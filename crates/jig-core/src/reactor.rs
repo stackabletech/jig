@@ -297,8 +297,13 @@ pub trait Reactor: Send + Sync {
     /// forgiving: teardown races whatever else is removing things.
     ///
     /// A method and not a `run_command`, so the mock records it in order beside the deletes it
-    /// interleaves with.
-    async fn uninstall_release(&self, namespace: &str, release: &str) -> Result<()>;
+    /// interleaves with. Fails when helm is still running at `deadline`, which ends it.
+    async fn uninstall_release(
+        &self,
+        namespace: &str,
+        release: &str,
+        deadline: Instant,
+    ) -> Result<()>;
 
     /// Delete one object. Absent objects are not an error — teardown races GC by design.
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()>;

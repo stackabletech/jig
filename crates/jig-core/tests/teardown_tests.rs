@@ -386,6 +386,38 @@ async fn a_helm_release_is_uninstalled_at_its_reverse_position() {
     );
 }
 
+/// A pre-delete hook can hold `helm uninstall` for helm's own five minutes, and `--cleanup-timeout`
+/// has to bound that too.
+#[tokio::test]
+async fn a_hung_helm_uninstall_ends_at_the_teardown_deadline() {
+    let reactor = MockReactor::new();
+    reactor.hang_release_uninstall("minio");
+    let warnings = std::sync::Mutex::new(Vec::new());
+
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        ordered_teardown(
+            &reactor,
+            "jig-test",
+            &[Applied::Release("minio".to_string())],
+            Instant::now() + Duration::from_millis(200),
+            INTERVAL,
+            &|warning| warnings.lock().unwrap().push(warning),
+        ),
+    )
+    .await
+    .expect("teardown must end at its deadline, not wait for the uninstall")
+    .ok();
+
+    let warnings = warnings.into_inner().unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("helm uninstall minio was still running at the deadline")),
+        "{warnings:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_delete_that_fails_is_reported_and_teardown_carries_on() {
     let reactor = MockReactor::new();

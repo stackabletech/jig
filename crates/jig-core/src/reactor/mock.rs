@@ -42,6 +42,8 @@ struct MockState {
     namespace_deletion_error: Option<String>,
     /// Releases whose uninstall fails, with the error it fails with.
     release_uninstall_errors: HashMap<String, String>,
+    /// Releases whose uninstall never finishes on its own, as with a pre-delete hook that hangs.
+    hanging_uninstalls: HashSet<String>,
     command_failures: HashMap<String, usize>,
     command_successes: HashMap<String, usize>,
     /// Command to the attempt number from which it stops returning.
@@ -126,6 +128,7 @@ impl MockReactor {
                 namespaces_deleted: Vec::new(),
                 namespace_deletion_error: None,
                 release_uninstall_errors: HashMap::new(),
+                hanging_uninstalls: HashSet::new(),
                 command_failures: HashMap::new(),
                 command_successes: HashMap::new(),
                 hanging_commands: HashMap::new(),
@@ -423,6 +426,11 @@ impl MockReactor {
     /// Make `patch` never return, as an API server that accepts a request and never answers.
     pub fn hang_patches(&self) {
         self.state().patch_hangs = true;
+    }
+
+    /// Make uninstalling `release` run until its deadline, then fail.
+    pub fn hang_release_uninstall(&self, release: &str) {
+        self.state().hanging_uninstalls.insert(release.to_string());
     }
 
     /// The working directory of each command run, in call order.
@@ -761,13 +769,31 @@ impl Reactor for MockReactor {
             .unwrap_or_default())
     }
 
-    async fn uninstall_release(&self, _namespace: &str, release: &str) -> Result<()> {
-        let mut state = self.state();
-        state
-            .teardown_log
-            .push(format!("uninstall_release {release}"));
-        if let Some(error) = state.release_uninstall_errors.get(release) {
-            anyhow::bail!("helm uninstall {release} failed: {error}");
+    async fn uninstall_release(
+        &self,
+        _namespace: &str,
+        release: &str,
+        deadline: Instant,
+    ) -> Result<()> {
+        let started = Instant::now();
+        let hangs = {
+            let mut state = self.state();
+            state
+                .teardown_log
+                .push(format!("uninstall_release {release}"));
+            if let Some(error) = state.release_uninstall_errors.get(release) {
+                anyhow::bail!("helm uninstall {release} failed: {error}");
+            }
+            state.hanging_uninstalls.contains(release)
+        };
+        if hangs {
+            tokio::time::sleep_until(deadline.into()).await;
+            let cut_off = CommandCutOff {
+                ran_for: started.elapsed(),
+                stdout: String::new(),
+                stderr: String::new(),
+            };
+            anyhow::bail!("helm uninstall {release} {cut_off}");
         }
         Ok(())
     }

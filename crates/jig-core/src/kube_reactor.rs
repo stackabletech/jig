@@ -602,13 +602,30 @@ impl Reactor for KubeReactor {
         })
     }
 
-    async fn uninstall_release(&self, namespace: &str, release: &str) -> Result<()> {
+    async fn uninstall_release(
+        &self,
+        namespace: &str,
+        release: &str,
+        deadline: std::time::Instant,
+    ) -> Result<()> {
         // `--ignore-not-found` so a release that never installed, or that went with something else,
         // is not reported as a teardown failure.
         let command = helm_uninstall_command(release, namespace);
-        let output = self
-            .run_command(&command, std::path::Path::new("."), Stdin::Closed, None)
-            .await?;
+        let output = match self
+            .run_command(
+                &command,
+                std::path::Path::new("."),
+                Stdin::Closed,
+                Some(deadline),
+            )
+            .await
+        {
+            Ok(output) => output,
+            Err(e) => match e.downcast_ref::<CommandCutOff>() {
+                Some(cut_off) => anyhow::bail!("helm uninstall {release} {cut_off}"),
+                None => return Err(e),
+            },
+        };
         if output.exit_code != 0 {
             anyhow::bail!("helm uninstall {release} failed: {}", output.stderr.trim());
         }
