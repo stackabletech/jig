@@ -507,6 +507,29 @@ fn a_step_label_is_short_enough_to_be_a_row() {
     assert_eq!(labels[2], "helm minio");
 }
 
+/// `timeout:` goes beside `helm:` as on every other step. Inside the mapping it would be a second
+/// spelling of the same key, so it is refused.
+#[test]
+fn a_helm_step_takes_its_timeout_beside_the_mapping_only() {
+    let scenario: Scenario = yaml_serde::from_str(
+        "tasks:\n  - id: t\n    steps:\n      - helm: {release: minio, chart: minio}\n        timeout: 1m\n",
+    )
+    .unwrap();
+    assert_eq!(
+        scenario.tasks[0].steps[0].timeout(),
+        Some(std::time::Duration::from_mins(1))
+    );
+
+    let error = yaml_serde::from_str::<Scenario>(
+        "tasks:\n  - id: t\n    steps:\n      - helm: {release: minio, chart: minio, timeout: 5m}\n",
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("'timeout' goes beside 'helm:'"),
+        "{error}"
+    );
+}
+
 /// The patch body is held unrendered, so what comes back out is what went in.
 #[test]
 fn a_patch_step_keeps_its_body_verbatim() {

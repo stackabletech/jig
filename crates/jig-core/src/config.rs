@@ -1346,7 +1346,9 @@ pub struct HelmStep {
     /// Rendered as a Tera template like a manifest, then piped to helm on stdin. Nothing reaches
     /// disk, so there is no temp file to clean up and no rendered copy to go stale.
     pub values: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_duration")]
+    /// The step-level `timeout:`. Not read from inside the `helm:` mapping, where it would be a
+    /// second spelling of the same key.
+    #[serde(skip)]
     pub timeout: Option<Duration>,
 }
 
@@ -1598,6 +1600,11 @@ impl<'de> Deserialize<'de> for Step {
                  chart produced instead",
             ));
         }
+        if value.get("timeout").is_some() {
+            return Err(serde::de::Error::custom(
+                "'timeout' goes beside 'helm:', as on every other step, not inside it",
+            ));
+        }
         let mut step: HelmStep = yaml_serde::from_value(value).map_err(|e| {
             serde::de::Error::custom(format!(
                 "a 'helm' step needs 'release' and 'chart' (optionally 'repo', 'version', \
@@ -1613,7 +1620,7 @@ impl<'de> Deserialize<'de> for Step {
                 step.release
             )));
         }
-        step.timeout = step.timeout.or(timeout);
+        step.timeout = timeout;
         Ok(Self::Helm(step))
     }
 }
