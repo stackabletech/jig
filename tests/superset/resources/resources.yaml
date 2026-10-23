@@ -1,0 +1,40 @@
+# Migrated from superset-operator tests/templates/kuttl/resources.
+#
+# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride — and each one arrives where it should without leaking into the
+# others.
+#
+# Superset derives nothing from its resources, unlike the JVM products' heap, so there is no runtime
+# check to add: what the operator writes on the container is the whole claim.
+#
+# The three rolegroups and what the operator should write for each, read by superset.yaml.
+consts:
+  rolegroups:
+    - {name: resources-from-role,          cpu_min: 100m, cpu_max: "1", memory: 1Gi}
+    - {name: resources-from-rolegroup,     cpu_min: 300m, cpu_max: "3", memory: 3Gi}
+    - {name: resources-from-pod-overrides, cpu_min: 290m, cpu_max: 990m, memory: 1Gi}
+
+dimensions:
+  # Newest only, as upstream's `superset-latest` does for this case: it tests how the operator
+  # computes resources, and no assertion here could tell one Superset version from another.
+  - superset_version: last
+
+tasks:
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-superset
+    needs: [install-postgres]
+    timeout: 10m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: superset.yaml

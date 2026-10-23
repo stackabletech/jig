@@ -29,6 +29,7 @@ tasks:
     needs: [install-postgres]
     timeout: 10m
     steps:
+      - manifests: ../credentials.yaml
       - manifests: superset.yaml
       - manifests: superset-assert.yaml
 
