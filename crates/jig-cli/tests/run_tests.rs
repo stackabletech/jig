@@ -198,3 +198,32 @@ fn a_rejected_credential_at_startup_exits_2() {
     );
     assert!(!report.exists(), "a refusal writes no report");
 }
+
+/// CI points both reports into a directory nothing else creates before the run ends.
+#[test]
+fn a_report_path_whose_directory_does_not_exist_yet_is_written() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("missing-report-parent");
+    let _ = std::fs::remove_dir_all(&dir);
+    let (json, junit) = (dir.join("json/report.json"), dir.join("junit/report.xml"));
+
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "../../tests/zookeeper",
+            "--case",
+            "znode",
+            "--report-json",
+        ])
+        .arg(&json)
+        .arg("--report-junit")
+        .arg(&junit)
+        .env("KUBECONFIG", "tests/fixtures/unreachable-kubeconfig.yaml")
+        .output()
+        .expect("jig must be runnable");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(3), "stderr: {stderr}");
+    assert!(json.is_file(), "stderr: {stderr}");
+    assert!(junit.is_file(), "stderr: {stderr}");
+}

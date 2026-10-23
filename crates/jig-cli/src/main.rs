@@ -427,7 +427,7 @@ fn write_reports(
     let mut failures = Vec::new();
     if let Some(path) = junit {
         let xml = jig_core::junit::render(&opts.run_id, reports, namespace_kept, stopped.as_ref());
-        match std::fs::write(path, xml) {
+        match write_creating_parents(path, xml.as_bytes()) {
             Ok(()) => outln!("\n  JUnit XML written to {}", path.display()),
             Err(e) => failures.push(format!("failed to write {}: {e}", path.display())),
         }
@@ -438,7 +438,7 @@ fn write_reports(
         summary.passed &= stopped.is_none();
         summary.stopped = stopped;
         let json = serde_json::to_string_pretty(&summary)?;
-        match std::fs::write(path, json + "\n") {
+        match write_creating_parents(path, (json + "\n").as_bytes()) {
             Ok(()) => outln!("\n  results written to {}", path.display()),
             Err(e) => failures.push(format!("failed to write {}: {e}", path.display())),
         }
@@ -448,6 +448,13 @@ fn write_reports(
     } else {
         Err(anyhow::anyhow!(failures.join("\n")))
     }
+}
+
+fn write_creating_parents(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, contents)
 }
 
 /// Why the run ended before everything ran, and what it did not run.
