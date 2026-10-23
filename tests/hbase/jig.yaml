@@ -1,0 +1,55 @@
+# Level with stackabletech/hbase-operator `tests/` at commit 5334af93d2 (2026-10-22), so a sync with
+# upstream starts from there.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hbase_version`).
+
+dimensions:
+  # One dimension, not upstream's `hbase` plus `hbase-latest`; a case wanting only the newest says
+  # `- hbase_version: last`. Phoenix ships only in the 2.x images, so a case reads the major version
+  # to decide whether to configure and test it. Keep in version order: `last` is positional, not
+  # semver.
+  hbase_version:
+    type: image
+    values: ["2.6.6", "2.6.7", "3.0.0"]
+    default: "3.0.0"
+
+  # The HDFS that holds `hbase.rootdir`. One dimension, not upstream's `hdfs` plus `hdfs-latest`.
+  hadoop_version:
+    type: image
+    values: ["3.4.3", "3.5.0"]
+    default: "3.5.0"
+
+  # The ZooKeeper holding the masters' election and HDFS's failover lock. One dimension, not
+  # upstream's `zookeeper` plus `zookeeper-latest`.
+  zookeeper_version:
+    type: image
+    values: ["3.9.5", "3.9.6"]
+    default: "3.9.5"
+
+  # The ListenerClass of every HBase role and of the HDFS namenodes and datanodes.
+  listener_class:
+    values: ["cluster-internal", "external-unstable"]
+    default: "cluster-internal"
+
+presets:
+  # As upstream's nightly: the newest HBase, HDFS and ZooKeeper, and every ListenerClass.
+  nightly:
+    set:
+      hbase_version: last
+      hadoop_version: last
+      zookeeper_version: last
+  # Mirrors upstream's smoke-latest: one case, everything pinned to last.
+  smoke_latest:
+    cases:
+      - smoke
+    default: last
+  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
+  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
+  # other half is what `nightly` already does.
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
