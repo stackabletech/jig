@@ -1,16 +1,16 @@
 ---
-# ADAPTED, not verbatim. Derived from stackabletech/stackablectl's release_stackablectl.yml.
-# Changes: package/binary renamed to jig, the Go setup steps dropped, action SHAs aligned
-# with the newer ones operator-rs uses, and the SBOM path made to match a crates/ layout.
+# Derived from stackabletech/stackablectl's release_stackablectl.yml (a draft release that the
+# build jobs fill and a last job publishes), and from the operators' build.yaml for the image, which
+# goes through the same stackabletech/actions so it is signed and carries an SBOM like theirs.
 #
-# The SBOM path was a guess and is now verified: `cargo cyclonedx --all --spec-version 1.5
-# --describe binaries` against this workspace on 2026-08-20 emitted exactly one file,
-# `crates/jig-cli/jig_bin.cdx.xml` -- 264 components, hashes included. One, because
-# `--describe binaries` skips jig-core, which has no binary. Checked with 0.5.4 locally against the
-# 0.5.7 pinned below; `<binary>_bin.cdx.xml` is not naming a patch release would change, but that is
-# the one part not verified at the pinned version.
+# The binary SBOM path was checked on 2026-08-20: `cargo cyclonedx --all --spec-version 1.5
+# --describe binaries` against this workspace emits exactly one file,
+# `crates/jig-cli/jig_bin.cdx.xml`, because jig-core has no binary. Checked with 0.5.4 locally
+# against the 0.5.7 pinned below. cargo-cyclonedx 0.5.4 cannot parse a version-4 Cargo.lock and
+# warns; the SBOM was complete anyway.
 #
-# cargo-cyclonedx 0.5.4 cannot parse a version-4 Cargo.lock and warns; the SBOM was complete anyway.
+# To release X.Y.Z: set `version` in Cargo.toml to X.Y.Z, rename CHANGELOG.md's `## [Unreleased]`
+# to `## [X.Y.Z] - <date>`, merge that, then push the tag `jig-X.Y.Z` on the merge commit.
 name: Release
 
 on:
@@ -26,22 +26,73 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   RUSTFLAGS: "-D warnings"
   RUST_LOG: "info"
+  RELEASE_TAG: ${{ github.ref_name }}
+  IMAGE_REGISTRY: oci.stackable.tech
+  IMAGE_REPOSITORY: sdp/jig
 
 permissions: {}
 
 jobs:
-  release:
+  create-release:
+    name: Create Draft Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # required to draft the release
+    outputs:
+      version: ${{ steps.version.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A tag that disagrees with Cargo.toml would publish a binary whose --version names another
+      # release.
+      - name: Check the tag against Cargo.toml
+        id: version
+        run: |
+          VERSION="${RELEASE_TAG#jig-}"
+          CARGO_VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "tag $RELEASE_TAG does not match version $CARGO_VERSION in Cargo.toml" >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION" | tee -a "$GITHUB_OUTPUT"
+
+      # The release notes are the version's CHANGELOG.md section, so a tag without one fails here.
+      - name: Extract the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          awk -v heading="## [$VERSION]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+
+      - name: Create Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create --draft --verify-tag --notes-file release-notes.md "$RELEASE_TAG"
+
+  binaries:
     name: Release for ${{ matrix.target }}
+    needs:
+      - create-release
     runs-on: ${{ matrix.os }}
     permissions:
-      contents: write
+      contents: write # required to upload release binaries and SBOM assets to the GitHub Release
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          # musl, so the binary runs on any Linux, including a CI image without glibc.
+          - target: x86_64-unknown-linux-musl
             os: ubuntu-24.04
-          - target: aarch64-unknown-linux-gnu
+          - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
           - target: x86_64-apple-darwin
             os: macos-latest
@@ -53,29 +104,131 @@ jobs:
           persist-credentials: false
 
       - name: Install rust toolchain
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           rustup toolchain install "${RUST_TOOLCHAIN_VERSION}"
           rustup default "${RUST_TOOLCHAIN_VERSION}"
-          rustup target add "${{ matrix.target }}"
+          rustup target add "$TARGET"
+
+      # ring compiles C. Without musl-gcc it is built against glibc's headers and fails to link.
+      - name: Install musl-gcc
+        if: endsWith(matrix.target, '-linux-musl')
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools
+          echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
 
       - name: Install cargo-cyclonedx
-        run: cargo install --locked cargo-cyclonedx@${{ env.CARGO_CYCLONEDX_VERSION }}
+        run: cargo install --locked cargo-cyclonedx@"$CARGO_CYCLONEDX_VERSION"
 
       - name: Build Binary
-        run: cargo build --target ${{ matrix.target }} --release --package jig-cli
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo build --locked --target "$TARGET" --release --package jig-cli
 
       - name: Generate SBOM
         run: cargo cyclonedx --all --spec-version 1.5 --describe binaries
 
-      - name: Rename Binary
-        run: mv target/${{ matrix.target }}/release/jig jig-${{ matrix.target }}
-
-      - name: Rename SBOM
-        run: mv crates/jig-cli/jig_bin.cdx.xml jig-${{ matrix.target }}.cdx.xml
+      - name: Rename Binary and SBOM
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mv "target/$TARGET/release/jig" "jig-$TARGET"
+          mv crates/jig-cli/jig_bin.cdx.xml "jig-$TARGET.cdx.xml"
 
       - name: Upload Release Binary and SBOM
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ matrix.target }}
+        run: gh release upload "$RELEASE_TAG" "jig-$TARGET" "jig-$TARGET.cdx.xml"
+
+  image:
+    name: Image for ${{ matrix.arch }}
+    needs:
+      - create-release
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write # cosign signs keyless, with the workflow's OIDC identity
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          files: |
-            jig-${{ matrix.target }}
-            jig-${{ matrix.target }}.cdx.xml
+          persist-credentials: false
+
+      - name: Build Container Image
+        id: build
+        uses: stackabletech/actions/build-container-image@34a64229959b15db6c5f307db8809805ba7edc55 # v0.18.3
+        with:
+          image-name: jig
+          image-index-manifest-tag: ${{ needs.create-release.outputs.version }}
+          build-arguments: VERSION=${{ needs.create-release.outputs.version }}
+          container-file: docker/Dockerfile
+
+      - name: Publish Container Image
+        uses: stackabletech/actions/publish-image@34a64229959b15db6c5f307db8809805ba7edc55 # v0.18.3
+        with:
+          image-registry-uri: ${{ env.IMAGE_REGISTRY }}
+          image-registry-username: robot$sdp+github-action-build
+          image-registry-password: ${{ secrets.HARBOR_ROBOT_SDP_GITHUB_ACTION_BUILD_SECRET }}
+          image-repository: ${{ env.IMAGE_REPOSITORY }}
+          canonical-image-manifest-tag: ${{ steps.build.outputs.image-manifest-tag }}
+          canonical-source-image-uri: ${{ steps.build.outputs.image-manifest-uri }}
+
+  image-index:
+    name: Image Index
+    needs:
+      - create-release
+      - image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # cosign signs keyless, with the workflow's OIDC identity
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Publish and Sign Image Index
+        uses: stackabletech/actions/publish-image-index-manifest@34a64229959b15db6c5f307db8809805ba7edc55 # v0.18.3
+        with:
+          image-registry-uri: ${{ env.IMAGE_REGISTRY }}
+          image-registry-username: robot$sdp+github-action-build
+          image-registry-password: ${{ secrets.HARBOR_ROBOT_SDP_GITHUB_ACTION_BUILD_SECRET }}
+          image-repository: ${{ env.IMAGE_REPOSITORY }}
+          canonical-image-index-manifest-tag: ${{ needs.create-release.outputs.version }}
+
+  finish-release:
+    name: Finish Release
+    needs:
+      - binaries
+      - image-index
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # required to publish the drafted release
+    steps:
+      # The gh CLI needs a .git directory to find the repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A version with a pre-release suffix, such as 0.2.0-rc.1, must not become the latest
+      # release, which is what an unpinned download resolves to.
+      - name: Finish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          case "$RELEASE_TAG" in
+            jig-*-*) gh release edit --draft=false --prerelease --latest=false "$RELEASE_TAG" ;;
+            *) gh release edit --draft=false --latest "$RELEASE_TAG" ;;
+          esac

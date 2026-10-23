@@ -65,7 +65,7 @@ To work on jig instead, clone it and use `target/release/jig`:
 cargo build --release
 ```
 
-Once a `jig-x.y.z` tag is pushed, the release workflow attaches a binary and a CycloneDX SBOM for linux and macOS on x86_64 and aarch64, and installing becomes a download.
+A `jig-x.y.z` tag makes the release workflow attach a binary and a CycloneDX SBOM for Linux (static, musl) and macOS on x86_64 and aarch64, and publish a container image with jig, kubectl and helm, built from [docker/Dockerfile](docker/Dockerfile).
 
 jig runs other command-line tools rather than talking to them as libraries, so these have to be on `PATH`:
 
