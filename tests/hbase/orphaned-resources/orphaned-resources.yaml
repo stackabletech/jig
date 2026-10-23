@@ -1,0 +1,78 @@
+# Migrated from hbase-operator tests/templates/kuttl/orphaned_resources.
+#
+# The claim: removing a role, or replacing a rolegroup, removes everything the operator created for
+# it and leaves the rest alone.
+#
+# Not upstream's: after each change the active master has to list exactly the region servers that
+# should be left, so a replaced rolegroup has to have joined HBase and the removed one to have left
+# it. Upstream stops at the objects.
+dimensions:
+  # Newest only, as upstream's `hbase-latest`, `hdfs-latest` and `zookeeper-latest` do for this case:
+  # it tests role and rolegroup lifecycle in the operator, and no assertion here could tell one
+  # version from another.
+  - hbase_version: last
+  - hadoop_version: last
+  - zookeeper_version: last
+
+tasks:
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-hbase
+    needs: [install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: hbase.yaml
+
+  - id: test-runner
+    needs: [install-hdfs]
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  - id: remove-restserver
+    needs: [install-hbase, test-runner]
+    timeout: 10m
+    steps:
+      # A merge patch, so `null` deletes the role and nothing else in the CR changes.
+      - patch:
+          apiVersion: hbase.stackable.tech/v1alpha1
+          kind: HbaseCluster
+          metadata:
+            name: test-hbase
+          spec:
+            restServers: null
+      - manifests: restserver-gone.yaml
+      - assert:
+          program: region_servers.py
+          pod: test-runner-0
+          args: ["{{ namespace }}", test-hbase-regionserver-default-0]
+
+  - id: replace-regionserver-rolegroup
+    needs: [remove-restserver]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: hbase.stackable.tech/v1alpha1
+          kind: HbaseCluster
+          metadata:
+            name: test-hbase
+          spec:
+            regionServers:
+              roleGroups:
+                default: null
+                newrolegroup:
+                  replicas: 1
+      - manifests: default-replaced.yaml
+      - assert:
+          program: region_servers.py
+          pod: test-runner-0
+          args: ["{{ namespace }}", test-hbase-regionserver-newrolegroup-0]
