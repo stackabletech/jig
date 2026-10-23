@@ -1,0 +1,47 @@
+# Custom log configuration for the custom-log-config rolegroup. Writes JSON lines to a file that the
+# Vector agent tails.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: superset-log-config
+data:
+  log_config.py: |
+    import flask.config
+    import logging
+    import os
+    from superset.utils.logging_configurator import LoggingConfigurator
+    from pythonjsonlogger import jsonlogger
+
+    os.makedirs('/stackable/log/superset', exist_ok=True)
+
+    class StackableLoggingConfigurator(LoggingConfigurator):
+        def configure_logging(self, app_config: flask.config.Config, debug_mode: bool):
+            logFormat = '%(asctime)s %(levelname)s %(name)s %(message)s'
+
+            jsonFormatter = jsonlogger.JsonFormatter(logFormat)
+
+            fileHandler = logging.FileHandler('/stackable/log/superset/superset.py.json')
+            fileHandler.setLevel(logging.INFO)
+            fileHandler.setFormatter(jsonFormatter)
+
+            rootLogger = logging.getLogger()
+            rootLogger.setLevel(logging.INFO)
+            rootLogger.addHandler(fileHandler)
+---
+# The operator reads the aggregator address from here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: superset-vector-aggregator-discovery
+data:
+  ADDRESS: http://superset-vector-aggregator:6123
+---
+# Deliberately malformed events beside valid ones, mounted into one pod's vector container so the
+# agent tails them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+data:
+  prepared-logs.py.json:
+    $jig/fromFile: prepared-logs.py.json

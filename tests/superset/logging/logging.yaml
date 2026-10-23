@@ -1,0 +1,69 @@
+# Migrated from superset-operator tests/templates/kuttl/logging.
+#
+# Checks that Superset's log output reaches a Vector aggregator in the expected shape, for automatic
+# and custom log configuration. The aggregator's Vector config filters events per pod and container,
+# and the python check asserts every one of those counters moved.
+#
+# This is also the only Superset case with a Vector agent, so it owns the sidecar assertions that
+# upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
+# superset.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+#
+# What tells the `superset_version` values apart: the `superset` container's image in superset.yaml.
+# The rest is the same claim on every version, run on each because the log files are written by the
+# image's own Python logging.
+dimensions:
+  - superset_version
+
+tasks:
+
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-superset
+    needs: [install-vector-aggregator, install-postgres]
+    timeout: 10m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: log-config.yaml
+      - manifests: superset.yaml
+
+  - id: check-vector-config
+    needs: [install-superset]
+    timeout: 1m
+    steps:
+      - manifests: vector-config-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-log-aggregation
+    needs: [install-superset, test-helper]
+    timeout: 5m
+    steps:
+      # An assertion, so it polls: a log line still has to be written, tailed, shipped and counted
+      # after Superset is ready.
+      - assert:
+          program: test_log_aggregation.py
+          pod: python-0
