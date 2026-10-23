@@ -748,49 +748,7 @@ fn compare_values(
 
     match (expected, actual) {
         (Value::Mapping(exp_map), Value::Mapping(act_map)) => {
-            let exact = exp_map
-                .get(EXACT_KEY)
-                .and_then(yaml_serde::Value::as_bool)
-                .unwrap_or(false);
-
-            for (key, exp_val) in exp_map {
-                if key.as_str() == Some(EXACT_KEY) {
-                    continue;
-                }
-                if let Some(selector) = list_selector(key, exp_val, act_map) {
-                    compare_selected(&selector, exp_val, act_map, path, mismatches, keys);
-                    continue;
-                }
-
-                path.push(key_name(key));
-
-                match act_map.get(key) {
-                    Some(act_val) => compare_values(exp_val, act_val, path, mismatches, keys),
-                    None => mismatches.push(Mismatch {
-                        segments: path.clone(),
-                        expected: format_value(exp_val),
-                        actual: "<missing>".to_string(),
-                    }),
-                }
-
-                path.pop();
-            }
-
-            if exact {
-                for (key, act_val) in act_map {
-                    if exp_map.contains_key(key) || selected_from(key, exp_map, act_map) {
-                        continue;
-                    }
-
-                    path.push(key_name(key));
-                    mismatches.push(Mismatch {
-                        segments: path.clone(),
-                        expected: "<absent>".to_string(),
-                        actual: format_value(act_val),
-                    });
-                    path.pop();
-                }
-            }
+            compare_mapping(exp_map, act_map, path, mismatches, keys);
         }
         (Value::Sequence(exp_seq), Value::Sequence(act_seq)) => {
             // Keying only applies if every declared element carries the key fields. `ownerReferences`
@@ -809,87 +767,163 @@ fn compare_values(
                 // its key so a diff reads `env[name=COMMON_VAR]` rather than an index that means
                 // nothing to the person reading it.
                 Some(key_fields) => {
-                    for exp_item in exp_seq {
-                        let wanted = key_of(exp_item, key_fields)
-                            .expect("every element must carry the key fields, as filtered above");
-                        let values: Vec<String> = wanted.iter().map(format_value).collect();
-                        path.push(format!(
-                            "[{}]",
-                            crate::embedded::format_selector_fields(
-                                key_fields
-                                    .iter()
-                                    .map(String::as_str)
-                                    .zip(values.iter().map(String::as_str))
-                            )
-                        ));
-
-                        let found: Vec<&Value> = act_seq
-                            .iter()
-                            .filter(|a| {
-                                key_of(a, key_fields).is_some_and(|key| same_key(&key, &wanted))
-                            })
-                            .collect();
-
-                        match found.as_slice() {
-                            [act_item] => {
-                                let exp_item = with_key_of(exp_item, act_item, key_fields);
-                                compare_values(&exp_item, act_item, path, mismatches, keys);
-                            }
-                            [] => mismatches.push(Mismatch {
-                                segments: path.clone(),
-                                expected: format_value(exp_item),
-                                actual: missing_among(act_seq, key_fields),
-                            }),
-                            // The API server usually rejects two under one schema key. A
-                            // selector or a parsed document can hold them, and comparing against
-                            // either one would make the verdict depend on the order.
-                            several => mismatches.push(Mismatch {
-                                segments: path.clone(),
-                                expected: "exactly one element".to_string(),
-                                actual: several_matching(several),
-                            }),
-                        }
-
-                        path.pop();
-                    }
+                    compare_keyed_seq(exp_seq, act_seq, key_fields, path, mismatches, keys);
                 }
-                None => {
-                    for (i, exp_item) in exp_seq.iter().enumerate() {
-                        path.push(format!("[{i}]"));
-
-                        match act_seq.get(i) {
-                            Some(act_item) => {
-                                compare_values(exp_item, act_item, path, mismatches, keys);
-                            }
-                            None => mismatches.push(Mismatch {
-                                segments: path.clone(),
-                                expected: format_value(exp_item),
-                                actual: "<missing>".to_string(),
-                            }),
-                        }
-
-                        path.pop();
-                    }
-                }
+                None => compare_positional_seq(exp_seq, act_seq, path, mismatches, keys),
             }
         }
-        _ => {
-            if expected != actual {
-                // Across types the string side is quoted the way YAML would: otherwise `8080` and
-                // `'8080'` print alike, and `8081` against `'8080'` hides the second difference.
-                let (expected_text, actual_text) =
-                    if std::mem::discriminant(expected) == std::mem::discriminant(actual) {
-                        (format_value(expected), format_value(actual))
-                    } else {
-                        (typed(expected), typed(actual))
-                    };
-                mismatches.push(Mismatch {
-                    segments: path.clone(),
-                    expected: expected_text,
-                    actual: actual_text,
-                });
-            }
+        _ => compare_scalar(expected, actual, path, mismatches),
+    }
+}
+
+fn compare_mapping(
+    exp_map: &yaml_serde::Mapping,
+    act_map: &yaml_serde::Mapping,
+    path: &mut Vec<String>,
+    mismatches: &mut Vec<Mismatch>,
+    keys: &ListKeys,
+) {
+    let exact = exp_map
+        .get(EXACT_KEY)
+        .and_then(yaml_serde::Value::as_bool)
+        .unwrap_or(false);
+
+    for (key, exp_val) in exp_map {
+        if key.as_str() == Some(EXACT_KEY) {
+            continue;
         }
+        if let Some(selector) = list_selector(key, exp_val, act_map) {
+            compare_selected(&selector, exp_val, act_map, path, mismatches, keys);
+            continue;
+        }
+
+        path.push(key_name(key));
+
+        match act_map.get(key) {
+            Some(act_val) => compare_values(exp_val, act_val, path, mismatches, keys),
+            None => mismatches.push(Mismatch {
+                segments: path.clone(),
+                expected: format_value(exp_val),
+                actual: "<missing>".to_string(),
+            }),
+        }
+
+        path.pop();
+    }
+
+    if exact {
+        for (key, act_val) in act_map {
+            if exp_map.contains_key(key) || selected_from(key, exp_map, act_map) {
+                continue;
+            }
+
+            path.push(key_name(key));
+            mismatches.push(Mismatch {
+                segments: path.clone(),
+                expected: "<absent>".to_string(),
+                actual: format_value(act_val),
+            });
+            path.pop();
+        }
+    }
+}
+
+fn compare_keyed_seq(
+    exp_seq: &[Value],
+    act_seq: &[Value],
+    key_fields: &[String],
+    path: &mut Vec<String>,
+    mismatches: &mut Vec<Mismatch>,
+    keys: &ListKeys,
+) {
+    for exp_item in exp_seq {
+        let wanted = key_of(exp_item, key_fields)
+            .expect("every element must carry the key fields, as filtered above");
+        let values: Vec<String> = wanted.iter().map(format_value).collect();
+        path.push(format!(
+            "[{}]",
+            crate::embedded::format_selector_fields(
+                key_fields
+                    .iter()
+                    .map(String::as_str)
+                    .zip(values.iter().map(String::as_str))
+            )
+        ));
+
+        let found: Vec<&Value> = act_seq
+            .iter()
+            .filter(|a| key_of(a, key_fields).is_some_and(|key| same_key(&key, &wanted)))
+            .collect();
+
+        match found.as_slice() {
+            [act_item] => {
+                let exp_item = with_key_of(exp_item, act_item, key_fields);
+                compare_values(&exp_item, act_item, path, mismatches, keys);
+            }
+            [] => mismatches.push(Mismatch {
+                segments: path.clone(),
+                expected: format_value(exp_item),
+                actual: missing_among(act_seq, key_fields),
+            }),
+            // The API server usually rejects two under one schema key. A
+            // selector or a parsed document can hold them, and comparing against
+            // either one would make the verdict depend on the order.
+            several => mismatches.push(Mismatch {
+                segments: path.clone(),
+                expected: "exactly one element".to_string(),
+                actual: several_matching(several),
+            }),
+        }
+
+        path.pop();
+    }
+}
+
+fn compare_positional_seq(
+    exp_seq: &[Value],
+    act_seq: &[Value],
+    path: &mut Vec<String>,
+    mismatches: &mut Vec<Mismatch>,
+    keys: &ListKeys,
+) {
+    for (i, exp_item) in exp_seq.iter().enumerate() {
+        path.push(format!("[{i}]"));
+
+        match act_seq.get(i) {
+            Some(act_item) => {
+                compare_values(exp_item, act_item, path, mismatches, keys);
+            }
+            None => mismatches.push(Mismatch {
+                segments: path.clone(),
+                expected: format_value(exp_item),
+                actual: "<missing>".to_string(),
+            }),
+        }
+
+        path.pop();
+    }
+}
+
+fn compare_scalar(
+    expected: &Value,
+    actual: &Value,
+    path: &[String],
+    mismatches: &mut Vec<Mismatch>,
+) {
+    if expected != actual {
+        // Across types the string side is quoted the way YAML would: otherwise `8080` and
+        // `'8080'` print alike, and `8081` against `'8080'` hides the second difference.
+        let (expected_text, actual_text) =
+            if std::mem::discriminant(expected) == std::mem::discriminant(actual) {
+                (format_value(expected), format_value(actual))
+            } else {
+                (typed(expected), typed(actual))
+            };
+        mismatches.push(Mismatch {
+            segments: path.to_vec(),
+            expected: expected_text,
+            actual: actual_text,
+        });
     }
 }
 
