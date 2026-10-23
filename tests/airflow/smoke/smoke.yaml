@@ -1,0 +1,93 @@
+# Migrated from airflow-operator tests/templates/kuttl/smoke.
+#
+# Upstream triggers `example_trigger_target_dag` for its metrics and accepts a run that is still
+# queued; a CeleryExecutor run on Airflow 3 also reads one task's log back. Here `dag_run.py` waits
+# for the run to succeed on every combination, reads back through the API the value a task computed
+# from the run's conf, and checks which host each task ran on, which is what tells the `executor`
+# values apart. It also compares the version the server reports with the one under test.
+dimensions:
+  - airflow_version
+  - executor
+
+tasks:
+  - id: setup
+    if: dimensions.executor == "celery"
+    steps:
+      - manifests: limit-range.yaml
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    needs: [setup]
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+      - manifests: airflow-assert.yaml
+
+  - id: test-helper
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-health
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    steps:
+      # A GET and a match on its JSON. A program only because jig cannot assert an HTTP response.
+      - assert:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}"]
+
+  # The namespace is the run's message, so a value left over from another run cannot match.
+  - id: check-dag-run
+    needs: [check-health]
+    timeout: 10m
+    steps:
+      - assert:
+          program: dag_run.py
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", registered]
+      - run:
+          program: dag_run.py
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", trigger]
+      - assert:
+          program: dag_run.py
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", check]
+
+  - id: check-metrics
+    needs: [check-dag-run]
+    timeout: 3m
+    steps:
+      # A Prometheus scrape and three thresholds. A program only because jig has no way to assert a
+      # metric.
+      - assert:
+          program: "{{ test_dir }}/metrics.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}"]

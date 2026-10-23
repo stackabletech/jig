@@ -1,0 +1,90 @@
+# Migrated from 40-install-airflow-cluster.yaml.j2.
+#
+# `COMMON_HEADER_VAR` is set at role and rolegroup level so the assertions can prove the rolegroup
+# wins; `ROLE_FOOTER_VAR` proves a role-level value the rolegroup does not set arrives.
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    loadExamples: true
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    configOverrides:
+      webserver_config.py:
+        FILE_HEADER: |
+          COMMON_HEADER_VAR = "role-value"
+          ROLE_HEADER_VAR = "role-value"
+        FILE_FOOTER: |
+          ROLE_FOOTER_VAR = "role-value"
+    roleGroups:
+      default:
+        replicas: 1
+        configOverrides:
+          webserver_config.py:
+            FILE_HEADER: |
+              COMMON_HEADER_VAR = "group-value"
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 2
+{%- else %}
+  kubernetesExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+{%- endif %}
+  schedulers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+  dagProcessors:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+  triggerers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1

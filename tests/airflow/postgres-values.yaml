@@ -1,0 +1,28 @@
+global:
+  security:
+    allowInsecureImages: true # needed from chart 16.3.0 when overriding images
+image:
+  repository: bitnamilegacy/postgresql
+volumePermissions:
+  enabled: false
+  image:
+    repository: bitnamilegacy/os-shell
+  securityContext:
+    runAsUser: auto
+metrics:
+  image:
+    repository: bitnamilegacy/postgres-exporter
+primary:
+  podSecurityContext:
+    enabled: {{ not facts.cluster.openshift }}
+  containerSecurityContext: {enabled: false}
+  resources:
+    requests: {memory: "128Mi", cpu: "100m"}
+    limits: {memory: "128Mi", cpu: "400m"}
+shmVolume:
+  chmod:
+    enabled: false
+auth:
+  username: airflow
+  password: airflow
+  database: airflow

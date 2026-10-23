@@ -1,0 +1,126 @@
+# Migrated from 40-assert.yaml.j2 and 41-assert.yaml.
+#
+# The Vector agent is off in this case, so upstream's `VECTOR_AGGREGATOR` branch (the `vector`
+# container's env) is not ported here; it belongs to a port of `logging`.
+---
+# Upstream's `kubectl wait --for=condition=available`.
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- for role in ["webserver", "scheduler", "dagprocessor", "triggerer"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    restarter.stackable.tech/enabled: "true"
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: airflow
+{%- if role == "scheduler" %}
+          env:
+            - name: AIRFLOW__CORE__EXECUTOR
+              value: {% if dimensions.executor == "celery" %}CeleryExecutor{% else %}KubernetesExecutor{% endif %}
+{%- endif %}
+        - name: metrics
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-{{ role }}
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  expectedPods: 1
+  currentHealthy: 1
+  disruptionsAllowed: 1
+{%- endfor %}
+---
+# Celery workers exist only for the CeleryExecutor; the KubernetesExecutor starts a pod per task
+# from the template instead.
+{% if dimensions.executor == "celery" -%}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: exists
+    restarter.stackable.tech/enabled: "true"
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: 300
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-worker
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  expectedPods: 2
+  currentHealthy: 2
+  disruptionsAllowed: 1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-executor-pod-template
+  labels:
+    jig.stackable.tech/assertion: absent
+{% else -%}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-executor-pod-template
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  airflow_executor_pod_template.yaml: {$jig/notEmpty: true}
+{% endif -%}
+---
+# Upstream's three greps: the rolegroup's FILE_HEADER replaces the role's whole, so the header is
+# `COMMON_HEADER_VAR` alone and `ROLE_HEADER_VAR` is absent, while the role's FILE_FOOTER, which the
+# rolegroup does not set, ends the file. A regex because `$jig/lines` cannot claim a line is absent;
+# upstream's `grep -v` for it passes whenever any other line exists.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-webserver-default
+  labels:
+    jig.stackable.tech/assertion: exists
+data:
+  webserver_config.py: {$jig/regex: '(?s)COMMON_HEADER_VAR = "group-value"\n\nimport os\n.*\nROLE_FOOTER_VAR = "role-value"\n\n'}
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  className: external-unstable
