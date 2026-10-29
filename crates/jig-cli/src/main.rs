@@ -1169,11 +1169,12 @@ async fn run_command() -> anyhow::Result<()> {
                     reports.push(report);
                     out!("{}", formatter.failure_summary());
                     outln!(
-                        "\n  {} passed, {} failed, {} skipped of {} combinations\n",
+                        "\n  {} passed, {} failed, {} skipped of {} combination{}\n",
                         result.passed,
                         result.failed,
                         result.skipped,
-                        result.total
+                        result.total,
+                        if result.total == 1 { "" } else { "s" }
                     );
 
                     if result.failed > 0 {
@@ -1433,10 +1434,9 @@ async fn run_command() -> anyhow::Result<()> {
                                 None => String::new(),
                             };
                             outln!(
-                                "\n  {} passed, {} failed, {} skipped ({:.1}s{cleanup})\n",
-                                result.tasks_passed,
-                                result.tasks_failed,
-                                result.tasks_skipped,
+                                "\n  {} passed, {} failed, 0 skipped of 1 combination ({:.1}s{cleanup})\n",
+                                usize::from(result.passed),
+                                usize::from(!result.passed),
                                 result.elapsed.as_secs_f64()
                             );
                         }

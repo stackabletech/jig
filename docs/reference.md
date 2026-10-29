@@ -36,9 +36,9 @@ test directory          tests/trino/            one operator's tests
   ones it uses.
 - A **combination** is one set of dimension values. A case using a 3-value and a 2-value dimension
   has six, each in its own namespace, each passing or failing on its own. A case with no dimensions
-  has exactly one.
+  has exactly one. The line that ends `jig run` counts combinations as passed, failed or skipped.
 - A **task** is a node in the case's DAG. It has `needs:`, a timeout, an optional `if:`, and steps.
-  Tasks are what `jig run` reports as passed, failed or skipped.
+  The live view and the failure report mark each task as passed, failed or skipped.
 - A **step** is one action inside a task, and runs in order with its siblings.
 - An **assertion** is a labelled document inside a `manifests:` step. One step commonly holds many.
 
