@@ -264,7 +264,7 @@ The tasks are in the failure text instead.
 
 The text of a `<failure>` or `<error>` is the combination's section of the failure report without colour: the task timeline, every failed task's error and output, the namespace and whether it was kept, `state` under `--dump-dir`, and the `reproduce` command.
 A passed combination whose namespace is still there names it in `<system-out>`, as the failure report does after the run.
-`time` is the combination's `elapsed_seconds` from `--report-json`, and `0.000` for one that never finished, such as an errored or skipped combination.
+`time` is the combination's `elapsed_seconds` from `--report-json`, the test's duration without its teardown, and `0.000` for one that never finished, such as an errored or skipped combination.
 Every `<testsuite>` has a `jig.stackable.tech/run` property, the [run id](#teardown-and-kept-namespaces), because `<testsuites>` cannot carry properties.
 A `<testsuite>` and `<testsuites>` carry the sum of their testcases' `time`, which exceeds the wall clock when combinations ran in parallel.
 When `--report-junit` and `--report-json` are both given and one cannot be written, the other is still written, and the error names every file that could not be.

@@ -9,7 +9,6 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
 };
 
 use anyhow::Result;
@@ -118,7 +117,6 @@ impl MatrixRunner {
                     }
 
                     let _ = event_tx.send(MatrixEvent::CombinationStarted { index });
-                    let started = Instant::now();
 
                     // Forward scenario events onward as they arrive rather than draining afterwards.
                     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -168,7 +166,7 @@ impl MatrixRunner {
                             let _ = event_tx.send(MatrixEvent::CombinationFinished {
                                 index,
                                 passed: result.passed,
-                                elapsed: started.elapsed(),
+                                elapsed: result.elapsed,
                             });
                             if result.passed {
                                 Outcome::Passed

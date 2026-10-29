@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
     config::{Config, Scenario},
-    events::MatrixEvent,
+    events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions},
     matrix_runner::{MatrixOptions, MatrixRunner},
     reactor::MockReactor,
@@ -361,4 +361,52 @@ tasks:
         "an abandoned combination must say so, or every consumer keyed on start and finish shows \
          it running forever"
     );
+}
+
+/// A combination's duration is the test's, as a run of one combination reports it, so the time its
+/// teardown takes is not in it.
+#[tokio::test]
+async fn a_combination_lasts_as_long_as_its_test_without_teardown() {
+    let config: Config = yaml_serde::from_str("consts: {}\n").unwrap();
+    let scenario: Scenario =
+        yaml_serde::from_str("tasks:\n  - id: t\n    steps:\n      - run: 'true'\n").unwrap();
+    let reactor = MockReactor::new();
+    reactor.set_command_result("true", 0, "", "");
+    // Gone after six checks at the 50ms poll interval, so teardown outlasts the test.
+    reactor.keep_namespace_terminating_for(6);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+    MatrixRunner::run(
+        "teardown",
+        &scenario,
+        &config,
+        Path::new("tests/fixtures/simple/tests/smoke"),
+        &default_opts(),
+        &MatrixOptions { parallel: 1 },
+        &[HashMap::new()],
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        Arc::new(reactor),
+        tx,
+    )
+    .await
+    .unwrap();
+
+    let (mut test, mut cleanup, mut combination) = (None, None, None);
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            MatrixEvent::Scenario {
+                event: Event::ScenarioCompleted { elapsed, .. },
+                ..
+            } => test = Some(elapsed),
+            MatrixEvent::Scenario {
+                event: Event::CleanupCompleted { elapsed },
+                ..
+            } => cleanup = Some(elapsed),
+            MatrixEvent::CombinationFinished { elapsed, .. } => combination = Some(elapsed),
+            _ => {}
+        }
+    }
+    let cleanup = cleanup.expect("teardown must have completed");
+    assert!(cleanup >= Duration::from_millis(200), "{cleanup:?}");
+    assert_eq!(combination, test);
 }

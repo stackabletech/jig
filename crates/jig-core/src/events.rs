@@ -325,6 +325,7 @@ pub enum MatrixEvent {
     CombinationFinished {
         index: usize,
         passed: bool,
+        /// The test's duration, the same as `ScenarioCompleted.elapsed`. Teardown is not in it.
         elapsed: Duration,
     },
     /// The scenario could not run at all (bad config, unreachable cluster).
