@@ -194,7 +194,7 @@ impl Runner {
         });
 
         let stamp = crate::stamp::Stamp::new(name, &opts.run_id, &namespace, dimensions)
-            .with_command_line(&config.command_line)
+            .with_command_line(&config.command_line_for(scenario))
             .with_facts(facts);
 
         // The case's own consts join jig.yaml's, so a table declared beside the tasks that use it
@@ -204,8 +204,12 @@ impl Runner {
         // and conditioned like everything else, so the renderer has to be up first. It only needs the
         // namespace *name*, which is generated above. A config that cannot render now also fails
         // before a namespace is created rather than orphaning one.
-        let consts =
-            crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions)?;
+        let consts = crate::config::merge_consts(
+            &config.consts,
+            &scenario.consts,
+            &config.dimensions,
+            &config.command_line.consts,
+        )?;
         let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir);
 
         let mut namespace_labels = stamp.labels(None);

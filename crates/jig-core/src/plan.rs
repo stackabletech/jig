@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use anyhow::{Context, Result};
 
 use crate::{
-    config::{Config, Scenario, TestCase, pin_string, run_combinations},
+    config::{Config, Scenario, TestCase, merge_consts, pin_string, run_combinations},
     matrix_runner::dimension_pairs,
 };
 
@@ -60,15 +60,21 @@ fn join_dimensions(dimensions: &[(String, String)], separator: &str) -> String {
         .join(separator)
 }
 
-/// The flags that select this one combination again: `--set`, plus the `--add` and `--image` its
-/// values came from.
+/// The flags that select this one combination again: `--set`, with any const it replaced, plus the
+/// `--add` and `--image` its values came from. Empty when it needs none. `command_line` must be
+/// the case's own, from [`Config::command_line_for`], or the `--set` names a const of another case.
 pub fn reproduce_flags(
     dimensions: &[(String, String)],
     command_line: &crate::config::CommandLineValues,
 ) -> String {
+    let mut pairs = dimensions.to_vec();
+    pairs.extend(command_line.consts.clone());
+    if pairs.is_empty() {
+        return String::new();
+    }
     format!(
         "--set {}{}",
-        set_value(dimensions),
+        set_value(&pairs),
         command_line.flags(dimensions)
     )
 }
@@ -147,10 +153,27 @@ pub fn plan_with_default(
     // Dimensions given an `--add` that some case uses, and the added values some combination selects.
     let mut added_used: BTreeSet<&String> = BTreeSet::new();
     let mut added_selected: BTreeSet<(&String, &String)> = BTreeSet::new();
+    // Consts a `--set` names that some case here declares.
+    let mut set_consts: BTreeSet<String> = BTreeSet::new();
 
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)
             .with_context(|| format!("failed to plan case '{}'", case.name))?;
+        let consts = merge_consts(
+            &config.consts,
+            &scenario.consts,
+            &config.dimensions,
+            &config.command_line.consts,
+        )
+        .with_context(|| format!("failed to plan case '{}'", case.name))?;
+        set_consts.extend(
+            config
+                .command_line
+                .consts
+                .keys()
+                .filter(|name| consts.contains_key(*name))
+                .cloned(),
+        );
 
         let default =
             run_combinations(config, &scenario, default_overrides, default_others, false)?
@@ -197,6 +220,24 @@ pub fn plan_with_default(
                 })
                 .collect(),
         });
+    }
+
+    for (name, value) in &config.command_line.consts {
+        if !set_consts.contains(name) {
+            let mut dimensions: Vec<&str> = config.dimensions.keys().map(String::as_str).collect();
+            dimensions.sort_unstable();
+            anyhow::bail!(
+                "--set {name}={value} selects nothing: '{name}' is neither a dimension declared in \
+                 jig.yaml nor a const that jig.yaml or a case this run selects declares. Declared \
+                 dimensions: {}",
+                dimensions.join(", ")
+            );
+        }
+        if value == "last" {
+            anyhow::bail!(
+                "--set {name}=last names a const, which has one value, so there is no last one"
+            );
+        }
     }
 
     // An image is one build of one version, and `--image` puts it on every version.

@@ -47,8 +47,9 @@ pub struct Config {
     #[serde(default)]
     pub unserved_kinds: UnservedKindsConfig,
 
-    /// What `--add` and `--image` changed in `dimensions`, so that anything reporting a
-    /// combination can say which of its values the file does not declare. Never read from the file.
+    /// What `--add` and `--image` changed in `dimensions`, and the consts a `--set` replaced, so
+    /// that anything reporting a combination can say which of its values the files do not declare.
+    /// Never read from the file.
     #[serde(skip)]
     pub command_line: CommandLineValues,
 }
@@ -377,18 +378,22 @@ pub fn pin_string(value: &yaml_serde::Value) -> Option<String> {
     }
 }
 
-/// Dimension values supplied by `--add` and `--image` rather than declared in `jig.yaml`.
+/// Values supplied by `--add`, `--image` and a `--set` naming a const, rather than declared in the
+/// files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandLineValues {
     /// Dimension name to the values `--add` declared for it, in command-line order.
     pub added: BTreeMap<String, Vec<String>>,
     /// Dimension name to the custom image `--image` gave every one of its values.
     pub images: BTreeMap<String, String>,
+    /// Const name to the value `--set` replaced it with. For one case, see
+    /// [`Config::command_line_for`].
+    pub consts: BTreeMap<String, String>,
 }
 
 impl CommandLineValues {
     pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.images.is_empty()
+        self.added.is_empty() && self.images.is_empty() && self.consts.is_empty()
     }
 
     /// Whether `value` of dimension `name` came from `--add`. `value` is the version of an image
@@ -549,6 +554,16 @@ impl Config {
         Ok(())
     }
 
+    /// The command-line values as `scenario` sees them: a `--set` const reaches only a case that
+    /// declares it, here or in its own `consts:`.
+    pub fn command_line_for(&self, scenario: &Scenario) -> CommandLineValues {
+        let mut command_line = self.command_line.clone();
+        command_line
+            .consts
+            .retain(|name, _| self.consts.contains_key(name) || scenario.consts.contains_key(name));
+        command_line
+    }
+
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config file: {}", path.display()))?;
@@ -636,6 +651,9 @@ pub fn select_run(
 
 /// Applies `--add` and `--image` to `config`, then returns the run's overrides: `--set` over the
 /// named preset's `set:`, resolved by [`resolve_overrides`].
+///
+/// A `--set` naming no dimension is recorded in `config.command_line.consts` instead, unchecked:
+/// a case const is not known here, so [`crate::plan::plan`] refuses a name nothing declares.
 pub fn command_line_overrides(
     config: &mut Config,
     sets: &[(String, String)],
@@ -652,6 +670,16 @@ pub fn command_line_overrides(
             );
         }
     }
+    cli.retain(|name, value| {
+        if config.dimensions.contains_key(name) {
+            return true;
+        }
+        config
+            .command_line
+            .consts
+            .insert(name.clone(), value.clone());
+        false
+    });
     let raw = match preset {
         Some(name) => {
             let preset = config
@@ -979,13 +1007,17 @@ pub struct Scenario {
     pub tasks: Vec<Task>,
 }
 
-/// The `consts` a case's templates see: `jig.yaml`'s, plus the case's own.
+/// The `consts` a case's templates see: `jig.yaml`'s, plus the case's own, with each one `set`
+/// names replaced by its value. A name in `set` that neither declares is ignored, since it belongs
+/// to another case.
 ///
-/// A name declared in both is an error, not a shadow.
+/// A name declared in both is an error, not a shadow, and so is a `set` on a const that is not a
+/// string.
 pub fn merge_consts(
     config: &HashMap<String, yaml_serde::Value>,
     scenario: &HashMap<String, yaml_serde::Value>,
     dimensions: &HashMap<String, DimensionDef>,
+    set: &BTreeMap<String, String>,
 ) -> Result<HashMap<String, yaml_serde::Value>> {
     let mut merged = config.clone();
     for (name, value) in scenario {
@@ -1003,6 +1035,19 @@ pub fn merge_consts(
             );
         }
         merged.insert(name.clone(), value.clone());
+    }
+    for (name, value) in set {
+        let Some(declared) = merged.get_mut(name) else {
+            continue;
+        };
+        // `--set flag=false` would be the string "false", which a template's `if` reads as true.
+        if !declared.is_string() {
+            anyhow::bail!(
+                "--set {name}={value} names a const that is not a string, and --set gives only a \
+                 string"
+            );
+        }
+        *declared = yaml_serde::Value::from(value.as_str());
     }
     Ok(merged)
 }

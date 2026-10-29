@@ -249,8 +249,9 @@ impl RunReport {
         }
     }
 
-    /// Puts the `--add` and `--image` flags into every reproduce command, and lists what they
-    /// supplied under each combination in the JSON report.
+    /// Puts the `--add`, `--image` and const `--set` flags into every reproduce command, and lists
+    /// what they supplied under each combination in the JSON report. `command_line` must be the
+    /// case's own, from [`crate::config::Config::command_line_for`].
     #[must_use]
     pub fn with_command_line(mut self, command_line: &CommandLineValues) -> Self {
         self.command_line = command_line.clone();
@@ -977,6 +978,9 @@ pub struct CombinationSummary {
     /// Dimension to the custom image `--image` supplied.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub images: BTreeMap<String, String>,
+    /// Const to the value `--set` replaced it with.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub consts: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1082,6 +1086,7 @@ impl RunReport {
                 .cloned()
                 .collect(),
             images: used_by(&self.command_line.images, &c.dimensions),
+            consts: self.command_line.consts.clone(),
         }
     }
 
@@ -1099,13 +1104,9 @@ impl RunReport {
         // Re-running one combination out of N is otherwise a matter of working out which --set
         // flags reproduce it. One comma-separated value, the same spelling `jig list` prints, so
         // what you read in a failure is what you paste.
-        let sets = if c.dimensions.is_empty() {
-            String::new()
-        } else {
-            format!(
-                " {}",
-                crate::plan::reproduce_flags(&c.dimensions, &self.command_line)
-            )
+        let sets = match crate::plan::reproduce_flags(&c.dimensions, &self.command_line) {
+            flags if flags.is_empty() => String::new(),
+            flags => format!(" {flags}"),
         };
 
         let config = match &self.config {

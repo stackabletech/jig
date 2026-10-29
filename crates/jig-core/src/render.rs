@@ -44,6 +44,9 @@ pub fn render(
     if !supplied.is_empty() {
         let _ = writeln!(out, "# Not declared in jig.yaml:{supplied}");
     }
+    for (name, value) in &command_line.consts {
+        let _ = writeln!(out, "# const {name}={value} (--set)");
+    }
     out.push('\n');
 
     for task in &scenario.tasks {

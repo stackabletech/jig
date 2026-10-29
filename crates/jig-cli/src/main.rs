@@ -598,6 +598,9 @@ fn print_startup_block(
     for (name, image) in &config.command_line.images {
         outln!("custom image   {name}={image} (--image)");
     }
+    for (name, value) in &config.command_line.consts {
+        outln!("const          {name}={value} (--set)");
+    }
     if !opts.assertions_enabled {
         outln!("assertions     disabled (--no-assertions)");
     }
@@ -977,7 +980,7 @@ async fn run_command() -> anyhow::Result<()> {
                         scenario.tasks.iter().map(|t| t.id.clone()).collect();
                     let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
-                    let command_line = config.command_line.clone();
+                    let command_line = config.command_line_for(&scenario);
                     let report_config = config_flag.clone();
                     let report_facts = facts.clone();
                     let printer = tokio::spawn(async move {
@@ -1247,7 +1250,7 @@ async fn run_command() -> anyhow::Result<()> {
                         scenario.tasks.iter().map(|t| t.id.clone()).collect();
                     let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
                     let report_dir = test_directory.clone();
-                    let command_line = config.command_line.clone();
+                    let command_line = config.command_line_for(&scenario);
                     let report_config = config_flag.clone();
                     let report_facts = facts.clone();
                     let printer = tokio::spawn(async move {
@@ -1721,6 +1724,7 @@ async fn run_command() -> anyhow::Result<()> {
                 &config.consts,
                 &scenario.consts,
                 &config.dimensions,
+                &config.command_line.consts,
             )?;
 
             STARTED.store(true, Ordering::SeqCst);
@@ -1730,7 +1734,7 @@ async fn run_command() -> anyhow::Result<()> {
                 &scenario,
                 &consts,
                 &dims,
-                &config.command_line,
+                &config.command_line_for(&scenario),
                 &mut out,
             );
             out!("{out}");

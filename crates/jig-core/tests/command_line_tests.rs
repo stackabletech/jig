@@ -580,3 +580,161 @@ fn a_run_without_the_flags_reports_nothing_extra() {
         "jig run --case smoke --set listener_class=cluster-internal"
     );
 }
+
+/// A test directory with `jig.yaml` declaring `registry` as a const, and one case per entry,
+/// each case's file holding the given `consts:` mapping.
+fn suite_with_case_consts(
+    name: &str,
+    cases: &[(&str, &str)],
+) -> (Config, Vec<jig_core::config::TestCase>) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("set-const-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (case, consts) in cases {
+        std::fs::create_dir_all(dir.join(case)).expect("the target directory must be writable");
+        std::fs::write(
+            dir.join(case).join(format!("{case}.yaml")),
+            format!("dimensions: [listener_class]\nconsts: {consts}\ntasks: []\n"),
+        )
+        .expect("the case directory must be writable");
+    }
+    let mut config = config();
+    config.consts.insert(
+        "registry".to_string(),
+        yaml_serde::Value::from("oci.example"),
+    );
+    (
+        config,
+        discover_test_cases(&dir).expect("the fixture must be valid"),
+    )
+}
+
+fn plan_with_sets(
+    config: &mut Config,
+    cases: &[jig_core::config::TestCase],
+    sets: &[(&str, &str)],
+) -> anyhow::Result<Plan> {
+    let overrides = command_line_overrides(config, &pairs(sets), &[], &[], None)?;
+    plan(config, cases, &overrides, None, false)
+}
+
+/// A `--set` naming no dimension pins a const, and leaves the dimensions to the rest of the flag.
+#[test]
+fn a_set_naming_a_const_pins_it_and_not_a_dimension() {
+    let mut config = config();
+    config
+        .consts
+        .insert("opa_version".to_string(), yaml_serde::Value::from("1.20.2"));
+
+    let overrides = command_line_overrides(
+        &mut config,
+        &pairs(&[
+            ("opa_version", "1.16.2"),
+            ("listener_class", "external-unstable"),
+        ]),
+        &[],
+        &[],
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(overrides.len(), 1);
+    assert_eq!(overrides["listener_class"], "external-unstable");
+    assert_eq!(config.command_line.consts["opa_version"], "1.16.2");
+}
+
+#[rstest]
+#[case::in_jig_yaml("registry")]
+#[case::in_the_case("opa_version")]
+fn a_set_const_replaces_the_declared_value(#[case] name: &str) {
+    let (mut config, cases) =
+        suite_with_case_consts(name, &[("kerberos", r#"{opa_version: "1.20.2"}"#)]);
+    plan_with_sets(&mut config, &cases, &[(name, "1.16.2")]).unwrap();
+    let scenario = jig_core::config::Scenario::from_file(&cases[0].scenario_file).unwrap();
+
+    let consts = jig_core::config::merge_consts(
+        &config.consts,
+        &scenario.consts,
+        &config.dimensions,
+        &config.command_line.consts,
+    )
+    .unwrap();
+
+    assert_eq!(consts[name], "1.16.2");
+}
+
+/// One case declaring the const is enough, so a run of several cases can pin a const only some of
+/// them declare. Only that case's reproduce command carries it.
+#[test]
+fn a_const_one_case_declares_is_pinned_for_that_case_alone() {
+    let (mut config, cases) = suite_with_case_consts(
+        "one-case",
+        &[("kerberos", r#"{opa_version: "1.20.2"}"#), ("smoke", "{}")],
+    );
+
+    plan_with_sets(&mut config, &cases, &[("opa_version", "1.16.2")]).unwrap();
+
+    let dimensions = pairs(&[("listener_class", "cluster-internal")]);
+    let reproduce = |case: &jig_core::config::TestCase| {
+        let scenario = jig_core::config::Scenario::from_file(&case.scenario_file).unwrap();
+        jig_core::plan::reproduce_flags(&dimensions, &config.command_line_for(&scenario))
+    };
+    assert_eq!(
+        reproduce(&cases[0]),
+        "--set listener_class=cluster-internal,opa_version=1.16.2"
+    );
+    assert_eq!(
+        reproduce(&cases[1]),
+        "--set listener_class=cluster-internal"
+    );
+}
+
+#[rstest]
+#[case::declared_nowhere("opa_versio", "1.16.2", "selects nothing")]
+#[case::declared_by_a_case_the_run_leaves_out("opa_version", "1.16.2", "selects nothing")]
+#[case::a_table("rolegroups", "x", "not a string")]
+#[case::a_bool("use_tls", "false", "not a string")]
+#[case::last("opa_version_in_smoke", "last", "no last one")]
+fn a_set_const_that_cannot_mean_what_it_says_is_refused(
+    #[case] name: &str,
+    #[case] value: &str,
+    #[case] expected: &str,
+) {
+    let (mut config, cases) = suite_with_case_consts(
+        &format!("refused-{name}"),
+        &[
+            ("kerberos", r#"{opa_version: "1.20.2"}"#),
+            (
+                "smoke",
+                r#"{opa_version_in_smoke: "1.20.2", use_tls: true, rolegroups: [{name: a}]}"#,
+            ),
+        ],
+    );
+    let smoke: Vec<_> = cases.into_iter().filter(|c| c.name == "smoke").collect();
+
+    let error = plan_with_sets(&mut config, &smoke, &[(name, value)]).unwrap_err();
+
+    assert!(format!("{error:#}").contains(expected), "{error:#}");
+}
+
+/// A case with no dimensions still needs the `--set` to reproduce what ran.
+#[test]
+fn a_set_const_is_reproduced_without_any_dimension() {
+    let mut config = config();
+    config
+        .command_line
+        .consts
+        .insert("opa_version".to_string(), "1.16.2".to_string());
+    let mut report =
+        RunReport::new("smoke", Path::new("tests"), false).with_command_line(&config.command_line);
+    report.plan(0, Vec::new());
+    report.finish(0, true, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
+    let combination = &json["cases"][0]["combinations"][0];
+
+    assert_eq!(combination["consts"]["opa_version"], "1.16.2");
+    assert_eq!(
+        combination["reproduce"],
+        "jig run --case smoke --set opa_version=1.16.2"
+    );
+}

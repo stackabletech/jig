@@ -1,4 +1,8 @@
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+    time::Duration,
+};
 
 use jig_core::config::{Config, Scenario, Step};
 use rstest::rstest;
@@ -432,7 +436,9 @@ fn case_consts_join_the_global_ones() {
         yaml_serde::from_str("- {name: a}\n- {name: b}").unwrap(),
     );
 
-    let merged = jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap();
+    let merged =
+        jig_core::config::merge_consts(&config, &scenario, &HashMap::new(), &BTreeMap::new())
+            .unwrap();
 
     assert_eq!(merged.len(), 2);
     assert_eq!(merged["rolegroups"].as_sequence().unwrap().len(), 2);
@@ -450,7 +456,8 @@ fn a_case_const_may_not_shadow_a_global_one() {
     let mut scenario = HashMap::new();
     scenario.insert("registry".to_string(), yaml_serde::Value::from("elsewhere"));
 
-    let err = jig_core::config::merge_consts(&config, &scenario, &HashMap::new()).unwrap_err();
+    let err = jig_core::config::merge_consts(&config, &scenario, &HashMap::new(), &BTreeMap::new())
+        .unwrap_err();
     assert!(
         format!("{err}").contains("both jig.yaml and this case"),
         "{err}"
@@ -470,7 +477,9 @@ fn a_case_const_may_not_shadow_a_dimension() {
     let mut scenario = HashMap::new();
     scenario.insert("trino_version".to_string(), yaml_serde::Value::from("2"));
 
-    let err = jig_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions).unwrap_err();
+    let err =
+        jig_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions, &BTreeMap::new())
+            .unwrap_err();
     assert!(
         format!("{err}").contains("every combination would be identical"),
         "{err}"

@@ -139,15 +139,14 @@ impl Stamp {
                     .collect::<Vec<_>>()
                     .join(", "),
             ));
-            // The flag that reproduces this combination, so an object found by selector says how to
-            // get back to the run that made it. One `--set`, the same spelling `jig list` prints.
+        }
+        // The flag that reproduces this combination, so an object found by selector says how to get
+        // back to the run that made it. One `--set`, the same spelling `jig list` prints.
+        let reproduce = crate::plan::reproduce_flags(&self.dimensions_exact, &self.command_line);
+        if !reproduce.is_empty() {
             out.push((
                 format!("{PREFIX}reproduce"),
-                format!(
-                    "{}{}",
-                    crate::plan::reproduce_flags(&self.dimensions_exact, &self.command_line),
-                    self.fact_flags
-                ),
+                format!("{reproduce}{}", self.fact_flags),
             ));
         }
 

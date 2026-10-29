@@ -132,6 +132,7 @@ to iterate. A case can add its own in the same namespace; see
 [the scenario's `consts:`](#consts-1), which is where a table about one case belongs.
 
 Not the same thing as a dimension. A const is fixed; a dimension is what the run varies.
+A string const can still be replaced for one run with `--set`; see [Replacing a const for one run](#replacing-a-const-for-one-run).
 
 A const or dimension name cannot contain a hyphen; [Templating](#templating) says why.
 
@@ -1072,7 +1073,7 @@ For a local cluster, unset it for the jig process.
 | `--case <name>` | all cases | run one case |
 | `--all` | | run every dimension combination |
 | `--preset <name>` | `default_preset` | pin dimensions and narrow cases; given explicitly, implies `--all` for what it does not pin |
-| `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. One value per dimension. `last` is understood |
+| `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. One value per dimension. `last` is understood. A name that is not a dimension replaces a const; see [Replacing a const for one run](#replacing-a-const-for-one-run) |
 | `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
 | `--image <dim>=<image>` | | give a `type: image` dimension a custom image; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
@@ -1147,6 +1148,23 @@ These say which values came from the command line, so a green run is not read as
 
 `jig render` takes both flags, and refuses an `--add` its combination does not select, as a plain run does.
 `jig list` takes neither, since it takes no `--set` either and lists only what `jig.yaml` declares.
+
+### Replacing a const for one run
+
+```bash
+jig run --case kerberos --set opa_version=1.16.2,zookeeper_version=3.9.5
+```
+
+A `--set` whose name is not a dimension replaces the const of that name for this run, whether `jig.yaml` or the case declares it.
+Use it when a pinned version has no image on the cluster at hand, instead of editing the file.
+Unlike a dimension, a const takes any value, since there is no list of values to check it against.
+
+A case that does not declare the const runs unchanged, so one run can replace a const only some of its cases declare.
+The run is refused when the name is neither a dimension nor a const that `jig.yaml` or one of the run's cases declares, because the flag would otherwise do nothing, so a misspelt name is an error.
+Only a string const can be replaced: `--set` gives a string, and a template's `if` reads the string `false` as true.
+A table, a bool or a number is refused, and so is `last`, since a const has one value.
+
+A replaced const appears as a `const` line in the [startup block](#the-startup-block), as a `# const` line at the top of `jig render`'s output, in every reproduce command of a case that declares it, and as `consts` on each of that case's combinations in `--report-json`.
 
 ### `jig render`
 
@@ -1328,6 +1346,7 @@ plan           6 cases, 13 combinations
 question it answers is whether your narrowing did what you meant.
 
 An `added` line appears for each `--add` and a `custom image` line for each `--image`, since a value the suite does not declare is a run of something the suite does not cover.
+A `const` line appears for each const a `--set` replaced, for the same reason.
 
 `preset`, `assertions` and `cleanup` lines appear only when they are not the default, since those
 three change what a green run means. Cluster identity is unconditional and first, being the one that

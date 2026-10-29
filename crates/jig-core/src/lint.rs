@@ -200,14 +200,18 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             }
         };
 
-    let consts =
-        match crate::config::merge_consts(&config.consts, &scenario.consts, &config.dimensions) {
-            Ok(consts) => consts,
-            Err(error) => {
-                findings.push(Finding::error(at, format!("{error:#}")));
-                return findings;
-            }
-        };
+    let consts = match crate::config::merge_consts(
+        &config.consts,
+        &scenario.consts,
+        &config.dimensions,
+        &config.command_line.consts,
+    ) {
+        Ok(consts) => consts,
+        Err(error) => {
+            findings.push(Finding::error(at, format!("{error:#}")));
+            return findings;
+        }
+    };
 
     // The same undetected facts `render` uses: no cluster, so a fact-dependent `if:` takes its false
     // branch. That is a limit on what lint can see, not a claim that the branch is dead.
