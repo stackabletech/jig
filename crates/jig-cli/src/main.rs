@@ -1102,7 +1102,7 @@ async fn run_command() -> anyhow::Result<()> {
                                     });
                                 }
                                 // The combination's own outcome already set its row, and the
-                                // reason is printed below and again after the summary.
+                                // reason is printed below, before the table.
                                 MatrixEvent::Stopped { .. } => {}
                             }
                             if let (
