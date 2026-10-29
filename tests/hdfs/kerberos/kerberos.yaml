@@ -1,0 +1,196 @@
+# Ported from hdfs-operator tests/templates/kuttl/kerberos: HDFS with Kerberos from an in-namespace
+# MIT KDC, OPA authorization, and wire encryption on RPC and data transfer.
+#
+# The claims: each user can do what the policy grants and is refused what it does not; block data
+# goes through Hadoop's native OpenSSL AES/CTR codec; and after every pod has been deleted, several
+# times over, the namenodes form HA again and a file written before reads back.
+#
+# Not upstream's:
+# - A refusal has to be the OPA authorizer's. Upstream's `cmd && exit 1` passes on any failure,
+#   a ticket the KDC never issued included.
+# - bob writing `/developers/file-from-bob`, through the policy's `shortUser:` rule, which upstream
+#   declares and never exercises.
+# - `check-native-crypto`. For AES/CTR, Hadoop picks OpensslAesCtrCryptoCodec when libcrypto loads
+#   and JceAesCtrCryptoCodec when it does not, saying which only at DEBUG. Both encrypt, so nothing
+#   else in the case can tell them apart.
+# - AES/CTR at all. The operator writes the cipher suite under a key Hadoop does not read, so
+#   upstream's block data is encrypted by SASL DIGEST-MD5 and never reaches the AES/CTR codec. The
+#   case sets the right key itself, on the datanodes in hdfs.yaml and on the client in hdfs_as.sh.
+# - The read-back compares contents and the HA state is checked after every round of deletions.
+#   Upstream waits for the `Available` condition and lists the file.
+#
+# Every check runs in one long-lived client pod with a keytab for admin, alice and bob, in place of
+# upstream's two Jobs. Its image is read from the datanode StatefulSet, so `--image hadoop_version=`
+# reaches the client too; upstream's Jobs always pull the `0.0.0-dev` image of the version.
+#
+# What tells each dimension's values apart:
+# - hadoop_version: every check runs that version's client against that version's cluster, and
+#   `check-native-crypto` reads that version's datanode logs. No check reads the version back.
+# - kerberos_realm: the policy names each principal with its realm, so an identity reaching OPA
+#   with any other realm fails every `allowed` check.
+dimensions:
+  - hadoop_version
+  - zookeeper_version: last
+  - kerberos_realm
+
+consts:
+  # A released tag, where upstream takes the moving `-stackable0.0.0-dev` one.
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  # Upstream pins 1.20.2, which has no 26.7.0 image.
+  opa_version: "1.20.2"
+  # The keytab of `stackable-secret-operator@<realm>`; kerberos-secretclass.yaml says how to make one.
+  secret_operator_keytabs:
+    CLUSTER.LOCAL: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB
+    PROD.MYCORP: BQIAAABbAAEAC1BST0QuTVlDT1JQABlzdGFja2FibGUtc2VjcmV0LW9wZXJhdG9yAAAAAWQZa0EBABQAIC/EnFNejq/K5lX6tX+B3/tkI13TCzkPB7d2ggCIEzE8AAAAAQ==
+
+tasks:
+
+  - id: install-kdc
+    timeout: 5m
+    steps:
+      - manifests: krb5-kdc.yaml
+      - manifests: kerberos-secretclass.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-opa
+    timeout: 5m
+    steps:
+      - manifests: opa.yaml
+
+  - id: install-hdfs
+    needs: [install-kdc, install-zookeeper, install-opa]
+    timeout: 10m
+    steps:
+      - manifests: hdfs.yaml
+      - manifests: hdfs-assert.yaml
+
+  - id: hdfs-client
+    needs: [install-hdfs]
+    timeout: 5m
+    vars:
+      hadoop_image:
+        apiVersion: apps/v1
+        kind: StatefulSet
+        name: hdfs-datanode-default
+        field: spec.template.spec.containers[name=datanode].image
+    steps:
+      - manifests: hdfs-client.yaml
+
+  - id: create-directories
+    needs: [hdfs-client]
+    timeout: 5m
+    steps:
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, allowed, -mkdir, -p, /alice, /bob, /developers, /developers-ro]}
+
+  # What the policy in opa.yaml grants, per user. admins: everything. developers (alice): rw on
+  # /developers, ro on /developers-ro. alice: rw on /alice. bob: rw on /bob, ro on /developers, and rw
+  # on the one file /developers/file-from-bob.
+  - id: check-authorization
+    needs: [create-directories]
+    timeout: 10m
+    steps:
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -ls, /]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /alice]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -ls, /bob]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /developers]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /developers-ro]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -put, -f, /etc/hosts, /alice/]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -put, -f, /etc/hosts, /bob/]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -put, -f, /etc/hosts, /developers/]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -put, -f, /etc/hosts, /developers-ro/]}
+
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /alice]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -ls, /bob]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -ls, /developers]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /developers-ro]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -put, -f, /etc/hosts, /developers/]}
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -put, -f, -d, /etc/hosts, /developers/file-from-bob]}
+
+  # Needs a block written, which `check-authorization` does. Reads the logs of both datanodes, since
+  # the namenode picks which ones receive a block. Shell because no pod has kubectl, and jig has no
+  # assertion on a container's log.
+  - id: check-native-crypto
+    needs: [check-authorization]
+    timeout: 2m
+    steps:
+      - assert: |
+          logs=$(for pod in hdfs-datanode-default-0 hdfs-datanode-default-1; do
+            kubectl logs -n {{ namespace }} "$pod" --container datanode
+          done)
+          grep -o 'Using crypto codec [^ ]*' <<<"$logs" | sort | uniq -c
+          grep -q 'Using crypto codec org.apache.hadoop.crypto.OpensslAesCtrCryptoCodec' <<<"$logs"
+
+  # Upstream's chaos monkey, as in `smoke`: pods deleted under the cluster, first some, then all of
+  # them repeatedly, ZooKeeper included. Each deletion has to be followed by a new pod, so the
+  # readiness that follows is not the old pods' status, and after each round the namenodes have to
+  # agree on one active and one standby.
+  #
+  # Upstream force-deletes, because pods on some providers stay Terminating for a long time. These
+  # deletions are graceful, since `delete:` cannot force.
+  - id: chaos-monkey
+    needs: [check-native-crypto]
+    timeout: 60m
+    steps:
+      # The first pod of every role, so one of the two namenodes.
+      - delete: {apiVersion: v1, kind: Pod, metadata: {name: hdfs-journalnode-default-0}}
+        recreated: 30s
+      - delete: {apiVersion: v1, kind: Pod, metadata: {name: hdfs-namenode-default-0}}
+        recreated: 30s
+      - delete: {apiVersion: v1, kind: Pod, metadata: {name: hdfs-datanode-default-0}}
+        recreated: 30s
+      - &ready
+        manifests: ready.yaml
+        timeout: 5m
+      - &check-ha
+        assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, ha]}
+        timeout: 3m
+
+      # The last pod of every role.
+      - delete: {apiVersion: v1, kind: Pod, metadata: {name: hdfs-journalnode-default-2}}
+        recreated: 30s
+      - delete: {apiVersion: v1, kind: Pod, metadata: {name: hdfs-namenode-default-1}}
+        recreated: 30s
+      - delete: {apiVersion: v1, kind: Pod, metadata: {name: hdfs-datanode-default-1}}
+        recreated: 30s
+      - *ready
+      - *check-ha
+
+      - delete: {apiVersion: v1, kind: Pod, metadata: {name: hdfs-zk-server-default-0}}
+        recreated: 30s
+      - *ready
+      - *check-ha
+
+      # Everything, three times, and each time again as soon as the pods are back. A StatefulSet
+      # recreates its second pod only once the first is ready, which took up to 115s on k3d.
+      - &delete-zookeeper
+        delete: {apiVersion: v1, kind: Pod, metadata: {labels: {app.kubernetes.io/name: zookeeper}}}
+        recreated: 30s
+      - &delete-hdfs
+        delete: {apiVersion: v1, kind: Pod, metadata: {labels: {app.kubernetes.io/name: hdfs}}}
+        recreated: 3m
+      - *delete-zookeeper
+      - *delete-hdfs
+      - *ready
+      - *check-ha
+
+      - *delete-zookeeper
+      - *delete-hdfs
+      - *delete-zookeeper
+      - *delete-hdfs
+      - *ready
+      - *check-ha
+
+      - *delete-zookeeper
+      - *delete-hdfs
+      - *delete-zookeeper
+      - *delete-hdfs
+      - *ready
+      - *check-ha
+
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, reads-back, /developers/hosts, /etc/hosts]}
+        timeout: 3m
