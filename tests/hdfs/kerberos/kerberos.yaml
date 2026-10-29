@@ -1,18 +1,18 @@
 # Ported from hdfs-operator tests/templates/kuttl/kerberos: HDFS with Kerberos from an in-namespace
 # MIT KDC, OPA authorization, and wire encryption on RPC and data transfer.
 #
-# The claims: each user can do what the policy grants and is refused what it does not; block data
-# goes through Hadoop's native OpenSSL AES/CTR codec; and after every pod has been deleted, several
-# times over, the namenodes form HA again and a file written before reads back.
+# The claims: each user can do what the policy grants and is refused what it does not; the datanodes
+# encrypt block data with Hadoop's native OpenSSL AES/CTR codec; and after every pod has been deleted,
+# several times over, the namenodes form HA again and a file written before reads back.
 #
 # Not upstream's:
 # - A refusal has to be the OPA authorizer's. Upstream's `cmd && exit 1` passes on any failure,
 #   a ticket the KDC never issued included.
 # - bob writing `/developers/file-from-bob`, through the policy's `shortUser:` rule, which upstream
 #   declares and never exercises.
-# - `check-native-crypto`. For AES/CTR, Hadoop picks OpensslAesCtrCryptoCodec when libcrypto loads
-#   and JceAesCtrCryptoCodec when it does not, saying which only at DEBUG. Both encrypt, so nothing
-#   else in the case can tell them apart.
+# - `check-native-crypto`, on the datanodes only. For AES/CTR, Hadoop picks OpensslAesCtrCryptoCodec
+#   when libcrypto loads and JceAesCtrCryptoCodec when it does not, saying which only at DEBUG. Both
+#   encrypt, so nothing else in the case can tell them apart.
 # - AES/CTR at all. The operator writes the cipher suite under a key Hadoop does not read, so
 #   upstream's block data is encrypted by SASL DIGEST-MD5 and never reaches the AES/CTR codec. The
 #   case sets the right key itself, on the datanodes in hdfs.yaml and on the client in hdfs_as.sh.
@@ -84,6 +84,9 @@ tasks:
     needs: [hdfs-client]
     timeout: 5m
     steps:
+      # The only allowed check on `/` itself, which of the policy's resource rules only the recursive
+      # one grants.
+      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, allowed, -ls, /]}
       - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, allowed, -mkdir, -p, /alice, /bob, /developers, /developers-ro]}
 
   # What the policy in opa.yaml grants, per user. admins: everything. developers (alice): rw on
@@ -112,8 +115,8 @@ tasks:
       - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -put, -f, -d, /etc/hosts, /developers/file-from-bob]}
 
   # Needs a block written, which `check-authorization` does. Reads the logs of both datanodes, since
-  # the namenode picks which ones receive a block. Shell because no pod has kubectl, and jig has no
-  # assertion on a container's log.
+  # the namenode picks which ones receive a block, so one of them may log no codec at all. Shell
+  # because no pod has kubectl, and jig has no assertion on a container's log.
   - id: check-native-crypto
     needs: [check-authorization]
     timeout: 2m
@@ -124,6 +127,9 @@ tasks:
           done)
           grep -o 'Using crypto codec [^ ]*' <<<"$logs" | sort | uniq -c
           grep -q 'Using crypto codec org.apache.hadoop.crypto.OpensslAesCtrCryptoCodec' <<<"$logs"
+          if grep -q 'Using crypto codec org.apache.hadoop.crypto.JceAesCtrCryptoCodec' <<<"$logs"; then
+            exit 1
+          fi
 
   # Upstream's chaos monkey, as in `smoke`: pods deleted under the cluster, first some, then all of
   # them repeatedly, ZooKeeper included. Each deletion has to be followed by a new pod, so the
