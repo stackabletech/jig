@@ -1,6 +1,7 @@
 use jig_core::{
-    events::{Event, MatrixEvent},
-    output::{EventFormatter, MatrixFormatter},
+    events::Event,
+    output::EventFormatter,
+    report::{RunReport, render_combinations},
     style::Style,
 };
 use rstest::rstest;
@@ -154,32 +155,33 @@ fn no_event_carrying_foreign_text_can_reshape_the_terminal(#[case] event: Event)
     );
 }
 
-/// The matrix summary keeps its own copy of a task's error and prints it at the end of the run,
-/// long after the event that carried it went past.
+/// The table at the end of a run replays a task's error long after the event that carried it went
+/// past.
 #[test]
-fn the_failure_summary_cannot_reshape_the_terminal_either() {
-    let mut formatter = MatrixFormatter::with_style(Style::plain());
-    formatter.format(&MatrixEvent::Planned {
-        total: 1,
-        combinations: vec![vec![("openshift".to_string(), "false".to_string())]],
-        parallel: 1,
-    });
-    formatter.format(&MatrixEvent::Scenario {
-        index: 0,
-        event: Event::TaskFailed {
-            task_id: "check".to_string(),
-            error: format!("command failed: {HOSTILE}"),
-        },
-    });
-    formatter.format(&MatrixEvent::CombinationFinished {
-        index: 0,
-        passed: false,
-        elapsed: std::time::Duration::from_secs(1),
-    });
+fn the_closing_table_cannot_reshape_the_terminal_either() {
+    let mut report = RunReport::new("smoke", std::path::Path::new("tests"), false);
+    for index in 0..2 {
+        report.plan(index, vec![("openshift".to_string(), index.to_string())]);
+        report.observe(
+            index,
+            &Event::TaskStarted {
+                task_id: "check".to_string(),
+            },
+        );
+        report.observe(
+            index,
+            &Event::TaskFailed {
+                task_id: "check".to_string(),
+                error: format!("command failed: {HOSTILE}"),
+            },
+        );
+        report.finish(index, false, std::time::Duration::from_secs(1));
+    }
 
-    let summary = formatter.failure_summary();
+    let table = render_combinations(&[report], false, Style::plain());
+    assert!(table.contains("gone"), "{table:?}");
     assert!(
-        !summary.contains('\x1b'),
-        "the summary replays a stored error and must sanitize it too: {summary:?}"
+        !table.contains('\x1b'),
+        "the table replays a stored error and must sanitize it too: {table:?}"
     );
 }

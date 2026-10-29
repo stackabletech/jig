@@ -676,6 +676,25 @@ fn refuse_shared_names(preflight: &jig_core::preflight::Report, style: Style) {
     std::process::exit(EXIT_REFUSED);
 }
 
+/// The table of combinations and the counts, which an interrupted run has no result for. `cleanup`
+/// is how long the teardown of a run of one combination took, when it ran. `live` is whether the
+/// live view left a record of each case on screen.
+fn print_results(
+    reports: &[RunReport],
+    cleanup: Option<std::time::Duration>,
+    live: bool,
+    style: Style,
+) {
+    if jig_core::interrupt::is_interrupted() {
+        return;
+    }
+    out!(
+        "{}",
+        jig_core::report::render_combinations(reports, live, style)
+    );
+    outln!("\n{}", jig_core::report::render_counts(reports, cleanup));
+}
+
 /// Writes the reports and prints the run's last lines, then exits with the run's code unless it
 /// passed.
 fn finish_run(
@@ -687,17 +706,14 @@ fn finish_run(
     opts: &RunOptions,
     style: Style,
 ) -> anyhow::Result<()> {
-    let code = jig_core::environment::run_exit_code(
-        jig_core::interrupt::is_interrupted(),
-        stopped.is_some(),
-        all_passed,
-    );
-    // The summary line ends in a blank line; the stop notice and the report lines do not.
-    let gap = stopped.is_some() || report_json.is_some() || report_junit.is_some();
+    let interrupted = jig_core::interrupt::is_interrupted();
+    let code = jig_core::environment::run_exit_code(interrupted, stopped.is_some(), all_passed);
+    // The counts end in a blank line; the stop notice and the report lines do not.
+    let gap = report_json.is_some() || report_junit.is_some() || (interrupted && stopped.is_some());
     let written = write_reports(report_json, report_junit, reports, opts, stopped);
     // Last, so the delete command is where the reader's eye ends. An interrupted run printed no
     // failure report, so it names each namespace instead.
-    if jig_core::interrupt::is_interrupted() {
+    if interrupted {
         let namespaces: String = reports
             .iter()
             .map(|report| report.render_interrupted(style))
@@ -1142,7 +1158,7 @@ async fn run_command() -> anyhow::Result<()> {
                         if let Some(telemetry) = &telemetry {
                             telemetry.shutdown();
                         }
-                        (formatter, report)
+                        report
                     });
 
                     let result = MatrixRunner::run(
@@ -1159,7 +1175,7 @@ async fn run_command() -> anyhow::Result<()> {
                     )
                     .await?;
 
-                    let (formatter, report) = printer.await?;
+                    let report = printer.await?;
                     if jig_core::interrupt::is_interrupted() {
                         reports.push(report);
                         break;
@@ -1167,15 +1183,6 @@ async fn run_command() -> anyhow::Result<()> {
                     let keeps_failed_namespace = !matches!(opts.cleanup, CleanupMode::Always);
                     out!("{}", report.render(&style, keeps_failed_namespace));
                     reports.push(report);
-                    out!("{}", formatter.failure_summary());
-                    outln!(
-                        "\n  {} passed, {} failed, {} skipped of {} combination{}\n",
-                        result.passed,
-                        result.failed,
-                        result.skipped,
-                        result.total,
-                        if result.total == 1 { "" } else { "s" }
-                    );
 
                     if result.failed > 0 {
                         all_passed = false;
@@ -1185,7 +1192,7 @@ async fn run_command() -> anyhow::Result<()> {
                         all_passed = false;
                         let cases_left = filtered.len() - case_index - 1;
                         out!(
-                            "{}",
+                            "\n{}",
                             stop_notice(&reason, result.skipped, cases_left, style)
                         );
                         stopped = Some(StopSummary {
@@ -1199,6 +1206,7 @@ async fn run_command() -> anyhow::Result<()> {
                     }
                 }
 
+                print_results(&reports, None, live_enabled, style);
                 finish_run(
                     &reports,
                     stopped,
@@ -1213,6 +1221,7 @@ async fn run_command() -> anyhow::Result<()> {
                 let mut all_passed = true;
                 let mut reports = Vec::new();
                 let mut stopped = None;
+                let mut cleanup = None;
 
                 for (case_index, tc) in filtered.iter().enumerate() {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
@@ -1418,34 +1427,14 @@ async fn run_command() -> anyhow::Result<()> {
                     );
                     reports.push(report);
 
-                    match result {
-                        Some(result) => {
-                            if !result.passed {
-                                all_passed = false;
-                            }
-
-                            // The duration is the test's, not the command's. Cleanup is named
-                            // separately so it stays out of the number you compare between runs
-                            // while still accounting for the wall clock.
-                            let cleanup = match result.cleanup_elapsed {
-                                Some(elapsed) => {
-                                    format!(", cleanup {:.1}s", elapsed.as_secs_f64())
-                                }
-                                None => String::new(),
-                            };
-                            outln!(
-                                "\n  {} passed, {} failed, 0 skipped of 1 combination ({:.1}s{cleanup})\n",
-                                usize::from(result.passed),
-                                usize::from(!result.passed),
-                                result.elapsed.as_secs_f64()
-                            );
-                        }
-                        None => all_passed = false,
+                    cleanup = result.as_ref().and_then(|result| result.cleanup_elapsed);
+                    if !result.is_some_and(|result| result.passed) {
+                        all_passed = false;
                     }
 
                     if let Some(reason) = stop {
                         let cases_left = filtered.len() - case_index - 1;
-                        out!("{}", stop_notice(&reason, 0, cases_left, style));
+                        out!("\n{}", stop_notice(&reason, 0, cases_left, style));
                         stopped = Some(StopSummary {
                             reason,
                             cases_not_started: filtered[case_index + 1..]
@@ -1457,6 +1446,7 @@ async fn run_command() -> anyhow::Result<()> {
                     }
                 }
 
+                print_results(&reports, cleanup, live_enabled, style);
                 finish_run(
                     &reports,
                     stopped,

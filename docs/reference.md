@@ -1374,6 +1374,28 @@ A converged namespace with a wrong value in it adds nothing here: the diff is th
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
 assertion.
 
+### The end of a run
+
+After the failure report of each case, a run of more than one combination lists every combination, then counts them, then gives the run's id:
+
+```text
+  FAILED   15.1s  [1/2] variant=a
+                  task 'check': ConfigMap/demo-config: data.variant is a, expected b
+                  reproduce  jig run --case some-fail --test-directory examples/failing/tests --set variant=a
+  PASSED   11.8s  [2/2] variant=b
+
+  1 passed, 1 failed, 0 skipped of 2 combinations
+
+  run  27749a9f
+```
+
+Failed and errored combinations come first, each with the first line of why every failed task failed and the command that runs that combination alone, and the rest follow in the order the run planned them.
+A row names its case when the run has several, and its `[i/n]` when its case has more than one combination.
+The live view lists only the failed rows, since the record it leaves of each case already shows every combination with its outcome and duration.
+The counts are of combinations, across every case of the run.
+A run of one combination has no list, and its count line carries the test's duration and, when teardown ran, how long it took: `0 passed, 1 failed, 0 skipped of 1 combination (15.1s, cleanup 11.5s)`.
+An interrupted run prints neither the list nor the counts; see [Interrupting a run](operations.md#interrupting-a-run).
+
 ### In CI
 
 - A run stops on [a failure that is not the test's](operations.md#a-failure-that-is-not-the-tests), such as a cluster that does not answer, rather than failing every combination still to run.

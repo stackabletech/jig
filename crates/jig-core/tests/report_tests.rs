@@ -3,7 +3,7 @@ use std::{path::Path, time::Duration};
 use jig_core::{
     events::Event,
     reactor::NamespaceCondition,
-    report::{RunReport, TaskOutcome, render_run},
+    report::{RunReport, TaskOutcome, render_combinations, render_counts, render_run},
     style::{ColorChoice, Style},
 };
 
@@ -1074,5 +1074,204 @@ fn an_interrupted_run_names_what_teardown_could_not_delete() {
     assert_eq!(
         report.render_interrupted(Style::plain()),
         "  namespace  jig-smoke-a  (deleted)\n    cleanup  failed to delete ConfigMap/held: denied\n"
+    );
+}
+
+fn variant(value: &str) -> Vec<(String, String)> {
+    vec![("variant".to_string(), value.to_string())]
+}
+
+/// A combination that ran `check` and passed or failed it.
+fn checked(report: &mut RunReport, index: usize, value: &str, error: Option<&str>, secs: u64) {
+    report.plan(index, variant(value));
+    report.observe(index, &started("check"));
+    report.observe(
+        index,
+        &match error {
+            Some(error) => Event::TaskFailed {
+                task_id: "check".to_string(),
+                error: error.to_string(),
+            },
+            None => Event::TaskCompleted {
+                task_id: "check".to_string(),
+            },
+        },
+    );
+    report.finish(index, error.is_none(), Duration::from_secs(secs));
+}
+
+#[test]
+fn the_closing_table_lists_failures_first_then_the_rest_in_planned_order() {
+    let mut report = RunReport::new("some-fail", Path::new("tests"), false);
+    checked(&mut report, 0, "a", None, 3);
+    checked(
+        &mut report,
+        1,
+        "b",
+        Some("ConfigMap/x: data.v is a, expected b"),
+        15,
+    );
+    checked(&mut report, 2, "c", None, 120);
+    report.plan(3, variant("d"));
+    report.skip(3, "fail-fast".to_string());
+
+    let table = render_combinations(&[report], false, Style::plain());
+    let lines: Vec<&str> = table.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "",
+            "  FAILED    15.0s  [2/4] variant=b",
+            "                   task 'check': ConfigMap/x: data.v is a, expected b",
+            "                   reproduce  jig run --case some-fail --set variant=b",
+            "  PASSED     3.0s  [1/4] variant=a",
+            "  PASSED   120.0s  [3/4] variant=c",
+            "  SKIPPED          [4/4] variant=d (fail-fast)",
+        ],
+        "{table}"
+    );
+}
+
+/// The live view leaves a record of every combination on screen, so a row for one that passed or
+/// was skipped would say it twice.
+#[test]
+fn the_live_views_closing_table_lists_only_failures() {
+    let mut report = RunReport::new("some-fail", Path::new("tests"), false);
+    checked(&mut report, 0, "a", Some("wrong"), 15);
+    checked(&mut report, 1, "b", None, 1);
+    report.plan(2, variant("c"));
+    report.skip(2, "fail-fast".to_string());
+
+    let table = render_combinations(&[report], true, Style::plain());
+    assert!(table.contains("FAILED"), "{table}");
+    assert!(table.contains("reproduce"), "{table}");
+    assert!(!table.contains("variant=b"), "{table}");
+    assert!(!table.contains("variant=c"), "{table}");
+
+    let mut passed = RunReport::new("some-fail", Path::new("tests"), false);
+    checked(&mut passed, 0, "a", None, 1);
+    checked(&mut passed, 1, "b", None, 1);
+    assert_eq!(render_combinations(&[passed], true, Style::plain()), "");
+}
+
+/// One combination's failure report and closing line already say everything a row would.
+#[test]
+fn a_run_of_one_combination_has_no_closing_table() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    checked(&mut report, 0, "a", Some("wrong"), 15);
+    assert_eq!(render_combinations(&[report], false, Style::plain()), "");
+}
+
+/// Across cases a row names its case, and `[1/1]` on a case of one combination says nothing.
+#[test]
+fn the_closing_table_spans_every_case_of_the_run() {
+    let mut smoke = RunReport::new("smoke", Path::new("tests"), false);
+    checked(&mut smoke, 0, "a", None, 1);
+    checked(&mut smoke, 1, "b", None, 2);
+    let mut znode = RunReport::new("znode", Path::new("tests"), false);
+    znode.plan(0, Vec::new());
+    znode.error(0, "namespace could not be created\nsecond line");
+
+    let table = render_combinations(&[smoke, znode], false, Style::plain());
+    let lines: Vec<&str> = table.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "",
+            "  ERRORED        znode",
+            "                 namespace could not be created",
+            "                 reproduce  jig run --case znode",
+            "  PASSED   1.0s  smoke [1/2] variant=a",
+            "  PASSED   2.0s  smoke [2/2] variant=b",
+        ],
+        "{table}"
+    );
+}
+
+/// A DAG fans out, so two tasks with no dependency between them can both fail in one combination.
+/// Naming one presents the other as fine.
+#[test]
+fn the_closing_table_names_every_failed_task_in_a_combination() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    checked(&mut report, 0, "a", None, 1);
+    report.plan(1, variant("b"));
+    for task in ["check-config", "check-pod"] {
+        report.observe(1, &started(task));
+        report.observe(
+            1,
+            &Event::TaskFailed {
+                task_id: task.to_string(),
+                error: format!("{task} did not converge"),
+            },
+        );
+    }
+    report.finish(1, false, Duration::from_secs(1));
+
+    let table = render_combinations(&[report], false, Style::plain());
+    for task in ["check-config", "check-pod"] {
+        assert!(
+            table.contains(&format!("task '{task}': {task} did not converge")),
+            "{task} is missing:\n{table}"
+        );
+    }
+}
+
+/// `summarise_diff` writes `Pod/x: 4 fields do not match:` and puts the fields on the lines below.
+/// A row keeps one line per task, so it keeps the count and not the colon promising the list.
+#[test]
+fn a_closing_table_row_does_not_promise_a_list_it_dropped() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    checked(&mut report, 0, "a", None, 1);
+    checked(
+        &mut report,
+        1,
+        "b",
+        Some(
+            "Pod/worker: 4 fields do not match:\n    status.phase is Pending, expected Running\n    \
+             spec.replicas is 1, expected 3",
+        ),
+        1,
+    );
+
+    let table = render_combinations(&[report], false, Style::plain());
+    let reason = table
+        .lines()
+        .find(|line| line.contains("task 'check'"))
+        .expect("the table must carry the failed task's line");
+    assert!(reason.ends_with("4 fields do not match"), "{reason:?}");
+    assert!(!table.contains("status.phase"), "{table}");
+}
+
+#[test]
+fn the_closing_counts_are_of_combinations() {
+    let mut report = RunReport::new("some-fail", Path::new("tests"), false);
+    checked(&mut report, 0, "a", None, 3);
+    checked(&mut report, 1, "b", Some("wrong"), 15);
+    report.plan(2, variant("c"));
+    report.error(2, "boom");
+    report.plan(3, variant("d"));
+    report.skip(3, "fail-fast".to_string());
+    assert_eq!(
+        render_counts(&[report], None),
+        "  1 passed, 2 failed, 1 skipped of 4 combinations\n"
+    );
+}
+
+/// The duration is the combination's, so a run of one has one, and cleanup stays a figure of its
+/// own so the duration remains comparable between runs.
+#[test]
+fn a_run_of_one_combination_counts_it_with_its_duration() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    checked(&mut report, 0, "a", Some("wrong"), 15);
+    assert_eq!(
+        render_counts(&[report], Some(Duration::from_millis(2100))),
+        "  0 passed, 1 failed, 0 skipped of 1 combination (15.0s, cleanup 2.1s)\n"
+    );
+
+    let mut passed = RunReport::new("smoke", Path::new("tests"), false);
+    checked(&mut passed, 0, "a", None, 4);
+    assert_eq!(
+        render_counts(&[passed], None),
+        "  1 passed, 0 failed, 0 skipped of 1 combination (4.0s)\n"
     );
 }

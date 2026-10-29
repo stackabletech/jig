@@ -765,6 +765,134 @@ pub fn render_run(
     format!("  {}  {run_id}{hint}\n", style.dim("run"))
 }
 
+/// One row per combination of the run with its outcome, duration and dimension values: failed and
+/// errored ones first, each with why and the command that runs it again, then the rest in the order
+/// the run planned them.
+///
+/// Empty for a run of one combination, whose failure report and closing line already say all of
+/// it. With `failures_only`, passed and skipped rows are left out, for the live view, whose record
+/// of each case already lists them.
+pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: Style) -> String {
+    let total: usize = reports.iter().map(|r| r.combinations.len()).sum();
+    if total <= 1 {
+        return String::new();
+    }
+    let several_cases = reports.len() > 1;
+    let (failed, rest): (Vec<_>, Vec<_>) = reports
+        .iter()
+        .flat_map(|report| report.combinations.values().map(move |c| (report, c)))
+        .partition(|(_, c)| {
+            matches!(
+                c.outcome,
+                CombinationOutcome::Failed | CombinationOutcome::Errored(_)
+            )
+        });
+    let rows: Vec<_> = if failures_only {
+        failed
+    } else {
+        failed.into_iter().chain(rest).collect()
+    };
+    let durations: Vec<String> = rows
+        .iter()
+        .map(|(_, c)| {
+            c.elapsed
+                .map(|e| format!("{:.1}s", e.as_secs_f64()))
+                .unwrap_or_default()
+        })
+        .collect();
+    let width = durations.iter().map(String::len).max().unwrap_or_default();
+    // Under the combination's name, past the verdict and the duration.
+    let indent = " ".repeat(2 + "ERRORED".len() + 2 + width + 2);
+
+    let mut out = String::new();
+    for ((report, combination), duration) in rows.iter().zip(&durations) {
+        let verdict = match combination.outcome {
+            CombinationOutcome::Passed => style.green("PASSED "),
+            CombinationOutcome::Failed => style.red("FAILED "),
+            CombinationOutcome::Errored(_) => style.red("ERRORED"),
+            CombinationOutcome::Skipped(_) => style.dim("SKIPPED"),
+            CombinationOutcome::Running => style.yellow("RUNNING"),
+        };
+        let mut name = Vec::new();
+        if several_cases {
+            name.push(report.case.clone());
+        }
+        let in_case = report.combinations.len();
+        if in_case > 1 {
+            name.push(format!("[{}/{in_case}]", combination.index + 1));
+        }
+        name.push(combination.label());
+        if let CombinationOutcome::Skipped(reason) = &combination.outcome {
+            name.push(style.dim(&format!("({reason})")));
+        }
+        let name: Vec<String> = name.into_iter().filter(|part| !part.is_empty()).collect();
+        let _ = writeln!(out, "  {verdict}  {duration:>width$}  {}", name.join(" "));
+
+        if let CombinationOutcome::Errored(error) = &combination.outcome {
+            let _ = writeln!(out, "{indent}{}", style.dim(crate::output::headline(error)));
+        }
+        for task in combination.failed_tasks() {
+            if let TaskOutcome::Failed(error) = &task.outcome {
+                let reason = format!("task '{}': {}", task.id, crate::output::headline(error));
+                let _ = writeln!(out, "{indent}{}", style.dim(&reason));
+            }
+        }
+        if !matches!(
+            combination.outcome,
+            CombinationOutcome::Failed | CombinationOutcome::Errored(_)
+        ) {
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "{indent}{}  {}",
+            style.dim("reproduce"),
+            report.reproduce_command(combination)
+        );
+    }
+    if out.is_empty() {
+        return out;
+    }
+    format!("\n{out}")
+}
+
+/// The run's closing count of combinations. A run of one combination also gets its duration, and
+/// `cleanup`, how long its teardown took, when it ran.
+pub fn render_counts(reports: &[RunReport], cleanup: Option<Duration>) -> String {
+    let combinations: Vec<&CombinationReport> = reports
+        .iter()
+        .flat_map(|report| report.combinations.values())
+        .collect();
+    let (mut passed, mut failed, mut skipped) = (0, 0, 0);
+    for combination in &combinations {
+        match combination.outcome {
+            CombinationOutcome::Passed => passed += 1,
+            CombinationOutcome::Skipped(_) => skipped += 1,
+            // Never reached a verdict, which a matrix run counts as failed too.
+            CombinationOutcome::Failed
+            | CombinationOutcome::Errored(_)
+            | CombinationOutcome::Running => failed += 1,
+        }
+    }
+    let total = combinations.len();
+    let mut line = format!(
+        "  {passed} passed, {failed} failed, {skipped} skipped of {total} combination{}",
+        if total == 1 { "" } else { "s" }
+    );
+    // The duration is the test's, not the command's. Cleanup is named separately so it stays out
+    // of the number compared between runs while still accounting for the wall clock.
+    if let [combination] = combinations.as_slice()
+        && let Some(elapsed) = combination.elapsed
+    {
+        let cleanup = cleanup
+            .map(|c| format!(", cleanup {:.1}s", c.as_secs_f64()))
+            .unwrap_or_default();
+        let _ = write!(line, " ({:.1}s{cleanup})", elapsed.as_secs_f64());
+    }
+    line.push('\n');
+    line
+}
+
 /// What a namespace still on the cluster needs from the reader, given what teardown found holding
 /// it, if it deleted it.
 ///

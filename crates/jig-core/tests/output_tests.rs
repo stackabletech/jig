@@ -56,12 +56,10 @@ fn a_combination_without_dimensions_is_named_as_such() {
         passed: false,
         elapsed: Duration::from_secs(15),
     });
-    let summary = formatter.failure_summary();
 
     assert!(planned.ends_with("[1/1] (no dimensions)"), "{planned}");
     assert_eq!(started, "[1/1] started: (no dimensions)");
     assert!(finished.ends_with(": (no dimensions)"), "{finished}");
-    assert!(summary.contains("[1/1] (no dimensions)\n"), "{summary}");
 }
 
 use std::time::Duration;
@@ -178,86 +176,6 @@ fn a_retrying_assertion_says_what_is_wrong_without_calling_it_a_failure() {
     assert!(
         !output.contains("FAILED"),
         "nothing has failed yet: {output}"
-    );
-}
-
-/// Two independent tasks can both fail in one combination, and the summary has to name both.
-///
-/// The reasons were kept in a `HashMap<usize, String>` and each `TaskFailed` overwrote the entry, so
-/// the last failure won and the earlier one was absent — which reads as "that task was fine".
-#[test]
-fn the_summary_names_every_failed_task_in_a_combination() {
-    let mut formatter = MatrixFormatter::with_style(jig_core::style::Style::plain());
-    formatter.format(&MatrixEvent::Planned {
-        total: 1,
-        combinations: vec![vec![("use_tls".to_string(), "true".to_string())]],
-        parallel: 1,
-    });
-
-    for task in ["check-config", "check-pod"] {
-        formatter.format(&MatrixEvent::Scenario {
-            index: 0,
-            event: Event::TaskFailed {
-                task_id: task.to_string(),
-                error: format!("{task} did not converge"),
-            },
-        });
-    }
-    formatter.format(&MatrixEvent::CombinationFinished {
-        index: 0,
-        passed: false,
-        elapsed: std::time::Duration::from_secs(1),
-    });
-
-    let summary = formatter.failure_summary();
-    for task in ["check-config", "check-pod"] {
-        assert!(
-            summary.contains(task),
-            "the summary must name every failed task, {task} is missing:\n{summary}"
-        );
-    }
-}
-
-/// A summary line must not end in a colon, because the list it promises is not printed here.
-///
-/// `summarise_diff` writes `Pod/x: 4 fields do not match:` and puts the fields on the lines below.
-/// The summary keeps one line per task, so it kept the promise and dropped the list.
-#[test]
-fn a_summary_line_does_not_promise_a_list_it_dropped() {
-    let mut formatter = MatrixFormatter::with_style(jig_core::style::Style::plain());
-    formatter.format(&MatrixEvent::Planned {
-        total: 1,
-        combinations: vec![vec![("use_tls".to_string(), "true".to_string())]],
-        parallel: 1,
-    });
-    formatter.format(&MatrixEvent::Scenario {
-        index: 0,
-        event: Event::TaskFailed {
-            task_id: "check-pod".to_string(),
-            error: "Pod/worker: 4 fields do not match:\n    status.phase is Pending, expected \
-                    Running\n    spec.replicas is 1, expected 3"
-                .to_string(),
-        },
-    });
-    formatter.format(&MatrixEvent::CombinationFinished {
-        index: 0,
-        passed: false,
-        elapsed: std::time::Duration::from_secs(1),
-    });
-
-    let summary = formatter.failure_summary();
-    let reason = summary
-        .lines()
-        .find(|line| line.contains("check-pod"))
-        .expect("the summary must carry the failed task's line");
-
-    assert!(
-        reason.contains("4 fields do not match"),
-        "the count is the informative part: {reason:?}"
-    );
-    assert!(
-        !reason.trim_end().ends_with(':'),
-        "a line ending in a colon promises the fields, which are not printed here: {reason:?}"
     );
 }
 
