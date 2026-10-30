@@ -1,0 +1,76 @@
+# Migrated from trino-operator tests/templates/kuttl/delta at 38cb06fd14 (2026-10-29).
+#
+# The claim: a `deltaLake` TrinoCatalog backed by the Hive metastore and S3 can adopt an existing
+# Delta Lake table, read it, and delete rows from it, over S3 with and without TLS.
+#
+# With the 26.7.0 operators, run `--add hive_version=4.2.0 --set trino_version=481,hive_version=4.2.0`:
+# Trino 483 and Hive 4.2.1 have no 26.7.0 images. `s3_use_tls=false` cannot pass on 26.7.0: the
+# operator refuses plain S3 for Trino 469 and later before stackabletech/trino-operator#928.
+dimensions:
+  # Upstream runs 477 alone, for a Trino bug its test definition says needs
+  # `parquet.use-column-index=false` (trinodb/trino#28885), while its catalog says the Stackable
+  # images carry the fix and leaves the setting out. 477 and 481 pass without it on 26.7.0, so
+  # the port runs them all.
+  - trino_version
+  # Newest only, as upstream's `hive-latest`.
+  - hive_version: last
+  - s3_use_tls
+
+tasks:
+
+  - id: setup
+    steps:
+      - manifests: ../setup.yaml
+      - manifests: s3.yaml
+
+  # Upstream installs MinIO from the Bitnami chart with a certificate generated once and committed.
+  # Garage, with the `tls` SecretClass's certificate, does the same.
+  - id: install-garage
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: ../garage.yaml
+      # Legitimately imperative: a Delta Lake table is files in a bucket, and neither half of that
+      # is a Kubernetes object.
+      - run: ./upload_delta_table.sh {{ namespace }}
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: ../postgres.yaml
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "12.5.6"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-hive
+    needs: [install-postgres, install-garage]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+
+  - id: install-trino
+    needs: [install-hive]
+    # Upstream allows 720s.
+    timeout: 20m
+    steps:
+      - manifests: trino.yaml
+
+  - id: test-helper
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-delta
+    needs: [install-trino, test-helper]
+    timeout: 5m
+    steps:
+      - run:
+          program: check_delta.py
+          pod: trino-test-helper-0
+          args: ["-c", "trino-coordinator"]

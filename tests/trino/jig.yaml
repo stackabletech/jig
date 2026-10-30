@@ -50,6 +50,10 @@ dimensions:
     values: ["3.1.3", "4.2.1"]
     default: "4.2.1"
 
+  # Whether Trino and Hive reach S3 over TLS, verified against the `tls` CA.
+  s3_use_tls:
+    type: bool
+
 # No `dev` preset and no `default_preset`: `dev` existed only to pin `openshift: "false"` so a local
 # run would not expand over a dimension that is really a property of the cluster. jig detects that
 # now, so a plain `jig run` needs no preset at all.

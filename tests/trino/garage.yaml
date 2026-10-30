@@ -62,6 +62,10 @@ spec:
     - name: https
       port: 9000
       targetPort: https
+    # Garage itself, for a case that reaches S3 without TLS.
+    - name: http
+      port: 3900
+      targetPort: s3
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -100,6 +104,8 @@ spec:
             - name: GARAGE_DEFAULT_SECRET_KEY
               value: deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef
           ports:
+            - name: s3
+              containerPort: 3900
             - name: rpc
               containerPort: 3901
             - name: admin
