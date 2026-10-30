@@ -2,6 +2,9 @@
 #
 # The claim: changing `productVersion` replaces the metastore with the new version, the schema in
 # PostgreSQL is upgraded in place, and a table created before the upgrade is still there after it.
+#
+# With the 26.7.0 operators, run `--set hive_version=4.0.0`: Hive 4.2.1 has no 26.7.0 image, and the
+# 26.7.0 image of 4.2.0 fails the metastore check on `get_table` (stackabletech/hive-operator#766).
 consts:
   # The version the cluster starts on. The one it upgrades to is the `hive_version` dimension's
   # newest. Upstream has two dimensions for this, `hive-old` and `hive-new`; a case can select only

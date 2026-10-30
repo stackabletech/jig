@@ -3,6 +3,8 @@
 #
 # The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
 #
+# With the 26.7.0 operators, run `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image.
+#
 # What tells each dimension's values apart:
 # - opa_version: `check-decisions`, which reads the version the server reports with each decision.
 # - use_tls: the discovery ConfigMap and the ports and probe schemes in opa-assert.yaml, and

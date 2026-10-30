@@ -9,6 +9,8 @@
 # bash array in check_heap.sh — with nothing keeping them in step. A number changed in one of those
 # is a test that passes while asserting something else.
 #
+# With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
+#
 # `heap` is 80% of the memory limit rounded down to whole MiB, which is the operator's arithmetic
 # and the thing `check-heap` exists to check independently. It is written out rather than computed
 # here on purpose: a table that derives the expected value the same way the product does asserts

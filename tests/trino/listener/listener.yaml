@@ -3,6 +3,8 @@
 # The claim: asking for `listenerClass: external-unstable` on the coordinator gets you a coordinator
 # reachable from outside, and leaves every other Service internal.
 #
+# With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
+#
 # Upstream's version never tests the first half. Its check connects to the coordinator by *Service
 # name* from inside the cluster, so the traffic goes over the ClusterIP and never touches the node
 # port — swap the listener class for `cluster-internal` and only the `spec.type` shape assertion

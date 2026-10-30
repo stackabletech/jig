@@ -3,6 +3,8 @@
 # The claim: Trino serves what the CR asked it to serve and refuses everything else. Three client
 # modes — plaintext, TLS, TLS with authentication — crossed with coordinator-to-worker TLS.
 #
+# With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
+#
 # Six combinations rather than upstream's eight. `use-authentication` and `use-tls` are one
 # dimension here because authentication does nothing without TLS, so two of upstream's eight are
 # byte-for-byte duplicates of two others; see the comment in jig.yaml.

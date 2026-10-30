@@ -5,6 +5,9 @@
 # others. Then the operator's heap arithmetic has to follow the memory limit it ended up with, and
 # the JVM has to run with that heap.
 #
+# With the 26.7.0 operators, run `--set hbase_version=2.6.6,zookeeper_version=3.9.5`: only HBase
+# 2.6.6 has a 26.7.0 image, and ZooKeeper 3.9.6 has none.
+#
 # One row per StatefulSet and what the operator should compute for it, written once and read by
 # hbase.yaml and the `check-heap` task. The masters and REST servers have no `resources` and show the
 # operator's defaults.

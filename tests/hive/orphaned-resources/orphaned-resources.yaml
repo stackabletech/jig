@@ -3,6 +3,9 @@
 # The claim: removing a rolegroup from a HiveCluster removes everything the operator created for it
 # and leaves the other rolegroup alone, and a rolegroup swapped for a new one takes over the role's
 # Listener.
+#
+# With the 26.7.0 operators, run `--set hive_version=4.0.0`: Hive 4.2.1 has no 26.7.0 image, and the
+# 26.7.0 image of 4.2.0 fails the metastore check on `get_table` (stackabletech/hive-operator#766).
 dimensions:
   # Newest only, as upstream's `hive-latest` does for this case: it tests rolegroup lifecycle in the
   # operator, and no assertion here could tell one Hive version from another.

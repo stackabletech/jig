@@ -2,6 +2,9 @@
 #
 # The claim: removing a rolegroup from a KafkaCluster removes everything the operator created for it,
 # takes its bootstrap address out of the discovery ConfigMap, and leaves the other rolegroup serving.
+#
+# With the 26.7.0 operators, run `--set zookeeper_version=3.9.5`: ZooKeeper 3.9.6 has no 26.7.0
+# image.
 dimensions:
   - kafka_version
   # Upstream's `zookeeper-latest`. ZooKeeper is only where the brokers register here.

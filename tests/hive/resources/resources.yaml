@@ -4,6 +4,8 @@
 # it, and a Kubernetes podOverride — and each one lands where it should without leaking into the
 # others. Then the operator's heap arithmetic has to follow the memory limit it ended up with.
 #
+# With the 26.7.0 operators, run `--set hive_version=4.0.0`: Hive 4.2.1 has no 26.7.0 image.
+#
 # The three rolegroups and what the operator should compute for each, written once and read by
 # hive.yaml and check_heap.sh.
 #

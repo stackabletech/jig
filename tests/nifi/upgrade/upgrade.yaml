@@ -2,6 +2,9 @@
 #
 # The claim: changing `productVersion` replaces every node with the new version, the cluster forms
 # again, and flow files queued before the upgrade are still queued after it.
+#
+# With the 26.7.0 operators, run `--set nifi_version=2.9.0,zookeeper_version=3.9.5`: NiFi 2.12.0 and
+# ZooKeeper 3.9.6 have no 26.7.0 images.
 consts:
   # The version the cluster starts on. The one it upgrades to is the `nifi_version` dimension's
   # newest. Upstream has two dimensions for this, `nifi_old` and `nifi_new`; a case can select only

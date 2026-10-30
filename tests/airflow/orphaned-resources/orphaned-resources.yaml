@@ -2,6 +2,8 @@
 #
 # The claim: removing a role, or replacing a rolegroup, removes everything the operator created for
 # it and leaves the rest alone.
+#
+# With the 26.7.0 operators, run `--set airflow_version=3.0.6`: Airflow 3.3.2 has no 26.7.0 image.
 dimensions:
   # Newest only, as upstream's `airflow-latest` does for this case: it tests role and rolegroup
   # lifecycle in the operator, and no assertion here could tell one Airflow version from another.

@@ -5,6 +5,9 @@
 # encrypt block data with Hadoop's native OpenSSL AES/CTR codec; and after every pod has been deleted,
 # several times over, the namenodes form HA again and a file written before reads back.
 #
+# With the 26.7.0 operators, run `--set zookeeper_version=3.9.5,opa_version=1.16.2`: ZooKeeper 3.9.6
+# and OPA 1.20.2 have no 26.7.0 images.
+#
 # Not upstream's:
 # - A refusal has to be the OPA authorizer's. Upstream's `cmd && exit 1` passes on any failure,
 #   a ticket the KDC never issued included.

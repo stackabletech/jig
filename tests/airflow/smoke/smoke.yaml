@@ -5,6 +5,9 @@
 # for the run to succeed on every combination, reads back through the API the value a task computed
 # from the run's conf, and checks which host each task ran on, which is what tells the `executor`
 # values apart. It also compares the version the server reports with the one under test.
+#
+# With the 26.7.0 operators, run `--set airflow_version=3.0.6`: Airflow 3.3.2 has no 26.7.0 image,
+# and 3.2.2 on Celery fails reading the task log back (stackabletech/airflow-operator#834).
 dimensions:
   - airflow_version
   - executor

@@ -3,6 +3,9 @@
 # The claim: removing a role, or replacing a rolegroup, removes everything the operator created for
 # it and leaves the rest alone.
 #
+# With the 26.7.0 operators, run `--set hbase_version=2.6.6,zookeeper_version=3.9.5`: only HBase
+# 2.6.6 has a 26.7.0 image, and ZooKeeper 3.9.6 has none.
+#
 # Not upstream's: after each change the active master has to list exactly the region servers that
 # should be left, so a replaced rolegroup has to have joined HBase and the removed one to have left
 # it. Upstream stops at the objects.

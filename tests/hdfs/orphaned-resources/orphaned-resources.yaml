@@ -2,6 +2,9 @@
 #
 # The claim: removing a datanode rolegroup from an HdfsCluster removes everything the operator
 # created for it and leaves the other rolegroup alone.
+#
+# With the 26.7.0 operators, run `--set zookeeper_version=3.9.5`: ZooKeeper 3.9.6 has no 26.7.0
+# image.
 dimensions:
   # Newest only, as upstream's `hadoop-latest` and `zookeeper-latest` do for this case: it tests
   # rolegroup lifecycle in the operator, and no assertion here could tell one version from another.

@@ -4,6 +4,8 @@
 # of the two places a SparkApplication can declare it — the operator's `config.resources`, or
 # Spark's own submit properties in `sparkConf` — and the job still runs with what it got.
 #
+# With the 26.7.0 operators, run `--set spark_version=4.1.2`: only Spark 4.1.2 has a 26.7.0 image.
+#
 # The driver and executor pods exist only while the job runs: the driver deletes its executors when
 # it finishes, and the operator deletes the driver once the phase is terminal. So each file asserts
 # the executor first, then the driver, and the phase last.

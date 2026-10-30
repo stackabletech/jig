@@ -3,6 +3,9 @@
 # The claim: NiFi behind an LDAP AuthenticationClass lets the directory's user in with the right
 # password and refuses the wrong one, over plain LDAP and over LDAPS.
 #
+# With the 26.7.0 operators, run `--set zookeeper_version=3.9.5`: ZooKeeper 3.9.6 has no 26.7.0
+# image, and neither has NiFi 2.12.0.
+#
 # Upstream checks only the successful login. The refused one is not upstream.
 consts:
   ldap_password: 'bindPasswordWithSpecialCharacter\@<&>"'''

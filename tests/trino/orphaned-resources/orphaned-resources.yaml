@@ -4,6 +4,8 @@
 # and leaves the other rolegroup alone. Two roles, two rolegroups each, then one rolegroup is deleted
 # from both roles and ten objects have to disappear.
 #
+# With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
+#
 # This is the case that exercises negative assertions, which ZooKeeper never did.
 dimensions:
   # Newest only, as upstream's `trino-latest` does for this case: it tests operator behaviour, which

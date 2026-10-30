@@ -9,6 +9,9 @@
 # Upstream tests only the second, which passes even if no client ever honoured the chroot. The
 # override in task 2 points the ConfigMap at a path that was never created, so behaviour has to be
 # checked before it runs.
+#
+# With the 26.7.0 operators, run `--set zookeeper_version=3.9.5`: ZooKeeper 3.9.6 has no 26.7.0
+# image.
 dimensions:
   # Newest version only, matching which cases upstream puts on `zookeeper-latest`: this
   # exercises operator behaviour, which does not vary by ZooKeeper patch version.

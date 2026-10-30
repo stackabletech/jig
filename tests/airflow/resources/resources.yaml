@@ -4,6 +4,8 @@
 # it, and a Kubernetes podOverride — and each one arrives where it should without leaking into the
 # others.
 #
+# With the 26.7.0 operators, run `--set airflow_version=3.0.6`: Airflow 3.3.2 has no 26.7.0 image.
+#
 # Airflow derives nothing from its resources, unlike the JVM products' heap, so there is no runtime
 # check to add: what the operator writes on the container is the whole claim.
 #
