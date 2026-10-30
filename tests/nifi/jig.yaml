@@ -13,6 +13,9 @@ consts:
   # Fixture versions nothing distinguishes. Upstream pins Keycloak 26.5.0.
   opa_version: "1.20.2"
   keycloak_version: "26.8.1"
+  postgres_chart_version: "12.5.6"
+  hive_version: "4.2.1"
+  trino_version: "483"
 
 dimensions:
   # type: image gives a dimension two fields, `.version` and `.custom_image`, so a manifest reads

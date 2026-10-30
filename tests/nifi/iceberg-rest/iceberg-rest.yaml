@@ -1,0 +1,85 @@
+# Migrated from nifi-operator tests/templates/kuttl/iceberg-rest.
+#
+# The claim: NiFi's PutIcebergRecord writes rows into an Iceberg table through the Hive metastore's
+# REST catalog, authenticating with OAuth2 client credentials from Keycloak, and Trino reads them
+# back through the same catalog.
+dimensions:
+  # Upstream runs 2.9.0 and 2.12.0: the flow's Iceberg services are not in 2.6.0. A case can narrow
+  # a dimension only to `last`, so the port runs the newest alone.
+  - nifi_version: last
+
+tasks:
+
+  - id: install-garage
+    timeout: 10m
+    steps:
+      - manifests: garage.yaml
+
+  - id: install-keycloak
+    timeout: 10m
+    steps:
+      - manifests: keycloak.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-hive
+    needs: [install-garage, install-keycloak, install-postgres]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+
+  - id: install-trino
+    needs: [install-hive]
+    timeout: 12m
+    steps:
+      - manifests: trino.yaml
+
+  - id: install-nifi
+    needs: [install-garage, install-keycloak, install-hive]
+    # Upstream allows 1200s.
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: create-table
+    needs: [install-trino, test-helper]
+    timeout: 5m
+    steps:
+      - assert:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - CREATE SCHEMA IF NOT EXISTS lakehouse.test
+            - CREATE TABLE IF NOT EXISTS lakehouse.test.greetings (hello varchar)
+
+  - id: write-from-nifi
+    needs: [create-table, install-nifi]
+    timeout: 10m
+    steps:
+      # Once: a second upload would add a second process group.
+      - run:
+          program: "{{ test_dir }}/provision_flow.py"
+          pod: test-nifi-0
+          args: ["{{ namespace }}"]
+      - assert:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - SELECT COUNT(*) FROM lakehouse.test.greetings WHERE hello = 'world from NiFi :)'
+            - --expect-positive
