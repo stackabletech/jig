@@ -1,0 +1,42 @@
+# Migrated from nifi-operator tests/templates/kuttl/custom-components-git-sync.
+#
+# The claim: NiFi loads a Java NAR and a Python processor that git-sync fetches, one repository
+# over the system trust store and one over a CA given as a SecretClass, and a flow using both runs
+# on every node.
+#
+# Needs egress to github.com, which the processors are fetched from.
+#
+# Upstream issues the proxy's certificate in a Job that runs openssl and kubectl, with RBAC to create
+# the Secrets; here the secret operator issues it. Upstream also installs ZooKeeper as NiFi's state
+# manager, which nothing here reads, so the port uses the Kubernetes manager.
+dimensions:
+  # Every version, as upstream: the Python processor API and NAR loading are NiFi's own.
+  - nifi_version
+
+tasks:
+
+  - id: install-git-proxy
+    timeout: 5m
+    steps:
+      - manifests: git-proxy.yaml
+
+  - id: install-nifi
+    needs: [install-git-proxy]
+    # Upstream allows 1200s.
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: check-greeting
+    needs: [install-nifi, test-helper]
+    timeout: 5m
+    steps:
+      - assert:
+          program: check_greeting.sh
+          pod: test-nifi-0
+          args: ["{{ namespace }}", test-nifi-node-default-0, test-nifi-node-default-1]
