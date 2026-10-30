@@ -1377,17 +1377,18 @@ something converges behind it, a pod pulling an image being the common case.
 
 ### What a failure says about the cluster
 
-A failed assertion appends two things, and only when there is something to say:
+A failed assertion, `assert:` or `run:` appends two things, and only when there is something to say:
 
 - **`pods that are not ready`**, read off each pod's `containerStatuses`. Current state, so it
   cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
   pod stuck for ten has no recent events at all.
-- **`what the cluster reported`**: Warning events that last occurred within the past 60 seconds, for anything the pod list does not already cover.
+- **`what the cluster reported`**: Warning events that last occurred within the past 60 seconds and after the failed step started, for anything the pod list does not already cover.
   A complaint repeated on every reconcile stays, however long ago it first appeared.
   An operator refusing to reconcile creates no pod, so its complaint has nothing else to point at.
 
 Older events are dropped, and so are events about a pod already listed above.
 An assertion only fails at its deadline, so by then a namespace that came up normally carries minutes-old startup warnings, which say nothing about a field mismatch on a healthy object.
+A `run:` command fails the moment it exits, so its last 60 seconds can reach back into the install before it, whose readiness warnings are not its cause once every pod is ready.
 A converged namespace with a wrong value in it adds nothing here: the diff is the whole story.
 
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an

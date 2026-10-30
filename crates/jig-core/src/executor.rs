@@ -550,13 +550,22 @@ impl Runner {
     /// Two sources, because neither covers the other. Unready pods are state and do not go stale;
     /// warning events cover what has no pod to point at. Events are filtered by age, or a namespace
     /// that converged normally reports its own startup warnings as the cause.
-    async fn cluster_complaints(&self, namespace: &str) -> String {
+    ///
+    /// `step_started` bounds that age as well: a step that fails within seconds has a last minute
+    /// reaching back into the steps before it.
+    async fn cluster_complaints(&self, namespace: &str, step_started: Instant) -> String {
         const MAX_EVENTS: usize = 10;
 
         /// Twelve default poll intervals. A complaint that has not recurred in this long is
         /// describing a moment the cluster has already moved on from; anything still genuinely
         /// broken is either still emitting or is sitting in the unready list above.
         const STILL_CURRENT: Duration = Duration::from_mins(1);
+
+        /// `lastTimestamp` has whole seconds, so an event from the step's first second can read as
+        /// up to a second older than the step.
+        const TIMESTAMP_RESOLUTION: Duration = Duration::from_secs(1);
+
+        let window = STILL_CURRENT.min(step_started.elapsed() + TIMESTAMP_RESOLUTION);
 
         let mut out = String::new();
 
@@ -591,7 +600,7 @@ impl Runner {
         // the shorter, current telling is already on screen.
         let current: Vec<_> = events
             .iter()
-            .filter(|event| event.age.is_some_and(|age| age <= STILL_CURRENT))
+            .filter(|event| event.age.is_some_and(|age| age <= window))
             .filter(|event| !covered.contains(&event.object))
             .collect();
 
@@ -1072,6 +1081,7 @@ impl Runner {
         remains: Option<Duration>,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
+        let started = Instant::now();
         // The assertions this file has already proven, in declaration order, for the hold below.
         let mut held: Vec<&crate::manifest::AssertionSpec> = Vec::new();
         // Every assertion that did not match, so one run reports every mistake in the file rather
@@ -1132,7 +1142,7 @@ impl Runner {
                         .await
                         .with_context(|| format!("in {}", file_path.display()))?;
                     match self
-                        .poll_assertion(task_id, spec, deadline, failures.is_empty(), ctx)
+                        .poll_assertion(task_id, spec, deadline, failures.is_empty(), started, ctx)
                         .await
                     {
                         PollOutcome::Matched => held.push(spec),
@@ -1164,7 +1174,7 @@ impl Runner {
         // Every assertion in the file is now true. If the step asked for it, keep all of them under
         // observation together — one window covering the file, not one window each.
         if let Some(window) = remains.filter(|_| !held.is_empty()) {
-            self.hold_assertions(task_id, path, &held, window, deadline, ctx)
+            self.hold_assertions(task_id, path, &held, window, deadline, started, ctx)
                 .await?;
         }
 
@@ -1213,6 +1223,7 @@ impl Runner {
         spec: &crate::manifest::AssertionSpec,
         deadline: Instant,
         first_failure: bool,
+        step_started: Instant,
         ctx: &RunContext<'_>,
     ) -> PollOutcome {
         let _ = ctx.event_tx.send(Event::AssertionPolling {
@@ -1268,7 +1279,7 @@ impl Runner {
                 // assertion, so it is fetched for the first failure and not repeated underneath
                 // every one after it.
                 let complaints = if first_failure {
-                    self.cluster_complaints(ctx.namespace).await
+                    self.cluster_complaints(ctx.namespace, step_started).await
                 } else {
                     String::new()
                 };
@@ -1298,6 +1309,10 @@ impl Runner {
 
     /// Keeps every assertion in `held` under observation for `window`, as one claim about the
     /// file. Fails naming the first assertion that gave way.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the hold and the step it belongs to, all from the same manifests step"
+    )]
     async fn hold_assertions(
         &self,
         task_id: &str,
@@ -1305,6 +1320,7 @@ impl Runner {
         held: &[&crate::manifest::AssertionSpec],
         window: Duration,
         deadline: Instant,
+        step_started: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         let what = format!("{} assertion(s) in {path}", held.len());
@@ -1351,7 +1367,10 @@ impl Runner {
                     task_id: task_id.to_string(),
                     kind: kind.clone(),
                     name: name.clone(),
-                    diff: format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await),
+                    diff: format!(
+                        "{e:#}{}",
+                        self.cluster_complaints(ctx.namespace, step_started).await
+                    ),
                 });
                 // `{e}` rather than `{e:#}`: the top of the chain says which of the two happened —
                 // the claim gave way, or the task ran out of deadline before the window could prove
@@ -1771,6 +1790,7 @@ impl Runner {
         deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
+        let started = Instant::now();
         let PreparedCommand {
             line,
             shown: rendered_command,
@@ -1836,7 +1856,7 @@ impl Runner {
             let error = format!(
                 "command exited with code {}{}",
                 output.exit_code,
-                self.cluster_complaints(ctx.namespace).await
+                self.cluster_complaints(ctx.namespace, started).await
             );
             let _ = ctx.event_tx.send(Event::RunFailed {
                 task_id: task_id.to_string(),
@@ -1864,7 +1884,10 @@ impl Runner {
         (stdout, stderr): (&str, &str),
         ctx: &RunContext<'_>,
     ) -> String {
-        let error = format!("{e:#}{}", self.cluster_complaints(ctx.namespace).await);
+        let error = format!(
+            "{e:#}{}",
+            self.cluster_complaints(ctx.namespace, start).await
+        );
         let _ = ctx.event_tx.send(Event::AssertFailed {
             task_id: task_id.to_string(),
             command,

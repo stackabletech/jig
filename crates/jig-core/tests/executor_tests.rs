@@ -1669,7 +1669,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
         object: "Pod/zookeeper-server-default-0".to_string(),
         message: "Failed to pull image \"zookeeper:9.9.9\": not found".to_string(),
         count: 12,
-        age: Some(Duration::from_secs(3)),
+        age: Some(Duration::ZERO),
     }]);
 
     let runner = Runner::new(Arc::new(reactor));
@@ -2146,7 +2146,7 @@ async fn an_event_about_a_pod_already_listed_is_not_repeated() {
             object: "Pod/zookeeper-server-default-0".to_string(),
             message: "Failed to pull image".to_string(),
             count: 2,
-            age: Some(Duration::from_secs(3)),
+            age: Some(Duration::ZERO),
         },
         // A different object, so nothing above covers it and it has to survive.
         jig_core::reactor::ClusterEvent {
@@ -2155,7 +2155,7 @@ async fn an_event_about_a_pod_already_listed_is_not_repeated() {
             object: "ZookeeperCluster/test-zk".to_string(),
             message: "listener has no ingress addresses".to_string(),
             count: 1,
-            age: Some(Duration::from_secs(5)),
+            age: Some(Duration::ZERO),
         },
     ]);
     reactor.set_unready_pods(&[jig_core::reactor::PodTrouble {
@@ -2174,6 +2174,76 @@ async fn an_event_about_a_pod_already_listed_is_not_repeated() {
     assert!(
         diff.contains("BuildDiscoveryConfig"),
         "an operator complaint has no pod to point at and must survive: {diff}"
+    );
+}
+
+#[tokio::test]
+async fn a_command_failure_reports_only_warnings_from_while_it_ran() {
+    // A `run:` step fails the moment its command exits, so the last minute reaches back into the
+    // install before it, whose readiness warnings are still that recent with every pod ready.
+    let reactor = MockReactor::new();
+    reactor.set_command_result("check-heap", 1, "[ERROR] heap not set\n", "");
+    reactor.set_warning_events(&[
+        jig_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "Unhealthy".to_string(),
+            object: "Pod/zookeeper-server-default-0".to_string(),
+            message: "Readiness probe failed".to_string(),
+            count: 19,
+            age: Some(Duration::from_secs(40)),
+        },
+        jig_core::reactor::ClusterEvent {
+            event_type: "Warning".to_string(),
+            reason: "BuildDiscoveryConfig".to_string(),
+            object: "ZookeeperCluster/test-zk".to_string(),
+            message: "listener has no ingress addresses".to_string(),
+            count: 1,
+            age: Some(Duration::ZERO),
+        },
+    ]);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("check-heap")],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let error = collect_events(rx)
+        .iter()
+        .find_map(|e| match e {
+            Event::RunFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the command must have failed");
+    assert!(
+        !error.contains("Readiness probe failed"),
+        "a warning from before the step started is not its cause: {error}"
+    );
+    assert!(
+        error.contains("BuildDiscoveryConfig"),
+        "a warning raised while the command ran must survive: {error}"
     );
 }
 
@@ -2285,7 +2355,7 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
         object: "Pod/somewhere-else".to_string(),
         message: "a namespace-wide complaint".to_string(),
         count: 1,
-        age: Some(Duration::from_secs(2)),
+        age: Some(Duration::ZERO),
     }]);
 
     let runner = Runner::new(Arc::new(reactor));
