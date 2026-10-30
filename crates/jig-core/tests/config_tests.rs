@@ -1,8 +1,4 @@
-use std::{
-    collections::{BTreeMap, HashMap},
-    path::Path,
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
 use jig_core::config::{Config, Scenario, Step};
 use rstest::rstest;
@@ -425,20 +421,11 @@ fn parse_scenario_step_types() {
 /// A case's own consts join `jig.yaml`'s, so a table can live beside the tasks that use it.
 #[test]
 fn case_consts_join_the_global_ones() {
-    let mut config = HashMap::new();
-    config.insert(
-        "registry".to_string(),
-        yaml_serde::Value::from("oci.example"),
-    );
-    let mut scenario = HashMap::new();
-    scenario.insert(
-        "rolegroups".to_string(),
-        yaml_serde::from_str("- {name: a}\n- {name: b}").unwrap(),
-    );
+    let config: Config = yaml_serde::from_str("consts: {registry: oci.example}").unwrap();
+    let scenario: Scenario =
+        yaml_serde::from_str("consts: {rolegroups: [{name: a}, {name: b}]}\ntasks: []").unwrap();
 
-    let merged =
-        jig_core::config::merge_consts(&config, &scenario, &HashMap::new(), &BTreeMap::new())
-            .unwrap();
+    let merged = jig_core::config::merge_consts(&config, &scenario).unwrap();
 
     assert_eq!(merged.len(), 2);
     assert_eq!(merged["rolegroups"].as_sequence().unwrap().len(), 2);
@@ -448,16 +435,11 @@ fn case_consts_join_the_global_ones() {
 /// template's meaning depend on a file the reader is not looking at.
 #[test]
 fn a_case_const_may_not_shadow_a_global_one() {
-    let mut config = HashMap::new();
-    config.insert(
-        "registry".to_string(),
-        yaml_serde::Value::from("oci.example"),
-    );
-    let mut scenario = HashMap::new();
-    scenario.insert("registry".to_string(), yaml_serde::Value::from("elsewhere"));
+    let config: Config = yaml_serde::from_str("consts: {registry: oci.example}").unwrap();
+    let scenario: Scenario =
+        yaml_serde::from_str("consts: {registry: elsewhere}\ntasks: []").unwrap();
 
-    let err = jig_core::config::merge_consts(&config, &scenario, &HashMap::new(), &BTreeMap::new())
-        .unwrap_err();
+    let err = jig_core::config::merge_consts(&config, &scenario).unwrap_err();
     assert!(
         format!("{err}").contains("both jig.yaml and this case"),
         "{err}"
@@ -468,18 +450,13 @@ fn a_case_const_may_not_shadow_a_global_one() {
 /// `consts.x` would ignore the dimension and every combination would render identically.
 #[test]
 fn a_case_const_may_not_shadow_a_dimension() {
-    let mut dimensions = HashMap::new();
-    dimensions.insert(
-        "trino_version".to_string(),
-        yaml_serde::from_str::<jig_core::config::DimensionDef>("values: [\"1\"]\ndefault: \"1\"")
-            .unwrap(),
-    );
-    let mut scenario = HashMap::new();
-    scenario.insert("trino_version".to_string(), yaml_serde::Value::from("2"));
+    let config: Config =
+        yaml_serde::from_str("dimensions:\n  trino_version: {values: [\"1\"], default: \"1\"}")
+            .unwrap();
+    let scenario: Scenario =
+        yaml_serde::from_str("consts: {trino_version: \"2\"}\ntasks: []").unwrap();
 
-    let err =
-        jig_core::config::merge_consts(&HashMap::new(), &scenario, &dimensions, &BTreeMap::new())
-            .unwrap_err();
+    let err = jig_core::config::merge_consts(&config, &scenario).unwrap_err();
     assert!(
         format!("{err}").contains("every combination would be identical"),
         "{err}"

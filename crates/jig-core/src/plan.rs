@@ -159,21 +159,10 @@ pub fn plan_with_default(
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)
             .with_context(|| format!("failed to plan case '{}'", case.name))?;
-        let consts = merge_consts(
-            &config.consts,
-            &scenario.consts,
-            &config.dimensions,
-            &config.command_line.consts,
-        )
-        .with_context(|| format!("failed to plan case '{}'", case.name))?;
-        set_consts.extend(
-            config
-                .command_line
-                .consts
-                .keys()
-                .filter(|name| consts.contains_key(*name))
-                .cloned(),
-        );
+        // Only for its refusals, such as a `--set` on a const that is not a string.
+        merge_consts(config, &scenario)
+            .with_context(|| format!("failed to plan case '{}'", case.name))?;
+        set_consts.extend(config.command_line_for(&scenario).consts.into_keys());
 
         let default =
             run_combinations(config, &scenario, default_overrides, default_others, false)?

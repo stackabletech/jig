@@ -70,12 +70,7 @@ pub async fn check_cluster_scoped_names(
 
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)?;
-        let consts = merge_consts(
-            &config.consts,
-            &scenario.consts,
-            &config.dimensions,
-            &config.command_line.consts,
-        )?;
+        let consts = merge_consts(config, &scenario)?;
         let combinations = matrix_combinations(config, &scenario, overrides, preset_others)?;
 
         for dimensions in &combinations {
@@ -306,12 +301,7 @@ pub async fn check_kinds_served(
 
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)?;
-        let consts = merge_consts(
-            &config.consts,
-            &scenario.consts,
-            &config.dimensions,
-            &config.command_line.consts,
-        )?;
+        let consts = merge_consts(config, &scenario)?;
         let combinations = run_combinations(config, &scenario, overrides, preset_others, matrix)?;
 
         for dimensions in &combinations {

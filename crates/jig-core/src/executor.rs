@@ -204,12 +204,7 @@ impl Runner {
         // and conditioned like everything else, so the renderer has to be up first. It only needs the
         // namespace *name*, which is generated above. A config that cannot render now also fails
         // before a namespace is created rather than orphaning one.
-        let consts = crate::config::merge_consts(
-            &config.consts,
-            &scenario.consts,
-            &config.dimensions,
-            &config.command_line.consts,
-        )?;
+        let consts = crate::config::merge_consts(config, scenario)?;
         let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir);
 
         let mut namespace_labels = stamp.labels(None);

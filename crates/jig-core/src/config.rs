@@ -1007,27 +1007,25 @@ pub struct Scenario {
     pub tasks: Vec<Task>,
 }
 
-/// The `consts` a case's templates see: `jig.yaml`'s, plus the case's own, with each one `set`
-/// names replaced by its value. A name in `set` that neither declares is ignored, since it belongs
-/// to another case.
+/// The `consts` a case's templates see: `jig.yaml`'s, plus the case's own, with each const a
+/// `--set` names replaced by its value. A `--set` name that neither declares is ignored, since it
+/// belongs to another case.
 ///
-/// A name declared in both is an error, not a shadow, and so is a `set` on a const that is not a
+/// A name declared in both is an error, not a shadow, and so is a `--set` on a const that is not a
 /// string.
 pub fn merge_consts(
-    config: &HashMap<String, yaml_serde::Value>,
-    scenario: &HashMap<String, yaml_serde::Value>,
-    dimensions: &HashMap<String, DimensionDef>,
-    set: &BTreeMap<String, String>,
+    config: &Config,
+    scenario: &Scenario,
 ) -> Result<HashMap<String, yaml_serde::Value>> {
-    let mut merged = config.clone();
-    for (name, value) in scenario {
-        if config.contains_key(name) {
+    let mut merged = config.consts.clone();
+    for (name, value) in &scenario.consts {
+        if config.consts.contains_key(name) {
             anyhow::bail!(
                 "'{name}' is declared as a const in both jig.yaml and this case. Remove one, \
                  rather than leaving which wins to the reader"
             );
         }
-        if dimensions.contains_key(name) {
+        if config.dimensions.contains_key(name) {
             anyhow::bail!(
                 "'{name}' is declared as both a case const and a dimension. Templates reading \
                  consts.{name} would ignore the dimension, so every combination would be \
@@ -1036,7 +1034,7 @@ pub fn merge_consts(
         }
         merged.insert(name.clone(), value.clone());
     }
-    for (name, value) in set {
+    for (name, value) in &config.command_line.consts {
         let Some(declared) = merged.get_mut(name) else {
             continue;
         };

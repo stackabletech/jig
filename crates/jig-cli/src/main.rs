@@ -1720,12 +1720,7 @@ async fn run_command() -> anyhow::Result<()> {
             // Only for its refusals, such as an `--add` the rendered combination does not select.
             jig_core::plan::plan(&config, std::slice::from_ref(tc), &overrides, None, false)?;
             let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
-            let consts = jig_core::config::merge_consts(
-                &config.consts,
-                &scenario.consts,
-                &config.dimensions,
-                &config.command_line.consts,
-            )?;
+            let consts = jig_core::config::merge_consts(&config, &scenario)?;
 
             STARTED.store(true, Ordering::SeqCst);
             let mut out = String::new();

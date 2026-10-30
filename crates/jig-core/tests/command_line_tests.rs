@@ -651,13 +651,7 @@ fn a_set_const_replaces_the_declared_value(#[case] name: &str) {
     plan_with_sets(&mut config, &cases, &[(name, "1.16.2")]).unwrap();
     let scenario = jig_core::config::Scenario::from_file(&cases[0].scenario_file).unwrap();
 
-    let consts = jig_core::config::merge_consts(
-        &config.consts,
-        &scenario.consts,
-        &config.dimensions,
-        &config.command_line.consts,
-    )
-    .unwrap();
+    let consts = jig_core::config::merge_consts(&config, &scenario).unwrap();
 
     assert_eq!(consts[name], "1.16.2");
 }
