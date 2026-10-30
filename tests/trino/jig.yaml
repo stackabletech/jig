@@ -1,6 +1,10 @@
 # Level with stackabletech/trino-operator `tests/` at commit 38cb06fd14 (2026-10-29), so a sync with
 # upstream starts from there.
 #
+# Two upstream directories are not cases here. `commons` holds scripts the cases copy in; smoke keeps
+# its own copies. `smoke_aws` is not in upstream's test definition and needs an AWS account with a
+# bucket prepared by hand, as its README says.
+#
 # Trino's equivalent of tests/test-definition.yaml, converted as cases are migrated rather than all
 # at once — only what a migrated case actually uses is declared here.
 #
