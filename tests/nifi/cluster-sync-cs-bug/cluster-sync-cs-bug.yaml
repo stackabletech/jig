@@ -1,0 +1,71 @@
+# Migrated from nifi-operator tests/templates/kuttl/cluster-sync-cs-bug.
+#
+# The claim: a node that rejoins the cluster with a controller service missing takes the
+# coordinator's flow and stays connected. Unpatched NiFi fails that sync with
+# FlowSynchronizationException when the same service identifier is ENABLED in an ancestor group;
+# Stackable's NiFi images carry NIFI-15901 for it, and this case is the regression test for that
+# patch.
+#
+# Upstream's one script also waits for the cluster to hold steady and greps the nodes' logs, through
+# kubectl inside the helper pod. Here the cluster check and its 30 seconds are a `remains:`, the log
+# grep runs from the host, and `reconnect.py synced` adds what upstream never checks: that the node
+# took the coordinator's flow rather than rejoining with its own.
+dimensions:
+  # Every version, as upstream: the patch is in each NiFi image, not in the operator.
+  - nifi_version
+
+tasks:
+
+  - id: install-nifi
+    # Upstream allows 1200s.
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: reconnect
+    needs: [install-nifi, test-helper]
+    timeout: 6m
+    steps:
+      - assert:
+          program: "{{ test_dir }}/check_cluster.py"
+          pod: test-nifi-0
+          args:
+            - https://test-nifi-node-default-0.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - admin
+            - supersecretpassword
+            - "2"
+      # Once: it disconnects a node and deletes a service on it, which a retry cannot repeat.
+      - run:
+          program: reconnect.py
+          pod: test-nifi-0
+          args: [trigger, "{{ namespace }}", admin, supersecretpassword]
+      # Upstream gives the cluster 180 seconds to be CONNECTED for 30 in a row. A node whose sync
+      # failed is disconnected again and retries, so a single CONNECTED reading proves nothing.
+      - assert:
+          program: "{{ test_dir }}/check_cluster.py"
+          pod: test-nifi-0
+          args:
+            - https://test-nifi-node-default-0.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - admin
+            - supersecretpassword
+            - "2"
+        timeout: 3m
+        remains: 30s
+      - assert:
+          program: reconnect.py
+          pod: test-nifi-0
+          args: [synced, "{{ namespace }}", admin, supersecretpassword]
+      # The exception names the bug where the cluster state above only shows its effect.
+      - run: |
+          for pod in test-nifi-node-default-0 test-nifi-node-default-1; do
+            if kubectl -n {{ namespace }} logs "$pod" -c nifi \
+                | grep -E 'Cannot modify configuration of|currently not disabled|FlowSynchronizationException'; then
+              echo "[FAIL] $pod logged the controller-service sync failure"
+              exit 1
+            fi
+          done
