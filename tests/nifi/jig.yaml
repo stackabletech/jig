@@ -50,6 +50,10 @@ dimensions:
   oidc_use_tls:
     type: bool
 
+  # Whether HDFS, the Hive metastore, Trino and NiFi authenticate to each other with Kerberos.
+  iceberg_use_kerberos:
+    type: bool
+
 # Upstream's `openshift` dimension is deliberately absent: jig detects it as a cluster fact, so a
 # local run does not expand over a property of the cluster it is pointed at. Use
 # `--fact openshift=true` to exercise the OpenShift path without an OpenShift cluster.
