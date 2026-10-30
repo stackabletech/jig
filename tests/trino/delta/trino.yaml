@@ -12,8 +12,7 @@ spec:
       s3:
         reference: delta
   configOverrides:
-    # Upstream sets it for the DELETE. Against Garage the DELETE passes without it.
-    delta.enable-non-concurrent-writes: "true"
+    # Upstream also sets `delta.enable-non-concurrent-writes` for the DELETE, which passes without it.
     # Needed for system.register_table, which adopts the files uploaded to the bucket.
     delta.register-table-procedure.enabled: "true"
 ---

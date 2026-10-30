@@ -1,6 +1,38 @@
 # The shared helper, plus the `tls` CA, so the OpenID Connect login verifies both Trino's and
 # Keycloak's certificates.
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: integration-tests-sa
+{%- if facts.cluster.openshift %}
+---
+# Only on OpenShift, where the helper needs the privileged SCC. Upstream creates the Role and
+# binding unconditionally with an empty rule list off-cluster, which is a Role that grants nothing
+# bound to a ServiceAccount that needs nothing.
+kind: Role
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: use-integration-tests-scc
+rules:
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+kind: RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: use-integration-tests-scc
+subjects:
+  - kind: ServiceAccount
+    name: integration-tests-sa
+roleRef:
+  kind: Role
+  name: use-integration-tests-scc
+  apiGroup: rbac.authorization.k8s.io
+{%- endif %}
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -18,6 +50,7 @@ spec:
       labels:
         app: trino-test-helper
     spec:
+      serviceAccountName: integration-tests-sa
 {%- if not facts.cluster.openshift %}
       securityContext:
         fsGroup: 1000

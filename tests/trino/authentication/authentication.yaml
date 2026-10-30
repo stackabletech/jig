@@ -4,6 +4,9 @@
 # password files, two LDAP directories) accepts a user from each, refuses a wrong password, and picks
 # up a user added to or removed from a password file without a restart.
 #
+# Upstream logs in by counting active workers, which a login does not depend on, so each login here
+# runs `SELECT current_user` and checks the user it ran as.
+#
 # Upstream checks only logins that succeed, and its removal check passes on any exit code 1 from the
 # query script, which an unreachable coordinator produces too. The refusals here pass on HTTP 401 alone.
 #
