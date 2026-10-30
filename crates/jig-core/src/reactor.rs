@@ -132,8 +132,8 @@ pub struct NamespaceCondition {
 pub struct PodTrouble {
     pub pod: String,
     pub container: String,
-    /// e.g. `ImagePullBackOff`, `CrashLoopBackOff`, `CreateContainerConfigError`, or `Pending` for a
-    /// pod that was never scheduled.
+    /// e.g. `ImagePullBackOff`, `CrashLoopBackOff`, `CreateContainerConfigError`, or for a pod that
+    /// was never scheduled, the scheduler's reason such as `Unschedulable`, else the phase.
     pub reason: String,
     pub message: String,
 }

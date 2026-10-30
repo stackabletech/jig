@@ -1382,6 +1382,7 @@ A failed assertion, `assert:` or `run:` appends two things, and only when there 
 - **`pods that are not ready`**, read off each pod's `containerStatuses`. Current state, so it
   cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
   pod stuck for ten has no recent events at all.
+  A pod the scheduler could not place has no container statuses, so its line carries the scheduler's verdict instead, such as `Unschedulable: 0/4 nodes are available: 3 Insufficient cpu…`, cut to 200 characters.
 - **`what the cluster reported`**: Warning events that last occurred within the past 60 seconds and after the failed step started, for anything the pod list does not already cover.
   A complaint repeated on every reconcile stays, however long ago it first appeared.
   An operator refusing to reconcile creates no pod, so its complaint has nothing else to point at.
@@ -1435,6 +1436,7 @@ jig run --case broken      --test-directory examples/failing/tests   # report, s
 jig run --case exact-drift --test-directory examples/failing/tests   # $jig/exact, two failures
 jig run --case regex-drift --test-directory examples/failing/tests   # $jig/regex diff
 jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
+jig run --case unschedulable --test-directory examples/failing/tests  # a pod no node has room for
 jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # what --dump-dir keeps
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone

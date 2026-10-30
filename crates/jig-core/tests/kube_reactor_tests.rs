@@ -227,3 +227,57 @@ fn a_repeating_event_is_aged_by_its_latest_occurrence() {
     assert_eq!(reported.count, 7);
     assert_eq!(reported.object, "TrinoCluster/trino");
 }
+
+/// A pod the scheduler cannot place has no container statuses, so its phase alone says `Pending`
+/// and the cause is only in the `PodScheduled` condition.
+#[test]
+fn an_unschedulable_pod_reports_the_schedulers_reason() {
+    let pod: k8s_openapi::api::core::v1::Pod = serde_json::from_value(serde_json::json!({
+        "metadata": {"name": "greedy"},
+        "status": {
+            "phase": "Pending",
+            "conditions": [{
+                "type": "PodScheduled",
+                "status": "False",
+                "reason": "Unschedulable",
+                "message": "0/4 nodes are available: 1 node(s) had untolerated taint \
+                    {node-role.kubernetes.io/control-plane: }, 3 Insufficient cpu. preemption: \
+                    0/4 nodes are available: 1 Preemption is not helpful for scheduling, \
+                    3 No preemption victims found for incoming pod.\n",
+            }],
+        },
+    }))
+    .expect("the fixture must be a valid Pod");
+
+    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+
+    assert_eq!(troubles.len(), 1, "{troubles:?}");
+    let line = troubles[0].to_string();
+    assert!(
+        line.starts_with(
+            "Pod/greedy (-) Unschedulable: 0/4 nodes are available: 1 node(s) had untolerated \
+             taint {node-role.kubernetes.io/control-plane: }, 3 Insufficient cpu."
+        ),
+        "{line}"
+    );
+    assert!(line.ends_with('…'), "{line}");
+    assert!(!line.contains('\n'), "{line}");
+}
+
+/// A pod that is pending for any other reason, such as one the scheduler has not looked at yet,
+/// keeps the phase.
+#[test]
+fn a_pending_pod_without_a_scheduling_verdict_reports_its_phase() {
+    let pod: k8s_openapi::api::core::v1::Pod = serde_json::from_value(serde_json::json!({
+        "metadata": {"name": "fresh"},
+        "status": {"phase": "Pending"},
+    }))
+    .expect("the fixture must be a valid Pod");
+
+    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+
+    assert_eq!(
+        troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["Pod/fresh (-) Pending"]
+    );
+}

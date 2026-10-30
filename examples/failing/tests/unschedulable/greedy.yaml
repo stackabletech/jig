@@ -1,0 +1,22 @@
+# Applied: a pod asking for more CPU than any node has.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: greedy
+spec:
+  containers:
+    - name: main
+      image: oci.stackable.tech/sdp/zookeeper:9.9.9-does-not-exist
+      resources:
+        requests:
+          cpu: "1000"
+---
+# Asserted: a phase the pod never reaches.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: greedy
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  phase: Running

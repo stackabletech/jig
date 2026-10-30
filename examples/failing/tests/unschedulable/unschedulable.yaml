@@ -1,0 +1,11 @@
+# Shows what the diagnostics say about a pod the scheduler cannot place.
+#
+# Such a pod has no container statuses, so its phase alone reads `Pending` and the cause is on the
+# pod's `PodScheduled` condition. A CI cluster running out of CPU fails every later test this way.
+#
+# Deliberately fails in ~15s. Needs a cluster with less than 1000 CPUs; no image is ever pulled.
+tasks:
+  - id: never-scheduled
+    timeout: 15s
+    steps:
+      - manifests: greedy.yaml

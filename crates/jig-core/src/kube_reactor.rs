@@ -869,84 +869,14 @@ impl Reactor for KubeReactor {
     }
 
     /// Read straight off each pod's status rather than from events, so a problem that has stopped
-    /// producing events still shows up. `containerStatuses` is empty on a pod that was never
-    /// scheduled, which is why the pod phase is the fallback.
+    /// producing events still shows up.
     async fn unready_pods(&self, namespace: &str) -> Result<Vec<PodTrouble>> {
         let api: Api<Pod> = Api::namespaced(self.client.clone(), namespace);
         let pods = api
             .list(&ListParams::default())
             .await
             .map_err(|e| readable(e, format!("failed to list pods in {namespace}")))?;
-
-        let mut troubled = Vec::new();
-        for pod in pods {
-            let name = pod.metadata.name.clone().unwrap_or_default();
-            let Some(status) = pod.status else { continue };
-
-            let ready = status
-                .conditions
-                .iter()
-                .flatten()
-                .any(|c| c.type_ == "Ready" && c.status == "True");
-            if ready {
-                continue;
-            }
-
-            let mut reported = false;
-            // Whether the kubelet had anything to say at all, as distinct from whether any of it
-            // was worth printing. The two were conflated, so a finished Job — whose only container
-            // status is the `Completed` skipped below — fell through to the phase fallback and was
-            // listed as a problem.
-            let observed = status.init_container_statuses.iter().flatten().count()
-                + status.container_statuses.iter().flatten().count();
-            let containers = status
-                .init_container_statuses
-                .iter()
-                .flatten()
-                .chain(status.container_statuses.iter().flatten());
-            for container in containers {
-                let state = container.state.as_ref();
-                let waiting = state.and_then(|state| state.waiting.as_ref());
-                let terminated = state.and_then(|state| state.terminated.as_ref());
-                let (reason, message) = if let Some(waiting) = waiting {
-                    (waiting.reason.clone(), waiting.message.clone())
-                } else if let Some(terminated) = terminated {
-                    (terminated.reason.clone(), terminated.message.clone())
-                } else {
-                    continue;
-                };
-                // A container merely starting up says `ContainerCreating` or `PodInitializing`, and
-                // reporting those on a failure would be the same noise this whole method replaces.
-                let Some(reason) = reason else { continue };
-                if matches!(
-                    reason.as_str(),
-                    "ContainerCreating" | "PodInitializing" | "Completed"
-                ) {
-                    continue;
-                }
-                troubled.push(PodTrouble {
-                    pod: name.clone(),
-                    container: container.name.clone(),
-                    reason,
-                    message: message.unwrap_or_default(),
-                });
-                reported = true;
-            }
-
-            // No container statuses at all, so fall back to the phase. This is the never-scheduled
-            // case — Pending, or a pod evicted before its containers started — where the phase is
-            // the whole story. Deliberately not "nothing was reported": a container we chose to
-            // skip is not the same as a container we never saw.
-            if !reported && observed == 0 {
-                troubled.push(PodTrouble {
-                    pod: name,
-                    container: "-".to_string(),
-                    reason: status.phase.unwrap_or_else(|| "Unknown".to_string()),
-                    message: String::new(),
-                });
-            }
-        }
-        Ok(troubled)
+        Ok(pods.iter().flat_map(pod_troubles).collect())
     }
 
     /// Cheapest and most telling first, so a dump stopped by its time limit still has them.
@@ -987,6 +917,115 @@ impl Reactor for KubeReactor {
                 .collect()
         }))
     }
+}
+
+/// What is keeping `pod` from being ready, one entry per container with something to say.
+///
+/// `containerStatuses` is empty on a pod that was never scheduled, so such a pod gets one entry
+/// with container `-`: the scheduler's reason and message where its `PodScheduled` condition is
+/// `False`, the pod phase otherwise.
+pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
+    /// The scheduler's message runs on into what preemption would have done, which never matters
+    /// to a test and pushes the reason off the end of a terminal line.
+    const MAX_SCHEDULER_MESSAGE: usize = 200;
+
+    let name = pod.metadata.name.clone().unwrap_or_default();
+    let Some(status) = &pod.status else {
+        return Vec::new();
+    };
+
+    let ready = status
+        .conditions
+        .iter()
+        .flatten()
+        .any(|c| c.type_ == "Ready" && c.status == "True");
+    if ready {
+        return Vec::new();
+    }
+
+    let mut troubled = Vec::new();
+    // Whether the kubelet had anything to say at all, as distinct from whether any of it was worth
+    // printing. The two were conflated, so a finished Job — whose only container status is the
+    // `Completed` skipped below — fell through to the phase fallback and was listed as a problem.
+    let observed = status.init_container_statuses.iter().flatten().count()
+        + status.container_statuses.iter().flatten().count();
+    let containers = status
+        .init_container_statuses
+        .iter()
+        .flatten()
+        .chain(status.container_statuses.iter().flatten());
+    for container in containers {
+        let state = container.state.as_ref();
+        let waiting = state.and_then(|state| state.waiting.as_ref());
+        let terminated = state.and_then(|state| state.terminated.as_ref());
+        let (reason, message) = if let Some(waiting) = waiting {
+            (waiting.reason.clone(), waiting.message.clone())
+        } else if let Some(terminated) = terminated {
+            (terminated.reason.clone(), terminated.message.clone())
+        } else {
+            continue;
+        };
+        // A container merely starting up says `ContainerCreating` or `PodInitializing`, and
+        // reporting those on a failure would be the same noise this whole method replaces.
+        let Some(reason) = reason else { continue };
+        if matches!(
+            reason.as_str(),
+            "ContainerCreating" | "PodInitializing" | "Completed"
+        ) {
+            continue;
+        }
+        troubled.push(PodTrouble {
+            pod: name.clone(),
+            container: container.name.clone(),
+            reason,
+            message: message.unwrap_or_default(),
+        });
+    }
+
+    // Deliberately not "nothing was reported": a container we chose to skip is not the same as a
+    // container we never saw.
+    if observed == 0 {
+        let unscheduled = status
+            .conditions
+            .iter()
+            .flatten()
+            .find(|c| c.type_ == "PodScheduled" && c.status == "False");
+        let (reason, message) = match unscheduled {
+            Some(condition) => (
+                condition.reason.clone(),
+                condition
+                    .message
+                    .as_deref()
+                    .map_or_else(String::new, |message| {
+                        one_line(message, MAX_SCHEDULER_MESSAGE)
+                    }),
+            ),
+            None => (None, String::new()),
+        };
+        troubled.push(PodTrouble {
+            pod: name,
+            container: "-".to_string(),
+            reason: reason
+                .or_else(|| status.phase.clone())
+                .unwrap_or_else(|| "Unknown".to_string()),
+            message,
+        });
+    }
+    troubled
+}
+
+/// `text` sanitized, on one line, and cut to `max` characters with a trailing `…`.
+fn one_line(text: &str, max: usize) -> String {
+    let flat = crate::output::sanitize(text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let mut cut: String = flat.chars().take(max - 1).collect();
+    cut.push('…');
+    cut
 }
 
 /// The report's view of `event`, aged against `now` by its latest occurrence.
