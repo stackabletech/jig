@@ -944,9 +944,8 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
     }
 
     let mut troubled = Vec::new();
-    // Whether the kubelet had anything to say at all, as distinct from whether any of it was worth
-    // printing. The two were conflated, so a finished Job — whose only container status is the
-    // `Completed` skipped below — fell through to the phase fallback and was listed as a problem.
+    // Counted apart from what is reported: a finished Job's only container status is the
+    // `Completed` skipped below, and that is no reason to fall back to the never-scheduled entry.
     let observed = status.init_container_statuses.iter().flatten().count()
         + status.container_statuses.iter().flatten().count();
     let containers = status
@@ -982,33 +981,23 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
         });
     }
 
-    // Deliberately not "nothing was reported": a container we chose to skip is not the same as a
-    // container we never saw.
     if observed == 0 {
         let unscheduled = status
             .conditions
             .iter()
             .flatten()
             .find(|c| c.type_ == "PodScheduled" && c.status == "False");
-        let (reason, message) = match unscheduled {
-            Some(condition) => (
-                condition.reason.clone(),
-                condition
-                    .message
-                    .as_deref()
-                    .map_or_else(String::new, |message| {
-                        one_line(message, MAX_SCHEDULER_MESSAGE)
-                    }),
-            ),
-            None => (None, String::new()),
-        };
         troubled.push(PodTrouble {
             pod: name,
             container: "-".to_string(),
-            reason: reason
+            reason: unscheduled
+                .and_then(|c| c.reason.clone())
                 .or_else(|| status.phase.clone())
                 .unwrap_or_else(|| "Unknown".to_string()),
-            message,
+            message: unscheduled
+                .and_then(|c| c.message.as_deref())
+                .map(|message| one_line(message, MAX_SCHEDULER_MESSAGE))
+                .unwrap_or_default(),
         });
     }
     troubled
