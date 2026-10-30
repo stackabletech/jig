@@ -25,7 +25,10 @@ use crate::{
     interrupt::Interrupted,
     manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
     poll::{hold_for, poll_until, poll_until_reporting},
-    reactor::{CommandCutOff, CommandOutput, KindRef, Reactor, ResourceRef, ResourceScope, Stdin},
+    reactor::{
+        CommandCutOff, CommandOutput, KindRef, PodTrouble, Reactor, ResourceRef, ResourceScope,
+        Stdin,
+    },
     teardown::{Applied, StillTerminating, ordered_teardown},
     template::TemplateRenderer,
 };
@@ -38,6 +41,14 @@ pub const UNEXPECTED_KIND_WAIT: Duration = Duration::from_secs(30);
 /// watches within a second, and `recreated:` is a claim in seconds, so the assertion interval would
 /// blur it.
 const RECREATION_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How long a pod has to keep failing to pull an image its registry says does not exist before an
+/// assertion stops waiting for its deadline.
+///
+/// The kubelet retries a failed pull after 10 seconds and again 20 seconds later, so the failure
+/// has to survive two more pulls: a tag being pushed as the step starts, or a registry that
+/// briefly answers 404, gets past it.
+pub const MISSING_IMAGE_GRACE: Duration = Duration::from_secs(45);
 
 /// A step's command, ready to run.
 struct PreparedCommand {
@@ -614,6 +625,38 @@ impl Runner {
         out
     }
 
+    /// Resolves once a pod in `namespace` has spent `MISSING_IMAGE_GRACE` failing to pull an image
+    /// its registry says does not exist, with that pod's status. Never resolves otherwise.
+    ///
+    /// The grace runs from when this first sees the failure, and restarts whenever a look finds
+    /// the container in any other state. A look that cannot read the pods leaves it running.
+    async fn missing_image(&self, namespace: &str, interval: Duration) -> PodTrouble {
+        // The runtime's clock rather than `std`'s, so a test can pause it through the grace.
+        let mut since: HashMap<(String, String), tokio::time::Instant> = HashMap::new();
+        loop {
+            if let Ok(pods) = self.reactor.unready_pods(namespace).await {
+                let now = tokio::time::Instant::now();
+                let missing: Vec<PodTrouble> = pods
+                    .into_iter()
+                    .filter(PodTrouble::image_does_not_exist)
+                    .collect();
+                since.retain(|(pod, container), _| {
+                    missing
+                        .iter()
+                        .any(|m| &m.pod == pod && &m.container == container)
+                });
+                for trouble in missing {
+                    let key = (trouble.pod.clone(), trouble.container.clone());
+                    let first_seen = *since.entry(key).or_insert(now);
+                    if now - first_seen >= MISSING_IMAGE_GRACE {
+                        return trouble;
+                    }
+                }
+            }
+            tokio::time::sleep(interval).await;
+        }
+    }
+
     async fn execute_task(
         &self,
         task_id: &str,
@@ -1125,6 +1168,7 @@ impl Runner {
             path: path.to_string(),
         });
 
+        let mut assertion_deadline = deadline;
         for doc in &docs {
             match doc {
                 ManifestDocument::Apply(value) => {
@@ -1137,7 +1181,14 @@ impl Runner {
                         .await
                         .with_context(|| format!("in {}", file_path.display()))?;
                     match self
-                        .poll_assertion(task_id, spec, deadline, failures.is_empty(), started, ctx)
+                        .poll_assertion(
+                            task_id,
+                            spec,
+                            assertion_deadline,
+                            failures.is_empty(),
+                            started,
+                            ctx,
+                        )
                         .await
                     {
                         PollOutcome::Matched => held.push(spec),
@@ -1154,6 +1205,12 @@ impl Runner {
                         // still attempts once, and anything the cluster already satisfies matches
                         // on it.
                         PollOutcome::Failed(summary) => failures.push(summary),
+                        // The pod stays broken, so the rest of the file gets one look each rather
+                        // than another grace period each.
+                        PollOutcome::StoppedEarly(summary) => {
+                            failures.push(summary);
+                            assertion_deadline = Instant::now();
+                        }
                     }
                 }
                 ManifestDocument::Assert(_) => {
@@ -1233,7 +1290,7 @@ impl Runner {
         // attempt anyway, and a ten-minute wait that says what is wrong at second five is the
         // difference between watching and guessing.
         let mut last_reported: Option<String> = None;
-        let outcome = poll_until_reporting(
+        let polled = poll_until_reporting(
             deadline,
             ctx.opts.poll_interval,
             || self.check_assertion(spec, ctx),
@@ -1250,8 +1307,25 @@ impl Runner {
                     detail: failure.summary.clone(),
                 });
             },
-        )
-        .await;
+        );
+        // Any other pod trouble keeps the wait going: a crash loop, a refused credential or an
+        // unreachable registry can each clear before the deadline.
+        let mut stopped_early = None;
+        let outcome = tokio::select! {
+            outcome = polled => outcome,
+            trouble = self.missing_image(ctx.namespace, ctx.opts.poll_interval) => {
+                let remaining =
+                    crate::live::format_duration(deadline.saturating_duration_since(Instant::now()));
+                let grace = crate::live::format_duration(MISSING_IMAGE_GRACE);
+                stopped_early = Some(format!(
+                    "stopped {remaining} before the deadline: Pod/{} ({}) has failed for {grace} \
+                     to pull an image its registry does not have",
+                    trouble.pod, trouble.container,
+                ));
+                // Once more, so the failure carries a diff as fresh as the deadline's would.
+                self.check_assertion(spec, ctx).await
+            }
+        };
 
         match outcome {
             Ok(()) => {
@@ -1286,18 +1360,28 @@ impl Runner {
                     Some(failure) => failure.diff.clone(),
                     None => format!("{e:#}"),
                 };
-                let summary = match failure {
+                let mut summary = match failure {
                     Some(failure) => failure.summary.clone(),
                     None => format!("{e:#}"),
                 };
+                let mut diff = format!("{diff}{complaints}");
+                // First, because the end-of-run list shows a failure's first line only.
+                if let Some(stopped) = &stopped_early {
+                    summary = format!("{stopped}\n{summary}");
+                    diff = format!("{stopped}\n\n{diff}");
+                }
 
                 let _ = ctx.event_tx.send(Event::AssertionFailed {
                     task_id: task_id.to_string(),
                     kind: spec.kind.clone(),
                     name: spec.name.clone(),
-                    diff: format!("{diff}{complaints}"),
+                    diff,
                 });
-                PollOutcome::Failed(summary)
+                if stopped_early.is_some() {
+                    PollOutcome::StoppedEarly(summary)
+                } else {
+                    PollOutcome::Failed(summary)
+                }
             }
         }
     }
@@ -2209,6 +2293,8 @@ enum PollOutcome {
     Matched,
     /// The assertion's summary line. Its diff has been reported already.
     Failed(String),
+    /// `Failed`, before the deadline, because a pod's image does not exist.
+    StoppedEarly(String),
     Interrupted(anyhow::Error),
 }
 

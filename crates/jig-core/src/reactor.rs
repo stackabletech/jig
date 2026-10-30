@@ -138,6 +138,21 @@ pub struct PodTrouble {
     pub message: String,
 }
 
+impl PodTrouble {
+    /// Whether the registry answered that this container's image does not exist.
+    ///
+    /// containerd says `not found` with the gRPC code `NotFound`, CRI-O says `manifest unknown`.
+    /// A refused credential, a rate limit, an unresolvable host or a dropped connection is the
+    /// registry or the network not answering, which says nothing about the image and often clears
+    /// within a minute, so none of them counts.
+    pub fn image_does_not_exist(&self) -> bool {
+        matches!(self.reason.as_str(), "ErrImagePull" | "ImagePullBackOff")
+            && (self.message.contains("code = NotFound")
+                || self.message.contains(": not found")
+                || self.message.contains("manifest unknown"))
+    }
+}
+
 impl std::fmt::Display for PodTrouble {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Pod/{} ({}) {}", self.pod, self.container, self.reason)?;

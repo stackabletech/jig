@@ -1,0 +1,28 @@
+# Applied: a tag that was never published.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: missing
+spec:
+  replicas: 1
+  serviceName: missing
+  selector:
+    matchLabels:
+      app: missing
+  template:
+    metadata:
+      labels:
+        app: missing
+    spec:
+      containers:
+        - name: main
+          image: oci.stackable.tech/sdp/zookeeper:9.9.9-does-not-exist
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: missing
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1

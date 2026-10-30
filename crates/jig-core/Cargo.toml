@@ -35,6 +35,8 @@ yaml_serde.workspace = true
 # `testing` brings the in-memory span exporter, so the span tree is asserted without a collector.
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 rstest.workspace = true
+# `test-util` pauses the runtime's clock, so a grace period measured in tens of seconds passes at once.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

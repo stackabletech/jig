@@ -1375,6 +1375,28 @@ This does not shorten the wait. An assertion that can never pass still runs to i
 jig cannot know a mismatch is final, because an object often sits unchanged for minutes while
 something converges behind it, a pod pulling an image being the common case.
 
+### When an assertion stops before its deadline
+
+One case ends the wait early: a pod in the run's namespace whose container, init or main, has been in `ErrImagePull` or `ImagePullBackOff` for 45 seconds with the registry answering that the image does not exist (`not found` or `NotFound` from containerd, `manifest unknown` from CRI-O).
+The assertion is checked once more, and if it still does not match it fails with the same diff and diagnostics as at the deadline, under a first line saying so:
+
+```text
+[  50.8s] [install] assert StatefulSet/missing FAILED
+      stopped 4m 09s before the deadline: Pod/missing-0 (main) has failed for 45s to pull an image its registry does not have
+      Assertion failed: StatefulSet/missing  (- actual, + expected)
+        status:
+          -   readyReplicas: <missing>
+          +   readyReplicas: 1
+      pods that are not ready:
+        Pod/missing-0 (main) ImagePullBackOff: Back-off pulling image "oci.stackable.tech/sdp/zookeeper:9.9.9-does-not-exist": ErrImagePull: rpc error: code = NotFound desc = …: not found
+```
+
+The 45 seconds start when jig first sees the failure, and start over whenever the container is seen in any other state, so the kubelet's two retries in that time have to fail the same way.
+The pod does not have to be one the assertion is about: any pod in the namespace with an image that does not exist ends the wait.
+The remaining assertions of the same file are then checked once each rather than waited for.
+
+Every other pod trouble waits for the deadline, because it can clear before it: a crash loop, a refused credential, a rate limit, an unresolvable registry host or a dropped connection.
+
 ### What a failure says about the cluster
 
 A failed assertion, `assert:` or `run:` appends two things, and only when there is something to say:
@@ -1388,7 +1410,7 @@ A failed assertion, `assert:` or `run:` appends two things, and only when there 
   An operator refusing to reconcile creates no pod, so its complaint has nothing else to point at.
 
 Older events are dropped, and so are events about a pod already listed above.
-An assertion only fails at its deadline, so by then a namespace that came up normally carries minutes-old startup warnings, which say nothing about a field mismatch on a healthy object.
+An assertion fails at its deadline, [missing images](#when-an-assertion-stops-before-its-deadline) aside, so by then a namespace that came up normally carries minutes-old startup warnings, which say nothing about a field mismatch on a healthy object.
 A `run:` command fails the moment it exits, so its last 60 seconds can reach back into the install before it, whose readiness warnings are not its cause once every pod is ready.
 A converged namespace with a wrong value in it adds nothing here: the diff is the whole story.
 
@@ -1427,7 +1449,7 @@ An interrupted run prints neither the list nor the counts; see [Interrupting a r
 
 ### Seeing the failure output without breaking something
 
-These cases fail on purpose, in 15-45s — except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
+These cases fail on purpose, in 15-45s, `missing-image` in about 50s — except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
 They need a cluster but no CRDs, and they live outside `tests/` so a normal run never picks them up.
 `unreachable-repo` also needs `helm`.
 
@@ -1436,6 +1458,7 @@ jig run --case broken      --test-directory examples/failing/tests   # report, s
 jig run --case exact-drift --test-directory examples/failing/tests   # $jig/exact, two failures
 jig run --case regex-drift --test-directory examples/failing/tests   # $jig/regex diff
 jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
+jig run --case missing-image --test-directory examples/failing/tests  # an image tag the registry does not have, stopped early
 jig run --case unschedulable --test-directory examples/failing/tests  # a pod no node has room for
 jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # what --dump-dir keeps
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window

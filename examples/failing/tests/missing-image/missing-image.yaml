@@ -1,0 +1,10 @@
+# Stops about 45 seconds into a five-minute deadline: the registry answers that the image tag does
+# not exist, which no amount of waiting fixes. Compare `stuck-pod`, whose deadline ends first.
+#
+# Needs a cluster that can reach oci.stackable.tech. Without it the pull fails on the network
+# instead, and that waits out the deadline like any other pull failure.
+tasks:
+  - id: install
+    timeout: 5m
+    steps:
+      - manifests: install.yaml
