@@ -41,7 +41,7 @@ tasks:
   - id: test-helper
     timeout: 5m
     steps:
-      - manifests: test-helper.yaml
+      - manifests: ../test-helper.yaml
 
   - id: login
     needs: [install-nifi, test-helper]

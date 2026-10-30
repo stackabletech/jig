@@ -32,7 +32,7 @@ tasks:
   - id: test-helper
     timeout: 5m
     steps:
-      - manifests: test-helper.yaml
+      - manifests: ../test-helper.yaml
 
   - id: check-greeting
     needs: [install-nifi, test-helper]

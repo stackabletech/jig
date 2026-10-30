@@ -4,8 +4,9 @@
 # on S3 and one on HDFS, with and without Kerberos, and Trino reads them back through the same
 # metastore.
 #
-# Hive 4.2.1, Trino 483, ZooKeeper 3.9.6 and OPA 1.20.2 have no 26.7.0 images, so with the 26.7.0
-# operators run `--set hive_version=4.2.0,trino_version=481,zookeeper_version=3.9.5,opa_version=1.16.2`.
+# With the 26.7.0 operators, run
+# `--set hive_version=4.2.0,trino_version=481,zookeeper_version=3.9.5,opa_version=1.16.2`: Hive
+# 4.2.1, Trino 483, ZooKeeper 3.9.6 and OPA 1.20.2 have no 26.7.0 images.
 consts:
   # Upstream's `nifi-iceberg-hive` holds 2.6.0 alone: the flow uses Stackable's own Iceberg
   # processors, which not every NiFi image carries. A case can narrow a dimension only to `last`, so
