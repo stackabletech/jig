@@ -20,8 +20,8 @@ data:
   spooling-manager.properties: |
     fs.location=s3\://trino/spooling/
     fs.s3.enabled=true
-    s3.aws-access-key=${file\:UTF-8\:/stackable/secrets/s3-credentials-{{ namespace }}/accessKey}
-    s3.aws-secret-key=${file\:UTF-8\:/stackable/secrets/s3-credentials-{{ namespace }}/secretKey}
+    s3.aws-access-key=${file\:UTF-8\:/stackable/secrets/s3-{{ namespace }}/accessKey}
+    s3.aws-secret-key=${file\:UTF-8\:/stackable/secrets/s3-{{ namespace }}/secretKey}
     s3.endpoint=https\://garage.{{ namespace }}.svc.cluster.local\:9000/
     s3.path-style-access=true
     s3.region=region-1

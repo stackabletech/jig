@@ -1,4 +1,4 @@
-# Level with stackabletech/trino-operator `tests/` at commit 3a23bff6cc (2026-10-20), so a sync with
+# Level with stackabletech/trino-operator `tests/` at commit 38cb06fd14 (2026-10-29), so a sync with
 # upstream starts from there.
 #
 # Trino's equivalent of tests/test-definition.yaml, converted as cases are migrated rather than all
