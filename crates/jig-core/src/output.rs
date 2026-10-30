@@ -177,20 +177,6 @@ fn render_detail(detail: &str, style: Style) -> String {
     out
 }
 
-/// The one line of a failure that belongs in an end-of-run recap.
-///
-/// `summarise_diff` puts its count on the first line and the fields under it, so that line ends in
-/// a colon. Keeping the first line alone leaves a sentence promising a list that was dropped; the
-/// colon goes with the list.
-pub(crate) fn headline(error: &str) -> &str {
-    error
-        .lines()
-        .next()
-        .unwrap_or(error)
-        .trim_end()
-        .trim_end_matches(':')
-}
-
 /// Renders matrix events as they arrive.
 ///
 /// Combinations interleave, so every line is prefixed with `[i/n]`.

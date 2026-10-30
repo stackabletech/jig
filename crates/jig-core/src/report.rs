@@ -121,6 +121,13 @@ pub enum CombinationOutcome {
     Skipped(String),
 }
 
+impl CombinationOutcome {
+    /// Failed or errored: the outcomes the failure report and the closing table spell out.
+    pub fn is_failure(&self) -> bool {
+        matches!(self, Self::Failed | Self::Errored(_))
+    }
+}
+
 /// How a combination's teardown ended.
 #[derive(Debug, Clone)]
 enum Teardown {
@@ -196,10 +203,7 @@ impl CombinationReport {
             || (namespace_kept
                 && !self.namespace_deleted_empty
                 && self.terminating().is_none()
-                && matches!(
-                    self.outcome,
-                    CombinationOutcome::Failed | CombinationOutcome::Errored(_)
-                ))
+                && self.outcome.is_failure())
     }
 
     /// The conditions holding the namespace, when teardown deleted it and it was still there.
@@ -411,12 +415,7 @@ impl RunReport {
     pub fn failures(&self) -> Vec<&CombinationReport> {
         self.combinations
             .values()
-            .filter(|c| {
-                matches!(
-                    c.outcome,
-                    CombinationOutcome::Failed | CombinationOutcome::Errored(_)
-                )
-            })
+            .filter(|c| c.outcome.is_failure())
             .collect()
     }
 
@@ -766,6 +765,20 @@ pub fn render_run(
     format!("  {}  {run_id}{hint}\n", style.dim("run"))
 }
 
+/// The one line of a failure that belongs in an end-of-run recap.
+///
+/// `summarise_diff` puts its count on the first line and the fields under it, so that line ends in
+/// a colon. Keeping the first line alone leaves a sentence promising a list that was dropped; the
+/// colon goes with the list.
+fn headline(error: &str) -> &str {
+    error
+        .lines()
+        .next()
+        .unwrap_or(error)
+        .trim_end()
+        .trim_end_matches(':')
+}
+
 /// One row per combination of the run with its outcome, duration and dimension values: failed and
 /// errored ones first, each with why and the command that runs it again, then the rest in the order
 /// the run planned them.
@@ -782,12 +795,7 @@ pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: St
     let (failed, rest): (Vec<_>, Vec<_>) = reports
         .iter()
         .flat_map(|report| report.combinations.values().map(move |c| (report, c)))
-        .partition(|(_, c)| {
-            matches!(
-                c.outcome,
-                CombinationOutcome::Failed | CombinationOutcome::Errored(_)
-            )
-        });
+        .partition(|(_, c)| c.outcome.is_failure());
     let rows: Vec<_> = if failures_only {
         failed
     } else {
@@ -830,26 +838,22 @@ pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: St
         let _ = writeln!(out, "  {verdict}  {duration:>width$}  {}", name.join(" "));
 
         if let CombinationOutcome::Errored(error) = &combination.outcome {
-            let _ = writeln!(out, "{indent}{}", style.dim(crate::output::headline(error)));
+            let _ = writeln!(out, "{indent}{}", style.dim(headline(error)));
         }
         for task in combination.failed_tasks() {
             if let TaskOutcome::Failed(error) = &task.outcome {
-                let reason = format!("task '{}': {}", task.id, crate::output::headline(error));
+                let reason = format!("task '{}': {}", task.id, headline(error));
                 let _ = writeln!(out, "{indent}{}", style.dim(&reason));
             }
         }
-        if !matches!(
-            combination.outcome,
-            CombinationOutcome::Failed | CombinationOutcome::Errored(_)
-        ) {
-            continue;
+        if combination.outcome.is_failure() {
+            let _ = writeln!(
+                out,
+                "{indent}{}  {}",
+                style.dim("reproduce"),
+                report.reproduce_command(combination)
+            );
         }
-        let _ = writeln!(
-            out,
-            "{indent}{}  {}",
-            style.dim("reproduce"),
-            report.reproduce_command(combination)
-        );
     }
     if out.is_empty() {
         return out;
