@@ -1,6 +1,7 @@
 global:
   security:
-    allowInsecureImages: true # needed from chart 16.3.0 when overriding images
+    # Ignored by chart 12.5.6. From 16.3.0 the chart refuses the image overrides below without it.
+    allowInsecureImages: true
 image:
   repository: bitnamilegacy/postgresql
 volumePermissions:
@@ -21,8 +22,8 @@ primary:
     enabled: {{ not facts.cluster.openshift }}
   containerSecurityContext: {enabled: false}
   resources:
-    requests: {memory: "128Mi", cpu: "512m"}
-    limits: {memory: "128Mi", cpu: "1"}
+    requests: {memory: "512Mi", cpu: "512m"}
+    limits: {memory: "512Mi", cpu: "1"}
 auth:
   username: hive
   password: hive

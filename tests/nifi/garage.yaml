@@ -18,12 +18,10 @@ data:
     rpc_public_addr = "127.0.0.1:3901"
 
     [s3_api]
-    # Garage rejects requests signed for a different region, so this must match
-    # the region every client signs with. NiFi dictates it: the Iceberg catalog
-    # service reaches S3 through the Hadoop S3 implementation, which falls back to
-    # us-east-2 when fs.s3a.endpoint.region is unset and the endpoint is not an AWS
-    # one, so the S3Connection below follows.
-    s3_region = "us-east-2"
+    # Garage rejects requests signed for a different region, so each case sets
+    # the const to the region its NiFi flow signs with, and the S3Connection
+    # below follows.
+    s3_region = "{{ consts.s3_region }}"
     api_bind_addr = "[::]:3900"
 
     [admin]
@@ -97,7 +95,7 @@ spec:
               value: demo
             # Garage requires the GK<24 hex> key id format and a 64 hex char
             # secret. These are also set in the garage-credentials Secret below and in
-            # the NiFi flow (flow.json).
+            # the NiFi flows.
             - name: GARAGE_DEFAULT_ACCESS_KEY
               value: GK31c0ffee31c0ffee31c0ffee
             - name: GARAGE_DEFAULT_SECRET_KEY
@@ -165,9 +163,8 @@ metadata:
 spec:
   host: garage.{{ namespace }}.svc.cluster.local
   port: 9000
-  # The region must match s3_region in garage.toml above.
   region:
-    name: us-east-2
+    name: "{{ consts.s3_region }}"
   accessStyle: Path
   credentials:
     secretClass: s3-credentials-{{ namespace }}
