@@ -561,11 +561,11 @@ impl Runner {
         /// broken is either still emitting or is sitting in the unready list above.
         const STILL_CURRENT: Duration = Duration::from_mins(1);
 
-        /// `lastTimestamp` has whole seconds, so an event from the step's first second can read as
-        /// up to a second older than the step.
-        const TIMESTAMP_RESOLUTION: Duration = Duration::from_secs(1);
+        /// An event's age compares jig's clock with the emitting node's, and `lastTimestamp` has
+        /// whole seconds, so an event from the step's first moments can read as older than the step.
+        const CLOCK_SLACK: Duration = Duration::from_secs(5);
 
-        let window = STILL_CURRENT.min(step_started.elapsed() + TIMESTAMP_RESOLUTION);
+        let window = STILL_CURRENT.min(step_started.elapsed() + CLOCK_SLACK);
 
         let mut out = String::new();
 
