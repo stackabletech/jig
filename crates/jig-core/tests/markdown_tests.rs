@@ -612,3 +612,29 @@ fn failed_rows_are_cut_last_when_they_alone_do_not_fit() {
     );
     assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));
 }
+
+#[test]
+fn no_passed_row_is_shown_while_a_failed_row_is_cut() {
+    // What is left after the last failed row that fits depends on the name lengths, so try a range
+    // of them to be sure some leave room for a short passed row.
+    for padding in 100..140 {
+        let mut report = RunReport::new("znode", Path::new("tests"), false);
+        for index in 0..1_000 {
+            report.plan(index, dims(&format!("3.9.{index}-{}", "x".repeat(padding))));
+            task(&mut report, index, "check", Some("assertion timed out"));
+            report.finish(index, false, Duration::from_secs(3));
+        }
+        for index in 1_000..1_100 {
+            report.plan(index, dims("p"));
+            passed(&mut report, index, 1);
+        }
+        let markdown = markdown::render(&[report], None, &context());
+        let document = parse(&markdown);
+
+        assert!(document.rows.len() < 1_000, "padding {padding}");
+        assert!(
+            document.rows.iter().all(|row| !row[1].contains("passed")),
+            "padding {padding}: a passed row took the place of a failed one"
+        );
+    }
+}

@@ -268,10 +268,13 @@ fn setup(reports: &[RunReport], context: &RunContext) -> String {
 }
 
 /// The leading parts that fit in `left`, which is reduced by their length.
+/// Once a stage is cut, nothing after it is shown, so a shorter later item cannot take the place
+/// of a more important one that did not fit.
 fn fitting<'a>(parts: &'a [String], left: &mut usize) -> &'a [String] {
     let mut shown = 0;
     for part in parts {
         if part.len() > *left {
+            *left = 0;
             break;
         }
         *left -= part.len();
