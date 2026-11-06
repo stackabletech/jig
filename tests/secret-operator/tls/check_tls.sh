@@ -51,8 +51,9 @@ for dir in /stackable/tls-3d /stackable/tls-42h; do
         || fail "$dir/$cert_name has no $san: $(openssl x509 -in "$dir/$cert_name" -noout -ext subjectAltName)"
 done
 
-# Both the certificate and the CA that signed it are generated with the class's key length.
-for cert in "/stackable/tls-3d/$cert_name" /stackable/tls-domain-components/tls.crt; do
+# The certificates and the CA that signed them are generated with the class's key length. The 42h
+# bundle holds the CA alone, which the trust-root check below requires.
+for cert in "/stackable/tls-3d/$cert_name" /stackable/tls-domain-components/tls.crt "/stackable/tls-42h/$ca_name"; do
     openssl x509 -in "$cert" -noout -text | grep -q -F "Public-Key: ($key_length bit)" \
         || fail "$cert: $(openssl x509 -in "$cert" -noout -text | grep 'Public-Key')"
 done

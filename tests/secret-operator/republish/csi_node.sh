@@ -24,14 +24,23 @@ if [ -z "${csi_pod:-}" ]; then
 fi
 
 volume="/var/lib/kubelet/pods/$uid/volumes/kubernetes.io~csi/"
+
+# grep exits 1 for no match, which is a count of 0 here; 2 is an error and stops the script.
+count_lines() {
+    grep -c -F "$volume" <<< "$1" || [ $? -eq 1 ]
+}
+
 case $what in
     mounts)
-        count=$(kubectl exec -n "$csi_namespace" "$csi_pod" -c csi-node-service -- cat /proc/self/mountinfo | grep -c -F "$volume" || true)
+        table=$(kubectl exec -n "$csi_namespace" "$csi_pod" -c csi-node-service -- cat /proc/self/mountinfo)
+        count=$(count_lines "$table")
         echo "$count mounts under $volume"
         [ "$count" -eq "$n" ]
         ;;
     publishes)
-        count=$(kubectl logs -n "$csi_namespace" "$csi_pod" -c csi-node-service | grep -F 'NodePublishVolume' | grep -c -F "$volume" || true)
+        log=$(kubectl logs -n "$csi_namespace" "$csi_pod" -c csi-node-service)
+        requests=$(grep -F 'NodePublishVolume' <<< "$log" || [ $? -eq 1 ])
+        count=$(count_lines "$requests")
         echo "$count NodePublishVolume requests for $volume"
         [ "$count" -ge "$n" ]
         ;;

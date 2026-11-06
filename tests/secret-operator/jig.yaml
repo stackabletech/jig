@@ -11,6 +11,16 @@
 #
 #   helm install cert-manager oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 \
 #     --namespace cert-manager --create-namespace --set crds.enabled=true
+#
+# Without it, a run that includes `cert-manager-tls` is refused at startup with exit code 2, before
+# any namespace exists, naming the kind:
+#
+#   the cluster does not serve kinds this run applies:
+#     Issuer (cert-manager.io/v1) in issuer.yaml (case cert-manager-tls, task setup)
+#     Certificate (cert-manager.io/v1) in issuer.yaml (case cert-manager-tls, task setup)
+#
+# Upstream's `kerberos-ad` case is commented out in its test definition and is not ported, and nor is
+# its `ad-custom-samaccountname` dimension: both need an Active Directory.
 
 consts:
   # A released tag, where upstream takes the moving `-stackable0.0.0-dev` one. Nothing in the suite
