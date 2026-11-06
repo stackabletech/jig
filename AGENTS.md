@@ -33,10 +33,10 @@ Event-driven with channels. Four main components:
 
 Four things consume the event stream, each on its own path: `output.rs` (plain), `live.rs` (the
 live view), `telemetry.rs` (`--otlp`) and `report.rs` (the failure report, `--report-json`,
-`--report-junit` and `--report-markdown`). Two of them match exhaustively, so a new event cannot slip past unhandled. Check
-`live.rs` and `report.rs` by hand. `live.rs` builds a row's subtree from the events it recognises
-and has to tolerate the rest, and `report.rs`'s `observe` keeps the rest only as failure context,
-through `detail_line`, so both compile either way.
+`--report-junit` and `--report-markdown`). Two of them match exhaustively, so a new event cannot
+slip past unhandled. Check `live.rs` and `report.rs` by hand. `live.rs` builds a row's subtree from
+the events it recognises and has to tolerate the rest, and `report.rs`'s `observe` keeps the rest
+only as failure context, through `detail_line`, so both compile either way.
 
 ## Project Structure
 
