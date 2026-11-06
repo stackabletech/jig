@@ -20,6 +20,9 @@ use crate::report::{
 const ERROR_LINES: usize = 15;
 /// Characters of one error line, so a line holding a whole object cannot fill the comment.
 const LINE_CHARS: usize = 200;
+/// Bytes of the whole comment, apart from the lines saying what was left out. GitHub rejects a
+/// comment over 65 536 characters, and the rest is room for what a workflow adds around the report.
+const BUDGET: usize = 60_000;
 
 /// What the run knows about itself beyond its combinations.
 pub struct RunContext {
@@ -47,6 +50,7 @@ pub fn render(
     };
     let several_cases = reports.len() > 1;
 
+    let setup = format!("\n{}\n", setup(reports, context));
     let mut out = String::new();
     out.push_str(&headline(reports, &rows, context.elapsed));
     out.push('\n');
@@ -66,24 +70,43 @@ pub fn render(
         }
     }
 
+    // The headline, the stop reason and the setup are always kept. Table rows and then failure
+    // sections are added while the comment stays within [`BUDGET`].
     if !rows.is_empty() {
         out.push_str("\n| Test | Result | Duration |\n|---|---|---|\n");
+        let mut shown = 0;
         for (report, combination) in &rows {
-            let _ = writeln!(
-                out,
-                "| {} | {} | {} |",
+            let row = format!(
+                "| {} | {} | {} |\n",
                 cell(&name(report, combination, several_cases)),
                 result(&combination.outcome),
                 combination.elapsed.map_or_else(|| "–".to_string(), seconds)
             );
+            if out.len() + row.len() + setup.len() > BUDGET {
+                break;
+            }
+            out.push_str(&row);
+            shown += 1;
         }
+        out.push_str(&not_shown(rows.len() - shown, "combination"));
     }
 
-    for (report, combination) in rows.iter().filter(|(_, c)| c.outcome.is_failure()) {
-        out.push_str(&failure(report, combination, several_cases));
+    let failures: Vec<String> = rows
+        .iter()
+        .filter(|(_, c)| c.outcome.is_failure())
+        .map(|(report, combination)| failure(report, combination, several_cases))
+        .collect();
+    let mut shown = 0;
+    for section in &failures {
+        if out.len() + section.len() + setup.len() > BUDGET {
+            break;
+        }
+        out.push_str(section);
+        shown += 1;
     }
+    out.push_str(&not_shown(failures.len() - shown, "failure"));
 
-    let _ = writeln!(out, "\n{}", setup(reports, context));
+    out.push_str(&setup);
     out
 }
 
@@ -231,6 +254,15 @@ fn setup(reports: &[RunReport], context: &RunContext) -> String {
         parts.push(code_span(&format!("--add {name}={value}")));
     }
     format!("Setup: {}.", parts.join(", "))
+}
+
+/// The line saying that `count` of `what` were cut to fit [`BUDGET`], or nothing when none were.
+fn not_shown(count: usize, what: &str) -> String {
+    match count {
+        0 => String::new(),
+        1 => format!("\n1 more {what} not shown; see the job log or `--report-json`.\n"),
+        _ => format!("\n{count} more {what}s not shown; see the job log or `--report-json`.\n"),
+    }
 }
 
 fn seconds(elapsed: Duration) -> String {

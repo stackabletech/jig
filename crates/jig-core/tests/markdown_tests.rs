@@ -470,3 +470,81 @@ fn a_failed_assertion_shows_its_last_diff() {
         )
     );
 }
+
+/// GitHub rejects a comment body over this many characters.
+const GITHUB_COMMENT_LIMIT: usize = 65_536;
+
+#[test]
+fn failures_that_do_not_fit_in_a_comment_are_counted() {
+    let long = |what: &str| -> String {
+        (0..50)
+            .map(|line| format!("{what} {line}: {}", "x".repeat(250)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    for index in 0..30 {
+        report.plan(index, dims(&format!("3.9.{index}")));
+        report.observe(
+            index,
+            &Event::TaskStarted {
+                task_id: "check".to_string(),
+            },
+        );
+        report.observe(
+            index,
+            &Event::AssertionFailed {
+                task_id: "check".to_string(),
+                kind: "ConfigMap".to_string(),
+                name: "demo".to_string(),
+                diff: long("diff"),
+            },
+        );
+        report.observe(
+            index,
+            &Event::TaskFailed {
+                task_id: "check".to_string(),
+                error: long("error"),
+            },
+        );
+        report.finish(index, false, Duration::from_secs(3));
+    }
+
+    let markdown = markdown::render(&[report], None, &context());
+    let document = parse(&markdown);
+
+    assert!(markdown.chars().count() < GITHUB_COMMENT_LIMIT);
+    assert_eq!(document.rows.len(), 30);
+    let shown = document.html.matches("<details>").count();
+    assert!(shown > 0 && shown < 30, "{shown} sections shown");
+    assert!(document.paragraphs.contains(&format!(
+        "{} more failures not shown; see the job log or --report-json.",
+        30 - shown
+    )));
+    assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));
+}
+
+#[test]
+fn a_matrix_too_large_for_a_comment_cuts_its_table() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    for index in 0..5_000 {
+        report.plan(index, dims(&format!("3.9.{index}")));
+        passed(&mut report, index, 1);
+    }
+
+    let markdown = markdown::render(&[report], None, &context());
+    let document = parse(&markdown);
+
+    assert!(markdown.chars().count() < GITHUB_COMMENT_LIMIT);
+    assert_eq!(
+        document.paragraphs[0],
+        "znode: 5000/5000 passed in 190.3 s."
+    );
+    let shown = document.rows.len();
+    assert!(shown > 0 && shown < 5_000, "{shown} rows shown");
+    assert!(document.paragraphs.contains(&format!(
+        "{} more combinations not shown; see the job log or --report-json.",
+        5_000 - shown
+    )));
+    assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));
+}
