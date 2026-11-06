@@ -1,0 +1,28 @@
+# Ported from secret-operator tests/templates/kuttl/non-sensitive-data: a Secret holding only a CA
+# certificate, found by a k8sSearch SecretClass, mounted in PEM and in PKCS#12 by volumes asking for
+# the public parts only.
+#
+# Not upstream's:
+# - The CA is valid until 2126. Upstream's embedded certificate expires on 2027-02-11.
+# - Each volume has to hold the one file its format names, and that file has to hold the CA from
+#   the Secret. Upstream counts one file per directory, which an empty or wrong file passes.
+tasks:
+  - id: setup
+    timeout: 1m
+    steps:
+      - manifests: ../service-account.yaml
+      - manifests: secret.yaml
+
+  - id: consumer
+    needs: [setup]
+    timeout: 3m
+    steps:
+      - manifests: consumer.yaml
+
+  - id: check-files
+    needs: [consumer]
+    timeout: 1m
+    steps:
+      - assert:
+          program: check_files.sh
+          pod: secret-consumer
