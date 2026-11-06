@@ -547,3 +547,68 @@ fn a_matrix_too_large_for_a_comment_cuts_its_table() {
     )));
     assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));
 }
+
+#[test]
+fn failures_are_kept_before_passed_rows_when_the_table_is_too_large() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    for index in 0..3_005 {
+        report.plan(index, dims(&format!("3.9.{index}-{}", "x".repeat(100))));
+        if index % 600 == 0 {
+            task(&mut report, index, "check", Some("assertion timed out"));
+            report.finish(index, false, Duration::from_secs(3));
+        } else {
+            passed(&mut report, index, 1);
+        }
+    }
+
+    let markdown = markdown::render(&[report], None, &context());
+    let document = parse(&markdown);
+
+    assert!(markdown.chars().count() < GITHUB_COMMENT_LIMIT);
+    assert_eq!(document.html.matches("<details>").count(), 6);
+    let failed_rows = document
+        .rows
+        .iter()
+        .filter(|row| row[1] == "❌ failed")
+        .count();
+    assert_eq!(failed_rows, 6);
+    let shown = document.rows.len();
+    assert!(shown > 6 && shown < 3_005, "{shown} rows shown");
+    assert!(document.paragraphs.contains(&format!(
+        "{} more combinations not shown; see the job log or --report-json.",
+        3_005 - shown
+    )));
+    assert!(
+        !document
+            .paragraphs
+            .iter()
+            .any(|p| p.contains("failures not shown"))
+    );
+    assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));
+}
+
+#[test]
+fn failed_rows_are_cut_last_when_they_alone_do_not_fit() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    for index in 0..3_000 {
+        report.plan(index, dims(&format!("3.9.{index}-{}", "x".repeat(100))));
+        task(&mut report, index, "check", Some("assertion timed out"));
+        report.finish(index, false, Duration::from_secs(3));
+    }
+    let markdown = markdown::render(&[report], None, &context());
+    let document = parse(&markdown);
+
+    assert!(markdown.chars().count() < GITHUB_COMMENT_LIMIT);
+    let shown = document.rows.len();
+    assert!(shown > 0 && shown < 3_000, "{shown} rows shown");
+    assert!(document.paragraphs.contains(&format!(
+        "{} more combinations not shown; see the job log or --report-json.",
+        3_000 - shown
+    )));
+    assert!(
+        document.paragraphs.contains(
+            &"3000 more failures not shown; see the job log or --report-json.".to_string()
+        )
+    );
+    assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));
+}
