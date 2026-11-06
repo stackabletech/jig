@@ -1,0 +1,33 @@
+# Ported from secret-operator tests/templates/kuttl/cert-manager-tls: a SecretClass backed by a
+# cert-manager Issuer, and a pod mounting a certificate from it.
+#
+# Needs cert-manager on the cluster; jig.yaml says how to install it. Upstream installs it in the
+# case, and uninstalls it when the last concurrent case using it is done.
+#
+# Not upstream's:
+# - The certificate has to be issued by the Issuer's CA and verify against the `ca.crt` mounted
+#   beside it. Upstream checks only the SAN, which says what the operator asked for and not who
+#   signed it.
+# - The consumer is a pod that stays up and the checks run in it as a program, as in `tls`.
+tasks:
+  - id: setup
+    timeout: 2m
+    steps:
+      - manifests: cert-manager.yaml
+      - manifests: ../service-account.yaml
+      - manifests: issuer.yaml
+
+  - id: consumer
+    needs: [setup]
+    timeout: 3m
+    steps:
+      - manifests: consumer.yaml
+
+  - id: check-certificate
+    needs: [consumer]
+    timeout: 1m
+    steps:
+      - assert:
+          program: check_certificate.sh
+          pod: tls-consumer
+          args: ["{{ namespace }}"]
