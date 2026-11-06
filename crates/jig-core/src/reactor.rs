@@ -31,15 +31,21 @@ pub enum Stdin {
     HeldOpen,
 }
 
+/// How long a command has between SIGTERM at its deadline and SIGKILL, for an EXIT trap to clean
+/// up. Under the signal handler's exit grace, so a teardown command's grace cannot be cut off.
+pub const TERM_GRACE: Duration = Duration::from_secs(5);
+
 /// A command `run_command` ended at its deadline, before it exited.
 ///
 /// Its whole process group is terminated by then. `stdout` and `stderr` are what it had written
-/// when it was ended.
+/// when it was ended, including during [`TERM_GRACE`]. `ran_for` stops at the deadline.
 #[derive(Debug, Clone)]
 pub struct CommandCutOff {
     pub ran_for: Duration,
     pub stdout: String,
     pub stderr: String,
+    /// It was still running [`TERM_GRACE`] after SIGTERM, and SIGKILL ended it.
+    pub killed: bool,
 }
 
 impl std::fmt::Display for CommandCutOff {
@@ -48,7 +54,15 @@ impl std::fmt::Display for CommandCutOff {
             f,
             "was still running at the deadline, which ended it after {:.1}s",
             self.ran_for.as_secs_f64()
-        )
+        )?;
+        if self.killed {
+            write!(
+                f,
+                "; it ignored SIGTERM and was killed {}s later",
+                TERM_GRACE.as_secs()
+            )?;
+        }
+        Ok(())
     }
 }
 

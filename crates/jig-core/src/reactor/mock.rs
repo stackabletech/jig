@@ -809,6 +809,7 @@ impl Reactor for MockReactor {
                 ran_for: started.elapsed(),
                 stdout: String::new(),
                 stderr: String::new(),
+                killed: false,
             };
             anyhow::bail!("helm uninstall {release} {cut_off}");
         }
@@ -1053,6 +1054,7 @@ impl Reactor for MockReactor {
                 ran_for: started.elapsed(),
                 stdout,
                 stderr,
+                killed: false,
             }
             .into());
         }

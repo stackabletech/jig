@@ -6,9 +6,9 @@
 #
 # A kubelet cannot be restarted on its own in k3d, so the case switches `requiresRepublish` on in
 # the driver's CSIDriver for ten seconds. That is cluster-wide: every secret volume on the cluster is
-# republished in that window, so run the case on a cluster no other run is using at the time. A
-# `republish` task cut off at its deadline, or a jig killed while it runs, leaves it on; switch it
-# back with
+# republished in that window, so run the case on a cluster no other run is using at the time. A jig
+# killed while `republish` runs, or a restore that does not finish within jig's five-second grace
+# after the deadline, leaves it on; switch it back with
 #   kubectl patch csidriver secrets.stackable.tech --type merge -p '{"spec":{"requiresRepublish":null}}'
 #
 # The mount count is read from the secret-operator CSI node pod on the consumer's node, by
@@ -28,10 +28,10 @@ tasks:
       - manifests: consumer.yaml
 
   # One script rather than two `patch:` steps, because teardown does not undo a `patch:`. The EXIT
-  # trap runs on success, on a failed command and on the SIGTERM a Ctrl+C sends. At the deadline jig
-  # kills the shell outright and the trap does not run, so every kubectl call is bounded to keep the
-  # script, trap included, inside the task's minute. `null` restores the chart's unset field, and a
-  # failed restore fails the step, because the setting would otherwise stay on unnoticed.
+  # trap runs on success, on a failed command, and on the SIGTERM that Ctrl+C or the deadline sends.
+  # The deadline's SIGKILL follows five seconds later, so the restore is bounded to fit inside them.
+  # `null` restores the chart's unset field, and a failed restore fails the step, because the
+  # setting would otherwise stay on unnoticed.
   - id: republish
     needs: [consumer]
     timeout: 1m
@@ -41,12 +41,12 @@ tasks:
       - run: |
           restore() {
             rc=$?
-            timeout 10 kubectl patch csidriver secrets.stackable.tech --type merge -p '{"spec":{"requiresRepublish":null}}' || rc=1
+            timeout 4 kubectl patch csidriver secrets.stackable.tech --type merge -p '{"spec":{"requiresRepublish":null}}' || rc=1
             exit "$rc"
           }
           trap restore EXIT
-          timeout 10 kubectl patch csidriver secrets.stackable.tech --type merge -p '{"spec":{"requiresRepublish":true}}'
-          timeout 10 kubectl -n {{ namespace }} annotate pod consumer republish=requested
+          kubectl patch csidriver secrets.stackable.tech --type merge -p '{"spec":{"requiresRepublish":true}}'
+          kubectl -n {{ namespace }} annotate pod consumer republish=requested
           sleep 10
 
   - id: check-mounts

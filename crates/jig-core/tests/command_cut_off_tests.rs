@@ -9,7 +9,7 @@ use std::{
 
 use jig_core::{
     kube_reactor::KubeReactor,
-    reactor::{CommandCutOff, Reactor, Stdin},
+    reactor::{CommandCutOff, Reactor, Stdin, TERM_GRACE},
 };
 
 fn group_alive(pgid: &str) -> bool {
@@ -132,4 +132,75 @@ async fn a_held_open_stdin_sees_no_end_of_file_while_the_command_runs() {
         .downcast_ref::<CommandCutOff>()
         .expect("the error must say the deadline ended the command");
     assert_eq!(cut_off.stdout, "");
+}
+
+/// The deadline sends SIGTERM and waits, so a script restoring something in an EXIT trap gets to.
+#[tokio::test]
+async fn a_command_the_deadline_ends_runs_its_exit_trap() {
+    let config = kube::Config::new(
+        "http://127.0.0.1:1"
+            .parse()
+            .expect("the fixture must be valid"),
+    );
+    let reactor = KubeReactor::from_config(config).expect("an offline client must be buildable");
+
+    let error = reactor
+        .run_command(
+            "trap 'sleep 1; echo restored' EXIT; sleep 60",
+            Path::new("."),
+            Stdin::Closed,
+            Some(Instant::now() + Duration::from_secs(1)),
+        )
+        .await
+        .expect_err("a command still running at the deadline must fail");
+
+    let cut_off = error
+        .downcast_ref::<CommandCutOff>()
+        .expect("the error must say the deadline ended the command");
+    assert_eq!(cut_off.stdout, "restored\n", "the EXIT trap must have run");
+    assert!(!cut_off.killed, "{cut_off:?}");
+    assert!(cut_off.ran_for < Duration::from_secs(2), "{cut_off:?}");
+}
+
+/// A command that ignores SIGTERM is killed once the grace has passed, with everything it started.
+#[tokio::test]
+async fn a_command_that_ignores_sigterm_is_killed_after_the_grace() {
+    let config = kube::Config::new(
+        "http://127.0.0.1:1"
+            .parse()
+            .expect("the fixture must be valid"),
+    );
+    let reactor = KubeReactor::from_config(config).expect("an offline client must be buildable");
+
+    let started = Instant::now();
+    let error = reactor
+        .run_command(
+            "trap '' TERM; echo $$; sleep 600",
+            Path::new("."),
+            Stdin::Closed,
+            Some(Instant::now() + Duration::from_secs(1)),
+        )
+        .await
+        .expect_err("a command still running at the deadline must fail");
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(1) + TERM_GRACE
+            && elapsed < Duration::from_secs(3) + TERM_GRACE,
+        "the kill must follow the grace: {elapsed:?}"
+    );
+
+    let cut_off = error
+        .downcast_ref::<CommandCutOff>()
+        .expect("the error must say the deadline ended the command");
+    assert!(cut_off.killed, "{cut_off:?}");
+    assert!(cut_off.to_string().contains("ignored SIGTERM"), "{cut_off}");
+    let pgid = cut_off.stdout.trim();
+    let limit = Instant::now() + Duration::from_secs(2);
+    while group_alive(pgid) {
+        assert!(
+            Instant::now() < limit,
+            "the command's process group outlived the kill"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

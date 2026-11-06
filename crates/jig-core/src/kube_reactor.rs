@@ -1165,23 +1165,38 @@ impl KubeReactor {
             read.context("failed to read the command's output")?;
             Ok::<_, anyhow::Error>(status)
         };
+        // Boxed so it can be dropped before `stdout` and `stderr` are read on a cut-off.
+        let mut exited = Box::pin(exited);
         let status = match deadline {
             Some(deadline) => {
-                match tokio::time::timeout_at(deadline.into(), exited).await {
-                    Ok(status) => status?,
-                    // `group` is dropped unfinished on return, which terminates the process group.
-                    Err(_) => {
-                        return Err(CommandCutOff {
-                            ran_for: started.elapsed(),
-                            stdout: String::from_utf8_lossy(&stdout).to_string(),
-                            stderr: String::from_utf8_lossy(&stderr).to_string(),
-                        }
-                        .into());
+                let Ok(status) = tokio::time::timeout_at(deadline.into(), &mut exited).await else {
+                    let ran_for = started.elapsed();
+                    group.terminate();
+                    // Waiting on `exited` reaps the shell and keeps reading what its trap writes.
+                    let exited_in_grace =
+                        tokio::time::timeout(crate::reactor::TERM_GRACE, &mut exited)
+                            .await
+                            .is_ok();
+                    drop(exited);
+                    if exited_in_grace {
+                        group.finished();
+                    } else {
+                        // `kill_on_drop` would reach the shell alone.
+                        group.kill();
                     }
-                }
+                    return Err(CommandCutOff {
+                        ran_for,
+                        stdout: String::from_utf8_lossy(&stdout).to_string(),
+                        stderr: String::from_utf8_lossy(&stderr).to_string(),
+                        killed: !exited_in_grace,
+                    }
+                    .into());
+                };
+                status?
             }
-            None => exited.await?,
+            None => (&mut exited).await?,
         };
+        drop(exited);
         group.finished();
         drop(held_stdin);
 

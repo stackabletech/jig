@@ -59,6 +59,17 @@ impl ProcessGroup {
     pub fn finished(mut self) {
         self.finished = true;
     }
+
+    /// Sends SIGTERM to the group. The leader must not have been reaped yet, or its id may have
+    /// been reused.
+    pub fn terminate(&self) {
+        signal_process_group(self.pgid, "TERM");
+    }
+
+    /// Sends SIGKILL to the group, on the same condition as [`Self::terminate`].
+    pub fn kill(&self) {
+        signal_process_group(self.pgid, "KILL");
+    }
 }
 
 impl Drop for ProcessGroup {
@@ -68,7 +79,7 @@ impl Drop for ProcessGroup {
             .expect("the lock must not be poisoned")
             .remove(&self.pgid);
         if !self.finished {
-            terminate_process_group(self.pgid);
+            signal_process_group(self.pgid, "TERM");
         }
     }
 }
@@ -92,14 +103,14 @@ fn terminate_where(selected: impl Fn(OnInterrupt) -> bool) {
         .map(|(pgid, _)| *pgid)
         .collect();
     for pgid in groups {
-        terminate_process_group(pgid);
+        signal_process_group(pgid, "TERM");
     }
 }
 
-// Shells out because jig has no `libc` dependency, and this runs only on the way out.
-fn terminate_process_group(pgid: u32) {
+// Shells out because jig has no `libc` dependency, and this runs only when a command is ended.
+fn signal_process_group(pgid: u32, signal: &str) {
     let _ = std::process::Command::new("kill")
-        .args(["-s", "TERM", "--", &format!("-{pgid}")])
+        .args(["-s", signal, "--", &format!("-{pgid}")])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
