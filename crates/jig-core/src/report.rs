@@ -233,7 +233,7 @@ pub struct RunReport {
     pub(crate) case: String,
     test_directory: PathBuf,
     verbose: bool,
-    command_line: CommandLineValues,
+    pub(crate) command_line: CommandLineValues,
     /// `--config` as given, when it was.
     config: Option<PathBuf>,
     fact_flags: String,
@@ -1096,7 +1096,7 @@ impl RunReport {
 
     /// The command that runs this one combination again, as the failure report prints it and
     /// `--report-json` records it.
-    fn reproduce_command(&self, c: &CombinationReport) -> String {
+    pub(crate) fn reproduce_command(&self, c: &CombinationReport) -> String {
         // Only when it is not the default. In an operator repo the cases sit in ./tests and the
         // flag is noise; anywhere else, omitting it produces a command that runs something else.
         let directory = if self.test_directory == Path::new(DEFAULT_TEST_DIRECTORY) {

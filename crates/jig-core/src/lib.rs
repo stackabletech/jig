@@ -18,6 +18,7 @@ pub mod kube_reactor;
 pub mod lint;
 pub mod live;
 pub mod manifest;
+pub mod markdown;
 pub mod matrix_runner;
 pub mod output;
 pub mod plan;

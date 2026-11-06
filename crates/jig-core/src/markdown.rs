@@ -1,0 +1,293 @@
+//! `--report-markdown`: the run as GitHub-flavoured Markdown, for pasting into a pull request or an
+//! issue with `gh pr comment --body-file`.
+//!
+//! Built from the same [`RunReport`]s as `--report-json` and `--report-junit`. Every name, value and
+//! error goes into a code span or a fenced block, because a dimension value or an error message is
+//! anything the cluster or the config said, and in prose GitHub would render its HTML, link its
+//! `@name` and `#123`, and let a `|` split a table row.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    time::Duration,
+};
+
+use crate::report::{
+    CombinationOutcome, CombinationReport, Detail, RunReport, StopSummary, TaskOutcome,
+};
+
+/// Lines of one error or diff shown under a failure. The rest is in the failure report.
+const ERROR_LINES: usize = 15;
+/// Characters of one error line, so a line holding a whole object cannot fill the comment.
+const LINE_CHARS: usize = 200;
+
+/// What the run knows about itself beyond its combinations.
+pub struct RunContext {
+    /// Wall clock of the whole run. `None` for a run that stopped before its first case.
+    pub elapsed: Option<Duration>,
+    /// Combinations run at once. Shown only above 1.
+    pub parallel: usize,
+    /// [`crate::facts::ClusterFacts::summary`]. `None` when the cluster never answered.
+    pub facts: Option<String>,
+}
+
+/// The comment for a whole run: a count, one table row per combination with failures first, a
+/// collapsed section per failure, and the setup.
+pub fn render(
+    reports: &[RunReport],
+    stopped: Option<&StopSummary>,
+    context: &RunContext,
+) -> String {
+    let rows: Vec<(&RunReport, &CombinationReport)> = {
+        let (failed, rest): (Vec<_>, Vec<_>) = reports
+            .iter()
+            .flat_map(|report| report.combinations.values().map(move |c| (report, c)))
+            .partition(|(_, c)| c.outcome.is_failure());
+        failed.into_iter().chain(rest).collect()
+    };
+    let several_cases = reports.len() > 1;
+
+    let mut out = String::new();
+    out.push_str(&headline(reports, &rows, context.elapsed));
+    out.push('\n');
+    if let Some(stop) = stopped {
+        let _ = writeln!(
+            out,
+            "\nThe run stopped: {}",
+            code_span(first_line(&stop.reason))
+        );
+        if !stop.cases_not_started.is_empty() {
+            let cases: Vec<String> = stop
+                .cases_not_started
+                .iter()
+                .map(|c| code_span(c))
+                .collect();
+            let _ = writeln!(out, "Not started: {}.", cases.join(", "));
+        }
+    }
+
+    if !rows.is_empty() {
+        out.push_str("\n| Test | Result | Duration |\n|---|---|---|\n");
+        for (report, combination) in &rows {
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} |",
+                cell(&name(report, combination, several_cases)),
+                result(&combination.outcome),
+                combination.elapsed.map_or_else(|| "–".to_string(), seconds)
+            );
+        }
+    }
+
+    for (report, combination) in rows.iter().filter(|(_, c)| c.outcome.is_failure()) {
+        out.push_str(&failure(report, combination, several_cases));
+    }
+
+    let _ = writeln!(out, "\n{}", setup(reports, context));
+    out
+}
+
+fn headline(
+    reports: &[RunReport],
+    rows: &[(&RunReport, &CombinationReport)],
+    elapsed: Option<Duration>,
+) -> String {
+    let (mut passed, mut failed, mut skipped) = (0, 0, 0);
+    for (_, combination) in rows {
+        match combination.outcome {
+            CombinationOutcome::Passed => passed += 1,
+            CombinationOutcome::Skipped(_) => skipped += 1,
+            CombinationOutcome::Failed
+            | CombinationOutcome::Errored(_)
+            | CombinationOutcome::Running => failed += 1,
+        }
+    }
+    let mut line = match reports {
+        [report] => format!("{}: ", code_span(&report.case)),
+        _ => String::new(),
+    };
+    let _ = write!(line, "**{passed}/{} passed**", rows.len());
+    if let Some(elapsed) = elapsed {
+        let _ = write!(line, " in {}", seconds(elapsed));
+    }
+    for (count, what) in [(failed, "failed"), (skipped, "skipped")] {
+        if count > 0 {
+            let _ = write!(line, ", {count} {what}");
+        }
+    }
+    line.push('.');
+    line
+}
+
+/// The case only when several ran, the combination only when it has dimensions.
+fn name(report: &RunReport, combination: &CombinationReport, several_cases: bool) -> String {
+    let label = combination.label();
+    match (several_cases, label.is_empty()) {
+        (true, false) => format!("{} ({label})", report.case),
+        (_, true) => report.case.clone(),
+        (false, false) => label,
+    }
+}
+
+fn result(outcome: &CombinationOutcome) -> String {
+    match outcome {
+        CombinationOutcome::Passed => "✅ passed".to_string(),
+        CombinationOutcome::Failed => "❌ failed".to_string(),
+        CombinationOutcome::Errored(_) => "❌ errored".to_string(),
+        CombinationOutcome::Skipped(reason) => format!("⏭️ skipped, {}", cell(reason)),
+        CombinationOutcome::Running => "❔ no outcome recorded".to_string(),
+    }
+}
+
+/// A `<details>` block with every failed task's error, or the combination's own when it errored,
+/// and the command that runs it again.
+fn failure(report: &RunReport, combination: &CombinationReport, several_cases: bool) -> String {
+    let mut out = format!(
+        "\n<details>\n<summary>❌ <code>{}</code></summary>\n",
+        html(&name(report, combination, several_cases))
+    );
+    if let CombinationOutcome::Errored(error) = &combination.outcome {
+        let _ = write!(
+            out,
+            "\nErrored before a task failed:\n\n{}",
+            error_block(error)
+        );
+    }
+    for task in combination.failed_tasks() {
+        if let TaskOutcome::Failed(error) = &task.outcome {
+            let _ = write!(
+                out,
+                "\n{} failed:\n\n{}",
+                code_span(&task.id),
+                error_block(error)
+            );
+        }
+        // The last diff is the state the task gave up on.
+        if let Some((_, diff)) = task
+            .log
+            .entries()
+            .into_iter()
+            .rfind(|(kind, _)| *kind == Detail::Diff)
+        {
+            let _ = write!(out, "\nLast diff:\n\n{}", error_block(&diff));
+        }
+    }
+    let _ = write!(
+        out,
+        "\nReproduce:\n\n{}\n</details>\n",
+        fenced("sh", &report.reproduce_command(combination))
+    );
+    out
+}
+
+/// The first [`ERROR_LINES`] lines of an error, each cut at [`LINE_CHARS`], and a count of what
+/// was left out.
+fn error_block(error: &str) -> String {
+    let lines: Vec<&str> = error.lines().collect();
+    let shown: Vec<String> = lines
+        .iter()
+        .take(ERROR_LINES)
+        .map(|line| match line.char_indices().nth(LINE_CHARS) {
+            Some((cut, _)) => format!("{}…", &line[..cut]),
+            None => (*line).to_string(),
+        })
+        .collect();
+    let mut out = fenced("", &shown.join("\n"));
+    if lines.len() > ERROR_LINES {
+        let _ = writeln!(out, "\n{} more lines not shown.", lines.len() - ERROR_LINES);
+    }
+    out
+}
+
+/// One line of what the run was given: the jig version, the cluster facts, `--parallel`, and the
+/// `--set`, `--image` and `--add` values of every case.
+fn setup(reports: &[RunReport], context: &RunContext) -> String {
+    let mut parts = vec![format!("jig {}", env!("CARGO_PKG_VERSION"))];
+    if let Some(facts) = &context.facts {
+        parts.push(format!("cluster facts {}", code_span(facts)));
+    }
+    if context.parallel > 1 {
+        parts.push(code_span(&format!("--parallel {}", context.parallel)));
+    }
+    let mut consts = BTreeMap::new();
+    let mut images = BTreeMap::new();
+    let mut added = BTreeSet::new();
+    for report in reports {
+        consts.extend(report.command_line.consts.iter());
+        images.extend(report.command_line.images.iter());
+        for (name, values) in &report.command_line.added {
+            for value in values {
+                added.insert((name, value));
+            }
+        }
+    }
+    for (name, value) in consts {
+        parts.push(code_span(&format!("--set {name}={value}")));
+    }
+    for (name, image) in images {
+        parts.push(code_span(&format!("--image {name}={image}")));
+    }
+    for (name, value) in added {
+        parts.push(code_span(&format!("--add {name}={value}")));
+    }
+    format!("Setup: {}.", parts.join(", "))
+}
+
+fn seconds(elapsed: Duration) -> String {
+    format!("{:.1} s", elapsed.as_secs_f64())
+}
+
+fn first_line(text: &str) -> &str {
+    let line = text.lines().next().unwrap_or_default();
+    line.strip_suffix(':').unwrap_or(line)
+}
+
+/// A code span for a table cell. GitHub splits a row at a `|` even inside a code span, unless it is
+/// escaped.
+fn cell(text: &str) -> String {
+    code_span(text).replace('|', "\\|")
+}
+
+/// `text` on one line as a code span, delimited by one backtick more than the longest run in it.
+/// Inside a code span GitHub renders no HTML and links no `@name` or `#123`.
+fn code_span(text: &str) -> String {
+    let text: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let ticks = "`".repeat(longest_backtick_run(&text) + 1);
+    // A space on each side keeps a leading or trailing backtick from joining the delimiter, and
+    // the reader strips exactly one from each side.
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{ticks}{pad}{text}{pad}{ticks}")
+}
+
+/// A fenced code block one backtick longer than the longest run in `text`, and at least three.
+fn fenced(info: &str, text: &str) -> String {
+    let fence = "`".repeat((longest_backtick_run(text) + 1).max(3));
+    format!("{fence}{info}\n{text}\n{fence}\n")
+}
+
+fn longest_backtick_run(text: &str) -> usize {
+    text.split(|c| c != '`').map(str::len).max().unwrap_or(0)
+}
+
+/// Text inside an HTML element.
+fn html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}

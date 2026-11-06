@@ -28,6 +28,8 @@ opentelemetry-otlp = { version = "0.32", default-features = false, features = ["
 # describe, and they are constants rather than behaviour, so tracking the spec costs nothing.
 opentelemetry-semantic-conventions = { version = "0.32", features = ["semconv_experimental"] }
 petgraph = "0.8"
+# Only in tests, to read `--report-markdown` the way GitHub does, tables included.
+pulldown-cmark = { version = "0.13", default-features = false }
 quick-xml = "0.41"
 rand = "0.10"
 regex = "1"

@@ -11,6 +11,7 @@ The language a test is written in is in [the reference](reference.md).
 - [A failure that is not the test's](#a-failure-that-is-not-the-tests)
 - [Saving a failed namespace](#saving-a-failed-namespace)
 - [JUnit XML](#junit-xml)
+- [Markdown for a pull request](#markdown-for-a-pull-request)
 - [Traces / OpenTelemetry](#traces--opentelemetry)
 - [Running jig in CI](#running-jig-in-ci)
 
@@ -159,7 +160,7 @@ A second Ctrl+C exits immediately and leaves the namespaces behind, since teardo
 If the run has not ended by itself 10 seconds after `--cleanup-timeout` has passed since the signal, or 10 seconds after the signal under `--cleanup never`, jig exits without writing the reports and prints the same delete command.
 An interrupted run prints no failure report and exits with 130.
 Its last lines name each namespace the signal stopped a combination in, `(deleted)` or what to do about it, and each other namespace the run left behind, each with any warning its teardown gave.
-It still writes `--report-json` and `--report-junit`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`, and `namespace_kept` when its namespace is still there.
+It still writes `--report-json`, `--report-junit` and `--report-markdown`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`, and `namespace_kept` when its namespace is still there.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
 The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.
 A step in which an assertion had already failed before the signal stays failed, and its failures are the task's `reason`.
@@ -213,8 +214,8 @@ Those not yet started are `skipped` with the reason `run stopped`, and cases not
 The run exits 3 (see [Exit codes](#exit-codes)), and `--report-json` has a top-level `stopped`: `null` on a run that did not stop, otherwise its `reason` and `cases_not_started`, the cases that have no entry under `cases` because the run never reached them.
 
 A cluster that cannot be reached when the run starts stops it before anything is created, naming the cluster from the startup block, and also exits 3.
-`--report-json` and `--report-junit` are still written: the JSON has an empty `cases`, `passed: false` and every case the run would have run under `stopped.cases_not_started`, and the [JUnit XML](#junit-xml) has one `<error>` testcase carrying the reason.
-A run that [refused to start](#exit-codes), which exits 2, writes neither, since it has no run to report.
+`--report-json`, `--report-junit` and `--report-markdown` are still written: the JSON has an empty `cases`, `passed: false` and every case the run would have run under `stopped.cases_not_started`, the [JUnit XML](#junit-xml) has one `<error>` testcase carrying the reason, and the [Markdown](#markdown-for-a-pull-request) has the reason and the cases.
+A run that [refused to start](#exit-codes), which exits 2, writes none of them, since it has no run to report.
 
 ## Saving a failed namespace
 
@@ -272,6 +273,57 @@ When `--report-junit` and `--report-json` are both given and one cannot be writt
 A case a [stopped run](#a-failure-that-is-not-the-tests) never reached is a `<testsuite>` with one skipped `<testcase>` named after the case, where `--report-json` lists it under `stopped.cases_not_started`.
 A run stopped before its first case also has a `<testsuite>` named `jig` with one `<error>` testcase named `startup`, whose `message` is `run stopped:` and the reason, so the document does not read as nothing but skipped rows.
 A character XML 1.0 does not allow, such as U+FFFF or a control character in a dimension value, is written as U+FFFD, since XML cannot carry it even as a character reference.
+
+## Markdown for a pull request
+
+`--report-markdown <path>` writes the run as GitHub-flavoured Markdown, to post as a comment on a pull request or an issue:
+
+```bash
+jig run --all --parallel 2 --report-markdown report.md
+gh pr comment 123 --body-file report.md
+```
+
+jig posts nothing itself and needs no GitHub token.
+The file is written wherever `--report-json` is, including after an interrupt or a stop, and when both are given and one cannot be written, the other still is.
+
+````markdown
+`znode`: **1/3 passed** in 312.4 s, 1 failed, 1 skipped.
+
+| Test | Result | Duration |
+|---|---|---|
+| `zookeeper_version=3.9.5` | ❌ failed | 300.0 s |
+| `zookeeper_version=3.9.4` | ✅ passed | 41.0 s |
+| `zookeeper_version=3.9.6` | ⏭️ skipped, `fail-fast` | – |
+
+<details>
+<summary>❌ <code>zookeeper_version=3.9.5</code></summary>
+
+`check-znode` failed:
+
+```
+assertion timed out after 5m
+StatefulSet/zk-server-default: readyReplicas 0 != 1
+```
+
+Reproduce:
+
+```sh
+jig run --case znode --set zookeeper_version=3.9.5
+```
+
+</details>
+
+Setup: jig 0.1.0, cluster facts `openshift=false (detected)`, `--parallel 2`.
+````
+
+- The headline names the case when the run had one, and counts combinations as the end of the run does: one that errored or has no outcome counts as failed. The duration is the run's wall clock, from the first case to the report.
+- The table has one row per combination, failed and errored ones first. A row is named by the combination's dimensions, by the case when it has none, and by both as `case (dimensions)` when the run had several cases. A duration is the test's, without its teardown, and `–` for one that never finished.
+- Each failed or errored combination gets a collapsed section with the error of every task that failed, or the combination's own error, the last diff of a failed assertion, and its reproduce command. An error or a diff shows its first 15 lines, each cut at 200 characters, and says how many lines it left out; the rest is in the failure report on the terminal.
+- A [stopped run](#a-failure-that-is-not-the-tests) says why after the headline, and names the cases it never reached.
+- The setup line has the jig version, the [cluster facts](reference.md#cluster-facts), `--parallel` when it is above 1, and every `--set` const, `--image` and `--add`. It has no operator versions or images, because jig does not know which operators a run tests.
+
+Every name, dimension value and error is in a code span or a code block, so a value holding `|`, a backtick, HTML, `@name` or `#123` renders as text and does not split a table row, mention anyone or link an issue.
+A namespace, a kept namespace and a cleanup warning are not in the comment; the terminal and `--report-json` have them.
 
 ## Traces / OpenTelemetry
 

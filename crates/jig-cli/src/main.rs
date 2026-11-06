@@ -107,6 +107,11 @@ enum Commands {
         #[arg(long, value_name = "PATH")]
         report_junit: Option<PathBuf>,
 
+        /// Write the results as GitHub-flavoured Markdown to this path, to post on a pull request
+        /// or an issue: gh pr comment <n> --body-file <PATH>
+        #[arg(long, value_name = "PATH")]
+        report_markdown: Option<PathBuf>,
+
         /// When a combination fails, write its namespace's objects, events and container logs to
         /// <PATH>/<namespace>/ before teardown. Secrets are written without their values.
         #[arg(long, value_name = "PATH")]
@@ -367,28 +372,48 @@ impl From<ColorArg> for ColorChoice {
     }
 }
 
-/// `--report-json` and `--report-junit`, written to files rather than stdout so they cannot
-/// interleave with the live output of a parallel run.
+/// The files `--report-json`, `--report-junit` and `--report-markdown` name.
+struct ReportPaths {
+    json: Option<PathBuf>,
+    junit: Option<PathBuf>,
+    markdown: Option<PathBuf>,
+}
+
+impl ReportPaths {
+    fn any(&self) -> bool {
+        self.json.is_some() || self.junit.is_some() || self.markdown.is_some()
+    }
+}
+
+/// The reports, written to files rather than stdout so they cannot interleave with the live output
+/// of a parallel run.
 ///
-/// Both are attempted before either failure is returned, so a bad path for one does not cost the
-/// other.
+/// Every one is attempted before a failure is returned, so a bad path for one does not cost the
+/// others.
 fn write_reports(
-    json: Option<&std::path::Path>,
-    junit: Option<&std::path::Path>,
+    paths: &ReportPaths,
     reports: &[RunReport],
     opts: &RunOptions,
     stopped: Option<StopSummary>,
+    context: &jig_core::markdown::RunContext,
 ) -> anyhow::Result<()> {
     let namespace_kept = !matches!(opts.cleanup, CleanupMode::Always);
     let mut failures = Vec::new();
-    if let Some(path) = junit {
+    if let Some(path) = &paths.markdown {
+        let markdown = jig_core::markdown::render(reports, stopped.as_ref(), context);
+        match write_creating_parents(path, markdown.as_bytes()) {
+            Ok(()) => outln!("\n  Markdown written to {}", path.display()),
+            Err(e) => failures.push(format!("failed to write {}: {e}", path.display())),
+        }
+    }
+    if let Some(path) = &paths.junit {
         let xml = jig_core::junit::render(&opts.run_id, reports, namespace_kept, stopped.as_ref());
         match write_creating_parents(path, xml.as_bytes()) {
             Ok(()) => outln!("\n  JUnit XML written to {}", path.display()),
             Err(e) => failures.push(format!("failed to write {}: {e}", path.display())),
         }
     }
-    if let Some(path) = json {
+    if let Some(path) = &paths.json {
         let mut summary = RunSummary::from_reports(&opts.run_id, reports, namespace_kept);
         // A run stopped at startup has no combination, which `from_reports` reads as all passed.
         summary.passed &= stopped.is_none();
@@ -704,16 +729,16 @@ fn finish_run(
     reports: &[RunReport],
     stopped: Option<StopSummary>,
     all_passed: bool,
-    report_json: Option<&Path>,
-    report_junit: Option<&Path>,
+    paths: &ReportPaths,
     opts: &RunOptions,
+    context: &jig_core::markdown::RunContext,
     style: Style,
 ) -> anyhow::Result<()> {
     let interrupted = jig_core::interrupt::is_interrupted();
     let code = jig_core::environment::run_exit_code(interrupted, stopped.is_some(), all_passed);
     // The counts end in a blank line; the stop notice and the report lines do not.
-    let gap = report_json.is_some() || report_junit.is_some() || (interrupted && stopped.is_some());
-    let written = write_reports(report_json, report_junit, reports, opts, stopped);
+    let gap = paths.any() || (interrupted && stopped.is_some());
+    let written = write_reports(paths, reports, opts, stopped, context);
     // Last, so the delete command is where the reader's eye ends. An interrupted run printed no
     // failure report, so it names each namespace instead.
     if interrupted {
@@ -795,6 +820,7 @@ async fn run_command() -> anyhow::Result<()> {
             progress,
             report_json,
             report_junit,
+            report_markdown,
             dump_dir,
             otlp,
             no_assertions,
@@ -849,12 +875,20 @@ async fn run_command() -> anyhow::Result<()> {
                 max_timeout: max_timeout.as_deref().map(parse_duration_str).transpose()?,
             };
 
+            let report_paths = ReportPaths {
+                json: report_json,
+                junit: report_junit,
+                markdown: report_markdown,
+            };
+
             // Built per case once the run has started, so a bad endpoint has to be refused here.
             if let Some(otlp) = &otlp {
                 Telemetry::check_endpoint(otlp_endpoint(otlp))?;
             }
 
             let is_matrix = is_matrix_run(all, preset.as_deref());
+            // A run of one combination per case runs nothing at once.
+            let parallel = if is_matrix { parallel } else { 1 };
             // Printed even for "1 case, 1 combination", because it says whether `--set` or a
             // preset narrowed things the way you meant. Planned before connecting, so a refused
             // `--add` or `--image` needs no cluster.
@@ -893,13 +927,14 @@ async fn run_command() -> anyhow::Result<()> {
                                     .map(|tc| tc.name.clone())
                                     .collect(),
                             };
-                            if let Err(e) = write_reports(
-                                report_json.as_deref(),
-                                report_junit.as_deref(),
-                                &[],
-                                &opts,
-                                Some(stopped),
-                            ) {
+                            let context = jig_core::markdown::RunContext {
+                                elapsed: None,
+                                parallel,
+                                facts: None,
+                            };
+                            if let Err(e) =
+                                write_reports(&report_paths, &[], &opts, Some(stopped), &context)
+                            {
                                 errln!("Error: {e:?}");
                             }
                             std::process::exit(jig_core::environment::EXIT_STOPPED);
@@ -947,6 +982,7 @@ async fn run_command() -> anyhow::Result<()> {
 
             STARTED.store(true, Ordering::SeqCst);
             tokio::spawn(handle_interrupt(opts.clone(), style));
+            let run_started = std::time::Instant::now();
 
             if is_matrix {
                 let matrix_opts = MatrixOptions { parallel };
@@ -1210,13 +1246,18 @@ async fn run_command() -> anyhow::Result<()> {
                 }
 
                 print_results(&reports, None, live_enabled, style);
+                let context = jig_core::markdown::RunContext {
+                    elapsed: Some(run_started.elapsed()),
+                    parallel,
+                    facts: Some(facts.summary()),
+                };
                 finish_run(
                     &reports,
                     stopped,
                     all_passed,
-                    report_json.as_deref(),
-                    report_junit.as_deref(),
+                    &report_paths,
                     &opts,
+                    &context,
                     style,
                 )?;
             } else {
@@ -1450,13 +1491,18 @@ async fn run_command() -> anyhow::Result<()> {
                 }
 
                 print_results(&reports, cleanup, live_enabled, style);
+                let context = jig_core::markdown::RunContext {
+                    elapsed: Some(run_started.elapsed()),
+                    parallel,
+                    facts: Some(facts.summary()),
+                };
                 finish_run(
                     &reports,
                     stopped,
                     all_passed,
-                    report_json.as_deref(),
-                    report_junit.as_deref(),
+                    &report_paths,
                     &opts,
+                    &context,
                     style,
                 )?;
             }

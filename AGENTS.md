@@ -32,8 +32,8 @@ Event-driven with channels. Four main components:
 4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
 
 Four things consume the event stream, each on its own path: `output.rs` (plain), `live.rs` (the
-live view), `telemetry.rs` (`--otlp`) and `report.rs` (the failure report, `--report-json` and
-`--report-junit`). Two of them match exhaustively, so a new event cannot slip past unhandled. Check
+live view), `telemetry.rs` (`--otlp`) and `report.rs` (the failure report, `--report-json`,
+`--report-junit` and `--report-markdown`). Two of them match exhaustively, so a new event cannot slip past unhandled. Check
 `live.rs` and `report.rs` by hand. `live.rs` builds a row's subtree from the events it recognises
 and has to tolerate the rest, and `report.rs`'s `observe` keeps the rest only as failure context,
 through `detail_line`, so both compile either way.
@@ -71,6 +71,7 @@ jig/
 │   │   │   ├── telemetry.rs    # --otlp spans
 │   │   │   ├── report.rs       # The failure report and --report-json
 │   │   │   ├── junit.rs        # --report-junit, from the same report
+│   │   │   ├── markdown.rs     # --report-markdown, from the same report
 │   │   │   └── style.rs        # Colour, and whether to use it
 │   │   └── tests/              # Every test is an integration test against the public API
 │   └── jig-cli/                # binary crate — CLI only

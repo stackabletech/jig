@@ -1089,13 +1089,14 @@ For a local cluster, unset it for the jig process.
 | `--verbose` | off | keep output from passing tasks in the failure report |
 | `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output |
 | `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view; see [JUnit XML](operations.md#junit-xml) |
+| `--report-markdown <path>` | | the results as GitHub-flavoured Markdown, to post on a pull request or an issue; see [Markdown for a pull request](operations.md#markdown-for-a-pull-request) |
 | `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](operations.md#saving-a-failed-namespace) |
 | `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
 | `--config <path>` | `<test-directory>/jig.yaml` | |
 | `--test-directory <path>` | `tests` | |
 
-The `reproduce` command in the failure report, in `--report-json` and in `--report-junit` carries `--test-directory` when it is not `tests` and `--config` when it was given, so it runs from the directory jig was run in, and every `--fact` the run was given.
+The `reproduce` command in the failure report, in `--report-json`, `--report-junit` and `--report-markdown` carries `--test-directory` when it is not `tests` and `--config` when it was given, so it runs from the directory jig was run in, and every `--fact` the run was given.
 The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add`, `--image` and `--fact` flags; neither the directory nor the config is recorded on the object.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
@@ -1445,6 +1446,7 @@ An interrupted run prints neither the list nor the counts; see [Interrupting a r
 - A run stops on [a failure that is not the test's](operations.md#a-failure-that-is-not-the-tests), such as a cluster that does not answer, rather than failing every combination still to run.
 - `--dump-dir` saves a failed namespace's objects, events and logs for CI to upload; see [Saving a failed namespace](operations.md#saving-a-failed-namespace).
 - `--report-junit` writes the run as JUnit XML; see [JUnit XML](operations.md#junit-xml).
+- `--report-markdown` writes the run as a comment for a pull request; see [Markdown for a pull request](operations.md#markdown-for-a-pull-request).
 - `--otlp` exports the run as OpenTelemetry spans; see [Traces / OpenTelemetry](operations.md#traces--opentelemetry).
 
 ### Seeing the failure output without breaking something
