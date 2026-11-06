@@ -1,0 +1,48 @@
+# Level with stackabletech/secret-operator `tests/` at commit 7073acc993 (2026-11-05), so a sync with
+# upstream starts from there.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.rsa_key_length`).
+#
+# The cluster needs commons-, secret- and listener-operator, as for every suite, and `cert-manager-tls`
+# needs cert-manager. Upstream's case installs cert-manager itself, and shares it between concurrent
+# cases through a marker ConfigMap whose finalizers count the users. A controller with cluster-scoped
+# CRDs and webhooks is a property of the cluster rather than of one namespace, so here it is
+# installed beforehand, once:
+#
+#   helm install cert-manager oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 \
+#     --namespace cert-manager --create-namespace --set crds.enabled=true
+
+consts:
+  # A released tag, where upstream takes the moving `-stackable0.0.0-dev` one. Nothing in the suite
+  # varies the KDC, so upstream's one-value `krb5` dimension is a const here.
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+
+dimensions:
+  # The RSA key length of the autoTls CA and of every certificate it signs.
+  rsa_key_length:
+    values: ["2048", "3072"]
+    default: "2048"
+
+  # Whether the consumer asks for its certificate and CA under file names of its own.
+  custom_secret_names:
+    type: bool
+
+  # Which kind of object a TrustStore writes.
+  truststore_target_kind:
+    values: ["ConfigMap", "Secret"]
+    default: "ConfigMap"
+
+# Upstream's `openshift` dimension is deliberately absent: jig detects it as a cluster fact, so a
+# local run does not expand over a property of the cluster it is pointed at. Use
+# `--fact openshift=true` to exercise the OpenShift path without an OpenShift cluster.
+#
+# No presets. Upstream's `nightly` suite is every value of every dimension, which is `--all`, and its
+# `openshift` suite is the fact above.
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
