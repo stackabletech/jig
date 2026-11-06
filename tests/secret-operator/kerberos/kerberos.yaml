@@ -1,0 +1,35 @@
+# Ported from secret-operator tests/templates/kuttl/kerberos: a kerberosKeytab SecretClass against
+# an MIT KDC in the namespace, and a pod whose keytab has to work for each principal its scopes
+# name.
+#
+# Not upstream's:
+# - The client is a pod that stays up, and kinit runs in it, so a failure names the principal. The
+#   krb5 image has no `tar`, which `program:` needs to copy a script in, so the script is fed to
+#   `bash` on stdin instead.
+# - No `krb5-client` Service. Upstream creates one with a placeholder port; the principals named
+#   after it come from the pod's `subdomain:`, which the case still sets.
+# - The KDC image is a released tag, see jig.yaml.
+tasks:
+  - id: setup
+    timeout: 1m
+    steps:
+      - manifests: ../service-account.yaml
+
+  - id: install-kdc
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: krb5-kdc.yaml
+      - manifests: kerberos-secretclass.yaml
+
+  - id: client
+    needs: [install-kdc]
+    timeout: 3m
+    steps:
+      - manifests: client.yaml
+
+  - id: kinit
+    needs: [client]
+    timeout: 1m
+    steps:
+      - assert: kubectl exec -i -n {{ namespace }} krb5-client -- bash -s -- {{ namespace }} < kinit.sh
