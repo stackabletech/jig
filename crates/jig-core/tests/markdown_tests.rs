@@ -317,9 +317,8 @@ fn a_run_stopped_before_its_first_case_has_no_table() {
 
     let document = parse(&markdown::render(&[], Some(&stopped), &context));
 
-    assert_eq!(document.paragraphs[0], "0/0 passed.");
     assert_eq!(
-        document.paragraphs[1],
+        document.paragraphs[0],
         "The run stopped: the Kubernetes API server at k3d-jig does not answer\nNot started: \
          znode, smoke."
     );

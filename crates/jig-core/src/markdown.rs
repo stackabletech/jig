@@ -52,12 +52,18 @@ pub fn render(
 
     let setup = format!("\n{}\n", setup(reports, context));
     let mut out = String::new();
-    out.push_str(&headline(reports, &rows, context.elapsed));
-    out.push('\n');
+    // Without a combination the count says nothing, and the stop reason is the news.
+    if !(rows.is_empty() && stopped.is_some()) {
+        out.push_str(&headline(reports, &rows, context.elapsed));
+        out.push('\n');
+    }
     if let Some(stop) = stopped {
+        if !out.is_empty() {
+            out.push('\n');
+        }
         let _ = writeln!(
             out,
-            "\nThe run stopped: {}",
+            "The run stopped: {}",
             code_span(first_line(&stop.reason))
         );
         if !stop.cases_not_started.is_empty() {
