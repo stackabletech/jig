@@ -1,0 +1,12 @@
+# Ported from listener-operator tests/templates/kuttl/overrides: a ClusterIP class with
+# `serviceAnnotations` and `serviceOverrides`, and a Listener with `objectOverrides`, all writing
+# the same Service.
+#
+# A port of upstream's assertion, which already checks each source's effect against a value the
+# Service would not have without it. The ListenerClass and the Listener share one file, since
+# upstream applies the two in steps only to order them.
+tasks:
+  - id: install-listener
+    timeout: 1m
+    steps:
+      - manifests: listener.yaml
