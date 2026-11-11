@@ -142,6 +142,21 @@ pub(crate) fn stream_lines(stdout: &str, stderr: &str) -> Vec<(&'static str, Str
     lines
 }
 
+/// A command's first line, with `…` when more follow.
+///
+/// A `run: |` or `assert: |` block is a script, and quoting it whole puts its later lines at column
+/// 0, under whatever indentation the line quoting it had. The test file has the rest.
+pub fn command_headline(command: &str) -> String {
+    let command = command.trim_end();
+    let mut lines = command.lines();
+    let first = lines.next().unwrap_or_default().trim_end();
+    if lines.next().is_some() {
+        format!("{first} …")
+    } else {
+        first.to_string()
+    }
+}
+
 /// How much of a multi-line error to show inline. The failure report keeps the whole thing.
 const INLINE_DETAIL_LINES: usize = 12;
 
@@ -506,8 +521,7 @@ impl EventFormatter {
                 elapsed.as_secs_f64()
             ),
             Event::RunStarted { task_id, command } => {
-                let short = command.lines().next().unwrap_or(command);
-                format!("{ts} [{task_id}] Running: {short}")
+                format!("{ts} [{task_id}] Running: {}", command_headline(command))
             }
             Event::RunCompleted {
                 task_id,
@@ -547,7 +561,7 @@ impl EventFormatter {
                 format!("{ts} Scenario {status} ({:.1}s)", elapsed.as_secs_f64())
             }
             Event::AssertStarted { task_id, command } => {
-                format!("{ts} [{task_id}] assert: {command}")
+                format!("{ts} [{task_id}] assert: {}", command_headline(command))
             }
             Event::AssertPassed {
                 task_id,
@@ -559,7 +573,7 @@ impl EventFormatter {
                 "{ts} [{task_id}] assert {} after {:.1}s: {}{}",
                 s.green("passed"),
                 elapsed.as_secs_f64(),
-                command.lines().next().unwrap_or(command),
+                command_headline(command),
                 render_output(stdout, stderr, *s)
             ),
             Event::AssertFailed {
@@ -572,7 +586,7 @@ impl EventFormatter {
             } => format!(
                 "{ts} [{task_id}] assert FAILED after {:.1}s: {}\n  {}{}",
                 elapsed.as_secs_f64(),
-                command.lines().next().unwrap_or(command),
+                command_headline(command),
                 // Carries the cluster's own event messages, which jig did not write either.
                 sanitize(error),
                 render_output(stdout, stderr, *s)

@@ -1949,7 +1949,10 @@ impl Runner {
                 return Err(Interrupted(format!("interrupted while running '{described}'")).into());
             }
             Err(e) => {
-                let error = format!("command '{rendered_command}' {e:#}");
+                let error = format!(
+                    "command '{}' {e:#}",
+                    crate::output::command_headline(&rendered_command)
+                );
                 let Some(cut_off) = e.downcast_ref::<CommandCutOff>() else {
                     let _ = ctx.event_tx.send(Event::RunFailed {
                         task_id: task_id.to_string(),
@@ -2100,11 +2103,14 @@ impl Runner {
                 if let Some(window) = remains {
                     let _ = ctx.event_tx.send(Event::Holding {
                         task_id: task_id.to_string(),
-                        what: rendered_command.clone(),
+                        what: crate::output::command_headline(&rendered_command),
                         window,
                     });
 
-                    let holding = format!("assert command '{rendered_command}'");
+                    let holding = format!(
+                        "assert command '{}'",
+                        crate::output::command_headline(&rendered_command)
+                    );
                     if let Err(e) = hold_for(window, deadline, interval, &holding, || async {
                         let output = self
                             .reactor
@@ -2139,7 +2145,7 @@ impl Runner {
 
                     let _ = ctx.event_tx.send(Event::Held {
                         task_id: task_id.to_string(),
-                        what: rendered_command.clone(),
+                        what: crate::output::command_headline(&rendered_command),
                         window,
                     });
                 }
@@ -2163,8 +2169,9 @@ impl Runner {
                 let (e, stdout, stderr) = match (e.downcast_ref::<CommandCutOff>(), last_attempt) {
                     (Some(cut_off), None) => (
                         anyhow::anyhow!(
-                            "assert command '{rendered_command}' did not finish: the deadline \
-                             ended its only attempt after {:.1}s",
+                            "assert command '{}' did not finish: the deadline ended its only \
+                             attempt after {:.1}s",
+                            crate::output::command_headline(&rendered_command),
                             cut_off.ran_for.as_secs_f64()
                         ),
                         cut_off.stdout.clone(),
@@ -2172,8 +2179,9 @@ impl Runner {
                     ),
                     (Some(cut_off), Some(finished)) => (
                         anyhow::anyhow!(
-                            "assert command '{rendered_command}' did not pass: the deadline ended \
-                             the attempt in progress after {:.1}s; the one before it {}",
+                            "assert command '{}' did not pass: the deadline ended the attempt in \
+                             progress after {:.1}s; the one before it {}",
+                            crate::output::command_headline(&rendered_command),
                             cut_off.ran_for.as_secs_f64(),
                             exited(&finished)
                         ),

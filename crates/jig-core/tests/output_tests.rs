@@ -277,3 +277,32 @@ fn a_delete_names_what_it_took_and_how_long_each_has_to_come_back() {
         "{output}"
     );
 }
+
+#[test]
+fn a_multi_line_command_is_shown_by_its_first_line() {
+    let formatter = jig_core::output::EventFormatter::with_style(jig_core::style::Style::plain());
+    let command = "echo connecting\necho waiting >&2\nsleep 600\n";
+
+    for event in [
+        Event::AssertStarted {
+            task_id: "check".to_string(),
+            command: command.to_string(),
+        },
+        Event::RunStarted {
+            task_id: "check".to_string(),
+            command: command.to_string(),
+        },
+    ] {
+        let rendered = formatter.format(&event);
+        assert_eq!(rendered.lines().count(), 1, "{rendered}");
+        assert!(rendered.ends_with("echo connecting …"), "{rendered}");
+    }
+}
+
+#[test]
+fn a_one_line_command_with_a_trailing_newline_has_no_ellipsis() {
+    assert_eq!(
+        jig_core::output::command_headline("kubectl get pods\n"),
+        "kubectl get pods"
+    );
+}

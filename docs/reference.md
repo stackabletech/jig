@@ -446,6 +446,7 @@ A held document says so, with the kind and how long it may wait, and says again 
 A failed command's error is its exit code and the last line it wrote to stderr, such as `exited with code 1: AssertionError: No events were sent`, which is the line [the end of a run](#the-end-of-a-run) shows for it.
 `command terminated with exit code N`, which `kubectl exec` appends, is skipped.
 The command's whole stdout and stderr are under `output before failure` in the failure report, and in the task's `output` in `--report-json`.
+In the log and in an error, a multi-line command such as a `run: |` block is quoted by its first line and `…`.
 
 A command still running at the deadline is ended, with every process it started.
 jig sends its process group SIGTERM and SIGKILL five seconds later if it is still running, so a script's `trap … EXIT` gets to clean up; the step fails as timed out either way.

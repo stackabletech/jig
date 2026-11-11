@@ -867,6 +867,24 @@ async fn an_assert_whose_only_attempt_the_deadline_ends_says_so_with_its_output(
     assert_eq!(stderr, "no answer yet\n");
 }
 
+/// A `|` block quoted whole puts its later lines, and the closing quote, at column 0 of whatever
+/// prints the error.
+#[tokio::test]
+async fn a_multi_line_assert_is_quoted_by_its_first_line() {
+    let script = "echo connecting\necho waiting >&2\nsleep 600\n";
+    let reactor = MockReactor::new();
+    reactor.hang_command_printing(script, "connecting\n", "");
+
+    let events = run_under_short_deadline(reactor, assert_step(script)).await;
+    let error = task_error(&events);
+
+    assert!(
+        error.starts_with("assert command 'echo connecting …' did not finish"),
+        "{error}"
+    );
+    assert!(!error.contains("sleep 600"), "{error}");
+}
+
 #[tokio::test]
 async fn an_assert_cut_off_after_a_finished_attempt_reports_the_finished_one() {
     let reactor = MockReactor::new();
