@@ -1,20 +1,10 @@
-# These Jobs only unpause and trigger DAGs, so their success says the Airflow API answered, not
-# that a DAG ran.
-{% for name in [
-  "garage-init-buckets",
-  "create-tables-in-trino",
-  "start-pyspark-job",
-  "start-date-job",
-  "start-kafka-job",
-  "start-users-job",
-] %}
----
+# Every Job in the namespace: the demo's setup Jobs, and any Spark submit Job a DAG run has started by
+# then. The setup Jobs only unpause and trigger DAGs, so their success says the Airflow API answered,
+# not that a DAG ran.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: all
 status:
   succeeded: 1
-{% endfor %}

@@ -1,6 +1,6 @@
 # What jig lacks for this case:
-# - An assertion over every object of a kind. The workloads are named one by one, so one the demo
-#   adds later goes unchecked, and every Pod ready or every Job complete cannot be said at all.
+# - Comparing two fields of an object, so readiness is pinned to one replica and one node; see
+#   `stacklets-assert.yaml`.
 # - Stopping on a Job that keeps failing. The setup Jobs retry up to a `backoffLimit` of 20 or 50
 #   with `restartPolicy: OnFailure`, so a broken one holds `jobs-done` to its deadline.
 # - A check that the DAGs ran. The Jobs only unpause and trigger them, so `jobs-done` passing says
@@ -27,9 +27,6 @@ tasks:
     timeout: 30m
     steps:
       - manifests: stacklets-assert.yaml
-      # A DaemonSet is ready when `numberReady` equals `desiredNumberScheduled`, a comparison
-      # between two fields that jig cannot express.
-      - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
 
   - id: jobs-done
     needs: [stacklets-ready]

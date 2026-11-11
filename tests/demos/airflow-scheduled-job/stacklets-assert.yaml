@@ -1,34 +1,35 @@
-# Every workload the stack and the demo create, by name, because an assertion over every object of
-# a kind does not exist yet. A name missing from this list goes unchecked.
-{% for name in [
-  "airflow-dagprocessor-default",
-  "airflow-scheduler-default",
-  "airflow-triggerer-default",
-  "airflow-webserver-default",
-  "hive-iceberg-metastore-default",
-  "kafka-broker-default",
-  "kafka-controller-default",
-  "postgresql-airflow",
-  "postgresql-hive-iceberg",
-  "trino-coordinator-default",
-  "trino-worker-default",
-] %}
----
+# Every workload the stack and the demo create, whatever they are named, so one the demo adds later
+# is checked too. An object that does not exist yet is not, but the operators create theirs within
+# seconds of the install and readiness takes minutes of image pulls.
+#
+# Ready is pinned to one replica, and the DaemonSet to one node, because jig cannot compare
+# `readyReplicas` with `replicas` or `numberReady` with `desiredNumberScheduled`. A demo that scales
+# something up fails here on `replicas`, saying so.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: all
+spec:
+  replicas: 1
 status:
   readyReplicas: 1
-{% endfor %}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: garage
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: all
+spec:
+  replicas: 1
 status:
   readyReplicas: 1
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  desiredNumberScheduled: 1
+  numberReady: 1
