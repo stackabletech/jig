@@ -66,6 +66,55 @@ fn a_cluster_that_does_not_answer_exits_3_rather_than_as_a_red_run() {
     assert!(stderr.contains("cannot use the cluster"), "{stderr}");
 }
 
+/// kube-rs logs every failed connection attempt at ERROR, which would print ahead of jig's own
+/// message, timestamped and over several seconds of retries.
+#[test]
+fn a_cluster_that_does_not_answer_is_reported_by_jig_alone() {
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "../../tests/zookeeper",
+            "--case",
+            "znode",
+        ])
+        .env("KUBECONFIG", "tests/fixtures/unreachable-kubeconfig.yaml")
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("jig must be runnable");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(!stdout.contains("kube_client"), "{stdout}");
+    assert!(
+        stderr.starts_with("Error: cannot use the cluster"),
+        "{stderr}"
+    );
+}
+
+/// The library logs are still there for someone debugging a connection, on stderr, where they
+/// cannot mix into output piped to another program.
+#[test]
+fn rust_log_shows_the_kube_client_log() {
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "../../tests/zookeeper",
+            "--case",
+            "znode",
+        ])
+        .env("KUBECONFIG", "tests/fixtures/unreachable-kubeconfig.yaml")
+        .env("RUST_LOG", "kube_client=error")
+        .output()
+        .expect("jig must be runnable");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(!stdout.contains("kube_client"), "{stdout}");
+    assert!(stderr.contains("kube_client"), "{stderr}");
+}
+
 /// A CI job that reads the report sees why nothing ran rather than no file.
 #[test]
 fn a_cluster_that_does_not_answer_at_startup_still_writes_both_reports() {

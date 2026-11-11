@@ -799,7 +799,15 @@ async fn main() {
 }
 
 async fn run_command() -> anyhow::Result<()> {
-    tracing_subscriber::fmt::init();
+    // kube-rs logs each failed connection attempt at ERROR before jig reports the failure with its
+    // context, so another crate's log needs RUST_LOG. `opentelemetry` keeps the export errors
+    // `--otlp` printed before.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("jig=error,opentelemetry=error"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
 
     let cli = Cli::parse();
 

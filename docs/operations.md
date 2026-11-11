@@ -230,6 +230,8 @@ A cluster that cannot be reached when the run starts stops it before anything is
 `--report-json`, `--report-junit` and `--report-markdown` are still written: the JSON has an empty `cases`, `passed: false` and every case the run would have run under `stopped.cases_not_started`, the [JUnit XML](#junit-xml) has one `<error>` testcase carrying the reason, and the [Markdown](#markdown-for-a-pull-request) has the reason and the cases.
 A run that [refused to start](#exit-codes), which exits 2, writes none of them, since it has no run to report.
 
+The Kubernetes client's own log of each failed attempt is not printed; `RUST_LOG=kube_client=debug` prints it on stderr, and `RUST_LOG` replaces the default filter, which passes only jig's and OpenTelemetry's errors.
+
 ## Saving a failed namespace
 
 `--dump-dir <path>` writes what a failed combination's namespace held before teardown can delete it.
