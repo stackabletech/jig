@@ -797,12 +797,22 @@ fn selector_labels(metadata: &Value) -> Result<Vec<(String, String)>> {
         if key == ASSERTION_LABEL_KEY {
             continue;
         }
-        let Some(value) = value.as_str() else {
-            bail!(
-                "the labels of an 'all' assertion select the objects it reads, so each is a plain \
-                 string, and {key:?}: {value:?} is not one. Quote it, or assert the label on each \
-                 object with 'exists'"
-            );
+        let value = match value {
+            Value::String(value) => value,
+            Value::Mapping(_) | Value::Sequence(_) | Value::Tagged(_) => bail!(
+                "label {key:?} of an 'all' assertion is part of the selector that picks the \
+                 objects, and a selector takes plain values, not matchers. Assert the label on \
+                 each object with 'exists' instead"
+            ),
+            scalar => {
+                let shown = yaml_serde::to_string(scalar)
+                    .context("failed to serialise a label value")?;
+                bail!(
+                    "label {key:?} of an 'all' assertion is part of the selector that picks the \
+                     objects, so its value has to be a string, and {} is not one. Quote it",
+                    shown.trim_end()
+                )
+            }
         };
         // Either would split the selector the API server is sent into other requirements.
         if key.contains([',', '=', '!']) || value.contains([',', '=', '!']) {

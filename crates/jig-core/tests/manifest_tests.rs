@@ -1193,19 +1193,34 @@ metadata:
     assert!(message.contains("'exists'"), "{message}");
 }
 
+fn all_assertion_selector_label_error(label: &str) -> String {
+    let error = parse_manifest_documents(&format!(
+        "apiVersion: batch/v1\nkind: Job\nmetadata:\n  labels:\n    \
+         jig.stackable.tech/assertion: all\n    {label}\n"
+    ))
+    .expect_err("a selector label must be a string");
+    format!("{error:#}")
+}
+
 #[test]
-fn all_assertion_takes_labels_as_plain_strings() {
-    for label in ["tier: {$jig/regex: 'a.*'}", "replicated: true"] {
-        let error = parse_manifest_documents(&format!(
-            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  labels:\n    \
-             jig.stackable.tech/assertion: all\n    {label}\n"
-        ))
-        .expect_err("a selector label must be a string");
-        let message = format!("{error:#}");
+fn all_assertion_refuses_a_matcher_in_its_selector() {
+    let message = all_assertion_selector_label_error("tier: {$jig/regex: 'a.*'}");
+    assert!(message.contains("not matchers"), "{message}");
+    assert!(message.contains("'exists'"), "{message}");
+    assert!(!message.contains("Quote it"), "{message}");
+    assert!(!message.contains("Mapping"), "{message}");
+}
+
+#[test]
+fn all_assertion_asks_for_a_bare_scalar_label_to_be_quoted() {
+    for (label, shown) in [("replicated: true", "true"), ("port: 8080", "8080")] {
+        let message = all_assertion_selector_label_error(label);
         assert!(
-            message.contains("is not one. Quote it"),
+            message.contains(&format!("{shown} is not one. Quote it")),
             "{label}: {message}"
         );
+        assert!(!message.contains("Bool"), "{label}: {message}");
+        assert!(!message.contains("Number"), "{label}: {message}");
     }
 }
 
