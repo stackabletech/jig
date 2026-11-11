@@ -552,11 +552,11 @@ fn fallback_exit_after(
     }
 }
 
-/// Zero would start no combination and then wait for one forever.
 fn parse_duration_arg(s: &str) -> Result<std::time::Duration, String> {
     parse_duration_str(s).map_err(|error| format!("{error:#}"))
 }
 
+/// Zero would start no combination and then wait for one forever.
 fn parse_parallel(s: &str) -> Result<usize, String> {
     match s.parse::<usize>() {
         Ok(0) => Err("must be at least 1".to_string()),
@@ -804,8 +804,8 @@ async fn main() {
 
 async fn run_command() -> anyhow::Result<()> {
     // kube-rs logs each failed connection attempt at ERROR before jig reports the failure with its
-    // context, so another crate's log needs RUST_LOG. `opentelemetry` keeps the export errors
-    // `--otlp` printed before.
+    // context, so another crate's log needs RUST_LOG. `opentelemetry` stays on, so the export errors
+    // `--otlp` reports still show.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("jig=error,opentelemetry=error"));
     tracing_subscriber::fmt()
