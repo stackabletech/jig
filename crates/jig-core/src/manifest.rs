@@ -220,13 +220,18 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
         return Ok(None);
     };
 
-    match raw.as_str().and_then(AssertionMode::parse) {
-        Some(mode) => Ok(Some(mode)),
-        None => bail!(
-            "label '{ASSERTION_LABEL_KEY}' must be 'exists', 'absent' or 'all', got {raw:?} \
-             (note an unquoted true is a YAML bool, not a string)"
-        ),
+    if let Some(mode) = raw.as_str().and_then(AssertionMode::parse) {
+        return Ok(Some(mode));
     }
+    let got = match raw {
+        Value::String(text) => format!("'{text}'"),
+        Value::Bool(flag) => format!("{flag}, which unquoted is a YAML bool, not a string"),
+        other => yaml_serde::to_string(other)
+            .unwrap_or_default()
+            .trim_end()
+            .to_string(),
+    };
+    bail!("label '{ASSERTION_LABEL_KEY}' must be 'exists', 'absent' or 'all', got {got}")
 }
 
 /// The assertion label is read from `metadata.labels` only. At the document root, or anywhere else

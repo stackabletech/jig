@@ -650,3 +650,17 @@ fn an_undeclared_value_is_rejected_on_both_run_paths(#[case] matrix: bool) {
         "the error must name the value and its dimension: {message}"
     );
 }
+
+/// The declared versions are listed as they are typed after `--set`, not as a Rust list.
+#[test]
+fn an_undeclared_image_version_lists_the_declared_ones() {
+    let config = image_config();
+    let pins = HashMap::from([("zookeeper_version".to_string(), "3.9.9".to_string())]);
+
+    let error = resolve_overrides(&config.dimensions, &pins).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "dimension 'zookeeper_version' has no value with version '3.9.9', declared: 3.9.4, 3.9.5"
+    );
+}

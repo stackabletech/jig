@@ -871,16 +871,10 @@ pub(crate) fn parse_dimension_value(
                 "'{wanted}' looks like the packed 'version,image' syntax. jig pins image \
                  dimensions by version alone; declare the custom image in the config instead"
             ),
-            [] => {
-                let declared: Vec<&str> = def
-                    .values
-                    .iter()
-                    .filter_map(|v| v.get("version").and_then(|x| x.as_str()))
-                    .collect();
-                anyhow::bail!(
-                    "dimension '{name}' has no value with version '{wanted}', declared: {declared:?}"
-                )
-            }
+            [] => anyhow::bail!(
+                "dimension '{name}' has no value with version '{wanted}', declared: {}",
+                declared_values(&def.values)
+            ),
             _ => anyhow::bail!(
                 "dimension '{name}' declares version '{wanted}' more than once, so pinning it is \
                  ambiguous"

@@ -1266,3 +1266,24 @@ metadata:
     )
     .expect("a namespaced kind is read from the run's namespace");
 }
+
+/// The value is quoted as YAML, and the note about bools is there only for a bool.
+#[test]
+fn a_wrong_assertion_label_is_quoted_as_written() {
+    let label = |value: &str| {
+        let yaml = format!(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\n  labels:\n    jig.stackable.tech/assertion: {value}\n"
+        );
+        format!("{:#}", parse_manifest_documents(&yaml).unwrap_err())
+    };
+
+    let misspelt = label("exist");
+    assert!(misspelt.contains("got 'exist'"), "{misspelt}");
+    assert!(!misspelt.contains("bool"), "{misspelt}");
+
+    let unquoted = label("true");
+    assert!(
+        unquoted.contains("got true, which unquoted is a YAML bool, not a string"),
+        "{unquoted}"
+    );
+}
