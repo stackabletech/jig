@@ -1,0 +1,35 @@
+# Every Deployment in the namespace, whatever it is named, so one the demo adds later is checked too.
+# Their own Available condition rather than a pinned replica count, because JupyterHub's
+# `user-scheduler` runs two replicas and the rest one.
+#
+# StatefulSets have no such condition and differ in count too: JupyterHub's `user-placeholder` is
+# scaled to 0, so an `all` pinned to one replica cannot pass. NiFi's is covered by the NifiCluster's
+# Available, and TimescaleDB's is named.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgresql-timescaledb
+  labels:
+    jig.stackable.tech/assertion: exists
+spec:
+  replicas: 1
+status:
+  readyReplicas: 1
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"

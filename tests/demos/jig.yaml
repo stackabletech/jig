@@ -3,7 +3,8 @@
 # uninstall deletes every Stackable CRD. One combination at a time. stackablectl 1.5.0 or later
 # must be on PATH.
 #
-# `airflow-scheduled-job` requests 2.4 CPU and 9 GiB and fits a single node.
+# `airflow-scheduled-job` requests 2.4 CPU and 9 GiB and fits a single node. `signal-processing`
+# requests 3 CPU and 5 GiB, but the node peaked at 7.5 GiB, since NiFi alone may take 6 GiB.
 
 consts:
   # `dev` is `main` of stackabletech/demos with 0.0.0-dev operators; `--set release=26.7` runs the

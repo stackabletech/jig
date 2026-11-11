@@ -1,0 +1,61 @@
+# What jig lacks for this case:
+# - An HTTP request into the cluster with credentials from a Secret. `grafana-query.sh` decodes the
+#   Secret itself and runs curl through `kubectl exec` in the TimescaleDB pod, since the Grafana
+#   image has no shell and jig can neither reach a Service nor bind a Secret value without
+#   printing it.
+# - Comparing two fields of an object. JupyterHub's StatefulSet is scaled to 0, so no replica count
+#   pinned for every StatefulSet holds; see `stacklets-assert.yaml`.
+# - Stopping on a Job that keeps failing. Both Jobs retry up to a `backoffLimit` of 50 with
+#   `restartPolicy: OnFailure`, so a broken one holds `jobs-done` to its deadline.
+#
+# The notebook is not run, so the `scores_sr` table and the Spectral Residuals dashboard, the half
+# of the demo the docs leave to the user, stay unchecked.
+tasks:
+  - id: install
+    timeout: 20m
+    steps:
+      # The uninstall needs 1.5.0, and an older stackablectl would fail only there, after the rest.
+      - run: |
+          command -v stackablectl >/dev/null || { echo "stackablectl is not on PATH" >&2; exit 1; }
+          version=$(stackablectl --version | awk '{print $2}')
+          if [ "$(printf '1.5.0\n%s\n' "$version" | sort -V | head -n1)" != 1.5.0 ]; then
+            echo "stackablectl $version is older than 1.5.0, whose demo uninstall this case needs" >&2
+            exit 1
+          fi
+      # Without --no-cache, stackablectl reads the demo and stack files from a cache up to an hour old.
+      - run: stackablectl demo install signal-processing --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+
+  - id: stacklets-ready
+    needs: [install]
+    timeout: 30m
+    steps:
+      - manifests: stacklets-assert.yaml
+
+  - id: jobs-done
+    needs: [stacklets-ready]
+    timeout: 20m
+    steps:
+      - manifests: jobs-assert.yaml
+
+  - id: data-arrived
+    needs: [jobs-done]
+    timeout: 10m
+    steps:
+      - assert:
+          program: check-rows.sh
+          pod: postgresql-timescaledb-0
+          container: timescaledb
+
+  - id: grafana-reads-it
+    needs: [data-arrived]
+    timeout: 5m
+    steps:
+      - assert: ./grafana-query.sh {{ namespace }}
+
+  # A task rather than teardown, because customers run it too, so a failing uninstall fails the
+  # case. After a failure it does not run, and the demo stays on the cluster to be looked at.
+  - id: uninstall
+    needs: [grafana-reads-it]
+    timeout: 15m
+    steps:
+      - run: stackablectl demo uninstall signal-processing --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes

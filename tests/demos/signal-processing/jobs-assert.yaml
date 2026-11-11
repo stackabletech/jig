@@ -1,0 +1,11 @@
+# The Jobs stackablectl created for the demo, which carry its demo label. Both exit 0 once they
+# have submitted something: the tables, and the NiFi flow. Neither says rows arrived, which
+# `data-arrived` checks.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    stackable.tech/demo: signal-processing
+status:
+  succeeded: 1
