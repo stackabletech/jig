@@ -1,0 +1,29 @@
+# Covers: stackabletech/secret-operator#497
+#
+# No upstream counterpart. A listener volume can name a Listener that already exists instead of a
+# ListenerClass, and a secret volume scoped to that listener volume has to be issued for the
+# Listener's addresses. secret-operator reads those from the Listener itself, so without the RBAC to
+# get Listeners the secret volume never mounts and the pod stays in ContainerCreating. The upstream
+# `listener` case and its port here only name a ListenerClass, and pass without that permission.
+tasks:
+  - id: setup
+    timeout: 1m
+    steps:
+      - manifests: ../service-account.yaml
+
+  - id: consumer
+    needs: [setup]
+    timeout: 2m
+    steps:
+      - manifests: consumer.yaml
+
+  - id: check-certificate
+    needs: [consumer]
+    timeout: 30s
+    vars:
+      address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: hand-made, field: "status.ingressAddresses[0].address"}
+    steps:
+      - assert:
+          program: check_certificate.sh
+          pod: consumer
+          args: ["{{ vars.address }}"]
