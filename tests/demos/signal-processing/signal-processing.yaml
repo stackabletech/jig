@@ -7,6 +7,11 @@
 #   pinned for every StatefulSet holds; see `stacklets-assert.yaml`.
 # - Stopping on a Job that keeps failing. Both Jobs retry up to a `backoffLimit` of 50 with
 #   `restartPolicy: OnFailure`, so a broken one holds `jobs-done` to its deadline.
+# - Tearing down what stackablectl installed. An interrupted run waits out the cleanup timeout and
+#   deletes nothing, because teardown takes stackablectl's `stackable.tech/vendor` label for an
+#   operator's; run `stackablectl demo uninstall` by hand, or delete the cluster.
+# - A warning for a document with `status:` but no assertion label, which is applied instead of
+#   asserted without a word from `jig lint`.
 #
 # The notebook is not run, so the `scores_sr` table and the Spectral Residuals dashboard, the half
 # of the demo the docs leave to the user, stay unchecked.

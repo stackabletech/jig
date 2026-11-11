@@ -3,7 +3,8 @@
 # wrong datasource URL, password or TLS mode fails here rather than as an empty panel.
 #
 # curl runs in the TimescaleDB pod because the Grafana image has no shell. The admin password goes
-# in on stdin, so it never appears in an argument list or in jig's output.
+# in on stdin and reaches curl as a config file, so it appears in no argument list and not in jig's
+# output.
 set -euo pipefail
 namespace=$1
 
@@ -11,7 +12,9 @@ kubectl -n "$namespace" get secret grafana -o jsonpath='{.data.admin-password}' 
   kubectl -n "$namespace" exec -i postgresql-timescaledb-0 -c timescaledb -- bash -c '
     set -euo pipefail
     read -r password || true
-    grafana() { curl -sS --fail-with-body --max-time 20 -u "admin:$password" -H "Content-Type: application/json" "http://grafana/api/$@"; }
+    password=${password//\\/\\\\}
+    password=${password//\"/\\\"}
+    grafana() { curl -sS --fail-with-body --max-time 20 --config <(printf "user = \"admin:%s\"\n" "$password") -H "Content-Type: application/json" "http://grafana/api/$@"; }
     # The stack provisions the datasource without a uid, so Grafana generates one, and
     # /api/ds/query takes nothing else. The dashboards say uid `postgres`, which is its name.
     uid=$(grafana datasources/name/postgres | sed -E "s/.*\"uid\":\"([^\"]+)\".*/\1/")
