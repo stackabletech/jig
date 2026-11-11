@@ -235,8 +235,8 @@ async fn a_refused_get_reads_as_the_api_servers_message() {
     );
 }
 
-/// The API server puts the type on the list and not on its items. A listed object is matched like a
-/// fetched one, so without the type every `all` assertion declaring `apiVersion` failed on it.
+/// The API server sets apiVersion and kind on the list and not on its items, so `list` fills them
+/// in, as every assertion matches both.
 #[tokio::test]
 async fn a_listed_object_carries_its_type() {
     let (url, _, _) = fake_api_server_answering(true, |method, path| {

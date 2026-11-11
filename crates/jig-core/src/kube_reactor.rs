@@ -609,8 +609,8 @@ impl Reactor for KubeReactor {
 
         let mut objects = Vec::new();
         for mut item in list.items {
-            // A list carries the type once, on the list, so its items arrive without one, and an
-            // assertion declaring `apiVersion` and `kind` would fail on every object.
+            // Items arrive without apiVersion and kind, which the API server sets on the list only,
+            // and an assertion matches both.
             item.types = Some(TypeMeta {
                 api_version: ar.api_version.clone(),
                 kind: ar.kind.clone(),
