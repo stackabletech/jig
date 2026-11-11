@@ -17,6 +17,7 @@ Working on jig itself: [AGENTS.md](../AGENTS.md).
 - [Cluster facts](#cluster-facts)
 - [Command line](#command-line)
 - [Reading the output](#reading-the-output)
+- [Testing a demo or stack](#testing-a-demo-or-stack)
 
 ## How a run is put together
 
@@ -1480,6 +1481,46 @@ jig run --case crowded --test-directory examples/failing/tests --all --parallel 
 jig run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 jig run --case unreachable-repo --test-directory examples/failing/tests --all  # a failure that stops the run
 ```
+
+## Testing a demo or stack
+
+A demo case installs the demo with `stackablectl`, the way a customer does, and checks it with assertions written next to it.
+The demo itself is not rewritten as jig YAML, so the case tests what customers run, including stackablectl and the demo and stack files.
+`tests/demos/` holds one.
+
+```yaml
+tasks:
+  - id: install
+    timeout: 20m
+    steps:
+      - run: stackablectl demo install airflow-scheduled-job --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+
+  - id: stacklets-ready
+    needs: [install]
+    timeout: 30m
+    steps:
+      - manifests: stacklets-assert.yaml
+
+  - id: uninstall
+    needs: [stacklets-ready]
+    timeout: 15m
+    steps:
+      - run: stackablectl demo uninstall airflow-scheduled-job --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+```
+
+A stack works the same way with `stackablectl stack install` and `stackablectl stack uninstall`.
+
+- **`--namespace {{ namespace }}`** puts the demo into the combination's namespace. A demo whose `supportedNamespaces` in `demos-v2.yaml` lists fixed namespaces, such as `argo-cd-git-ops`, cannot run in it.
+- **`--assume-yes`**, so stackablectl never waits for an answer to a prompt.
+- **The install returns before anything is ready.** It applies the manifests and exits, so readiness is the assertions' job, with deadlines sized for image pulls.
+- **`--release` picks both the operators and the demo files.** `dev` installs the `0.0.0-dev` operators and reads the demo from `main` of stackabletech/demos; `26.7` installs the 26.7 operators and reads it from `release-26.7`. Keep it in a const, so `--set release=26.7` runs the released demo; see [Replacing a const for one run](#replacing-a-const-for-one-run). A dimension does not fit, because two releases cannot share a cluster.
+- **The uninstall is a task, not teardown.** Customers run it too, so a failing uninstall fails the case. After a failure it does not run, and the demo and its operators stay on the cluster to be looked at. It took about seven minutes for `airflow-scheduled-job` on k3d, longer than the install, so size its deadline for that.
+- **No `unserved_kinds:` is needed** for the kinds the operators register: an object applied after the install passes the startup check, because a `run:` step that may run first covers every kind.
+
+To test a branch of stackabletech/demos, `--demo-file` and `--stack-file` take raw GitHub URLs of that branch's `demos/demos-v2.yaml` and `stacks/stacks-v2.yaml`.
+They replace only the index: the manifests it names carry their own URLs, which point at `main` or a release branch until rewritten, as `.scripts/update_refs.sh` in that repository does for release branches.
+
+A demo case needs a cluster of its own, because stackablectl installs the operators cluster-wide and its uninstall removes every Stackable CRD; see [A demo case](operations.md#a-demo-case).
 
 ## Quoting a selector value
 

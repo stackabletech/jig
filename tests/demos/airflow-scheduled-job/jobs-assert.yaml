@@ -1,0 +1,20 @@
+# These Jobs only unpause and trigger DAGs, so their success says the Airflow API answered, not
+# that a DAG ran.
+{% for name in [
+  "garage-init-buckets",
+  "create-tables-in-trino",
+  "start-pyspark-job",
+  "start-date-job",
+  "start-kafka-job",
+  "start-users-job",
+] %}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ name }}
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  succeeded: 1
+{% endfor %}

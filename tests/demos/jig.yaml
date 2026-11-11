@@ -1,0 +1,10 @@
+# Each case installs an unchanged demo from stackabletech/demos with stackablectl, operators
+# included, so the cluster has to start without Stackable operators and run nothing else: the
+# uninstall deletes every Stackable CRD. One combination at a time. `stackablectl` must be on PATH.
+#
+# `airflow-scheduled-job` requests 2.4 CPU and 9 GiB and fits a single node.
+
+consts:
+  # `dev` is `main` of stackabletech/demos with 0.0.0-dev operators; `--set release=26.7` runs the
+  # released demo from `release-26.7` with that release's operators.
+  release: dev

@@ -1,0 +1,37 @@
+# What jig lacks for this case:
+# - An assertion over every object of a kind. The workloads are named one by one, so one the demo
+#   adds later goes unchecked, and every Pod ready or every Job complete cannot be said at all.
+# - Stopping on a Job that keeps failing. The setup Jobs retry up to `backoffLimit: 20` with
+#   `restartPolicy: OnFailure`, so a broken one holds `jobs-done` to its deadline.
+# - A check that the DAGs ran. The Jobs only unpause and trigger them, so `jobs-done` passing says
+#   the Airflow API answered, not that `sparkapp_dag`, `date_demo`, `kafka_watcher` or `run_dbt`
+#   succeeded. That needs an HTTP check against the Airflow API with the admin password from a
+#   Secret.
+tasks:
+  - id: install
+    timeout: 20m
+    steps:
+      - run: stackablectl demo install airflow-scheduled-job --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+
+  - id: stacklets-ready
+    needs: [install]
+    timeout: 30m
+    steps:
+      - manifests: stacklets-assert.yaml
+      # A DaemonSet is ready when `numberReady` equals `desiredNumberScheduled`, a comparison
+      # between two fields that jig cannot express.
+      - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
+
+  - id: jobs-done
+    needs: [stacklets-ready]
+    timeout: 20m
+    steps:
+      - manifests: jobs-assert.yaml
+
+  # A task rather than teardown, because customers run it too, so a failing uninstall fails the
+  # case. After a failure it does not run, and the demo stays on the cluster to be looked at.
+  - id: uninstall
+    needs: [jobs-done]
+    timeout: 15m
+    steps:
+      - run: stackablectl demo uninstall airflow-scheduled-job --release {{ consts.release }} --namespace {{ namespace }} --assume-yes

@@ -1,0 +1,34 @@
+# Every workload the stack and the demo create, by name, because an assertion over every object of
+# a kind does not exist yet. A name missing from this list goes unchecked.
+{% for name in [
+  "airflow-dagprocessor-default",
+  "airflow-scheduler-default",
+  "airflow-triggerer-default",
+  "airflow-webserver-default",
+  "hive-iceberg-metastore-default",
+  "kafka-broker-default",
+  "kafka-controller-default",
+  "postgresql-airflow",
+  "postgresql-hive-iceberg",
+  "trino-coordinator-default",
+  "trino-worker-default",
+] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ name }}
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
+{% endfor %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: garage
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1

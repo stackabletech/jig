@@ -7,6 +7,7 @@ The language a test is written in is in [the reference](reference.md).
 - [`unserved_kinds:`](#unserved_kinds) in `jig.yaml`
 - [A kind the cluster does not serve](#a-kind-the-cluster-does-not-serve)
 - [Teardown and kept namespaces](#teardown-and-kept-namespaces)
+- [A demo case](#a-demo-case)
 - [Exit codes](#exit-codes)
 - [A failure that is not the test's](#a-failure-that-is-not-the-tests)
 - [Saving a failed namespace](#saving-a-failed-namespace)
@@ -135,6 +136,14 @@ A passed combination whose namespace is still there, under `--cleanup never` or 
 When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed — once debugged: kubectl delete ns -l jig.stackable.tech/run=<id>)`.
 It deletes the failed combinations' namespaces too, which is why the line counts them; when every kept namespace passed it says only `(2 namespaces kept — kubectl delete ns -l …)`.
 A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
+
+## A demo case
+
+A case that installs a demo or stack with stackablectl, as [Testing a demo or stack](reference.md#testing-a-demo-or-stack) describes, puts things on the cluster that jig did not create and does not remove: the release's operators in `stackable-operators`, their CRDs, ClusterRoles and CSI drivers, and the cluster-scoped objects of the demo, such as a SecretClass.
+
+- **Give it a cluster of its own.** `stackablectl demo uninstall` deletes every `*.stackable.tech` CRD, and with them every Stackable object on the cluster, including another suite's.
+- **Run one combination at a time.** stackablectl reuses an operator installed at the version it wants and fails on one installed at another, and two runs of one demo collide on its fixed-name cluster-scoped objects.
+- **A failed run leaves the demo and its operators behind.** jig's teardown removes the namespace, under `--cleanup always` or after a Ctrl+C, and nothing else. Remove the rest by running the case's uninstall command by hand with the kept namespace, or delete the cluster.
 
 ## A namespace that will not delete
 
