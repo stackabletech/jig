@@ -473,6 +473,47 @@ async fn cleanup_is_timed_separately_from_the_run() {
     );
 }
 
+/// A namespace usually goes within a second of its delete, and a wait at the assertion interval
+/// made teardown outlast a short test. Measured on the paused tokio clock, which the waits sleep
+/// on, so the test takes no real time.
+#[tokio::test(start_paused = true)]
+async fn teardown_checks_the_namespace_more_often_than_the_assertion_interval() {
+    let reactor = MockReactor::new();
+    reactor.keep_namespace_terminating_for(2);
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, _rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_secs(5);
+
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![],
+    };
+
+    let started = tokio::time::Instant::now();
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(
+        started.elapsed() <= Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 #[tokio::test]
 async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
     // Distinct from "took no measurable time": with --cleanup never there is nothing to report, and

@@ -45,6 +45,11 @@ pub const UNEXPECTED_KIND_WAIT: Duration = Duration::from_secs(30);
 /// blur it.
 const RECREATION_INTERVAL: Duration = Duration::from_secs(1);
 
+/// The longest gap between teardown's checks for what it deleted to be gone. A namespace
+/// holding nothing goes within a second of its delete, so the assertion interval would make
+/// teardown outlast a short test. One request a second per namespace is no load on an API server.
+const TEARDOWN_INTERVAL: Duration = Duration::from_secs(1);
+
 /// How long a pod has to keep failing to pull an image its registry says does not exist before an
 /// assertion stops waiting for its deadline.
 ///
@@ -461,7 +466,7 @@ impl Runner {
             namespace,
             &applied.in_apply_order(),
             deadline,
-            opts.poll_interval,
+            opts.poll_interval.min(TEARDOWN_INTERVAL),
             crate::teardown::DISCOVERY_FAILURE_GRACE,
             &warn,
         )

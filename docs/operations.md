@@ -138,6 +138,7 @@ It deletes the failed combinations' namespaces too, which is why the line counts
 A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
 
 Before deleting the namespace, teardown stops everything that recreates Pods: it deletes every `*.stackable.tech` object in it, then each StatefulSet, Deployment, ReplicaSet, DaemonSet and Job that has no `ownerReferences`, whatever its labels, and then force-deletes the Pods and waits for them to go.
+Its waits check every second, or at `--poll-interval` when that is shorter.
 A workload with an owner is left to go with its owner, so one whose owner teardown does not delete, such as another operator's custom resource or a CronJob, keeps recreating its Pods, and teardown waits for them until `--cleanup-timeout`.
 
 ## A demo case
