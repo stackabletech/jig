@@ -115,6 +115,27 @@ fn a_manifest_reading_vars_is_rendered_and_checked() {
     assert!(!out.contains("`vars` is not defined"), "{out}");
 }
 
+/// A step's strings are rendered when the step runs, so a typo in one fails the run after a cluster,
+/// a namespace and every task before it.
+#[test]
+fn a_step_string_that_does_not_render_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    for step in [
+        "run echo {{ vars.servr }}",
+        "assert check.sh {{ vars.servr }} (in somewhere)",
+    ] {
+        assert!(
+            out.contains(&format!("task 'check', {step}: ")),
+            "{step}: {out}"
+        );
+    }
+    assert_eq!(
+        out.matches("Field `servr` is not defined").count(),
+        2,
+        "{out}"
+    );
+}
+
 #[test]
 fn a_preset_naming_a_missing_case_or_dimension_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);

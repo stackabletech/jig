@@ -1,0 +1,10 @@
+tasks:
+  - id: check
+    vars:
+      server: {apiVersion: v1, kind: ConfigMap, name: demo, field: data.server}
+    steps:
+      - run: "echo {{ vars.servr }}"
+      - assert:
+          program: check.sh
+          pod: somewhere
+          args: ["{{ vars.servr }}"]

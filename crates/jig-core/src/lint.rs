@@ -11,6 +11,7 @@ use std::{
     path::Path,
 };
 
+use anyhow::Context;
 use yaml_serde::Value;
 
 use crate::{
@@ -254,6 +255,13 @@ fn check_step(
     let renderer = paths.renderer;
     let mut findings = Vec::new();
 
+    if let Err(error) = render_step_strings(step, case_dir, renderer) {
+        findings.push(Finding::error(
+            at,
+            format!("task '{task}', {}: {error:#}", step.label()),
+        ));
+    }
+
     match step {
         Step::Manifests(manifests) => {
             let path = case_dir.join(&manifests.path);
@@ -371,6 +379,57 @@ fn check_step(
     }
 
     findings
+}
+
+/// The strings of a step other than `manifests:` that the run renders when it reaches the step, as
+/// `jig render` renders them. `manifests:` has its own arm in [`check_step`], and a `program:` path
+/// is rendered by [`check_file_exists`].
+fn render_step_strings(
+    step: &Step,
+    case_dir: &Path,
+    renderer: &TemplateRenderer,
+) -> anyhow::Result<()> {
+    match step {
+        Step::Manifests(_) => {}
+        Step::Run(run) => render_command(&run.command, renderer)?,
+        Step::Assert(assert) => render_command(&assert.command, renderer)?,
+        Step::Helm(helm) => {
+            crate::executor::helm_command(helm, LINT_NAMESPACE, renderer)?;
+            if let Some(path) = &helm.values {
+                let path = case_dir.join(renderer.render_string(path)?);
+                // A values file that does not exist is check_file_exists's finding.
+                if let Ok(raw) = std::fs::read_to_string(&path) {
+                    renderer
+                        .render_string(&raw)
+                        .with_context(|| format!("in {}", path.display()))?;
+                }
+            }
+        }
+        Step::Patch(patch) => {
+            renderer.render_string(&yaml_serde::to_string(&patch.body)?)?;
+        }
+        Step::Delete(delete) => {
+            renderer.render_string(&yaml_serde::to_string(&delete.target)?)?;
+        }
+    }
+    Ok(())
+}
+
+fn render_command(
+    command: &crate::config::Command,
+    renderer: &TemplateRenderer,
+) -> anyhow::Result<()> {
+    match command {
+        crate::config::Command::Shell(shell) => {
+            renderer.render_string(shell)?;
+        }
+        crate::config::Command::Program(spec) => {
+            for text in spec.args.iter().chain(&spec.container).chain([&spec.pod]) {
+                renderer.render_string(text)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The script a step runs inside a pod, when it runs one rather than a shell command.

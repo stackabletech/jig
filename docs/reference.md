@@ -1266,6 +1266,7 @@ run. Errors come before warnings.
 | a scenario using a dimension `jig.yaml` does not declare |
 | a manifest that does not render, or does not survive the parser, including a `$jig/` directive written as a string |
 | a manifest that renders to no document |
+| a step string that does not render, such as a `run:` command, a `program:`'s `args:` or a helm `values:` file |
 | an assertion declaring a namespace other than `{{ namespace }}` |
 | a const, dimension or `vars:` name a template cannot read, such as `coordinator-heap` |
 | a `jig.yaml` that does not load, reported alone, since no case can be checked without it |
