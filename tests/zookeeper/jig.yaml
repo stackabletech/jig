@@ -1,5 +1,6 @@
-# Level with stackabletech/zookeeper-operator `tests/` at commit 943e28478f (2026-10-19), so a sync
-# with upstream starts from there.
+# Level with stackabletech/zookeeper-operator `tests/` at commit ecc294c50f (2026-11-10), so a sync
+# with upstream starts from there, except for 37f03d7's `cluster-operation/60-recreate-role-listener`,
+# which is not ported.
 #
 # Convention: use snake_case for all keys (consts, dimensions).
 # This allows dot notation in Tera templates: {{ consts.hdfs_version }}

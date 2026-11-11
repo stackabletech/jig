@@ -30,6 +30,11 @@ customConfig:
       inputs: [validEvents]
       condition: |-
         .pod == "test-zk-server-automatic-log-config-0" && .container == "prepare"
+    filteredAutomaticLogConfigContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: |-
+        .pod == "test-zk-server-automatic-log-config-0" && .container == "containerdebug"
     filteredAutomaticLogConfigVector:
       type: filter
       inputs: [validEvents]
@@ -45,6 +50,11 @@ customConfig:
       inputs: [validEvents]
       condition: |-
         .pod == "test-zk-server-custom-log-config-0" && .container == "prepare"
+    filteredCustomLogConfigContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: |-
+        .pod == "test-zk-server-custom-log-config-0" && .container == "containerdebug"
     filteredCustomLogConfigVector:
       type: filter
       inputs: [validEvents]
@@ -74,6 +84,16 @@ customConfig:
     test:
       inputs: [filtered*]
       type: blackhole
+    # Every event the agents sent, as JSON in the aggregator's log, which `--dump-dir` keeps. A
+    # `filtered*` transform that stays at zero only reports a count; this shows which pod and
+    # container names did arrive. `drop_newest`, so a stalling stdout cannot fail the test.
+    stdout:
+      inputs: [vector]
+      type: console
+      encoding:
+        codec: json
+      buffer:
+        when_full: drop_newest
 {%- if env.VECTOR_AGGREGATOR %}
     # Forward everything on to an aggregator outside the run, when one is configured. `drop_newest`
     # so back pressure from it cannot fail a test that is not about it.
