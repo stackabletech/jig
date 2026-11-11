@@ -143,7 +143,8 @@ A case that installs a demo or stack with stackablectl, as [Testing a demo or st
 
 - **Give it a cluster of its own.** `stackablectl demo uninstall` deletes every `*.stackable.tech` CRD, and with them every Stackable object on the cluster, including another suite's.
 - **Run one combination at a time.** stackablectl reuses an operator installed at the version it wants and fails on one installed at another, and two runs of one demo collide on its fixed-name cluster-scoped objects.
-- **A failed run leaves the demo and its operators behind.** jig's teardown removes the namespace, under `--cleanup always` or after a Ctrl+C, and nothing else. Remove the rest by running the case's uninstall command by hand with the kept namespace, or delete the cluster.
+- **A failed run leaves the demo and its operators behind.** jig's teardown removes the namespace, under `--cleanup always` or after a Ctrl+C, and nothing else. Remove the rest with `stackablectl demo uninstall <demo> --release <release> --namespace <namespace> --assume-yes`, using the combination's namespace from the run's output whether or not it still exists, or delete the cluster, which is the one cleanup that does not depend on the uninstall succeeding.
+- **[Running jig in CI](#running-jig-in-ci) does not fit it as written.** The container image has kubectl and helm but no stackablectl, and that job installs operators with helm, which the demo's own operator install collides with. A CI job for a demo case creates a cluster with no Stackable operators on it and runs jig where stackablectl 1.5.0 or later is on `PATH`: outside the image, or in an image built on it with stackablectl added. stackablectl is under OSL-3.0, so the jig image does not carry it.
 
 ## A namespace that will not delete
 

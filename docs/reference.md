@@ -1484,7 +1484,7 @@ jig run --case unreachable-repo --test-directory examples/failing/tests --all  #
 
 ## Testing a demo or stack
 
-A demo case installs the demo with `stackablectl`, the way a customer does, and checks it with assertions written next to it.
+A demo case installs the demo with stackablectl 1.5.0 or later, the way a customer does, and checks it with assertions written next to it.
 The demo itself is not rewritten as jig YAML, so the case tests what customers run, including stackablectl and the demo and stack files.
 `tests/demos/` holds one.
 
@@ -1493,7 +1493,7 @@ tasks:
   - id: install
     timeout: 20m
     steps:
-      - run: stackablectl demo install airflow-scheduled-job --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+      - run: stackablectl demo install airflow-scheduled-job --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
 
   - id: stacklets-ready
     needs: [install]
@@ -1505,13 +1505,15 @@ tasks:
     needs: [stacklets-ready]
     timeout: 15m
     steps:
-      - run: stackablectl demo uninstall airflow-scheduled-job --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+      - run: stackablectl demo uninstall airflow-scheduled-job --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
 ```
 
 A stack works the same way with `stackablectl stack install` and `stackablectl stack uninstall`.
 
 - **`--namespace {{ namespace }}`** puts the demo into the combination's namespace. A demo whose `supportedNamespaces` in `demos-v2.yaml` lists fixed namespaces, such as `argo-cd-git-ops`, cannot run in it.
 - **`--assume-yes`**, so stackablectl never waits for an answer to a prompt.
+- **`--no-cache`**, because stackablectl otherwise reads the demo and stack files from `~/.cache/stackablectl` for up to an hour, so a `dev` run tests an older `main`.
+- **stackablectl 1.5.0 or later**, which the uninstall needs. An older one fails only at the uninstall, after the rest of the case, so `tests/demos/` checks `stackablectl --version` in a first `run:` step.
 - **The install returns before anything is ready.** It applies the manifests and exits, so readiness is the assertions' job, with deadlines sized for image pulls.
 - **`--release` picks both the operators and the demo files.** `dev` installs the `0.0.0-dev` operators and reads the demo from `main` of stackabletech/demos; `26.7` installs the 26.7 operators and reads it from `release-26.7`. Keep it in a const, so `--set release=26.7` runs the released demo; see [Replacing a const for one run](#replacing-a-const-for-one-run). A dimension does not fit, because two releases cannot share a cluster.
 - **The uninstall is a task, not teardown.** Customers run it too, so a failing uninstall fails the case. After a failure it does not run, and the demo and its operators stay on the cluster to be looked at. It took about seven minutes for `airflow-scheduled-job` on k3d, longer than the install, so size its deadline for that.

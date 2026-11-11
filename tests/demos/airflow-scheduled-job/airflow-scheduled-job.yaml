@@ -1,8 +1,8 @@
 # What jig lacks for this case:
 # - An assertion over every object of a kind. The workloads are named one by one, so one the demo
 #   adds later goes unchecked, and every Pod ready or every Job complete cannot be said at all.
-# - Stopping on a Job that keeps failing. The setup Jobs retry up to `backoffLimit: 20` with
-#   `restartPolicy: OnFailure`, so a broken one holds `jobs-done` to its deadline.
+# - Stopping on a Job that keeps failing. The setup Jobs retry up to a `backoffLimit` of 20 or 50
+#   with `restartPolicy: OnFailure`, so a broken one holds `jobs-done` to its deadline.
 # - A check that the DAGs ran. The Jobs only unpause and trigger them, so `jobs-done` passing says
 #   the Airflow API answered, not that `sparkapp_dag`, `date_demo`, `kafka_watcher` or `run_dbt`
 #   succeeded. That needs an HTTP check against the Airflow API with the admin password from a
@@ -11,7 +11,15 @@ tasks:
   - id: install
     timeout: 20m
     steps:
-      - run: stackablectl demo install airflow-scheduled-job --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+      # The uninstall needs 1.5.0, and an older stackablectl would fail only there, after the rest.
+      - run: |
+          version=$(stackablectl --version | awk '{print $2}')
+          if [ "$(printf '1.5.0\n%s\n' "$version" | sort -V | head -n1)" != 1.5.0 ]; then
+            echo "stackablectl $version is older than 1.5.0, whose demo uninstall this case needs" >&2
+            exit 1
+          fi
+      # Without --no-cache, stackablectl reads the demo and stack files from a cache up to an hour old.
+      - run: stackablectl demo install airflow-scheduled-job --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
 
   - id: stacklets-ready
     needs: [install]
@@ -34,4 +42,4 @@ tasks:
     needs: [jobs-done]
     timeout: 15m
     steps:
-      - run: stackablectl demo uninstall airflow-scheduled-job --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+      - run: stackablectl demo uninstall airflow-scheduled-job --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
