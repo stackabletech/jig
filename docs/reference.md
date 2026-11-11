@@ -653,6 +653,10 @@ operator could have acted. An operator ignoring `reconciliationPaused` entirely 
 An assertion is a YAML document in a manifest file carrying the label
 `jig.stackable.tech/assertion`. Everything else in the file is applied to the cluster.
 
+An applied document that declares `status:` is almost always an assertion missing its label: the API server discards `status` on apply to a kind with a status subresource, so the step passes having asserted nothing.
+`jig lint` warns about it, and so does a run, after the [startup block](#the-startup-block).
+On a custom resource whose CRD declares no status subresource, `status` is applied as written, and the warning can be ignored.
+
 ```yaml
 # Applied
 apiVersion: v1
@@ -1271,6 +1275,7 @@ run. Errors come before warnings.
 | a `$jig/regex` matching any value, which claims only that the field exists |
 | a `$jig/regex` of `.+`, which `$jig/notEmpty` says directly |
 | an `exists` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
+| an applied document declaring `status:`, which is [an assertion missing its label](#assertions) |
 
 Warnings do not fail: a suite that works is not broken because one pattern is lazy. `--deny-warnings`
 disagrees, which is usually what CI wants.
@@ -1391,6 +1396,7 @@ three change what a green run means. Cluster identity is unconditional and first
 makes a run destructive in the wrong place.
 
 After the startup block the run is refused if it applies a kind the cluster does not serve, as described in [A kind the cluster does not serve](operations.md#a-kind-the-cluster-does-not-serve).
+A `warning:` line follows for each applied document that declares `status:`, once per document whatever the number of combinations, as [Assertions](#assertions) describes.
 
 ### While an assertion is still waiting
 

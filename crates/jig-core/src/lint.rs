@@ -16,7 +16,7 @@ use yaml_serde::Value;
 use crate::{
     assertion::{FROM_FILE_KEY, REGEX_KEY},
     config::{Config, Scenario, Step, TestCase, resolve_dimensions},
-    manifest::{Claim, ManifestDocument, parse_manifest_documents},
+    manifest::{ASSERTION_LABEL_KEY, Claim, ManifestDocument, parse_manifest_documents},
     template::TemplateRenderer,
 };
 
@@ -299,7 +299,15 @@ fn check_step(
                         case_dir,
                         paths,
                     ));
-                    for document in documents {
+                    for (index, document) in documents.iter().enumerate() {
+                        if let ManifestDocument::Apply(value) = document
+                            && let Some(why) = applied_status(value, index)
+                        {
+                            findings.push(Finding::warning(
+                                at,
+                                format!("task '{task}', {}: {why}", manifests.path),
+                            ));
+                        }
                         if let ManifestDocument::Assert(spec) = document {
                             if let Err(error) = spec.check_namespace(LINT_NAMESPACE, None) {
                                 findings.push(Finding::error(
@@ -451,6 +459,29 @@ fn check_file_exists(
         at,
         format!("task '{task}' {what} {shown}, which does not exist"),
     )]
+}
+
+/// Why an applied document that declares `status:` is likely a mistake, or `None` when it declares
+/// none. `index` is the document's position in its file, which names it when it has no name.
+///
+/// The API server discards `status` on apply to a kind with a status subresource, which the
+/// built-in kinds that have a status do, as does a custom resource whose CRD declares one. Such a
+/// document was meant as an assertion.
+pub(crate) fn applied_status(value: &Value, index: usize) -> Option<String> {
+    value.get("status")?;
+    let kind = value.get("kind").and_then(Value::as_str).unwrap_or("?");
+    let document = match value
+        .get("metadata")
+        .and_then(|m| m.get("name"))
+        .and_then(Value::as_str)
+    {
+        Some(name) => format!("{kind}/{name}"),
+        None => format!("{kind} (document {})", index + 1),
+    };
+    Some(format!(
+        "{document} declares status: and has no '{ASSERTION_LABEL_KEY}' label, so it is applied \
+         and the API server discards its status — label it to assert it"
+    ))
 }
 
 /// A `$jig/fromFile` path is checked when the other rendering of the file names it too, or does not

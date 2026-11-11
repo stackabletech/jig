@@ -1,0 +1,7 @@
+dimensions:
+  - version
+
+tasks:
+  - id: deploy
+    steps:
+      - manifests: deploy.yaml

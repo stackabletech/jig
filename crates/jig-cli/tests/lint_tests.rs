@@ -177,6 +177,26 @@ fn a_pinned_cluster_counter_is_a_warning() {
     assert!(!out.contains("StatefulSet/matched"), "{out}");
 }
 
+/// The API server discards `status` on apply, so an applied document that declares one was meant as
+/// an assertion. A labelled one is an assertion, and a `status` key below the top level is data.
+#[test]
+fn an_applied_document_declaring_status_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'deploy', deploy.yaml: StatefulSet/forgot-the-label declares status: and has no \
+             'jig.stackable.tech/assertion' label"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains("deploy.yaml: Pod (document 2) declares status:"),
+        "a document without a name is named by its place in the file: {out}"
+    );
+    assert!(!out.contains("StatefulSet/asserted"), "{out}");
+    assert!(!out.contains("ConfigMap/applied"), "{out}");
+}
+
 #[test]
 fn a_dimension_no_case_uses_is_a_warning() {
     assert!(

@@ -121,6 +121,35 @@ dimensions:
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
 }
 
+/// The same check `jig lint` makes, at the start of a run, since a run is where the missing
+/// assertion goes unnoticed: the document applies and the step passes.
+#[tokio::test]
+async fn an_applied_document_declaring_status_warns_once_per_document() {
+    let reactor = MockReactor::new();
+    let config: Config = yaml_serde::from_str(
+        r#"
+dimensions:
+  gate:
+    values: ["on", "off"]
+    default: "off"
+"#,
+    )
+    .unwrap();
+
+    let report = run(&config, "scenario-status.yaml", &reactor)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        report.warnings,
+        [
+            "unlabelled-status.yaml (case nifi, task apply): StatefulSet/db-on-{{ namespace }} \
+             declares status: and has no 'jig.stackable.tech/assertion' label, so it is applied \
+             and the API server discards its status — label it to assert it"
+        ]
+    );
+}
+
 #[tokio::test]
 async fn an_allow_listed_object_declaring_a_namespace_is_not_warned_about() {
     let reactor = MockReactor::new();

@@ -12,7 +12,7 @@ use crate::{
         Config, Scenario, Step, Task, TestCase, matrix_combinations, merge_consts, run_combinations,
     },
     facts::ClusterFacts,
-    lint::var_placeholders,
+    lint::{applied_status, var_placeholders},
     manifest::{ManifestDocument, parse_manifest_documents},
     reactor::{Reactor, ResourceScope},
     template::TemplateRenderer,
@@ -34,8 +34,9 @@ pub struct Violation {
 }
 
 /// What the check found. `warnings` names what it could not judge, a kind the cluster could not
-/// resolve or a file that cannot be rendered, and a cluster-scoped object that declares
-/// a `metadata.namespace`, which the API server discards.
+/// resolve or a file that cannot be rendered, a cluster-scoped object that declares
+/// a `metadata.namespace`, and an applied document that declares `status`, both of which the API
+/// server discards.
 #[derive(Debug, Default)]
 pub struct Report {
     pub violations: Vec<Violation>,
@@ -111,6 +112,19 @@ pub async fn check_cluster_scoped_names(
                     };
                     for (index, doc) in docs.into_iter().enumerate() {
                         if let ManifestDocument::Apply(value) = doc {
+                            if let Some(why) = applied_status(&value, index) {
+                                let key =
+                                    format!("status:{}:{}:{index}", case.name, manifests.path);
+                                if warned.insert(key) {
+                                    report.warnings.push(format!(
+                                        "{} (case {}, task {}): {}",
+                                        manifests.path,
+                                        case.name,
+                                        task.id,
+                                        why.replace(SENTINEL, "{{ namespace }}")
+                                    ));
+                                }
+                            }
                             documents.push((&task.id, &manifests.path, index, value));
                         }
                     }

@@ -1,0 +1,15 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db-{{ dimensions.gate }}-{{ namespace }}
+status:
+  readyReplicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  readyReplicas: 1
