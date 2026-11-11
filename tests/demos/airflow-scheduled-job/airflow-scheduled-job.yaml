@@ -13,6 +13,7 @@ tasks:
     steps:
       # The uninstall needs 1.5.0, and an older stackablectl would fail only there, after the rest.
       - run: |
+          command -v stackablectl >/dev/null || { echo "stackablectl is not on PATH" >&2; exit 1; }
           version=$(stackablectl --version | awk '{print $2}')
           if [ "$(printf '1.5.0\n%s\n' "$version" | sort -V | head -n1)" != 1.5.0 ]; then
             echo "stackablectl $version is older than 1.5.0, whose demo uninstall this case needs" >&2
