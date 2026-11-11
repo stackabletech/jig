@@ -995,6 +995,11 @@ pub struct TaskSummary {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The failure report's `output before failure`: the commands, their `out |` and `err |`
+    /// lines and the assertion diffs, with the middle elided past 80 events. A passed task has
+    /// none unless the run is `--verbose`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
 }
 
 impl RunSummary {
@@ -1080,6 +1085,14 @@ impl RunReport {
                         }
                         _ => None,
                     },
+                    output: (!task.log.is_empty()).then(|| {
+                        task.log
+                            .entries()
+                            .into_iter()
+                            .map(|(_, entry)| entry)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    }),
                 })
                 .collect(),
             reproduce: self.reproduce_command(c),

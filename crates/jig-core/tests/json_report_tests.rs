@@ -504,3 +504,58 @@ fn a_delete_teardown_could_not_do_is_in_the_json_report() {
         serde_json::json!(["failed to delete ConfigMap/held: denied by policy"])
     );
 }
+
+/// A failed command's `error` carries one line of its stderr, so a CI job reading only the JSON
+/// needs the rest from `output`.
+#[test]
+fn a_failed_commands_output_is_in_the_json_report() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    for event in [
+        Event::TaskStarted {
+            task_id: "check".to_string(),
+        },
+        Event::RunStarted {
+            task_id: "check".to_string(),
+            command: "./check.sh\n--verbose".to_string(),
+        },
+        Event::RunFailed {
+            task_id: "check".to_string(),
+            error: "exited with code 1: AssertionError".to_string(),
+            stdout: "connecting\n".to_string(),
+            stderr: "Traceback\n\x1b[2JAssertionError\n".to_string(),
+        },
+        Event::TaskFailed {
+            task_id: "check".to_string(),
+            error: "exited with code 1: AssertionError".to_string(),
+        },
+    ] {
+        report.observe(0, &event);
+    }
+    report.finish(0, false, Duration::from_secs(1));
+
+    let json =
+        serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], false)).unwrap();
+    let task = &json["cases"][0]["combinations"][0]["tasks"][0];
+
+    assert_eq!(task["error"], "exited with code 1: AssertionError");
+    let output = task["output"].as_str().unwrap();
+    assert!(output.starts_with("$ ./check.sh\n"), "{output}");
+    assert!(output.contains("out | connecting"), "{output}");
+    assert!(output.contains("err | Traceback"), "{output}");
+    assert!(output.contains("AssertionError"), "{output}");
+    assert!(!output.contains('\x1b'), "escape sequence kept: {output:?}");
+}
+
+#[test]
+fn a_task_without_output_has_no_output_field() {
+    let summary = RunSummary::from_reports("4a4abc57", &[failed_report()], false);
+    let json = serde_json::to_value(&summary).unwrap();
+
+    for task in json["cases"][0]["combinations"][0]["tasks"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(task.get("output").is_none(), "{task}");
+    }
+}

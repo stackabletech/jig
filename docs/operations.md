@@ -451,6 +451,7 @@ jobs:
 - kubectl supports an API server one minor version either side of its own, so the node image's Kubernetes version has to stay within one minor of the image's kubectl, which `jig --version` does not show: `docker run --rm --entrypoint kubectl "$JIG_IMAGE" version --client` does.
 - A k3d cluster works the same way: `k3d cluster create jig --image rancher/k3s:<version>` in place of the kind step.
 - Without a TTY the output is one line per event, which is what a CI log wants, so `--progress plain` is not needed.
+- A failed task in `--report-json` has its `error`, which names a command's exit code and the last line of its stderr, and its `output`, the same text as `output before failure` in the failure report: the commands, what they wrote and the assertion diffs, with the middle elided past 80 events.
 - The step fails on any exit code other than `0`. To retry only a run the environment broke, check for [`3`](#exit-codes) in a wrapper; a red result is `1`.
 - [The dump directory can hold credentials](#saving-a-failed-namespace), and an artifact can be downloaded by anyone who can read the repository.
 
