@@ -2,7 +2,8 @@
 #
 # Walks the cluster through running -> stopped -> paused -> running and checks both the CR
 # conditions and what actually happened to the StatefulSet. Then deletes everything the operator
-# owns and checks that the operator puts it back.
+# owns and checks that the operator puts it back, and re-creates the role Listener and checks that
+# the discovery ConfigMap is left alone meanwhile.
 #
 # kuttl re-declared the whole ZookeeperCluster for each transition (four near-identical 35-line
 # manifests differing only in clusterOperation). Here the cluster is declared once and each
@@ -173,3 +174,26 @@ tasks:
       - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
         recreated: 30s
       - manifests: running-assert.yaml
+
+  # While the re-created role Listener has no address, the operator has to re-emit the discovery
+  # ConfigMap it already stored. Blanking it until the address is back would break every client that
+  # reads it in that window, and deleting it as an orphan would break them for longer.
+  #
+  # `vars:` read the ConfigMap before the first step, so the task starts from the state the previous
+  # task left. The hold replaces upstream's `sleep 10` after the address appears: the reconcile set
+  # off by the Listener's status update has to leave the ConfigMap alone for the whole window.
+  #
+  # Never shown to fail: on 26.7.0, without zookeeper-operator#1105, the ConfigMap stayed intact too.
+  - id: recreate-role-listener
+    needs: [delete-owned-resources]
+    timeout: 5m
+    vars:
+      uid: {apiVersion: v1, kind: ConfigMap, name: test-zk, field: metadata.uid}
+      resource_version: {apiVersion: v1, kind: ConfigMap, name: test-zk, field: metadata.resourceVersion}
+      connection_string: {apiVersion: v1, kind: ConfigMap, name: test-zk, field: data.ZOOKEEPER}
+    steps:
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: {name: test-zk-server}}
+        recreated: 30s
+      - manifests: listener-address-assert.yaml
+      - manifests: discovery-unchanged-assert.yaml
+        remains: 15s
