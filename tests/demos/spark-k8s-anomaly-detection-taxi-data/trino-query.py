@@ -36,9 +36,9 @@ def query(sql):
 
 
 def count(sql):
-    count = query(sql)[0][0]
-    print(f"{count:>6}  {sql}")
-    return count
+    n = query(sql)[0][0]
+    print(f"{n:>6}  {sql}")
+    return n
 
 
 scored = count("SELECT count(*) FROM prediction.ad.iforest")
@@ -47,5 +47,9 @@ anomalies = count("SELECT count(*) FROM prediction.ad.iforest WHERE pred = -1")
 # fails on every row still writes a full table and the job succeeds.
 unscored = count("SELECT count(*) FROM prediction.ad.iforest WHERE pred NOT IN (-1, 1)")
 
-if scored == 0 or anomalies == 0 or unscored != 0:
-    sys.exit("expected scored rows, some of them anomalies, and none the model could not score")
+# The job fits the model with contamination=0.005, so a tenth of the rows is far more anomalies
+# than a working model reports, and a model that flags everything fails here.
+if scored == 0 or anomalies == 0 or anomalies >= scored / 10 or unscored != 0:
+    sys.exit(
+        "expected scored rows, a few of them anomalies, and none the model could not score"
+    )
