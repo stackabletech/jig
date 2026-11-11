@@ -31,6 +31,15 @@ fn trouble(reason: &str, message: &str) -> PodTrouble {
 /// The `AssertionFailed` diff and the `TaskFailed` error of a run whose one assertion never
 /// matches.
 async fn run_unmatched(reactor: Arc<MockReactor>, timeout: Duration) -> (String, String) {
+    run_unmatched_file(reactor, timeout, "zookeeper.yaml").await
+}
+
+/// As [`run_unmatched`], for the assertions in `file`. The diff is the last one reported.
+async fn run_unmatched_file(
+    reactor: Arc<MockReactor>,
+    timeout: Duration,
+    file: &str,
+) -> (String, String) {
     let wrong: yaml_serde::Value =
         yaml_serde::from_str("status:\n  readyReplicas: 0").expect("the fixture must be valid");
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", wrong);
@@ -56,7 +65,7 @@ async fn run_unmatched(reactor: Arc<MockReactor>, timeout: Duration) -> (String,
             needs: vec![],
             timeout: None,
             steps: vec![Step::Manifests(ManifestsStep {
-                path: "zookeeper.yaml".to_string(),
+                path: file.to_string(),
                 timeout: None,
                 remains: None,
             })],
@@ -130,6 +139,34 @@ async fn an_image_the_registry_does_not_have_stops_the_wait_after_the_grace_peri
             .next()
             .is_some_and(|line| line.contains(&stopped)),
         "the task's first line has to say it ended early: {error}"
+    );
+}
+
+/// The end-of-run table shows a task's first line only, and with several assertions in the file
+/// that line would otherwise be the count of them.
+#[tokio::test(start_paused = true)]
+async fn several_assertions_stopped_early_lead_with_the_missing_image() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_unready_pods(&[trouble("ErrImagePull", NOT_FOUND)]);
+
+    let (_, error) =
+        run_unmatched_file(reactor, Duration::from_secs(30), "three-asserts.yaml").await;
+
+    let mut lines = error.lines();
+    assert!(
+        lines.next().is_some_and(|line| line
+            .contains("before the deadline: Pod/opa-server-default-abcde (opa) has failed")),
+        "{error}"
+    );
+    assert_eq!(
+        lines.next(),
+        Some("3 assertions in three-asserts.yaml never matched:"),
+        "{error}"
+    );
+    assert_eq!(
+        error.matches("before the deadline").count(),
+        1,
+        "said once: {error}"
     );
 }
 

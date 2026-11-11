@@ -1180,6 +1180,7 @@ impl Runner {
         // Every assertion that did not match, so one run reports every mistake in the file rather
         // than the first one.
         let mut failures: Vec<String> = Vec::new();
+        let mut stopped_early: Option<String> = None;
         let file_path = ctx.case_dir.join(path);
         let raw_content = std::fs::read_to_string(&file_path)
             .with_context(|| format!("failed to read manifest file: {}", file_path.display()))?;
@@ -1262,8 +1263,9 @@ impl Runner {
                         PollOutcome::Failed(summary) => failures.push(summary),
                         // The pod stays broken, so the rest of the file gets one look each rather
                         // than another grace period each.
-                        PollOutcome::StoppedEarly(summary) => {
+                        PollOutcome::StoppedEarly { stopped, summary } => {
                             failures.push(summary);
+                            stopped_early.get_or_insert(stopped);
                             assertion_deadline = Instant::now();
                         }
                     }
@@ -1275,7 +1277,7 @@ impl Runner {
         }
 
         if !failures.is_empty() {
-            return Err(never_matched(path, &failures));
+            return Err(never_matched(path, &failures, stopped_early.as_deref()));
         }
 
         // Every assertion in the file is now true. If the step asked for it, keep all of them under
@@ -1415,14 +1417,12 @@ impl Runner {
                     Some(failure) => failure.diff.clone(),
                     None => format!("{e:#}"),
                 };
-                let mut summary = match failure {
+                let summary = match failure {
                     Some(failure) => failure.summary.clone(),
                     None => format!("{e:#}"),
                 };
                 let mut diff = format!("{diff}{complaints}");
-                // First, because the end-of-run list shows a failure's first line only.
                 if let Some(stopped) = &stopped_early {
-                    summary = format!("{stopped}\n{summary}");
                     diff = format!("{stopped}\n\n{diff}");
                 }
 
@@ -1432,10 +1432,9 @@ impl Runner {
                     name: spec.subject(),
                     diff,
                 });
-                if stopped_early.is_some() {
-                    PollOutcome::StoppedEarly(summary)
-                } else {
-                    PollOutcome::Failed(summary)
+                match stopped_early {
+                    Some(stopped) => PollOutcome::StoppedEarly { stopped, summary },
+                    None => PollOutcome::Failed(summary),
                 }
             }
         }
@@ -2348,16 +2347,25 @@ enum PollOutcome {
     Matched,
     /// The assertion's summary line. Its diff has been reported already.
     Failed(String),
-    /// `Failed`, before the deadline, because a pod's image does not exist.
-    StoppedEarly(String),
+    /// `Failed`, before the deadline, because a pod's image does not exist. `stopped` says so.
+    StoppedEarly {
+        stopped: String,
+        summary: String,
+    },
     Interrupted(anyhow::Error),
 }
 
 /// The step's error for the assertions in `path` that never matched, named rather than counted:
 /// the report replays each diff above this line, and the names are what tie this summary to them.
-fn never_matched(path: &str, failures: &[String]) -> anyhow::Error {
+///
+/// `stopped`, why the wait ended early, comes first, because the end-of-run list shows a failure's
+/// first line only.
+fn never_matched(path: &str, failures: &[String], stopped: Option<&str>) -> anyhow::Error {
+    let stopped = stopped
+        .map(|stopped| format!("{stopped}\n"))
+        .unwrap_or_default();
     if let [failure] = failures {
-        return anyhow::anyhow!("{failure}");
+        return anyhow::anyhow!("{stopped}{failure}");
     }
     // Each failure may itself be several lines, so every line is indented rather than only the
     // first — otherwise a nested field list sits at the same level as the assertion it belongs to.
@@ -2372,7 +2380,7 @@ fn never_matched(path: &str, failures: &[String]) -> anyhow::Error {
         })
         .collect();
     anyhow::anyhow!(
-        "{} assertions in {path} never matched:\n{}",
+        "{stopped}{} assertions in {path} never matched:\n{}",
         failures.len(),
         indented.join("\n")
     )
