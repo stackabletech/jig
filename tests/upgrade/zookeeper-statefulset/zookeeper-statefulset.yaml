@@ -1,0 +1,118 @@
+# Covers: stackabletech/operator-rs#1262
+# Covers: stackabletech/zookeeper-operator#1077
+#
+# A StatefulSet's selector and `volumeClaimTemplates` cannot change, so an operator that changes the
+# labels it writes there leaves every existing StatefulSet failing to update. The stacklet name is
+# 40 characters, the most 26.7 accepts, which makes `<stacklet>-server-default` longer than a
+# StatefulSet may be, so the operator shortens it with a hash suffix. A release that shortened it
+# differently would create a second StatefulSet with an empty volume beside the old one.
+#
+# The upgrade follows the guide on docs.stackable.tech: pause reconciliation, replace the operators,
+# resume. A znode written before the upgrade has to be readable after it, which fails if the
+# StatefulSet or its volume were replaced.
+#
+# What jig lacks for this case:
+# - An assertion on an object outside the run's namespace, so the upgraded operator's readiness is
+#   a `kubectl rollout status` in `upgrade`.
+# - `absent` for every object of a kind, so `uninstall` waits for the pods with a shell loop.
+# - Carrying a value from one task to the next. The StatefulSet's UID read before the upgrade would
+#   say directly that it was kept; the znode says it indirectly.
+
+consts:
+  operators: [commons, secret, listener, zookeeper]
+  # A version both sides of the upgrade ship, keyed by `from_release`, because the upgrade guide
+  # moves every stacklet to one before the operators are replaced. 26.3 has no row: it does not
+  # shorten names, and a 55-character StatefulSet name is over the limit.
+  zookeeper_versions:
+    "26.7": "3.9.5"
+
+tasks:
+  - id: install
+    timeout: 10m
+    steps:
+      - run: stackablectl release install {{ consts.from_release }} --no-cache --release-file {{ test_dir }}/releases.yaml{% for operator in consts.operators %} -i {{ operator }}{% endfor %}
+
+  - id: create-before-upgrade
+    needs: [install]
+    timeout: 10m
+    steps:
+      - manifests: before-upgrade.yaml
+
+  # The pod name is the one 26.7 gives this StatefulSet, so a release that names it differently
+  # fails `read-znode`.
+  - id: write-znode
+    needs: [create-before-upgrade]
+    timeout: 3m
+    vars:
+      server: {apiVersion: v1, kind: ConfigMap, name: zookeeper-before-the-upgrade-forty-chars, field: data.ZOOKEEPER_HOSTS}
+    steps:
+      - run:
+          program: znode.sh
+          pod: zookeeper-before-the-upgrade-forty-chars-serv-81a23a-0
+          container: zookeeper
+          args: [write, "{{ vars.server }}"]
+
+  - id: pause
+    needs: [write-znode]
+    timeout: 2m
+    steps:
+      - patch:
+          apiVersion: zookeeper.stackable.tech/v1alpha1
+          kind: ZookeeperCluster
+          metadata:
+            name: zookeeper-before-the-upgrade-forty-chars
+          spec:
+            clusterOperation:
+              reconciliationPaused: true
+      - manifests: paused-assert.yaml
+
+  - id: upgrade
+    needs: [pause]
+    timeout: 10m
+    steps:
+      - run: stackablectl release upgrade {{ consts.to_release }} --no-cache --release-file {{ test_dir }}/releases.yaml
+      - assert: kubectl -n stackable-operators rollout status deployment/zookeeper-operator-deployment --timeout=1s
+
+  - id: resume
+    needs: [upgrade]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: zookeeper.stackable.tech/v1alpha1
+          kind: ZookeeperCluster
+          metadata:
+            name: zookeeper-before-the-upgrade-forty-chars
+          spec:
+            clusterOperation:
+              reconciliationPaused: false
+      - manifests: resumed-assert.yaml
+
+  - id: read-znode
+    needs: [resume]
+    timeout: 3m
+    vars:
+      server: {apiVersion: v1, kind: ConfigMap, name: zookeeper-before-the-upgrade-forty-chars, field: data.ZOOKEEPER_HOSTS}
+    steps:
+      - run:
+          program: znode.sh
+          pod: zookeeper-before-the-upgrade-forty-chars-serv-81a23a-0
+          container: zookeeper
+          args: [read, "{{ vars.server }}"]
+
+  - id: create-after-upgrade
+    needs: [resume]
+    timeout: 10m
+    steps:
+      - manifests: after-upgrade.yaml
+
+  # A task rather than teardown, because customers run it too. After a failure it does not run, and
+  # the operators stay on the cluster to be looked at. The pods go first, since unmounting their
+  # volumes needs the secret and listener operators.
+  - id: uninstall
+    needs: [read-znode, create-after-upgrade]
+    timeout: 10m
+    steps:
+      - delete: {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zookeeper-before-the-upgrade-forty-chars}}
+      - delete: {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zookeeper-after-upgrade-forty-characters}}
+      - assert: test -z "$(kubectl -n {{ namespace }} get pods -o name)"
+      - run: stackablectl operator uninstall{% for operator in consts.operators %} {{ operator }}{% endfor %}

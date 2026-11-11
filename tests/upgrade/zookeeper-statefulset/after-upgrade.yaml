@@ -1,0 +1,25 @@
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: zookeeper-after-upgrade-forty-characters
+spec:
+  image:
+    productVersion: "{{ consts.zookeeper_versions[consts.from_release] }}"
+    pullPolicy: IfNotPresent
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: zookeeper-after-upgrade-forty-characters
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"

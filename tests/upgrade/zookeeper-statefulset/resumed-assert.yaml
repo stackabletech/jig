@@ -1,0 +1,31 @@
+{%- if consts.to_release == "dev" %}
+  {%- set stackable_version = "0.0.0-dev" %}
+{%- else %}
+  {%- set stackable_version = consts.to_release ~ ".[0-9]+" %}
+{%- endif %}
+# Every pod of the stacklet runs the new release's image, so a StatefulSet left on the old release
+# beside a new one fails here.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app.kubernetes.io/instance: zookeeper-before-the-upgrade-forty-chars
+spec:
+  containers[name=zookeeper]:
+    image: {$jig/regex: '.*/zookeeper:[0-9.]+-stackable{{ stackable_version }}'}
+status:
+  conditions[type=Ready]:
+    status: "True"
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: zookeeper-before-the-upgrade-forty-chars
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  conditions[type=Available]:
+    status: "True"
+  conditions[type=ReconciliationPaused]:
+    status: "False"
