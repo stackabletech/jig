@@ -1,0 +1,36 @@
+# Ported from listener-operator tests/templates/kuttl/custom-lbclass: a LoadBalancer class naming
+# a `loadBalancerClass` no controller serves. The Service has to carry the class and the node-port
+# setting, and once something writes a load balancer address into the Service's status, the
+# Listener has to publish it.
+#
+# Not upstream's:
+# - `loadBalancerAllocateNodePorts` is checked for its effect: with `false` the port has no
+#   `nodePort`, with `true` it has one. Upstream asserts `allocateLoadBalancerNodePorts`, which the
+#   operator copies from the class, so a Kubernetes that ignored it would pass.
+# - The ingress written into the Service's status has an IP as well as a hostname, so the Listener
+#   has to choose, and HostnameConservative has to choose the hostname. Upstream's has a hostname
+#   only, which every address type would publish.
+# - The Listener's ports are compared exactly.
+#
+# The address is written with `kubectl patch --subresource=status` in a `run:` step, because a
+# `patch:` step changes the object and the API server ignores `status` there.
+#
+# What tells each dimension's values apart:
+# - load_balancer_allocate_node_ports: whether the Service port has a `nodePort`, in listener.yaml.
+dimensions:
+  - load_balancer_allocate_node_ports
+
+tasks:
+  - id: install-listener
+    timeout: 1m
+    steps:
+      - manifests: listener.yaml
+
+  - id: publish-address
+    needs: [install-listener]
+    timeout: 1m
+    steps:
+      - run: >
+          kubectl -n {{ namespace }} patch service listener --subresource=status --type=merge
+          -p '{"status":{"loadBalancer":{"ingress":[{"ip":"192.0.2.10","hostname":"svc.example.com"}]}}}'
+      - manifests: listener-address.yaml

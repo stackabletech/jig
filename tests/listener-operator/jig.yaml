@@ -3,7 +3,10 @@
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.address_type`).
 #
-# The cluster needs listener-operator, and nothing else.
+# The cluster needs listener-operator, and nothing else. `custom-lbclass` stands in for a load
+# balancer controller by writing the Service's status itself, so the cluster's own controller has
+# to leave a Service with a `loadBalancerClass` alone. k3s's servicelb does; a controller that
+# claims every class would overwrite the address the case asserts.
 #
 # A single node is enough for every case.
 
@@ -15,6 +18,10 @@ dimensions:
   address_type:
     values: ["IP", "Hostname", "HostnameConservative"]
     default: "HostnameConservative"
+
+  # The ListenerClass's `loadBalancerAllocateNodePorts`.
+  load_balancer_allocate_node_ports:
+    type: bool
 
 # Upstream's `openshift` dimension is deliberately absent: jig detects it as a cluster fact, so a
 # local run does not expand over a property of the cluster it is pointed at. Use
