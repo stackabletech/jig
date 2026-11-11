@@ -1,0 +1,72 @@
+# Every workload in the namespace, whatever it is named, so one the demo adds later is checked too.
+# A workload an operator creates after this task has passed is not, so each stacklet has to report
+# Available as well: its operator sets that only once the stacklet's workloads are ready, and the
+# stacklets themselves exist by the time `stackablectl demo install` returns.
+#
+# Ready is pinned to one replica, and the DaemonSet to one node, because jig cannot compare
+# `readyReplicas` with `replicas` or `numberReady` with `desiredNumberScheduled`. A demo that scales
+# something up fails here on `replicas`, saying so.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+spec:
+  replicas: 1
+status:
+  readyReplicas: 1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+spec:
+  replicas: 1
+status:
+  readyReplicas: 1
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  desiredNumberScheduled: 1
+  numberReady: 1
+---
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"

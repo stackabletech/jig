@@ -1,0 +1,77 @@
+# What jig lacks for this case:
+# - Stopping on a value that cannot become the expected one. A SparkApplication whose driver failed
+#   reports `phase: Failed` for good, and `spark-done` waits its 30 minutes for `Succeeded`.
+# - The log of a pod that is gone. The operator deletes the driver pod once the SparkApplication
+#   reaches Succeeded or Failed, so a failed `spark-done` shows no Spark error, and no pod is left
+#   to read it from.
+# - An HTTP request into the cluster with credentials from a Secret. `trino-query.sh` and
+#   `superset-query.sh` decode the Secret themselves and pipe the password into `kubectl exec`,
+#   since jig can neither reach a Service nor bind a Secret value without printing it. Trino's
+#   query protocol follows `nextUri` until the result is complete, and Superset wants a login and a
+#   CSRF token first, so both are Python run in the product's own container.
+# - Comparing two fields of an object, so readiness is pinned to one replica and one node; see
+#   `stacklets-assert.yaml`.
+# - Stopping on a Job that keeps failing. The demo's Jobs retry up to a `backoffLimit` of 50 with
+#   `restartPolicy: OnFailure`, so a broken one holds `jobs-done` to its deadline.
+#
+# The raw taxi data in `s3a://demo/` is checked only through the scores computed from it, since
+# no Trino table reads it.
+#
+# Covers: stackabletech/demos#446
+#
+# That PR replaced an Iceberg runtime built for Spark 4.0 in a Spark 4.1 SparkApplication. The
+# submit Job succeeds whatever the SparkApplication then does, so only `spark-done` and the scores
+# can see such a break.
+tasks:
+  - id: install
+    timeout: 20m
+    steps:
+      # The uninstall needs 1.5.0, and an older stackablectl would fail only there, after the rest.
+      - run: |
+          command -v stackablectl >/dev/null || { echo "stackablectl is not on PATH" >&2; exit 1; }
+          version=$(stackablectl --version | awk '{print $2}')
+          if [ "$(printf '1.5.0\n%s\n' "$version" | sort -V | head -n1)" != 1.5.0 ]; then
+            echo "stackablectl $version is older than 1.5.0, whose demo uninstall this case needs" >&2
+            exit 1
+          fi
+      # Without --no-cache, stackablectl reads the demo and stack files from a cache up to an hour old.
+      - run: stackablectl demo install spark-k8s-anomaly-detection-taxi-data --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+
+  - id: stacklets-ready
+    needs: [install]
+    timeout: 30m
+    steps:
+      - manifests: stacklets-assert.yaml
+
+  # `load-ny-taxi-data` copies 1.3 GB from repo.stackable.tech into Garage.
+  - id: jobs-done
+    needs: [stacklets-ready]
+    timeout: 30m
+    steps:
+      - manifests: jobs-assert.yaml
+
+  - id: spark-done
+    needs: [jobs-done]
+    timeout: 30m
+    steps:
+      - manifests: spark-done-assert.yaml
+
+  - id: scores-in-trino
+    needs: [spark-done]
+    timeout: 5m
+    steps:
+      - assert: ./trino-query.sh {{ namespace }}
+
+  - id: superset-reads-them
+    needs: [scores-in-trino]
+    timeout: 5m
+    steps:
+      - assert: ./superset-query.sh {{ namespace }}
+
+  # A task rather than teardown, because customers run it too, so a failing uninstall fails the
+  # case. After a failure it does not run, and the demo stays on the cluster to be looked at.
+  - id: uninstall
+    needs: [superset-reads-them]
+    timeout: 15m
+    steps:
+      - run: stackablectl demo uninstall spark-k8s-anomaly-detection-taxi-data --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes

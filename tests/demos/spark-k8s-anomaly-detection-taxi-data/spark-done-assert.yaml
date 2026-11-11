@@ -1,0 +1,10 @@
+# The SparkApplication the demo's submit Job applies. It carries no demo label, since stackablectl
+# did not apply it, so it is named.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-ad
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  phase: Succeeded

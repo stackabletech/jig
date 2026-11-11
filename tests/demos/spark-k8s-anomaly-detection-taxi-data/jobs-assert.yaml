@@ -1,0 +1,12 @@
+# The Jobs stackablectl created for the demo, which carry its demo label: loading the taxi data,
+# submitting the SparkApplication and importing the Superset assets. The submit Job exits 0 once
+# `kubectl apply` has created the SparkApplication, so its success says nothing about the Spark
+# job, which `spark-done` checks.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    stackable.tech/demo: spark-k8s-anomaly-detection-taxi-data
+status:
+  succeeded: 1
