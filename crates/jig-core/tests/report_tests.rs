@@ -1396,7 +1396,8 @@ fn a_failed_commands_reason_output_and_reproduce_command_appear_once() {
             "{once:?} in:\n{rendered}"
         );
     }
-    assert!(!rendered.contains("--verbose"), "{rendered}");
+    // The log shows only the first line, so the report is where the whole script can be read.
+    assert_eq!(rendered.matches("--verbose").count(), 1, "{rendered}");
 }
 
 /// The live view's record of a single combination lists its tasks just above the report.

@@ -1201,9 +1201,9 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
         Event::AssertionFailed { diff, .. } => {
             Some((Detail::Diff, crate::output::sanitize(diff.trim_end())))
         }
-        Event::RunStarted { command, .. } => Some((Detail::Output, first_line("$ ", command))),
+        Event::RunStarted { command, .. } => Some((Detail::Output, whole_command("$ ", command))),
         Event::AssertStarted { command, .. } => {
-            Some((Detail::Output, first_line("assert: ", command)))
+            Some((Detail::Output, whole_command("assert: ", command)))
         }
         Event::RunCompleted { stdout, stderr, .. }
         | Event::RunFailed { stdout, stderr, .. }
@@ -1215,11 +1215,10 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
     }
 }
 
-/// A command's first line behind a prefix, since the report has one line to spend on it.
-fn first_line(prefix: &str, command: &str) -> String {
-    let sanitized = crate::output::sanitize(command);
-    let first = sanitized.lines().next().unwrap_or_default();
-    format!("{prefix}{first}")
+/// The whole rendered command behind a prefix. The log shows only its first line, so the report is
+/// the one place a multi-line script that failed can be read as it ran.
+fn whole_command(prefix: &str, command: &str) -> String {
+    format!("{prefix}{}", crate::output::sanitize(command).trim_end())
 }
 
 /// Both streams as `out |` / `err |` lines, blank lines dropped.
