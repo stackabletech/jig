@@ -5,3 +5,10 @@ tasks:
   - id: check
     steps:
       - manifests: assert.yaml
+
+  - id: unchanged
+    vars:
+      resource_version: {apiVersion: apps/v1, kind: StatefulSet, name: read, field: metadata.resourceVersion}
+      observed: {apiVersion: apps/v1, kind: StatefulSet, name: read, field: status.observedGeneration}
+    steps:
+      - manifests: unchanged-assert.yaml

@@ -148,7 +148,8 @@ fn a_real_pattern_is_not_reported() {
 
 /// A counter the cluster advances holds or fails by timing. Only where the cluster writes it, and
 /// only a pinned value: a ConfigMap key of the same name is data, an `absent` assertion reads no
-/// fields, and a matcher holds whatever the counter reaches.
+/// fields, a matcher holds whatever the counter reaches, and a value read by `vars:` is the counter
+/// as it was.
 #[test]
 fn a_pinned_cluster_counter_is_a_warning() {
     let (out, _) = lint(BROKEN, &[]);
@@ -175,6 +176,10 @@ fn a_pinned_cluster_counter_is_a_warning() {
     assert!(!out.contains("data-named-like-counters"), "{out}");
     assert!(!out.contains("StatefulSet/gone"), "{out}");
     assert!(!out.contains("StatefulSet/matched"), "{out}");
+    assert!(
+        !out.contains("StatefulSet/read"),
+        "a value read by `vars:` is not pinned: {out}"
+    );
 }
 
 /// The API server discards `status` on apply, so an applied document that declares one was meant as

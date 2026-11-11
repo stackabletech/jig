@@ -1,0 +1,11 @@
+# A counter read by the task's `vars:` claims the object was not written since, which is no timing.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: read
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: exists
+  resourceVersion: "{{ vars.resource_version }}"
+status:
+  observedGeneration: {{ vars.observed }}

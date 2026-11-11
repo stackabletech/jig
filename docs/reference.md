@@ -1287,6 +1287,7 @@ disagrees, which is usually what CI wants.
 The cluster advances those counters on its own schedule: `generation` goes up whenever anything rewrites the spec, including a controller that restarts pods by annotating their template once a mounted ConfigMap or Secret settles.
 A pinned value then passes or fails by timing.
 Assert what the rewrite produced instead.
+A value from the task's [`vars:`](#vars--read-a-value-from-the-live-cluster) is not reported: it is the counter as it was when the task started, so it claims that nothing has written the object since.
 `uid`, `creationTimestamp` and `selfLink` are not reported, because a pinned value fails on every run, and neither is `managedFields`, which can be a deliberate claim about who wrote a field.
 
 What it deliberately does **not** do is judge whether an assertion is *meaningful*. The cases worth

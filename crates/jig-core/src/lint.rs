@@ -228,14 +228,15 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         // No cluster, so a `vars:` binding cannot be read. A placeholder keeps the rest of the
         // template renderable, and a different one per rendering leaves a path built from it
         // unchecked.
-        let renderer = renderer.with_vars(&var_placeholders(task, ""));
+        let bound = var_placeholders(task, "");
+        let renderer = renderer.with_vars(&bound);
         let other_cluster = other_cluster.with_vars(&var_placeholders(task, "other "));
         let paths = PathRenderers {
             renderer: &renderer,
             other_cluster: &other_cluster,
         };
         for step in &task.steps {
-            findings.extend(check_step(at, &task.id, step, &case.dir, &paths));
+            findings.extend(check_step(at, &task.id, step, &case.dir, &paths, &bound));
         }
     }
 
@@ -248,6 +249,7 @@ fn check_step(
     step: &Step,
     case_dir: &Path,
     paths: &PathRenderers<'_>,
+    bound: &HashMap<String, String>,
 ) -> Vec<Finding> {
     let renderer = paths.renderer;
     let mut findings = Vec::new();
@@ -328,6 +330,7 @@ fn check_step(
                                     at,
                                     &where_,
                                     &spec.expected_fields,
+                                    bound,
                                 ));
                             }
                         }
@@ -621,23 +624,34 @@ fn classify_pattern(pattern: &str) -> Vacuity {
 /// value holds or fails by timing. `resourceVersion` changes on every write, and every `observedGeneration` under `status`
 /// follows `generation`.
 ///
+/// A value from one of the task's `vars:`, `bound`, is the counter as it was read at the task's
+/// start, so it claims that nothing has written the object since, which does not depend on timing.
+///
 /// `uid`, `creationTimestamp` and `selfLink` are left out: a pinned value fails on the first run,
 /// every time, which needs no lint. So is `managedFields`, which names who wrote what and can be a
 /// deliberate claim.
-fn check_cluster_counters(at: &str, where_: &str, expected: &Value) -> Vec<Finding> {
+fn check_cluster_counters(
+    at: &str,
+    where_: &str,
+    expected: &Value,
+    bound: &HashMap<String, String>,
+) -> Vec<Finding> {
+    let is_pinned = |value: &Value| {
+        !crate::assertion::is_matcher(value)
+            && !value
+                .as_str()
+                .is_some_and(|text| bound.values().any(|placeholder| placeholder == text))
+    };
     let mut pinned = Vec::new();
     if let Some(metadata) = expected.get("metadata") {
         for field in ["generation", "resourceVersion"] {
-            if metadata
-                .get(field)
-                .is_some_and(|value| !crate::assertion::is_matcher(value))
-            {
+            if metadata.get(field).is_some_and(is_pinned) {
                 pinned.push(format!("metadata.{field}"));
             }
         }
     }
     if let Some(status) = expected.get("status") {
-        walk_observed_generations(status, "status", &mut pinned);
+        walk_observed_generations(status, "status", &is_pinned, &mut pinned);
     }
 
     pinned
@@ -654,24 +668,29 @@ fn check_cluster_counters(at: &str, where_: &str, expected: &Value) -> Vec<Findi
         .collect()
 }
 
-fn walk_observed_generations(value: &Value, path: &str, found: &mut Vec<String>) {
+fn walk_observed_generations(
+    value: &Value,
+    path: &str,
+    is_pinned: &dyn Fn(&Value) -> bool,
+    found: &mut Vec<String>,
+) {
     match value {
         Value::Mapping(map) => {
             for (key, child) in map {
                 let Some(key) = key.as_str() else { continue };
                 let child_path = format!("{path}.{key}");
                 if key == "observedGeneration" {
-                    if !crate::assertion::is_matcher(child) {
+                    if is_pinned(child) {
                         found.push(child_path);
                     }
                     continue;
                 }
-                walk_observed_generations(child, &child_path, found);
+                walk_observed_generations(child, &child_path, is_pinned, found);
             }
         }
         Value::Sequence(items) => {
             for (index, item) in items.iter().enumerate() {
-                walk_observed_generations(item, &format!("{path}[{index}]"), found);
+                walk_observed_generations(item, &format!("{path}[{index}]"), is_pinned, found);
             }
         }
         _ => {}
