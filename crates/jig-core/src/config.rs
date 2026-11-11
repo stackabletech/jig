@@ -696,7 +696,8 @@ pub fn command_line_overrides(
 /// Resolves every override against the declared dimensions, expanding `last` to the value it
 /// names and passing anything else through unchanged.
 ///
-/// An override naming no declared dimension is an error, not a no-op.
+/// An override naming no declared dimension is an error, not a no-op, and so is a value the
+/// dimension does not declare.
 pub fn resolve_overrides(
     definitions: &HashMap<String, DimensionDef>,
     raw_overrides: &HashMap<String, String>,
@@ -713,18 +714,21 @@ pub fn resolve_overrides(
             )
         })?;
 
-        if value == "last" {
+        let value = if value == "last" {
             let last = def
                 .values
                 .last()
                 .ok_or_else(|| anyhow::anyhow!("dimension '{name}' has no values"))?;
-            let last_str = pin_string(last).ok_or_else(|| {
+            pin_string(last).ok_or_else(|| {
                 anyhow::anyhow!("the last value of dimension '{name}' cannot be named with --set")
-            })?;
-            resolved.insert(name.clone(), last_str);
+            })?
         } else {
-            resolved.insert(name.clone(), value.clone());
-        }
+            value.clone()
+        };
+        // Here and not only when a case expands the dimension, or a value nothing declares passes
+        // in a run whose cases do not use it.
+        parse_dimension_value(name, def, &value)?;
+        resolved.insert(name.clone(), value);
     }
     Ok(resolved)
 }

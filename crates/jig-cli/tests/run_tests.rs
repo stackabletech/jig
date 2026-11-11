@@ -47,6 +47,20 @@ fn an_image_on_an_expanded_dimension_is_refused_without_a_cluster() {
     );
 }
 
+/// `znode` does not expand `use_server_tls`, and a value jig.yaml does not declare is refused all
+/// the same, as it is for a case that does.
+#[test]
+fn a_set_value_is_checked_when_the_case_does_not_use_the_dimension() {
+    let output = run_without_a_cluster(&["--case", "znode", "--set", "use_server_tls=yes"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains("'yes' is not a value for bool dimension 'use_server_tls'"),
+        "{stderr}"
+    );
+}
+
 /// No combination could ever acquire a slot, so the run would wait forever.
 #[test]
 fn parallel_zero_is_refused() {
