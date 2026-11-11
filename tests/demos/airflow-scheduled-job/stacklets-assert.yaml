@@ -1,6 +1,7 @@
-# Every workload the stack and the demo create, whatever they are named, so one the demo adds later
-# is checked too. An object that does not exist yet is not, but the operators create theirs within
-# seconds of the install and readiness takes minutes of image pulls.
+# Every workload in the namespace, whatever it is named, so one the demo adds later is checked too.
+# A workload an operator creates after this task has passed is not, so each stacklet has to report
+# Available as well: its operator sets that only once the stacklet's workloads are ready, and the
+# stacklets themselves exist by the time `stackablectl demo install` returns.
 #
 # Ready is pinned to one replica, and the DaemonSet to one node, because jig cannot compare
 # `readyReplicas` with `replicas` or `numberReady` with `desiredNumberScheduled`. A demo that scales
@@ -33,3 +34,48 @@ metadata:
 status:
   desiredNumberScheduled: 1
   numberReady: 1
+---
+apiVersion: airflow.stackable.tech/v1alpha2
+kind: AirflowCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: kafka.stackable.tech/v1alpha1
+kind: KafkaCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+status:
+  conditions[type=Available]:
+    status: "True"
