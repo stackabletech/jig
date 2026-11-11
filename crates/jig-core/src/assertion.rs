@@ -645,15 +645,17 @@ const MAX_OBJECTS_DIFFED: usize = 3;
 const MAX_OBJECTS_NAMED: usize = 10;
 
 /// The summary of an `all` assertion that did not hold: nothing was selected, or some of the
-/// `selected` objects did not match. `failing` is in the order to report, by name.
+/// `selected` objects did not match. `failing` is in the order to report, by name. `selector` is
+/// the label selector the objects were listed with, if any.
 pub fn summarise_every(
     kind: &str,
     subject: &str,
+    selector: Option<&str>,
     selected: usize,
     failing: &[(String, FieldDiff)],
 ) -> String {
     if selected == 0 {
-        return format!("{kind}/{subject}: {}", nothing_selected(kind, subject));
+        return format!("{kind}/{subject}: {}", nothing_selected(kind, selector));
     }
     let listed = MAX_LISTED.min(failing.len());
     let mut lines: Vec<String> = failing[..listed]
@@ -671,17 +673,19 @@ pub fn summarise_every(
 }
 
 /// The diff of an `all` assertion that did not hold, bounded: a diff for each of the first few
-/// failing objects, then the names of some more, then a count.
+/// failing objects, then the names of some more, then a count. `selector` is as for
+/// [`summarise_every`].
 pub fn render_every_diff(
     kind: &str,
     subject: &str,
+    selector: Option<&str>,
     selected: usize,
     failing: &[(String, FieldDiff)],
 ) -> String {
     if selected == 0 {
         return format!(
             "Assertion failed: {kind}/{subject}\n\n{}\n",
-            nothing_selected(kind, subject)
+            nothing_selected(kind, selector)
         );
     }
     let mut output = format!(
@@ -715,8 +719,8 @@ pub fn render_every_diff(
 
 /// Zero objects fail an `all` assertion, since a kind with nothing in it is usually the breakage:
 /// a demo that created no Jobs is broken, not finished.
-fn nothing_selected(kind: &str, subject: &str) -> String {
-    match subject.strip_prefix("*[").and_then(|s| s.strip_suffix(']')) {
+fn nothing_selected(kind: &str, selector: Option<&str>) -> String {
+    match selector {
         Some(labels) => format!(
             "no {kind} in the namespace carries {labels}, and an 'all' assertion needs at least one"
         ),

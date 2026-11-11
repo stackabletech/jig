@@ -1032,8 +1032,20 @@ impl Runner {
                 failing.sort_by(|a, b| a.0.cmp(&b.0));
                 let subject = spec.subject();
                 Err(anyhow::Error::new(AssertionFailure {
-                    summary: summarise_every(&spec.kind, &subject, objects.len(), &failing),
-                    diff: render_every_diff(&spec.kind, &subject, objects.len(), &failing),
+                    summary: summarise_every(
+                        &spec.kind,
+                        &subject,
+                        selector.as_deref(),
+                        objects.len(),
+                        &failing,
+                    ),
+                    diff: render_every_diff(
+                        &spec.kind,
+                        &subject,
+                        selector.as_deref(),
+                        objects.len(),
+                        &failing,
+                    ),
                 }))
             }
         }

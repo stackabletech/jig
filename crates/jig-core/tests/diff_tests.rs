@@ -709,7 +709,7 @@ fn an_all_assertion_shows_each_failing_object_under_its_name() {
     ];
 
     assert_eq!(
-        render_every_diff("Job", "*", 5, &failing),
+        render_every_diff("Job", "*", None, 5, &failing),
         "Assertion failed: Job/*, 2 of 5 do not match  (- actual, + expected)\n\
          \n\
          Job/a\n  status:\n    -   succeeded: <missing>\n    +   succeeded: 1\n\
@@ -717,7 +717,7 @@ fn an_all_assertion_shows_each_failing_object_under_its_name() {
          Job/b\n  status:\n    -   succeeded: 0\n    +   succeeded: 1\n"
     );
     assert_eq!(
-        summarise_every("Job", "*", 5, &failing),
+        summarise_every("Job", "*", None, 5, &failing),
         "Job/*: 2 of 5 do not match:\n    \
          Job/a: status.succeeded is <missing>, expected 1\n    \
          Job/b: status.succeeded is 0, expected 1"
@@ -734,7 +734,7 @@ fn an_all_assertion_summary_indents_an_objects_own_list() {
     )];
 
     assert_eq!(
-        summarise_every("Job", "*[app=x]", 1, &failing),
+        summarise_every("Job", "*[app=x]", Some("app=x"), 1, &failing),
         "Job/*[app=x]: 1 of 1 do not match:\n    \
          Job/a: 2 fields do not match:\n        \
          status.succeeded is 0, expected 1\n        \
