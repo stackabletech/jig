@@ -191,6 +191,13 @@ pub struct Mismatch {
 
     /// What the live object has, or `<missing>` when it has nothing at that path.
     pub actual: String,
+
+    /// `expected` as YAML block style, when it is a mapping or list holding a multi-line string.
+    /// Flow syntax puts such a value on one line of thousands of characters, so the diff prints
+    /// this instead, and the summary keeps the flow line, whose start says it is a mapping.
+    pub expected_block: Option<String>,
+    /// As `expected_block`, for `actual`.
+    pub actual_block: Option<String>,
 }
 
 impl Mismatch {
@@ -450,6 +457,8 @@ fn compare_selected(
                 )
             ),
             actual: format_value(other),
+            expected_block: None,
+            actual_block: block(other),
         }),
     }
 
@@ -751,6 +760,19 @@ fn write_mismatches(output: &mut String, diff: &FieldDiff) {
                 if i >= shared {
                     let _ = writeln!(output, "{indent}{segment}:");
                 }
+            } else if m.actual_block.is_some() || m.expected_block.is_some() {
+                // A structure holding a multi-line string, shown whole and in order rather than
+                // as the lines differing from the other side, which is a scalar.
+                let _ = writeln!(output, "{indent}{segment}:");
+                let inner = "  ".repeat(i + 2);
+                write_side(output, &inner, '-', &m.actual, m.actual_block.as_deref());
+                write_side(
+                    output,
+                    &inner,
+                    '+',
+                    &m.expected,
+                    m.expected_block.as_deref(),
+                );
             } else if m.actual.contains('\n') || m.expected.contains('\n') {
                 // Whole-file values. Printing both in full buries the one changed line, which is
                 // what exact matching exists to catch, so show only what differs.
@@ -768,6 +790,28 @@ fn write_mismatches(output: &mut String, diff: &FieldDiff) {
         }
 
         previous = segments;
+    }
+}
+
+fn write_side(output: &mut String, indent: &str, marker: char, text: &str, block: Option<&str>) {
+    let Some(block) = block else {
+        let _ = writeln!(output, "{indent}{marker}   {}", visible(text));
+        return;
+    };
+    for line in block.lines().take(MAX_DIFF_LINES) {
+        if line.is_empty() {
+            let _ = writeln!(output, "{indent}{marker}");
+        } else {
+            let _ = writeln!(output, "{indent}{marker}   {line}");
+        }
+    }
+    if let Some(elided) = block
+        .lines()
+        .count()
+        .checked_sub(MAX_DIFF_LINES)
+        .filter(|n| *n > 0)
+    {
+        let _ = writeln!(output, "{indent}{marker}   ... {elided} more line(s)");
     }
 }
 
@@ -942,6 +986,8 @@ fn compare_mapping(
                 segments: path.clone(),
                 expected: format_value(exp_val),
                 actual: "<missing>".to_string(),
+                expected_block: block(exp_val),
+                actual_block: None,
             }),
         }
 
@@ -959,6 +1005,8 @@ fn compare_mapping(
                 segments: path.clone(),
                 expected: "<absent>".to_string(),
                 actual: format_value(act_val),
+                expected_block: None,
+                actual_block: block(act_val),
             });
             path.pop();
         }
@@ -1001,6 +1049,8 @@ fn compare_keyed_seq(
                 segments: path.clone(),
                 expected: format_value(exp_item),
                 actual: missing_among(act_seq, key_fields),
+                expected_block: block(exp_item),
+                actual_block: None,
             }),
             // The API server usually rejects two under one schema key. A
             // selector or a parsed document can hold them, and comparing against
@@ -1009,6 +1059,8 @@ fn compare_keyed_seq(
                 segments: path.clone(),
                 expected: "exactly one element".to_string(),
                 actual: several_matching(several),
+                expected_block: None,
+                actual_block: None,
             }),
         }
 
@@ -1034,6 +1086,8 @@ fn compare_positional_seq(
                 segments: path.clone(),
                 expected: format_value(exp_item),
                 actual: "<missing>".to_string(),
+                expected_block: block(exp_item),
+                actual_block: None,
             }),
         }
 
@@ -1060,6 +1114,8 @@ fn compare_scalar(
             segments: path.to_vec(),
             expected: expected_text,
             actual: actual_text,
+            expected_block: block(expected),
+            actual_block: block(actual),
         });
     }
 }
@@ -1081,6 +1137,8 @@ fn match_embedded(
             segments: path.clone(),
             expected: format.describe().to_string(),
             actual: format_value(actual),
+            expected_block: None,
+            actual_block: block(actual),
         });
         return;
     };
@@ -1095,6 +1153,8 @@ fn match_embedded(
                 segments: path.clone(),
                 expected: format.describe().to_string(),
                 actual: format!("{error:#}"),
+                expected_block: None,
+                actual_block: None,
             });
             return;
         }
@@ -1109,6 +1169,8 @@ fn match_embedded(
                 segments: path.clone(),
                 expected: format!("{error:#}"),
                 actual: format_value(actual),
+                expected_block: None,
+                actual_block: block(actual),
             });
             return;
         }
@@ -1137,6 +1199,8 @@ fn match_lines(wanted: &[String], actual: &Value, path: &[String], mismatches: &
             segments: path.to_vec(),
             expected: format!("lines: {}", wanted.join(", ")),
             actual: format_value(actual),
+            expected_block: None,
+            actual_block: block(actual),
         });
         return;
     };
@@ -1160,6 +1224,8 @@ fn match_lines(wanted: &[String], actual: &Value, path: &[String], mismatches: &
                 Some(near) => format!("{near:?}"),
                 None => "<no similar line>".to_string(),
             },
+            expected_block: None,
+            actual_block: None,
         });
     }
 }
@@ -1223,6 +1289,8 @@ fn match_regex(pattern: &str, actual: &Value, path: &[String], mismatches: &mut 
             // Marked as a pattern, or a failure reads as a mismatch against a literal nobody wrote.
             expected: format!("=~ {pattern}"),
             actual: text.unwrap_or_else(|| format_value(actual)),
+            expected_block: None,
+            actual_block: None,
         });
     }
 }
@@ -1277,6 +1345,77 @@ fn typed(value: &Value) -> String {
         format_value(value)
     } else {
         flow(value)
+    }
+}
+
+/// `value` as YAML block style, if it is a mapping or list holding a multi-line string, which is
+/// written as a `|` literal. Nested values holding none stay in flow syntax, one line each.
+fn block(value: &Value) -> Option<String> {
+    if !matches!(value, Value::Mapping(_) | Value::Sequence(_))
+        || matcher_summary(value).is_some()
+        || !holds_multi_line(value)
+    {
+        return None;
+    }
+    let mut lines = Vec::new();
+    write_block(value, 0, &mut lines);
+    Some(lines.join("\n"))
+}
+
+fn holds_multi_line(value: &Value) -> bool {
+    match value {
+        Value::String(s) => is_literal(s),
+        Value::Mapping(map) => map.values().any(holds_multi_line),
+        Value::Sequence(seq) => seq.iter().any(holds_multi_line),
+        _ => false,
+    }
+}
+
+/// Whether `s` can be a `|` literal: it has several lines, and nothing a literal cannot hold.
+fn is_literal(s: &str) -> bool {
+    s.contains('\n') && !s.chars().any(|c| c != '\n' && unprintable(c))
+}
+
+fn write_block(value: &Value, depth: usize, lines: &mut Vec<String>) {
+    let indent = "  ".repeat(depth);
+    match value {
+        Value::Mapping(map) => {
+            for (key, entry) in map {
+                if key.as_str() != Some(EXACT_KEY) {
+                    write_block_entry(format!("{indent}{}:", flow(key)), entry, depth, lines);
+                }
+            }
+        }
+        Value::Sequence(seq) => {
+            for entry in seq {
+                write_block_entry(format!("{indent}-"), entry, depth, lines);
+            }
+        }
+        other => lines.push(format!("{indent}{}", flow(other))),
+    }
+}
+
+/// One mapping entry or list element: `head` is `key:` or `-`, already indented by `depth`.
+fn write_block_entry(head: String, value: &Value, depth: usize, lines: &mut Vec<String>) {
+    match value {
+        Value::String(s) if is_literal(s) => {
+            let chomp = if s.ends_with('\n') { "" } else { "-" };
+            lines.push(format!("{head} |{chomp}"));
+            let indent = "  ".repeat(depth + 1);
+            for line in s.strip_suffix('\n').unwrap_or(s).split('\n') {
+                // A blank line carries no indentation, which YAML allows, so it prints as nothing.
+                if line.is_empty() {
+                    lines.push(String::new());
+                } else {
+                    lines.push(format!("{indent}{line}"));
+                }
+            }
+        }
+        nested if holds_multi_line(nested) => {
+            lines.push(head);
+            write_block(nested, depth + 1, lines);
+        }
+        other => lines.push(format!("{head} {}", flow(other))),
     }
 }
 
@@ -1538,6 +1677,8 @@ fn match_not_empty(actual: &Value, path: &[String], mismatches: &mut Vec<Mismatc
             segments: path.to_vec(),
             expected: "not empty".to_string(),
             actual: format_value(actual),
+            expected_block: None,
+            actual_block: block(actual),
         });
     }
 }

@@ -20,5 +20,32 @@ data:
             $jig/exact: true
             endpoints: ["${VECTOR_AGGREGATOR_ADDRESS}"]
             timeout: {$jig/regex: '[0-9]+s'}
+      # A transform holding a script, missing from the live document, so its `source:` shows as a
+      # block and is cut short.
+      transforms:
+        processed_logs:
+          inputs: [files_tracing_rs]
+          type: remap
+          source: |
+            raw_message = string!(.message)
+
+            .timestamp = now()
+            .logger = ""
+            .level = "INFO"
+            if is_string(.message) {
+              .message = raw_message
+            }
+            .field_0 = "value_0"
+            .field_1 = "value_1"
+            .field_2 = "value_2"
+            .field_3 = "value_3"
+            .field_4 = "value_4"
+            .field_5 = "value_5"
+            .field_6 = "value_6"
+            .field_7 = "value_7"
+            .field_8 = "value_8"
+            .field_9 = "value_9"
+            .field_10 = "value_10"
+            .field_11 = "value_11"
   # A structure where the live value is a string spelling the same, so the string side is quoted.
   settings.json: {}

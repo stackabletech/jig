@@ -451,7 +451,6 @@ fn a_missing_mapping_inside_an_embedded_document_reads_as_yaml() {
 #[case::bool_as_string("'true'", "\"true\"")]
 #[case::empty("''", "\"\"")]
 #[case::comma("'a, b'", "\"a, b\"")]
-#[case::newline("\"a\\nb\"", "\"a\\nb\"")]
 #[case::null("null", "null")]
 #[case::plain("hdfs-site.xml", "hdfs-site.xml")]
 fn a_nested_scalar_is_quoted_where_it_is_ambiguous(#[case] declared: &str, #[case] shown: &str) {
@@ -739,5 +738,44 @@ fn an_all_assertion_summary_indents_an_objects_own_list() {
          Job/a: 2 fields do not match:\n        \
          status.succeeded is 0, expected 1\n        \
          status.ready is 1, expected 0"
+    );
+}
+
+/// A mapping holding a script is the usual missing Vector transform. In flow syntax its `source:`
+/// is one escaped line of thousands of characters, so the diff prints it as YAML blocks, with the
+/// script as a `|` literal and as many lines as a whole-file diff shows.
+#[test]
+fn a_missing_mapping_holding_a_multi_line_string_reads_as_a_block() {
+    let script = (0..30).fold(String::new(), |mut acc, n| {
+        let _ = writeln!(acc, "        .field_{n} = \"value\"");
+        acc
+    });
+    let expected = yaml(&format!(
+        "transforms:\n  processed:\n    inputs: [files]\n    type: remap\n    source: |\n        raw_message = string!(.message)\n\n{script}"
+    ));
+    let actual = yaml("transforms: {}");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let output = render_diff("ConfigMap", "vector", &diff);
+    assert!(
+        output.contains(
+            "    processed:\n\
+             \x20     -   <missing>\n\
+             \x20     +   inputs: [files]\n\
+             \x20     +   type: remap\n\
+             \x20     +   source: |\n\
+             \x20     +     raw_message = string!(.message)\n\
+             \x20     +\n\
+             \x20     +     .field_0 = \"value\"\n"
+        ),
+        "{output}"
+    );
+    assert!(output.contains("+   ... 15 more line(s)\n"), "{output}");
+    for line in output.lines() {
+        assert!(line.len() < 100, "{} characters: {line}", line.len());
+    }
+    assert_eq!(
+        summarise_diff("ConfigMap", "vector", &diff),
+        "ConfigMap/vector: transforms.processed is <missing>, expected {inputs: [files], type: remap, source: \"…"
     );
 }
