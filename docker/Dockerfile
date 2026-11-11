@@ -35,7 +35,7 @@ ARG KUBECTL_SHA256_ARM64=88fc1aca8fd0c1b44fe379f67c39bd6858bdfc50241dc55775f84d0
 ARG HELM_VERSION=4.3.1
 ARG HELM_SHA256_AMD64=0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
 ARG HELM_SHA256_ARM64=8cf8f66ecbc252ac8f7f06cca68aba88508ddfde3a6a34feb1678ad1694b4f88
-# stackablectl is licensed under OSL-3.0, unlike the Apache-2.0 rest of the image.
+# stackablectl is licensed under OSL-3.0, unlike jig, kubectl and helm.
 # A demo case needs 1.5.0 or later for `demo uninstall`, and the binary is linked against glibc 2.39.
 ARG STACKABLECTL_VERSION=1.5.2
 ARG STACKABLECTL_SHA256_AMD64=01dbbba8b28091e299ae2753a3cbb36edaa2391933e192cc867f4d0d2ae48a72
