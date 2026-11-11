@@ -71,6 +71,28 @@ fn a_duration_without_a_unit_names_its_flag() {
     assert!(stderr.contains("'--timeout <TIMEOUT>'"), "{stderr}");
 }
 
+#[test]
+fn a_kubeconfig_that_does_not_exist_is_named_once() {
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "../../tests/zookeeper",
+            "--case",
+            "znode",
+        ])
+        .env("KUBECONFIG", "tests/fixtures/no-such-kubeconfig.yaml")
+        .output()
+        .expect("jig must be runnable");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+    assert_eq!(
+        stderr.trim_end(),
+        "Error: KUBECONFIG names tests/fixtures/no-such-kubeconfig.yaml, which does not exist"
+    );
+}
+
 /// No combination could ever acquire a slot, so the run would wait forever.
 #[test]
 fn parallel_zero_is_refused() {

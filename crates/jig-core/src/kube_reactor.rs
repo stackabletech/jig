@@ -50,9 +50,17 @@ pub struct KubeReactor {
 
 impl KubeReactor {
     pub async fn new() -> Result<Self> {
-        let config = kube::Config::infer()
-            .await
-            .context("failed to read Kubernetes configuration")?;
+        let config = match kube::Config::infer().await {
+            Ok(config) => config,
+            Err(error) => {
+                // kube-rs names a missing file three times, its path quoted twice, beside the
+                // in-cluster attempt nobody running jig by hand meant.
+                if let Some(missing) = missing_kubeconfig() {
+                    anyhow::bail!("KUBECONFIG names {missing}, which does not exist");
+                }
+                return Err(error).context("failed to read Kubernetes configuration");
+            }
+        };
         Self::from_config(config)
     }
 
@@ -1474,4 +1482,21 @@ fn collect_keys(
             seen.pop();
         }
     }
+}
+
+/// The files `KUBECONFIG` lists, when it lists some and none of them exists.
+fn missing_kubeconfig() -> Option<String> {
+    let listed: Vec<std::path::PathBuf> = std::env::split_paths(&std::env::var_os("KUBECONFIG")?)
+        .filter(|path| !path.as_os_str().is_empty())
+        .collect();
+    if listed.is_empty() || listed.iter().any(|path| path.exists()) {
+        return None;
+    }
+    Some(
+        listed
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
 }
