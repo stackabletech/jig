@@ -158,25 +158,27 @@ async fn deletes_the_namespace_only_after_the_statefulsets_are_gone() {
 #[tokio::test]
 async fn leaves_stackable_managed_workloads_to_their_operator() {
     let reactor = populated_reactor();
+    // The CR outlives the delete call, as it does while the operator's finalizer or GC runs, so
+    // its StatefulSet is still there when teardown reaches the workloads.
+    reactor.set_undeletable_kinds(&[zk_cluster()]);
 
-    ordered_teardown(
+    let _ = ordered_teardown(
         &reactor,
         "jig-test",
         &[],
-        deadline(),
+        Instant::now() + Duration::from_millis(100),
         INTERVAL,
         GRACE,
         &|_| {},
     )
-    .await
-    .unwrap();
+    .await;
 
     // Deleting a Stackable-managed StatefulSet directly races the operator into recreating it
     // from a stale informer cache. They must go via their CR instead.
     let direct_sts_delete = reactor
         .teardown_log()
         .into_iter()
-        .find(|entry| entry.contains("StatefulSet") && !entry.contains("notin"));
+        .find(|entry| entry == "delete StatefulSet/test-zk-server");
     assert!(
         direct_sts_delete.is_none(),
         "Stackable-managed StatefulSets must not be deleted directly, got: {direct_sts_delete:?}"
@@ -205,6 +207,69 @@ async fn deletes_unmanaged_helper_workloads_directly() {
         reactor.live_objects(&statefulset()).is_empty(),
         "unmanaged workloads must be deleted directly so they stop recreating pods"
     );
+}
+
+#[tokio::test]
+async fn deletes_an_unowned_workload_that_carries_the_vendor_label() {
+    let job = KindRef::new("batch/v1", "Job");
+    let deployment = KindRef::new("apps/v1", "Deployment");
+    let reactor = MockReactor::new();
+    // stackablectl labels the manifests it applies, and a stack passes the label to Helm charts,
+    // so no operator owns these.
+    reactor.add_object(&job, "create-nifi-ingestion-job", &[(VENDOR, "Stackable")]);
+    reactor.add_object(&deployment, "grafana", &[(VENDOR, "Stackable")]);
+
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        GRACE,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        reactor.live_objects(&job).is_empty() && reactor.live_objects(&deployment).is_empty(),
+        "a workload without an owner must be deleted whatever its labels, else it recreates its \
+         pods for the whole cleanup timeout. Log: {:#?}",
+        reactor.teardown_log()
+    );
+    assert!(
+        reactor
+            .teardown_log()
+            .contains(&"delete_namespace".to_string())
+    );
+}
+
+#[tokio::test]
+async fn leaves_an_owned_workload_to_its_owner_without_the_vendor_label() {
+    // Another operator's custom resource, which teardown leaves to the namespace delete.
+    let postgres = KindRef::new("acid.zalan.do/v1", "postgresql");
+    let reactor = MockReactor::new();
+    reactor.add_object(&postgres, "db", &[]);
+    reactor.add_owned_object(&statefulset(), "db", &[], (&postgres, "db"));
+
+    ordered_teardown(
+        &reactor,
+        "jig-test",
+        &[],
+        deadline(),
+        INTERVAL,
+        GRACE,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+
+    let log = reactor.teardown_log();
+    assert!(
+        !log.iter().any(|entry| entry == "delete StatefulSet/db"),
+        "an owned workload must go with its owner, not be deleted directly. Log: {log:#?}"
+    );
+    assert!(log.contains(&"delete_namespace".to_string()));
 }
 
 #[tokio::test]

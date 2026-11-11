@@ -786,6 +786,21 @@ impl Reactor for MockReactor {
             .unwrap_or_default())
     }
 
+    async fn unowned_names(&self, _namespace: &str, kind: &KindRef) -> Result<Vec<String>> {
+        Ok(self
+            .state()
+            .objects
+            .get(kind)
+            .map(|objects| {
+                objects
+                    .iter()
+                    .filter(|o| o.owned_by.is_none())
+                    .map(|o| o.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
     async fn uninstall_release(
         &self,
         _namespace: &str,

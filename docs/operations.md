@@ -137,6 +137,9 @@ When a case kept more than one namespace, its failure footers say `(kept)` witho
 It deletes the failed combinations' namespaces too, which is why the line counts them; when every kept namespace passed it says only `(2 namespaces kept — kubectl delete ns -l …)`.
 A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
 
+Before deleting the namespace, teardown stops everything that recreates Pods: it deletes every `*.stackable.tech` object in it, then each StatefulSet, Deployment, ReplicaSet, DaemonSet and Job that has no `ownerReferences`, whatever its labels, and then force-deletes the Pods and waits for them to go.
+A workload with an owner is left to go with its owner, so one whose owner teardown does not delete, such as another operator's custom resource or a CronJob, keeps recreating its Pods, and teardown waits for them until `--cleanup-timeout`.
+
 ## A demo case
 
 A case that installs a demo or stack with stackablectl, as [Testing a demo or stack](reference.md#testing-a-demo-or-stack) describes, puts things on the cluster that jig did not create and does not remove: the release's operators in `stackable-operators`, their CRDs, ClusterRoles and CSI drivers, and the cluster-scoped objects of the demo, such as a SecretClass.

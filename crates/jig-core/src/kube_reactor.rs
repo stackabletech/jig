@@ -588,6 +588,28 @@ impl Reactor for KubeReactor {
             .collect())
     }
 
+    async fn unowned_names(&self, namespace: &str, kind: &KindRef) -> Result<Vec<String>> {
+        let (ar, _) = self.discover(&kind.api_version, &kind.kind).await?;
+        let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
+
+        let list = api
+            .list(&ListParams::default())
+            .await
+            .map_err(|e| readable(e, format!("failed to list {kind} in {namespace}")))?;
+
+        Ok(list
+            .items
+            .into_iter()
+            .filter(|obj| {
+                obj.metadata
+                    .owner_references
+                    .as_ref()
+                    .is_none_or(Vec::is_empty)
+            })
+            .filter_map(|obj| obj.metadata.name)
+            .collect())
+    }
+
     async fn list(
         &self,
         namespace: &str,

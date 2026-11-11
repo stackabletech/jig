@@ -29,9 +29,6 @@ pub const DISCOVERY_FAILURE_GRACE: Duration = Duration::from_secs(30);
 
 const STACKABLE_MANAGED: &str = "stackable.tech/vendor=Stackable";
 
-/// Matches objects whose vendor label is absent or not Stackable, i.e. exactly the unmanaged ones.
-const NOT_STACKABLE_MANAGED: &str = "stackable.tech/vendor notin (Stackable)";
-
 /// Teardown deleted the namespace and it was still there when teardown stopped waiting.
 ///
 /// Another delete does nothing for it. The namespace controller removes it once what its
@@ -160,19 +157,28 @@ pub async fn ordered_teardown(
         }
     }
 
-    // 2. Unmanaged workload controllers. Nothing watches these, so deleting the top-level object
-    //    sticks and they stop recreating Pods.
+    // 2. Workload controllers without an owner. Nothing recreates these, so deleting them sticks
+    //    and they stop recreating Pods. An owned one goes with its owner, and deleting it directly
+    //    races the owner's controller into recreating it from a stale informer cache.
+    //    `stackable.tech/vendor=Stackable` does not mark an operator's object: stackablectl sets it
+    //    on what it applies.
     for kind in workload_kinds() {
-        if let Err(e) = reactor
-            .delete_collection(
-                namespace,
-                &kind,
-                Some(NOT_STACKABLE_MANAGED),
-                DeleteGrace::Default,
-            )
-            .await
-        {
-            warn(format!("{e:#}"));
+        let names = match reactor.unowned_names(namespace, &kind).await {
+            Ok(names) => names,
+            Err(e) => {
+                warn(format!("{e:#}"));
+                continue;
+            }
+        };
+        for name in names {
+            let resource = ResourceRef {
+                kind: kind.clone(),
+                name,
+            };
+            tracing::debug!("teardown: deleting unowned {resource}");
+            if let Err(e) = reactor.delete(namespace, &resource).await {
+                warn(format!("{e:#}"));
+            }
         }
     }
 

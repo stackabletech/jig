@@ -293,6 +293,10 @@ pub trait Reactor: Send + Sync {
         label_selector: Option<&str>,
     ) -> Result<Vec<String>>;
 
+    /// Names of objects of `kind` in the namespace that carry no `ownerReferences`, so nothing
+    /// recreates them once they are deleted and no garbage collection removes them.
+    async fn unowned_names(&self, namespace: &str, kind: &KindRef) -> Result<Vec<String>>;
+
     /// Every object of a kind in the namespace, whole, as `get` returns one. `label_selector` is
     /// equality only, `key=value` joined by commas.
     async fn list(
