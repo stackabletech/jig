@@ -1,0 +1,37 @@
+releases:
+  dev:
+    releaseDate: 2099-01-01
+    description: The operators built from main
+    products:
+      airflow:
+        operatorVersion: 0.0.0-dev
+      commons:
+        operatorVersion: 0.0.0-dev
+      druid:
+        operatorVersion: 0.0.0-dev
+      hbase:
+        operatorVersion: 0.0.0-dev
+      hdfs:
+        operatorVersion: 0.0.0-dev
+      hive:
+        operatorVersion: 0.0.0-dev
+      kafka:
+        operatorVersion: 0.0.0-dev
+      listener:
+        operatorVersion: 0.0.0-dev
+      nifi:
+        operatorVersion: 0.0.0-dev
+      opa:
+        operatorVersion: 0.0.0-dev
+      opensearch:
+        operatorVersion: 0.0.0-dev
+      secret:
+        operatorVersion: 0.0.0-dev
+      spark-k8s:
+        operatorVersion: 0.0.0-dev
+      superset:
+        operatorVersion: 0.0.0-dev
+      trino:
+        operatorVersion: 0.0.0-dev
+      zookeeper:
+        operatorVersion: 0.0.0-dev

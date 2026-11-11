@@ -1,0 +1,19 @@
+# The one created before the upgrade too: it either ran then and keeps its phase, or was rejected
+# then and runs once the operator accepts the name.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: before-upgrade-sixty-three-characters-the-kubernetes-name-limit
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  phase: Succeeded
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: after-upgrade-sixty-three-characters-the-kubernetes-name-limits
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  phase: Succeeded

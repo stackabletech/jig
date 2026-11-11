@@ -18,6 +18,7 @@ Working on jig itself: [AGENTS.md](../AGENTS.md).
 - [Command line](#command-line)
 - [Reading the output](#reading-the-output)
 - [Testing a demo or stack](#testing-a-demo-or-stack)
+- [Writing an upgrade test](#writing-an-upgrade-test)
 
 ## How a run is put together
 
@@ -1560,6 +1561,55 @@ To test a branch of stackabletech/demos, `--demo-file` and `--stack-file` take r
 They replace only the index: the manifests it names carry their own URLs, which point at `main` or a release branch until rewritten, as `.scripts/update_refs.sh` in that repository does for release branches.
 
 A demo case needs a cluster of its own, because stackablectl installs the operators cluster-wide and its uninstall removes every Stackable CRD; see [A demo case](operations.md#a-demo-case).
+
+## Writing an upgrade test
+
+An upgrade case installs the operators of one SDP release with stackablectl, creates objects at the edge of what that release accepts, upgrades the operators to the next release, and checks that the existing objects are still reconciled and that the same objects can still be created.
+It follows the [upgrade guide](https://docs.stackable.tech/home/nightly/guides/upgrading-sdp/) on docs.stackable.tech, so it tests what customers do, including stackablectl.
+`tests/upgrade/` holds the cases, and its `jig.yaml` holds the two releases as consts:
+
+```yaml
+consts:
+  from_release: "26.7"
+  to_release: dev
+```
+
+```yaml
+tasks:
+  - id: install
+    steps:
+      - run: stackablectl release install {{ consts.from_release }} --no-cache --release-file {{ test_dir }}/releases.yaml -i commons -i secret -i listener -i zookeeper
+
+  - id: create-before-upgrade
+    needs: [install]
+    steps:
+      - manifests: before-upgrade.yaml
+
+  - id: upgrade
+    needs: [create-before-upgrade]
+    steps:
+      - run: stackablectl release upgrade {{ consts.to_release }} --no-cache --release-file {{ test_dir }}/releases.yaml
+      - assert: kubectl -n stackable-operators rollout status deployment/zookeeper-operator-deployment --timeout=1s
+
+  - id: create-after-upgrade
+    needs: [upgrade]
+    steps:
+      - manifests: after-upgrade.yaml
+```
+
+- **`from_release` is the release before `to_release`**, because skipping a release is not supported. `--set from_release=26.3,to_release=26.7` replays an older step for every case; see [Replacing a const for one run](#replacing-a-const-for-one-run).
+- **`dev` is not a published release.** `tests/upgrade/releases.yaml` defines it with the `0.0.0-dev` operators, and every stackablectl call passes that file with `--release-file`, so `to_release: dev` and a published release take the same commands.
+- **`stackablectl release upgrade` replaces every operator it finds installed**: it uninstalls them with Helm, replaces the CRDs from the release branch's `crds.yaml` where an operator still ships one, and installs the new versions. An operator that maintains its own CRDs replaces them when it starts. `-i` on the install is therefore the only place a case names its operators.
+- **The operators run in `stackable-operators`**, outside the run's namespace, which an assertion cannot read, so the new operator's readiness is a `kubectl rollout status` with a short timeout under `assert:`.
+- **A step the release notes require by hand is a task with an `if:`**, such as `if: consts.to_release == "26.7"` for deleting the cluster-scoped `sparkapptemplates` CRD before that upgrade. A task skipped by its condition does not skip its dependents, so the upgrade runs either way.
+- **The product version is one both releases ship**, because the guide moves every stacklet to one before replacing the operators. A case keeps a table keyed by `from_release`, such as `{{ consts.zookeeper_versions[consts.from_release] }}`, and needs a row for each new release.
+- **Pause reconciliation around the upgrade** where the stacklet has `clusterOperation`, as the guide does, and assert it resumed: the upgraded operator restarts the stacklet only once it is resumed.
+- **A limit the new release tightens shows only on a new object.** The operator validates the object after the API server has accepted it, so a rejected one exists without a status, and a running one is often left alone. Create the same objects again after the upgrade.
+- **A claim the old release may already fail stays out of the upgrade's `needs:`**, so a failing task before the upgrade does not skip the checks after it.
+- **The cluster runs a Kubernetes version both releases support.** 26.3 supports up to 1.35.
+- **The uninstall is a task**, as in a demo case, and deletes the stacklets and waits for their pods before uninstalling the operators, since unmounting the pods' volumes needs the secret and listener operators. The CRDs stay.
+
+An upgrade case needs a cluster of its own for the same reasons as a demo case; see [A demo case](operations.md#a-demo-case).
 
 ## Quoting a selector value
 

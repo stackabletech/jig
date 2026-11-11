@@ -1,0 +1,8 @@
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: before-upgrade-sixty-three-characters-the-kubernetes-name-limit
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  phase: Succeeded

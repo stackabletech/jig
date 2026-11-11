@@ -1,0 +1,98 @@
+# Covers: stackabletech/spark-k8s-operator#775
+#
+# 26.3 ran SparkApplications with names of up to 63 characters, the Kubernetes limit. 26.7 rejects
+# any name over 40 in the operator, not in the CRD, so the API server still accepts the object and
+# it stays without a status, with a `ValidateSparkApplication` Event saying `maximum length
+# exceeded`. A diff of the CRDs cannot see this.
+#
+# The 63-character tasks are not in the upgrade's `needs:`, so a release that rejects the name on
+# either side still runs the rest, and the 40-character applications show that the operator works
+# at all.
+#
+# What jig lacks for this case:
+# - An assertion on an object outside the run's namespace, so the upgraded operator's readiness is
+#   a `kubectl rollout status` in `upgrade`.
+# - Failing early on a Warning Event. A rejected application holds its task to the deadline, though
+#   the failure then shows the operator's Event.
+
+consts:
+  operators: [commons, secret, listener, spark-k8s]
+  # A version both sides of the upgrade ship, keyed by `from_release`, because the upgrade guide
+  # moves every stacklet to one before the operators are replaced.
+  spark_versions:
+    "26.3": "4.1.1"
+    "26.7": "4.1.2"
+
+tasks:
+  - id: install
+    timeout: 10m
+    steps:
+      - run: stackablectl release install {{ consts.from_release }} --no-cache --release-file {{ test_dir }}/releases.yaml{% for operator in consts.operators %} -i {{ operator }}{% endfor %}
+
+  - id: create-before-upgrade
+    needs: [install]
+    timeout: 2m
+    steps:
+      - manifests: before-upgrade.yaml
+
+  # Image pulls make up most of the deadline.
+  - id: forty-before-upgrade
+    needs: [create-before-upgrade]
+    timeout: 15m
+    steps:
+      - manifests: forty-before-upgrade-assert.yaml
+
+  - id: sixty-three-before-upgrade
+    needs: [forty-before-upgrade]
+    timeout: 5m
+    steps:
+      - manifests: sixty-three-before-upgrade-assert.yaml
+
+  # The 26.7 operator cannot start while the cluster-scoped `sparkapptemplates` CRD of 26.3 exists,
+  # so the Spark upgrade guide deletes it first. This case creates no templates to export.
+  - id: prepare-26-7
+    needs: [forty-before-upgrade]
+    if: consts.to_release == "26.7"
+    timeout: 2m
+    steps:
+      - run: kubectl delete crd sparkapptemplates.spark.stackable.tech
+
+  - id: upgrade
+    needs: [forty-before-upgrade, prepare-26-7]
+    timeout: 10m
+    steps:
+      - run: stackablectl release upgrade {{ consts.to_release }} --no-cache --release-file {{ test_dir }}/releases.yaml
+      - assert: kubectl -n stackable-operators rollout status deployment/spark-k8s-operator-deployment --timeout=1s
+
+  - id: create-after-upgrade
+    needs: [upgrade]
+    timeout: 2m
+    steps:
+      - manifests: after-upgrade.yaml
+
+  - id: forty-after-upgrade
+    needs: [create-after-upgrade]
+    timeout: 10m
+    steps:
+      - manifests: forty-after-upgrade-assert.yaml
+
+  # After a new application ran, so the upgraded operator has seen the existing one.
+  - id: existing-after-upgrade
+    needs: [forty-after-upgrade]
+    timeout: 2m
+    steps:
+      - manifests: existing-after-upgrade-assert.yaml
+
+  - id: sixty-three-after-upgrade
+    needs: [create-after-upgrade]
+    timeout: 5m
+    steps:
+      - manifests: sixty-three-after-upgrade-assert.yaml
+
+  # A task rather than teardown, because customers run it too. After a failure it does not run, and
+  # the operators stay on the cluster to be looked at.
+  - id: uninstall
+    needs: [sixty-three-before-upgrade, existing-after-upgrade, sixty-three-after-upgrade]
+    timeout: 5m
+    steps:
+      - run: stackablectl operator uninstall{% for operator in consts.operators %} {{ operator }}{% endfor %}

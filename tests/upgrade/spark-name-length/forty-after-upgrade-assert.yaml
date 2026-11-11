@@ -1,0 +1,8 @@
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: after-upgrade-application-of-forty-chars
+  labels:
+    jig.stackable.tech/assertion: exists
+status:
+  phase: Succeeded

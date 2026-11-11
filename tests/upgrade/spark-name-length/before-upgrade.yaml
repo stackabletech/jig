@@ -1,0 +1,23 @@
+{%- for name in ["before-upgrade-forty-characters-long-app", "before-upgrade-sixty-three-characters-the-kubernetes-name-limit"] %}
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: {{ name }}
+spec:
+  sparkImage:
+    productVersion: "{{ consts.spark_versions[consts.from_release] }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainClass: org.apache.spark.examples.SparkPi
+  mainApplicationFile: local:///stackable/spark/examples/jars/spark-examples.jar
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+{%- endfor %}
