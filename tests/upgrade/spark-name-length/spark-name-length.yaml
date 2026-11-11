@@ -1,5 +1,8 @@
 # Covers: stackabletech/spark-k8s-operator#775
 #
+# Red on the default 26.7 -> dev until #775 is fixed: a red run here is the operator, not jig. A red
+# run leaves the new operators installed, so run the next upgrade case on a fresh cluster.
+#
 # 26.3 ran SparkApplications with names of up to 63 characters, the Kubernetes limit. 26.7 rejects
 # any name over 40 in the operator, not in the CRD, so the API server still accepts the object and
 # it stays without a status, with a `ValidateSparkApplication` Event saying `maximum length
@@ -14,6 +17,7 @@
 #   a `kubectl rollout status` in `upgrade`.
 # - Failing early on a Warning Event. A rejected application holds its task to the deadline, though
 #   the failure then shows the operator's Event.
+# - Marking a case as expected to fail, or skipping it by default, while a known bug is open.
 
 consts:
   operators: [commons, secret, listener, spark-k8s]

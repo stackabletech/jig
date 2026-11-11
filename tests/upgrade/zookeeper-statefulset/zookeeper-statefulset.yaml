@@ -6,6 +6,8 @@
 # 40 characters, the most 26.7 accepts, which makes `<stacklet>-server-default` longer than a
 # StatefulSet may be, so the operator shortens it with a hash suffix. A release that shortened it
 # differently would create a second StatefulSet with an empty volume beside the old one.
+# zookeeper-operator writes `version: none` on the listener PVC template on purpose, so the labels
+# there do not change between releases; this case fails when that stops.
 #
 # The upgrade follows the guide on docs.stackable.tech: pause reconciliation, replace the operators,
 # resume. A znode written before the upgrade has to be readable after it, which fails if the
@@ -114,5 +116,5 @@ tasks:
     steps:
       - delete: {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zookeeper-before-the-upgrade-forty-chars}}
       - delete: {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zookeeper-after-upgrade-forty-characters}}
-      - assert: test -z "$(kubectl -n {{ namespace }} get pods -o name)"
+      - assert: out=$(kubectl -n {{ namespace }} get pods -o name) && { test -z "$out" || { echo "$out"; false; }; }
       - run: stackablectl operator uninstall{% for operator in consts.operators %} {{ operator }}{% endfor %}
