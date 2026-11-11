@@ -445,7 +445,7 @@ A held document says so, with the kind and how long it may wait, and says again 
 
 A failed command's error is its exit code and the last line it wrote to stderr, such as `exited with code 1: AssertionError: No events were sent`, which is the line [the end of a run](#the-end-of-a-run) shows for it.
 `command terminated with exit code N`, which `kubectl exec` appends, is skipped.
-The command's whole stdout and stderr are under `output before failure` in the failure report, and in the task's `output` in `--report-json`.
+The command's whole stdout and stderr are under the task's error in [the failure report](#when-a-task-fails), and in the task's `output` in `--report-json`.
 In the log and in an error, a multi-line command such as a `run: |` block is quoted by its first line and `…`.
 
 A command still running at the deadline is ended, with every process it started.
@@ -1466,6 +1466,15 @@ A converged namespace with a wrong value in it adds nothing here: the diff is th
 
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
 assertion.
+
+### When a task fails
+
+The log prints a failure as it happens: the failed assertion's diff or the failed command's output under the step's `FAILED` line, then a `FAILED:` line for the task with its reason.
+A failed command's reason and [what the cluster reported](#what-a-failure-says-about-the-cluster) are on the task's line only, and a failed assertion's diff carries what the cluster reported.
+
+The failure report follows each case, after teardown, and carries the same failure in full for whoever reads it without scrolling back: the task list, each failed task with its reason, then the commands, their output and the assertion diffs, then the namespace and the `reproduce` command.
+A failed assertion's reason keeps only its first line there, such as `2 assertions in drifted-config.yaml never matched`, since the diffs under it name each assertion.
+In the live view a run of one combination leaves its task list out of the report, because the record of the live block just above it lists the same tasks.
 
 ### The end of a run
 

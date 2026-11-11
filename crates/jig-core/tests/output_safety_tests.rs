@@ -117,18 +117,21 @@ const HOSTILE: &str = "\x1b[?1049hgone\x1b[2J";
 #[case::assert_failed(Event::AssertFailed {
     task_id: "check".to_string(),
     command: "kubectl get pods".to_string(),
-    // Carries the cluster's own event messages.
-    error: format!("no pod became ready: {HOSTILE}"),
+    error: "exited with code 1".to_string(),
     elapsed: std::time::Duration::from_secs(1),
     stdout: String::new(),
-    stderr: String::new(),
+    stderr: HOSTILE.to_string(),
 })]
 #[case::run_failed(Event::RunFailed {
     task_id: "check".to_string(),
-    // `cluster_complaints` quotes container status and event text.
-    error: format!("command exited with code 1\n{HOSTILE}"),
-    stdout: String::new(),
+    error: "command exited with code 1".to_string(),
+    stdout: HOSTILE.to_string(),
     stderr: String::new(),
+})]
+#[case::task_failed_cluster_complaints(Event::TaskFailed {
+    task_id: "check".to_string(),
+    // `cluster_complaints` quotes container status and event text below the first line.
+    error: format!("command exited with code 1\n\npods that are not ready:\n  {HOSTILE}"),
 })]
 #[case::assertion_retrying(Event::AssertionRetrying {
     task_id: "check".to_string(),

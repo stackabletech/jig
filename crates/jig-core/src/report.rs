@@ -423,8 +423,9 @@ impl RunReport {
     /// that were kept. Empty when everything passed and was torn down.
     ///
     /// When the case kept more than one namespace, a failed combination's footer says `(kept)`
-    /// without a delete command, because [`render_run`] gives one for the whole run.
-    pub fn render(&self, style: &Style, namespace_kept: bool) -> String {
+    /// without a delete command, because [`render_run`] gives one for the whole run. Without
+    /// `timeline`, a combination's task list is left out, for a caller that has just printed it.
+    pub fn render(&self, style: &Style, namespace_kept: bool, timeline: bool) -> String {
         let delete_hint = self.kept_namespaces(namespace_kept) <= 1;
         let mut out = String::new();
         for combination in self.failures() {
@@ -433,6 +434,7 @@ impl RunReport {
                 *style,
                 namespace_kept,
                 delete_hint,
+                timeline,
             ));
         }
 
@@ -495,6 +497,7 @@ impl RunReport {
         style: Style,
         namespace_kept: bool,
         delete_hint: bool,
+        timeline: bool,
     ) -> String {
         let total = self.combinations.len();
         let mut out = String::new();
@@ -518,8 +521,10 @@ impl RunReport {
             )
         };
         out.push_str(&style.red(&heading));
-        out.push('\n');
-        out.push_str(&Self::render_timeline(combination, style));
+        if timeline {
+            out.push('\n');
+            out.push_str(&Self::render_timeline(combination, style));
+        }
 
         // An errored combination has no failed task to point at, so the error is the report.
         if let CombinationOutcome::Errored(error) = &combination.outcome {
@@ -530,26 +535,43 @@ impl RunReport {
         }
 
         for task in combination.failed_tasks() {
-            if let TaskOutcome::Failed(error) = &task.outcome {
-                let _ = write!(out, "\n  {}\n", style.bold(&format!("{}:", task.id)));
-                for line in error.lines() {
-                    let _ = writeln!(out, "  {line}");
-                }
+            let TaskOutcome::Failed(error) = &task.outcome else {
+                continue;
+            };
+            let logged = task.log.entries();
+            // A failed assertion's error is a summary of the diffs below it: the count first, then
+            // one line per assertion. Only the count is left, since every line after it restates a
+            // diff.
+            let has_diff = logged.iter().any(|(kind, _)| *kind == Detail::Diff);
+            let reason = if has_diff { headline(error) } else { error };
+            let _ = write!(out, "\n  {}\n", style.bold(&format!("{}:", task.id)));
+            for line in reason.lines() {
+                let _ = writeln!(out, "  {line}");
             }
 
-            if !task.log.is_empty() {
-                let _ = writeln!(out, "\n  {}", style.dim("output before failure:"));
-                for (kind, entry) in task.log.entries() {
-                    // Indent every line, not only the entry's first: one entry is one event's
-                    // detail, and an assertion diff is many lines.
-                    for line in entry.lines() {
-                        let rendered = match (kind, line.trim_start().chars().next()) {
-                            (Detail::Diff, Some('-')) => style.red(line),
-                            (Detail::Diff, Some('+')) => style.green(line),
-                            _ => line.to_string(),
-                        };
-                        let _ = writeln!(out, "    {rendered}");
-                    }
+            let entries: Vec<(Detail, &str)> = logged
+                .iter()
+                .map(|(kind, entry)| match kind {
+                    Detail::Diff => (*kind, without_reason(entry, headline(error))),
+                    Detail::Output => (*kind, entry.as_str()),
+                })
+                .filter(|(_, entry)| !entry.is_empty())
+                .collect();
+            // No heading: each entry says what it is, with `$`, `assert:`, `out |`, `err |` or
+            // `Assertion failed:`.
+            if !entries.is_empty() {
+                out.push('\n');
+            }
+            for (kind, entry) in entries {
+                // Indent every line, not only the entry's first: one entry is one event's detail,
+                // and an assertion diff is many lines.
+                for line in entry.lines() {
+                    let rendered = match (kind, line.trim_start().chars().next()) {
+                        (Detail::Diff, Some('-')) => style.red(line),
+                        (Detail::Diff, Some('+')) => style.green(line),
+                        _ => line.to_string(),
+                    };
+                    let _ = writeln!(out, "    {rendered}");
                 }
             }
         }
@@ -779,6 +801,20 @@ fn headline(error: &str) -> &str {
         .trim_end_matches(':')
 }
 
+/// `diff` without a first line that only repeats `reason`, which the report has just printed.
+///
+/// An assertion with nothing structured to diff, such as an object that was never created, has its
+/// error as its diff.
+fn without_reason<'a>(diff: &'a str, reason: &str) -> &'a str {
+    match diff.split_once('\n') {
+        Some((first, rest)) if first.trim_end().trim_end_matches(':') == reason => {
+            rest.trim_start_matches('\n')
+        }
+        None if diff.trim_end().trim_end_matches(':') == reason => "",
+        _ => diff,
+    }
+}
+
 /// One row per combination of the run with its outcome, duration and dimension values: failed and
 /// errored ones first, each with why and the command that runs it again, then the rest in the order
 /// the run planned them.
@@ -995,9 +1031,9 @@ pub struct TaskSummary {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The failure report's `output before failure`: the commands, their `out |` and `err |`
-    /// lines and the assertion diffs, with the middle elided past 80 events. A passed task has
-    /// none unless the run is `--verbose`.
+    /// What the failure report prints under the task's error: the commands, their `out |` and
+    /// `err |` lines and the assertion diffs, with the middle elided past 80 events. A passed task
+    /// has none unless the run is `--verbose`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
 }

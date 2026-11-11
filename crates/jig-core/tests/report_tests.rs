@@ -126,7 +126,7 @@ fn a_failed_tasks_output_is_never_dropped() {
     }
     report.finish(0, false, Duration::from_secs(5));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(
         rendered.contains("the line that explains everything"),
         "failed detail must survive:\n{rendered}"
@@ -151,7 +151,7 @@ fn a_huge_task_log_is_capped_and_says_so() {
     );
     report.finish(0, false, Duration::from_secs(1));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(rendered.contains("line 0"), "head kept:\n{rendered}");
     assert!(rendered.contains("line 999"), "tail kept:\n{rendered}");
     // "events", not "lines": one entry is one event's detail, and an assertion diff is many
@@ -191,7 +191,7 @@ fn the_report_shows_where_in_the_dag_it_failed() {
     );
     report.finish(0, false, Duration::from_secs(30));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(rendered.contains("✔ setup"), "{rendered}");
     assert!(rendered.contains("✖ verify"), "{rendered}");
     assert!(rendered.contains("← failed here"), "{rendered}");
@@ -220,7 +220,7 @@ fn the_report_gives_a_reproduce_command_for_that_combination() {
     );
     report.finish(0, false, Duration::from_secs(1));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     // Working out which of N combinations to rerun is the annoying part.
     assert!(
         rendered.contains("jig run --case zk-smoke --set use_server_tls=true,openshift=false"),
@@ -246,7 +246,7 @@ fn a_passing_run_renders_no_report() {
     );
     report.finish(0, true, Duration::from_secs(1));
 
-    assert_eq!(report.render(&Style::plain(), false), "");
+    assert_eq!(report.render(&Style::plain(), false, true), "");
     assert!(
         report.failures().is_empty(),
         "a passing run has no failures to report"
@@ -281,7 +281,7 @@ fn a_passing_run_that_was_torn_down_says_nothing_about_its_namespace() {
     report.plan(0, dims());
     passed_in(&mut report, 0, "jig-znode-1", true);
 
-    assert_eq!(report.render(&Style::plain(), true), "");
+    assert_eq!(report.render(&Style::plain(), true, true), "");
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn a_passing_run_that_was_not_torn_down_names_the_namespace_it_kept() {
     passed_in(&mut report, 0, "jig-znode-1", false);
 
     assert_eq!(
-        report.render(&Style::plain(), true),
+        report.render(&Style::plain(), true, true),
         "\n  namespace  jig-znode-1  (kept — kubectl delete ns jig-znode-1)\n"
     );
 }
@@ -338,7 +338,7 @@ fn a_passing_run_whose_namespace_is_still_terminating_says_what_holds_it() {
     passed_terminating_in(&mut report, 0, "jig-znode-1", discovery_failure());
 
     assert_eq!(
-        report.render(&Style::plain(), true),
+        report.render(&Style::plain(), true, true),
         "\n  namespace  jig-znode-1  (terminating, held by NamespaceDeletionDiscoveryFailure — kubectl get ns jig-znode-1 -o yaml)\n"
     );
 }
@@ -350,7 +350,7 @@ fn a_namespace_terminating_with_no_condition_is_still_not_called_kept() {
     passed_terminating_in(&mut report, 0, "jig-znode-1", Vec::new());
 
     assert_eq!(
-        report.render(&Style::plain(), true),
+        report.render(&Style::plain(), true, true),
         "\n  namespace  jig-znode-1  (terminating — kubectl get ns jig-znode-1 -o yaml)\n"
     );
 }
@@ -364,7 +364,7 @@ fn several_passing_combinations_list_kept_and_terminating_namespaces_apart() {
     passed_terminating_in(&mut report, 1, "jig-znode-2", discovery_failure());
 
     assert_eq!(
-        report.render(&Style::plain(), true),
+        report.render(&Style::plain(), true, true),
         "\n  passed, namespace kept:\n    [1/2] v=1  jig-znode-1\n\
          \n  passed, namespace still terminating:\n    [2/2] v=2  jig-znode-2  held by NamespaceDeletionDiscoveryFailure\n"
     );
@@ -385,7 +385,7 @@ fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
     );
     report.finish(0, false, Duration::from_secs(2));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(
         rendered.contains("jig-c-1  (kept — kubectl delete ns jig-c-1)"),
         "{rendered}"
@@ -406,7 +406,7 @@ fn a_failed_namespace_still_terminating_is_not_called_deleted() {
     );
     report.finish(0, false, Duration::from_secs(2));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(
         rendered.contains(
             "jig-c-1  (terminating, held by NamespaceDeletionDiscoveryFailure — kubectl get ns jig-c-1 -o yaml)"
@@ -434,7 +434,7 @@ fn several_kept_passing_combinations_are_listed_one_per_line() {
     report.finish(1, false, Duration::from_secs(1));
     passed_in(&mut report, 2, "jig-znode-3", false);
 
-    let rendered = report.render(&Style::plain(), true);
+    let rendered = report.render(&Style::plain(), true, true);
     let list = rendered
         .split_once("passed, namespace kept:\n")
         .expect("the kept passing combinations are listed")
@@ -475,7 +475,7 @@ fn several_kept_namespaces_are_named_without_a_delete_each() {
     failed_at(&mut report, 0, "jig-znode-1");
     failed_at(&mut report, 1, "jig-znode-2");
 
-    let rendered = report.render(&Style::plain(), true);
+    let rendered = report.render(&Style::plain(), true, true);
 
     assert!(
         rendered.contains("  namespace  jig-znode-1  (kept)\n")
@@ -514,7 +514,7 @@ fn one_kept_namespace_keeps_its_own_delete() {
     failed_at(&mut report, 0, "jig-znode-1");
     passed_in(&mut report, 1, "jig-znode-2", true);
 
-    let rendered = report.render(&Style::plain(), true);
+    let rendered = report.render(&Style::plain(), true, true);
 
     assert!(
         rendered.contains("  namespace  jig-znode-1  (kept — kubectl delete ns jig-znode-1)\n"),
@@ -557,7 +557,7 @@ fn the_reproduce_command_carries_the_test_directory() {
     );
     report.finish(0, false, Duration::from_secs(1));
 
-    let rendered = report.render(&Style::plain(), true);
+    let rendered = report.render(&Style::plain(), true, true);
     assert!(
         rendered.contains("--test-directory tests/zookeeper"),
         "reproduce must name the directory: {rendered}"
@@ -578,7 +578,7 @@ fn the_reproduce_command_omits_the_default_test_directory() {
     );
     report.finish(0, false, Duration::from_secs(1));
 
-    let rendered = report.render(&Style::plain(), true);
+    let rendered = report.render(&Style::plain(), true, true);
     assert!(
         !rendered.contains("--test-directory"),
         "the default should not be spelled out: {rendered}"
@@ -630,7 +630,7 @@ fn diff_lines_are_coloured_in_the_report_but_command_output_is_not() {
     );
     report.finish(0, false, Duration::from_secs(1));
 
-    let rendered = report.render(&Style::new(ColorChoice::Always), true);
+    let rendered = report.render(&Style::new(ColorChoice::Always), true, true);
     let red = "\u{1b}[31m";
     assert!(
         rendered.contains(red),
@@ -681,7 +681,7 @@ fn every_line_of_a_multiline_diff_is_indented() {
     );
     report.finish(0, false, Duration::from_secs(1));
 
-    let rendered = report.render(&Style::plain(), true);
+    let rendered = report.render(&Style::plain(), true, true);
     for needle in ["first", "second", "third"] {
         let line = rendered.lines().find(|l| l.contains(needle)).unwrap();
         assert!(
@@ -707,7 +707,7 @@ fn a_case_without_dimensions_has_no_empty_separator() {
     );
     report.finish(0, false, Duration::from_secs(30));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(
         rendered.contains("━━━ [1/1] FAILED ━━━\n"),
         "the heading should end after FAILED: {rendered}"
@@ -734,7 +734,7 @@ fn a_combination_still_names_its_dimensions() {
     );
     report.finish(0, false, Duration::from_secs(5));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(
         rendered.contains("FAILED ━━━ use_server_tls=true, openshift=false ━━━"),
         "{rendered}"
@@ -753,7 +753,7 @@ fn an_errored_combination_renders_its_error_under_its_own_verdict() {
         "failed to create namespace jig-zk-smoke-868b0000: already exists",
     );
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
 
     assert!(
         rendered.contains("ERRORED"),
@@ -773,7 +773,7 @@ fn a_skipped_combination_is_not_in_the_failure_report() {
     report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
     report.skip(0, "fail-fast".to_string());
 
-    assert_eq!(report.render(&Style::plain(), false), "");
+    assert_eq!(report.render(&Style::plain(), false, true), "");
 }
 
 /// The failure report replays retained output at the very end of the run, which is the worst
@@ -820,7 +820,7 @@ fn the_failure_report_cannot_reshape_the_terminal() {
         },
     );
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
 
     assert!(
         !rendered.contains('\x1b'),
@@ -853,7 +853,7 @@ fn the_report_shows_every_failed_task_not_only_the_first() {
     }
     report.finish(0, false, Duration::from_secs(5));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     for task in ["check-config", "check-pod"] {
         assert!(
             rendered.contains(&format!("the detail that explains {task}")),
@@ -901,7 +901,7 @@ fn a_namespace_deleted_for_being_empty_is_not_called_kept() {
     );
     report.finish(0, false, Duration::from_secs(2));
 
-    let rendered = report.render(&Style::plain(), true);
+    let rendered = report.render(&Style::plain(), true, true);
     assert!(
         rendered.contains("jig-c-1  (deleted: nothing was created in it)"),
         "{rendered}"
@@ -924,7 +924,7 @@ fn an_empty_namespace_whose_teardown_failed_is_still_kept() {
     );
     report.finish(0, false, Duration::from_secs(2));
 
-    let rendered = report.render(&Style::plain(), true);
+    let rendered = report.render(&Style::plain(), true, true);
     assert!(
         rendered.contains("(kept — kubectl delete ns jig-c-1)"),
         "{rendered}"
@@ -944,7 +944,7 @@ fn a_dumped_combination_says_where_its_state_is() {
     );
     report.finish(0, false, Duration::from_secs(2));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(
         rendered.contains("  state      dump/jig-c-1\n"),
         "{rendered}"
@@ -965,7 +965,7 @@ fn a_dump_that_wrote_nothing_is_not_pointed_at() {
     );
     report.finish(0, false, Duration::from_secs(2));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(!rendered.contains("state "), "{rendered}");
 }
 
@@ -1018,7 +1018,7 @@ fn a_delete_teardown_could_not_do_is_in_the_failure_footer() {
     );
     report.finish(0, false, Duration::from_secs(2));
 
-    let rendered = report.render(&Style::plain(), false);
+    let rendered = report.render(&Style::plain(), false, true);
     assert!(
         rendered.contains("  cleanup    failed to delete ConfigMap/held: denied by policy\n"),
         "{rendered}"
@@ -1046,7 +1046,7 @@ fn a_delete_teardown_could_not_do_after_a_pass_is_named_with_its_combination() {
     report.finish(1, true, Duration::from_secs(5));
 
     assert_eq!(
-        report.render(&Style::plain(), true),
+        report.render(&Style::plain(), true, true),
         "\n  passed, teardown warned:\n    [2/2] version=2  helm uninstall r failed: denied\n"
     );
 }
@@ -1274,4 +1274,142 @@ fn a_run_of_one_combination_counts_it_with_its_duration() {
         render_counts(&[passed], None),
         "  1 passed, 0 failed, 0 skipped of 1 combination (4.0s)\n"
     );
+}
+
+/// One failed combination whose task `drift` failed with `error` after `events`.
+fn failed_with(events: Vec<Event>, error: &str) -> RunReport {
+    let mut report = RunReport::new("drift", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    report.observe(0, &started("drift"));
+    for event in events {
+        report.observe(0, &event);
+    }
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "drift".to_string(),
+            error: error.to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(15));
+    report
+}
+
+fn assertion_failed(name: &str, diff: &str) -> Event {
+    Event::AssertionFailed {
+        task_id: "drift".to_string(),
+        kind: "ConfigMap".to_string(),
+        name: name.to_string(),
+        diff: diff.to_string(),
+    }
+}
+
+/// An object that was never created has nothing to diff, so its diff is its error.
+#[test]
+fn an_assertion_whose_diff_is_its_error_prints_it_once() {
+    let report = failed_with(
+        vec![assertion_failed(
+            "never-created",
+            "ConfigMap/never-created not found",
+        )],
+        "ConfigMap/never-created not found",
+    );
+
+    let rendered = report.render(&Style::plain(), false, true);
+    assert_eq!(
+        rendered
+            .matches("ConfigMap/never-created not found")
+            .count(),
+        1,
+        "{rendered}"
+    );
+}
+
+/// The error lists each assertion in one line, and the diffs below say the same at length.
+#[test]
+fn a_failed_files_diffs_follow_its_count_alone() {
+    let report = failed_with(
+        vec![
+            assertion_failed(
+                "first",
+                "Assertion failed: ConfigMap/first  (- actual, + expected)\n\n  data:\n    -   \
+                 replicas: 3\n    +   replicas: 7",
+            ),
+            assertion_failed(
+                "second",
+                "Assertion failed: ConfigMap/second  (- actual, + expected)\n\n  data:\n    -   \
+                 level: INFO\n    +   level: DEBUG",
+            ),
+        ],
+        "2 assertions in drifted.yaml never matched:\n    ConfigMap/first: data.replicas is 3, \
+         expected 7\n    ConfigMap/second: data.level is INFO, expected DEBUG",
+    );
+
+    let rendered = report.render(&Style::plain(), false, true);
+    for once in [
+        "2 assertions in drifted.yaml never matched",
+        "ConfigMap/first",
+        "ConfigMap/second",
+        "-   replicas: 3",
+        "+   level: DEBUG",
+    ] {
+        assert_eq!(
+            rendered.matches(once).count(),
+            1,
+            "{once:?} in:\n{rendered}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_commands_reason_output_and_reproduce_command_appear_once() {
+    let error = "exited with code 1: AssertionError: no events";
+    let report = failed_with(
+        vec![
+            Event::AssertStarted {
+                task_id: "drift".to_string(),
+                command: "./check.sh\n--verbose\n".to_string(),
+            },
+            Event::AssertFailed {
+                task_id: "drift".to_string(),
+                command: "./check.sh\n--verbose\n".to_string(),
+                error: error.to_string(),
+                elapsed: Duration::from_secs(5),
+                stdout: "querying\n".to_string(),
+                stderr: "AssertionError: no events\n".to_string(),
+            },
+        ],
+        error,
+    );
+
+    let rendered = report.render(&Style::plain(), false, true);
+    for once in [
+        "exited with code 1",
+        "assert: ./check.sh",
+        "out | querying",
+        "err | AssertionError: no events",
+        "reproduce",
+    ] {
+        assert_eq!(
+            rendered.matches(once).count(),
+            1,
+            "{once:?} in:\n{rendered}"
+        );
+    }
+    assert!(!rendered.contains("--verbose"), "{rendered}");
+}
+
+/// The live view's record of a single combination lists its tasks just above the report.
+#[test]
+fn without_a_timeline_the_report_lists_no_tasks() {
+    let report = failed_with(Vec::new(), "boom");
+
+    assert!(
+        report
+            .render(&Style::plain(), false, true)
+            .contains("✖ drift")
+    );
+    let rendered = report.render(&Style::plain(), false, false);
+    assert!(!rendered.contains("✖ drift"), "{rendered}");
+    assert!(rendered.contains("drift:\n  boom"), "{rendered}");
 }

@@ -1,6 +1,6 @@
 # Shows where a failed command's reason goes: the last line it wrote to stderr ends the error's
 # first line, which is all the end-of-run table and a JUnit message show of it, and the whole output
-# is under `output before failure`.
+# is under the task's error in the failure report.
 #
 # With `--all`, variant=b passes, so the end-of-run table has a red row next to a green one.
 # Deliberately fails in ~5s. Needs a cluster but pulls no images and needs no CRDs.

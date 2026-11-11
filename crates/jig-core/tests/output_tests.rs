@@ -278,6 +278,66 @@ fn a_delete_names_what_it_took_and_how_long_each_has_to_come_back() {
     );
 }
 
+/// The plain stream for one failed `assert:`: the step's line, then the task's.
+fn failed_assert_lines(error: &str) -> String {
+    let formatter = jig_core::output::EventFormatter::with_style(jig_core::style::Style::plain());
+    [
+        Event::AssertFailed {
+            task_id: "check".to_string(),
+            command: "./check.sh\n--verbose\n".to_string(),
+            error: error.to_string(),
+            elapsed: std::time::Duration::from_secs(5),
+            stdout: "querying\n".to_string(),
+            stderr: "AssertionError: no events\n".to_string(),
+        },
+        Event::TaskFailed {
+            task_id: "check".to_string(),
+            error: error.to_string(),
+        },
+    ]
+    .iter()
+    .map(|event| formatter.format(event))
+    .collect::<Vec<_>>()
+    .join("\n")
+}
+
+#[test]
+fn a_failed_assert_prints_its_reason_and_its_output_once() {
+    let error = "exited with code 1: AssertionError: no events\n\npods that are not ready:\n  \
+                 Pod/opa-0 ImagePullBackOff";
+    let rendered = failed_assert_lines(error);
+
+    for once in [
+        "exited with code 1",
+        "out | querying",
+        "err | AssertionError: no events",
+        "pods that are not ready",
+        "Pod/opa-0 ImagePullBackOff",
+        "./check.sh",
+    ] {
+        assert_eq!(
+            rendered.matches(once).count(),
+            1,
+            "{once:?} in:\n{rendered}"
+        );
+    }
+}
+
+/// Text at column 0 inside an indented failure reads as output that escaped its block.
+#[test]
+fn a_failed_assert_prints_nothing_at_column_0_but_its_event_lines() {
+    let error =
+        "exited with code 1: AssertionError\n\npods that are not ready:\n  Pod/opa-0 Pending";
+    let rendered = failed_assert_lines(error);
+
+    for line in rendered.lines() {
+        assert!(
+            line.starts_with('[') || line.starts_with(' '),
+            "{line:?} in:\n{rendered}"
+        );
+    }
+}
+
 #[test]
 fn a_multi_line_command_is_shown_by_its_first_line() {
     let formatter = jig_core::output::EventFormatter::with_style(jig_core::style::Style::plain());

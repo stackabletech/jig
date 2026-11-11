@@ -1092,3 +1092,61 @@ fn a_state_dump_is_notable_only_when_something_was_not_saved() {
         problems: vec!["stopped after 60s".to_string()],
     }));
 }
+
+/// A single combination's record lists its tasks right above the failure report, so the report
+/// printed after it leaves its own list out and each task appears once.
+#[test]
+fn a_single_combinations_record_and_failure_report_name_each_task_once() {
+    use std::path::Path;
+
+    use jig_core::report::RunReport;
+
+    let mut report = RunReport::new("broken", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    for event in [
+        Event::TaskStarted {
+            task_id: "setup".to_string(),
+        },
+        Event::TaskCompleted {
+            task_id: "setup".to_string(),
+        },
+        Event::TaskStarted {
+            task_id: "broken".to_string(),
+        },
+        Event::TaskFailed {
+            task_id: "broken".to_string(),
+            error: "StatefulSet/never-created not found".to_string(),
+        },
+        Event::TaskSkipped {
+            task_id: "never-runs".to_string(),
+            reason: "dependency 'broken' failed".to_string(),
+        },
+    ] {
+        report.observe(0, &event);
+    }
+    report.finish(0, false, Duration::from_secs(15));
+
+    let units = vec![
+        unit("setup", UnitStatus::Passed, ""),
+        unit("broken", UnitStatus::Failed, ""),
+        unit(
+            "never-runs",
+            UnitStatus::Skipped,
+            "skipped: dependency 'broken' failed",
+        ),
+    ];
+    let screen = format!(
+        "{}\n{}",
+        compose_record(&units, None, 120, &Style::plain()).join("\n"),
+        report.render(&Style::plain(), false, false)
+    );
+
+    for once in [
+        "setup",
+        "never-runs",
+        "dependency 'broken' failed",
+        "not found",
+    ] {
+        assert_eq!(screen.matches(once).count(), 1, "{once:?} in:\n{screen}");
+    }
+}

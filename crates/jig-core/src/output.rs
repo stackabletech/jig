@@ -354,10 +354,16 @@ impl EventFormatter {
             Event::TaskCompleted { task_id } => {
                 format!("{ts} [{task_id}] {}", s.green("Done"))
             }
+            // `AssertFailed` and `RunFailed` leave the error to this line, and a failed assertion's
+            // diff is already printed above it, so the reason is printed once.
             Event::TaskFailed { task_id, error } => {
-                // A failed `run:` step quotes its own stderr in this error, so it is partly command
-                // output wearing an error's clothes.
-                format!("{ts} [{task_id}] {}: {}", s.red("FAILED"), sanitize(error))
+                let error = sanitize(error);
+                let (reason, rest) = error.split_once('\n').unwrap_or((&error, ""));
+                format!(
+                    "{ts} [{task_id}] {}: {reason}{}",
+                    s.red("FAILED"),
+                    render_detail(rest, *s)
+                )
             }
             Event::TaskSkipped { task_id, reason } => {
                 format!("{ts} [{task_id}] {}: {reason}", s.yellow("Skipped"))
@@ -534,17 +540,16 @@ impl EventFormatter {
                     render_output(stdout, stderr, *s)
                 )
             }
+            // The error is left to the `TaskFailed` line that follows.
             Event::RunFailed {
                 task_id,
-                error,
                 stdout,
                 stderr,
+                ..
             } => {
-                // The error carries `cluster_complaints`, which quotes container and event text.
                 format!(
-                    "{ts} [{task_id}] Command {}: {}{}",
+                    "{ts} [{task_id}] Command {}{}",
                     s.red("FAILED"),
-                    sanitize(error),
                     render_output(stdout, stderr, *s)
                 )
             }
@@ -576,19 +581,19 @@ impl EventFormatter {
                 command_headline(command),
                 render_output(stdout, stderr, *s)
             ),
+            // The error is left to the `TaskFailed` line that follows.
             Event::AssertFailed {
                 task_id,
                 command,
-                error,
                 elapsed,
                 stdout,
                 stderr,
+                ..
             } => format!(
-                "{ts} [{task_id}] assert FAILED after {:.1}s: {}\n  {}{}",
+                "{ts} [{task_id}] assert {} after {:.1}s: {}{}",
+                s.red("FAILED"),
                 elapsed.as_secs_f64(),
                 command_headline(command),
-                // Carries the cluster's own event messages, which jig did not write either.
-                sanitize(error),
                 render_output(stdout, stderr, *s)
             ),
             Event::TaskConditionMet { task_id, condition } => {

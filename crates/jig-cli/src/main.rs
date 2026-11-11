@@ -1220,7 +1220,8 @@ async fn run_command() -> anyhow::Result<()> {
                         break;
                     }
                     let keeps_failed_namespace = !matches!(opts.cleanup, CleanupMode::Always);
-                    out!("{}", report.render(&style, keeps_failed_namespace));
+                    // The live record lists combinations, so the report's task lists repeat nothing.
+                    out!("{}", report.render(&style, keeps_failed_namespace, true));
                     reports.push(report);
 
                     if result.failed > 0 {
@@ -1465,9 +1466,14 @@ async fn run_command() -> anyhow::Result<()> {
                             None
                         }
                     };
+                    // The live record above lists the same tasks with the same outcomes.
                     out!(
                         "{}",
-                        report.render(&style, !matches!(opts.cleanup, CleanupMode::Always))
+                        report.render(
+                            &style,
+                            !matches!(opts.cleanup, CleanupMode::Always),
+                            !live_enabled
+                        )
                     );
                     reports.push(report);
 
