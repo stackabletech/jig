@@ -16,7 +16,7 @@ use yaml_serde::Value;
 use crate::{
     assertion::{FROM_FILE_KEY, REGEX_KEY},
     config::{Config, Scenario, Step, TestCase, resolve_dimensions},
-    manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
+    manifest::{Claim, ManifestDocument, parse_manifest_documents},
     template::TemplateRenderer,
 };
 
@@ -307,14 +307,15 @@ fn check_step(
                                     format!("task '{task}', {}: {error:#}", manifests.path),
                                 ));
                             }
-                            let where_ = format!("{}, {}/{}", manifests.path, spec.kind, spec.name);
+                            let where_ =
+                                format!("{}, {}/{}", manifests.path, spec.kind, spec.subject());
                             findings.extend(check_vacuous_patterns(
                                 at,
                                 &where_,
                                 &spec.expected_fields,
                             ));
                             // An `absent` assertion reads no fields.
-                            if spec.mode == AssertionMode::Exists {
+                            if !matches!(spec.claim, Claim::Absent { .. }) {
                                 findings.extend(check_cluster_counters(
                                     at,
                                     &where_,

@@ -45,3 +45,13 @@ metadata:
   generation: {$jig/notEmpty: true}
 status:
   observedGeneration: {$jig/regex: '[0-9]+'}
+---
+# Every StatefulSet with the label holds the same claim, so it is linted like a named one.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app: pinned
+status:
+  observedGeneration: 1

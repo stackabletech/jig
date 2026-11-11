@@ -634,6 +634,98 @@ const DIFF_LEGEND: &str = "(- actual, + expected)";
 
 pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
     let mut output = format!("Assertion failed: {kind}/{name}  {DIFF_LEGEND}\n\n");
+    write_mismatches(&mut output, diff);
+    output
+}
+
+/// How many of the objects failing an `all` assertion get their diff shown. The rest are named.
+const MAX_OBJECTS_DIFFED: usize = 3;
+
+/// How many more failing objects an `all` assertion names, after the ones it shows a diff for.
+const MAX_OBJECTS_NAMED: usize = 10;
+
+/// The summary of an `all` assertion that did not hold: nothing was selected, or some of the
+/// `selected` objects did not match. `failing` is in the order to report, by name.
+pub fn summarise_every(
+    kind: &str,
+    subject: &str,
+    selected: usize,
+    failing: &[(String, FieldDiff)],
+) -> String {
+    if selected == 0 {
+        return format!("{kind}/{subject}: {}", nothing_selected(kind, subject));
+    }
+    let listed = MAX_LISTED.min(failing.len());
+    let mut lines: Vec<String> = failing[..listed]
+        .iter()
+        .map(|(name, diff)| summarise_diff(kind, name, diff).replace('\n', "\n    "))
+        .collect();
+    if failing.len() > listed {
+        lines.push(format!("and {} more", failing.len() - listed));
+    }
+    format!(
+        "{kind}/{subject}: {} of {selected} do not match:\n    {}",
+        failing.len(),
+        lines.join("\n    ")
+    )
+}
+
+/// The diff of an `all` assertion that did not hold, bounded: a diff for each of the first few
+/// failing objects, then the names of some more, then a count.
+pub fn render_every_diff(
+    kind: &str,
+    subject: &str,
+    selected: usize,
+    failing: &[(String, FieldDiff)],
+) -> String {
+    if selected == 0 {
+        return format!(
+            "Assertion failed: {kind}/{subject}\n\n{}\n",
+            nothing_selected(kind, subject)
+        );
+    }
+    let mut output = format!(
+        "Assertion failed: {kind}/{subject}, {} of {selected} do not match  {DIFF_LEGEND}\n",
+        failing.len()
+    );
+    for (name, diff) in failing.iter().take(MAX_OBJECTS_DIFFED) {
+        let _ = writeln!(output, "\n{kind}/{name}");
+        write_mismatches(&mut output, diff);
+    }
+    let rest = failing.get(MAX_OBJECTS_DIFFED..).unwrap_or_default();
+    if !rest.is_empty() {
+        let named: Vec<String> = rest
+            .iter()
+            .take(MAX_OBJECTS_NAMED)
+            .map(|(name, _)| format!("{kind}/{name}"))
+            .collect();
+        let _ = write!(
+            output,
+            "\nand {} more that do not match: {}",
+            rest.len(),
+            named.join(", ")
+        );
+        if rest.len() > named.len() {
+            let _ = write!(output, " and {} others", rest.len() - named.len());
+        }
+        output.push('\n');
+    }
+    output
+}
+
+/// Zero objects fail an `all` assertion, since a kind with nothing in it is usually the breakage:
+/// a demo that created no Jobs is broken, not finished.
+fn nothing_selected(kind: &str, subject: &str) -> String {
+    match subject.strip_prefix("*[").and_then(|s| s.strip_suffix(']')) {
+        Some(labels) => format!(
+            "no {kind} in the namespace carries {labels}, and an 'all' assertion needs at least one"
+        ),
+        None => format!("no {kind} in the namespace, and an 'all' assertion needs at least one"),
+    }
+}
+
+/// The body of a diff: each mismatch under its path, without a heading.
+fn write_mismatches(output: &mut String, diff: &FieldDiff) {
     let mut previous: Vec<String> = Vec::new();
 
     for m in &diff.mismatches {
@@ -663,18 +755,8 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
                 if differs_only_in_whitespace(&m.actual, &m.expected) {
                     let _ = writeln!(output, "{inner}{WHITESPACE_ONLY}");
                 }
-                write_lines(
-                    &mut output,
-                    &inner,
-                    '-',
-                    &lines_only_in(&m.actual, &m.expected),
-                );
-                write_lines(
-                    &mut output,
-                    &inner,
-                    '+',
-                    &lines_only_in(&m.expected, &m.actual),
-                );
+                write_lines(output, &inner, '-', &lines_only_in(&m.actual, &m.expected));
+                write_lines(output, &inner, '+', &lines_only_in(&m.expected, &m.actual));
             } else {
                 let _ = writeln!(output, "{indent}-   {segment}: {}", visible(&m.actual));
                 let _ = writeln!(output, "{indent}+   {segment}: {}", visible(&m.expected));
@@ -683,7 +765,6 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
 
         previous = segments;
     }
-    output
 }
 
 fn write_lines(output: &mut String, indent: &str, marker: char, lines: &[&str]) {

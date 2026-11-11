@@ -18,12 +18,15 @@ use anyhow::{Context, Result};
 use tokio::sync::mpsc;
 
 use crate::{
-    assertion::{match_fields_with_keys, render_diff, summarise_diff},
+    assertion::{
+        FieldDiff, match_fields_with_keys, render_diff, render_every_diff, summarise_diff,
+        summarise_every,
+    },
     config::{Config, Scenario, Step},
     dag::TaskDag,
     events::{Event, StepOutcome},
     interrupt::Interrupted,
-    manifest::{AssertionMode, ManifestDocument, parse_manifest_documents},
+    manifest::{Claim, ManifestDocument, parse_manifest_documents},
     poll::{hold_for, poll_until, poll_until_reporting},
     reactor::{
         CommandCutOff, CommandOutput, KindRef, PodTrouble, Reactor, ResourceRef, ResourceScope,
@@ -955,13 +958,13 @@ impl Runner {
         spec: &crate::manifest::AssertionSpec,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
-        match spec.mode {
-            AssertionMode::Exists => {
+        match &spec.claim {
+            Claim::Exists { name } => {
                 // No extra context: the reactor's message already names the resource, and doubling
                 // it up is noise in the failure report.
                 let actual = self
                     .reactor
-                    .get(ctx.namespace, &spec.api_version, &spec.kind, &spec.name)
+                    .get(ctx.namespace, &spec.api_version, &spec.kind, name)
                     .await?;
                 // Which lists are identified by a key rather than by position. An unreadable schema
                 // is not a failure: no keys means positional, which is what jig did before it could
@@ -977,21 +980,61 @@ impl Runner {
                     // registers separately: the diff goes under the failure, the summary goes in
                     // the one-line-per-task list above it.
                     Err(field_diff) => Err(anyhow::Error::new(AssertionFailure {
-                        summary: summarise_diff(&spec.kind, &spec.name, &field_diff),
-                        diff: render_diff(&spec.kind, &spec.name, &field_diff),
+                        summary: summarise_diff(&spec.kind, name, &field_diff),
+                        diff: render_diff(&spec.kind, name, &field_diff),
                     })),
                 }
             }
             // Deletion is not instant, so this polls like any other assertion.
-            AssertionMode::Absent => {
+            Claim::Absent { name } => {
                 let exists = self
                     .reactor
-                    .resource_exists(ctx.namespace, &spec.api_version, &spec.kind, &spec.name)
+                    .resource_exists(ctx.namespace, &spec.api_version, &spec.kind, name)
                     .await?;
                 if exists {
-                    anyhow::bail!("{}/{} still exists", spec.kind, spec.name)
+                    anyhow::bail!("{}/{name} still exists", spec.kind)
                 }
                 Ok(())
+            }
+            Claim::All { .. } => {
+                let selector = spec.label_selector();
+                let objects = self
+                    .reactor
+                    .list(
+                        ctx.namespace,
+                        &spec.api_version,
+                        &spec.kind,
+                        selector.as_deref(),
+                    )
+                    .await?;
+                let keys = self
+                    .reactor
+                    .list_keys(&spec.api_version, &spec.kind)
+                    .await
+                    .unwrap_or_default();
+                let mut failing: Vec<(String, FieldDiff)> = objects
+                    .iter()
+                    .filter_map(|object| {
+                        let diff =
+                            match_fields_with_keys(&spec.expected_fields, object, &keys).err()?;
+                        let name = object
+                            .get("metadata")
+                            .and_then(|m| m.get("name"))
+                            .and_then(yaml_serde::Value::as_str)
+                            .unwrap_or_default()
+                            .to_string();
+                        Some((name, diff))
+                    })
+                    .collect();
+                if !objects.is_empty() && failing.is_empty() {
+                    return Ok(());
+                }
+                failing.sort_by(|a, b| a.0.cmp(&b.0));
+                let subject = spec.subject();
+                Err(anyhow::Error::new(AssertionFailure {
+                    summary: summarise_every(&spec.kind, &subject, objects.len(), &failing),
+                    diff: render_every_diff(&spec.kind, &subject, objects.len(), &failing),
+                }))
             }
         }
     }
@@ -1281,7 +1324,7 @@ impl Runner {
         let _ = ctx.event_tx.send(Event::AssertionPolling {
             task_id: task_id.to_string(),
             kind: spec.kind.clone(),
-            name: spec.name.clone(),
+            name: spec.subject(),
         });
 
         let start = Instant::now();
@@ -1332,14 +1375,14 @@ impl Runner {
                 let _ = ctx.event_tx.send(Event::AssertionMatched {
                     task_id: task_id.to_string(),
                     kind: spec.kind.clone(),
-                    name: spec.name.clone(),
+                    name: spec.subject(),
                     elapsed: start.elapsed(),
                 });
                 PollOutcome::Matched
             }
             Err(_) if crate::interrupt::is_interrupted() => {
                 PollOutcome::Interrupted(interrupted_waiting(
-                    &format!("{}/{}", spec.kind, spec.name),
+                    &format!("{}/{}", spec.kind, spec.subject()),
                     last_reported.as_deref(),
                 ))
             }
@@ -1374,7 +1417,7 @@ impl Runner {
                 let _ = ctx.event_tx.send(Event::AssertionFailed {
                     task_id: task_id.to_string(),
                     kind: spec.kind.clone(),
-                    name: spec.name.clone(),
+                    name: spec.subject(),
                     diff,
                 });
                 if stopped_early.is_some() {
@@ -1416,7 +1459,7 @@ impl Runner {
             for spec in held {
                 if let Err(e) = self.check_assertion(spec, ctx).await {
                     *broke.lock().expect("the lock must not be poisoned") =
-                        Some((spec.kind.clone(), spec.name.clone()));
+                        Some((spec.kind.clone(), spec.subject()));
                     return Err(e);
                 }
             }

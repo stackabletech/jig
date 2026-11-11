@@ -1,4 +1,4 @@
-use jig_core::manifest::{AssertionMode, ManifestDocument, parse_manifest_documents};
+use jig_core::manifest::{Claim, ManifestDocument, parse_manifest_documents};
 
 #[test]
 fn parse_multi_doc_yaml_splits_apply_and_assert() {
@@ -18,7 +18,12 @@ fn assertion_spec_extracts_metadata() {
     if let ManifestDocument::Assert(spec) = &docs[1] {
         assert_eq!(spec.api_version, "apps/v1");
         assert_eq!(spec.kind, "StatefulSet");
-        assert_eq!(spec.name, "zookeeper-server-default");
+        assert_eq!(
+            spec.claim,
+            Claim::Exists {
+                name: "zookeeper-server-default".to_string()
+            }
+        );
     } else {
         panic!("expected Assert document");
     }
@@ -58,8 +63,12 @@ metadata:
     let docs = parse_manifest_documents(yaml).unwrap();
     match &docs[0] {
         ManifestDocument::Assert(spec) => {
-            assert_eq!(spec.mode, AssertionMode::Absent);
-            assert_eq!(spec.name, "test-zk-server-secondary");
+            assert_eq!(
+                spec.claim,
+                Claim::Absent {
+                    name: "test-zk-server-secondary".to_string()
+                }
+            );
         }
         other @ ManifestDocument::Apply(_) => {
             panic!("expected an Assert document, got {other:?}")
@@ -81,7 +90,9 @@ data:
 ";
     let docs = parse_manifest_documents(yaml).unwrap();
     match &docs[0] {
-        ManifestDocument::Assert(spec) => assert_eq!(spec.mode, AssertionMode::Exists),
+        ManifestDocument::Assert(spec) => {
+            assert!(matches!(spec.claim, Claim::Exists { .. }));
+        }
         other @ ManifestDocument::Apply(_) => {
             panic!("expected an Assert document, got {other:?}")
         }
@@ -1098,4 +1109,145 @@ data:
     ] {
         parse_manifest_documents(yaml).unwrap();
     }
+}
+
+fn only_assertion(yaml: &str) -> jig_core::manifest::AssertionSpec {
+    parse_manifest_documents(yaml)
+        .expect("the document must parse")
+        .into_iter()
+        .find_map(|document| match document {
+            ManifestDocument::Assert(spec) => Some(spec),
+            ManifestDocument::Apply(_) => None,
+        })
+        .expect("the document must be an assertion")
+}
+
+#[test]
+fn all_assertion_selects_by_its_other_labels() {
+    let spec = only_assertion(
+        r"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app.kubernetes.io/name: airflow
+    app.kubernetes.io/instance: airflow
+status:
+  succeeded: 1
+",
+    );
+    assert_eq!(
+        spec.claim,
+        Claim::All {
+            labels: vec![
+                ("app.kubernetes.io/name".to_string(), "airflow".to_string()),
+                (
+                    "app.kubernetes.io/instance".to_string(),
+                    "airflow".to_string()
+                ),
+            ]
+        }
+    );
+    assert_eq!(
+        spec.label_selector().as_deref(),
+        Some("app.kubernetes.io/name=airflow,app.kubernetes.io/instance=airflow")
+    );
+    assert_eq!(
+        spec.subject(),
+        "*[app.kubernetes.io/name=airflow,app.kubernetes.io/instance=airflow]"
+    );
+}
+
+#[test]
+fn all_assertion_without_other_labels_selects_the_whole_kind() {
+    let spec = only_assertion(
+        r"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+",
+    );
+    assert_eq!(spec.claim, Claim::All { labels: vec![] });
+    assert_eq!(spec.label_selector(), None);
+    assert_eq!(spec.subject(), "*");
+}
+
+#[test]
+fn all_assertion_cannot_name_an_object() {
+    let error = parse_manifest_documents(
+        r"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: setup
+  labels:
+    jig.stackable.tech/assertion: all
+",
+    )
+    .expect_err("a name and 'all' contradict each other");
+    let message = format!("{error:#}");
+    assert!(message.contains("cannot also name one"), "{message}");
+    assert!(message.contains("'exists'"), "{message}");
+}
+
+#[test]
+fn all_assertion_takes_labels_as_plain_strings() {
+    for label in ["tier: {$jig/regex: 'a.*'}", "replicated: true"] {
+        let error = parse_manifest_documents(&format!(
+            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  labels:\n    \
+             jig.stackable.tech/assertion: all\n    {label}\n"
+        ))
+        .expect_err("a selector label must be a string");
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("is not one. Quote it"),
+            "{label}: {message}"
+        );
+    }
+}
+
+#[test]
+fn exists_assertion_without_a_name_points_at_all() {
+    let error = parse_manifest_documents(
+        r"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: exists
+    app: airflow
+",
+    )
+    .expect_err("a named assertion needs its name");
+    let message = format!("{error:#}");
+    assert!(message.contains("missing metadata.name"), "{message}");
+    assert!(
+        message.contains("jig.stackable.tech/assertion: all"),
+        "{message}"
+    );
+}
+
+#[test]
+fn all_assertion_on_a_cluster_scoped_kind_is_refused() {
+    let spec = only_assertion(
+        r"
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+",
+    );
+    let error = spec
+        .check_namespace("test-ns", Some(jig_core::reactor::ResourceScope::Cluster))
+        .expect_err("a cluster-wide list is not the run's");
+    assert!(format!("{error:#}").contains("cluster-scoped"), "{error:#}");
+    spec.check_namespace(
+        "test-ns",
+        Some(jig_core::reactor::ResourceScope::Namespaced),
+    )
+    .expect("a namespaced kind is read from the run's namespace");
 }

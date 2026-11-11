@@ -1,0 +1,10 @@
+# Every Job with the label has to succeed, and one of the two exits 1, so the failure names that Job
+# with its diff and leaves out the one that passed.
+#
+# Needs a cluster that can pull busybox, and no CRDs.
+tasks:
+  - id: jobs-done
+    timeout: 45s
+    steps:
+      - manifests: jobs.yaml
+      - manifests: jobs-assert.yaml

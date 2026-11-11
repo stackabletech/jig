@@ -676,6 +676,7 @@ data:
 | --- | --- |
 | `exists` | poll until the declared fields match, or the deadline passes |
 | `absent` | poll until the named resource is gone (kuttl's `*-errors.yaml`) |
+| `all` | poll until every object of the kind carrying the other labels matches; see [Every object of a kind](#every-object-of-a-kind) |
 
 `absent` matches on name only. Declaring fields is an error: ignoring them silently would be a false
 pass.
@@ -689,6 +690,38 @@ server-side applied against live resources.
 The label is read from `metadata.labels` only.
 Set at the document root or elsewhere in its top-level `metadata`, such as `metadata.annotations`, it is an error, because the document would be applied rather than asserted.
 Deeper down, such as in a pod template, it is ordinary content.
+
+### Every object of a kind
+
+For objects a test cannot name, such as the ones a demo creates, `all` asserts the declared fields on every object of the kind in the run's namespace:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app.kubernetes.io/instance: airflow
+status:
+  succeeded: 1
+```
+
+The other labels are a label selector: only objects carrying every one of them are read, and without other labels every object of the kind is.
+They are plain strings; a matcher or an unquoted `true` there is rejected at parse time.
+A `metadata.name` is rejected too, since one named object is `exists`.
+
+- **Every selected object has to match**, and the assertion polls until all of them do, so an object still starting holds it rather than failing it.
+  Each poll reads what exists at that moment, so an object created after the assertion passed is not checked; put the assertion after whatever creates the objects.
+- **No object selected fails**, naming the kind and the labels: a demo that created no Jobs is broken, not finished.
+- **A failure** says how many of the selected objects do not match, shows the diff of the first three by name, names up to ten more and counts the rest.
+- **The run's namespace only.** A cluster-scoped kind is rejected before the file is applied, because listing it would read every such object on the cluster.
+
+A label selector matches every object carrying those labels, whoever made it.
+The Service listener-operator creates for a Listener carries the Listener's labels, and its owner is the Listener, not the product's custom resource.
+So `all` is a claim about every object labelled that way, not about every object one owner made; to assert ownership, name the objects and declare their `ownerReferences`.
+
+It combines with everything else an assertion takes: [`remains:`](#remains--the-claim-has-to-keep-being-true) holds every selected object for the window, including one created during it, and an empty selection mid-window breaks the hold; list selectors, `$jig/exact` and the matchers apply to each object.
+There is no `absent` form: to say nothing of a kind exists, name the objects with `absent`.
 
 ### Subset matching
 
@@ -1473,6 +1506,7 @@ jig run --case nothing-generated --test-directory examples/failing/tests  # $jig
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 jig run --case wrong-element --test-directory examples/failing/tests  # a list element picked by a selector
 jig run --case nested-drift --test-directory examples/failing/tests  # a declared mapping or list
+jig run --case one-job-fails --test-directory examples/failing/tests  # an `all` assertion, one Job of two failing
 jig run --case line-endings --test-directory examples/failing/tests  # a file differing only in CRLF
 jig run --case wrong-level --test-directory examples/failing/tests  # $jig/lines on a short line
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check
@@ -1515,6 +1549,7 @@ A stack works the same way with `stackablectl stack install` and `stackablectl s
 - **`--no-cache`**, because stackablectl otherwise reads the demo and stack files from `~/.cache/stackablectl` for up to an hour, so a `dev` run tests an older `main`.
 - **stackablectl 1.5.0 or later**, which the uninstall needs. An older one fails only at the uninstall, after the rest of the case, so `tests/demos/` checks `stackablectl --version` in a first `run:` step.
 - **The install returns before anything is ready.** It applies the manifests and exits, so readiness is the assertions' job, with deadlines sized for image pulls.
+- **The case cannot name what the demo creates**, or a name it lists goes stale when the demo changes, so it asserts with [`all`](#every-object-of-a-kind): every Job succeeded, every StatefulSet ready.
 - **`--release` picks both the operators and the demo files.** `dev` installs the `0.0.0-dev` operators and reads the demo from `main` of stackabletech/demos; `26.7` installs the 26.7 operators and reads it from `release-26.7`. Keep it in a const, so `--set release=26.7` runs the released demo; see [Replacing a const for one run](#replacing-a-const-for-one-run). A dimension does not fit, because two releases cannot share a cluster.
 - **The uninstall is a task, not teardown.** Customers run it too, so a failing uninstall fails the case. After a failure it does not run, and the demo and its operators stay on the cluster to be looked at. It took about seven minutes for `airflow-scheduled-job` on k3d, longer than the install, so size its deadline for that.
 - **No `unserved_kinds:` is needed** for the kinds the operators register: an object applied after the install passes the startup check, because a `run:` step that may run first covers every kind.

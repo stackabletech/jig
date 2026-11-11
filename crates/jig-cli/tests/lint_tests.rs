@@ -165,6 +165,13 @@ fn a_pinned_cluster_counter_is_a_warning() {
             "{path}: {out}"
         );
     }
+    assert!(
+        out.contains(
+            "assert.yaml, StatefulSet/*[app=pinned]: 'status.observedGeneration' is advanced by \
+             the cluster"
+        ),
+        "{out}"
+    );
     assert!(!out.contains("data-named-like-counters"), "{out}");
     assert!(!out.contains("StatefulSet/gone"), "{out}");
     assert!(!out.contains("StatefulSet/matched"), "{out}");

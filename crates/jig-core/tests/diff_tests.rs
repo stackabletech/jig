@@ -1,6 +1,8 @@
 use std::fmt::Write;
 
-use jig_core::assertion::{match_fields, render_diff, summarise_diff};
+use jig_core::assertion::{
+    match_fields, render_diff, render_every_diff, summarise_diff, summarise_every,
+};
 use rstest::rstest;
 use yaml_serde::Value;
 
@@ -688,4 +690,54 @@ fn a_missing_final_newline_is_shown() {
         "{output}"
     );
     assert!(output.contains("+   \"\""), "{output}");
+}
+
+/// Each failing object of an `all` assertion under its own name, with the same body a named
+/// assertion's diff has, and one legend for all of them.
+#[test]
+fn an_all_assertion_shows_each_failing_object_under_its_name() {
+    let expected = yaml("status:\n  succeeded: 1");
+    let failing = vec![
+        (
+            "a".to_string(),
+            match_fields(&expected, &yaml("status:\n  failed: 3")).unwrap_err(),
+        ),
+        (
+            "b".to_string(),
+            match_fields(&expected, &yaml("status:\n  succeeded: 0")).unwrap_err(),
+        ),
+    ];
+
+    assert_eq!(
+        render_every_diff("Job", "*", 5, &failing),
+        "Assertion failed: Job/*, 2 of 5 do not match  (- actual, + expected)\n\
+         \n\
+         Job/a\n  status:\n    -   succeeded: <missing>\n    +   succeeded: 1\n\
+         \n\
+         Job/b\n  status:\n    -   succeeded: 0\n    +   succeeded: 1\n"
+    );
+    assert_eq!(
+        summarise_every("Job", "*", 5, &failing),
+        "Job/*: 2 of 5 do not match:\n    \
+         Job/a: status.succeeded is <missing>, expected 1\n    \
+         Job/b: status.succeeded is 0, expected 1"
+    );
+}
+
+/// An object with several wrong fields keeps its own list, indented under its line.
+#[test]
+fn an_all_assertion_summary_indents_an_objects_own_list() {
+    let expected = yaml("status:\n  succeeded: 1\n  ready: 0");
+    let failing = vec![(
+        "a".to_string(),
+        match_fields(&expected, &yaml("status:\n  succeeded: 0\n  ready: 1")).unwrap_err(),
+    )];
+
+    assert_eq!(
+        summarise_every("Job", "*[app=x]", 1, &failing),
+        "Job/*[app=x]: 1 of 1 do not match:\n    \
+         Job/a: 2 fields do not match:\n        \
+         status.succeeded is 0, expected 1\n        \
+         status.ready is 1, expected 0"
+    );
 }

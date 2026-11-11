@@ -57,11 +57,14 @@ pub fn object_id<'a>(object: &'a Value, what: &str) -> Result<ObjectId<'a>> {
 
 /// What an assertion document claims about its resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AssertionMode {
+enum AssertionMode {
     /// The resource must exist and its declared fields must match.
     Exists,
     /// The resource must not exist. Deletion takes time, so this polls like any other assertion.
     Absent,
+    /// Every object of the kind in the namespace carrying the document's other labels must match,
+    /// and there must be at least one.
+    All,
 }
 
 impl AssertionMode {
@@ -69,6 +72,7 @@ impl AssertionMode {
         match value {
             "exists" => Some(Self::Exists),
             "absent" => Some(Self::Absent),
+            "all" => Some(Self::All),
             _ => None,
         }
     }
@@ -84,13 +88,49 @@ pub enum ManifestDocument {
 pub struct AssertionSpec {
     pub api_version: String,
     pub kind: String,
-    pub name: String,
+    pub claim: Claim,
     pub namespace: Option<String>,
     pub expected_fields: Value,
-    pub mode: AssertionMode,
+}
+
+/// Which objects an assertion reads, and what it claims about them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Claim {
+    /// The named object exists and its declared fields match.
+    Exists { name: String },
+    /// The named object does not exist.
+    Absent { name: String },
+    /// At least one object of the kind carries every one of `labels`, and each that does matches.
+    /// Empty `labels` selects every object of the kind.
+    All { labels: Vec<(String, String)> },
 }
 
 impl AssertionSpec {
+    /// The name, or for an `all` assertion `*`, followed by its labels as `[key=value,...]`.
+    /// Printed after the kind and a `/`, wherever a named assertion prints its name.
+    pub fn subject(&self) -> String {
+        match &self.claim {
+            Claim::Exists { name } | Claim::Absent { name } => name.clone(),
+            Claim::All { labels } if labels.is_empty() => "*".to_string(),
+            Claim::All { .. } => format!("*[{}]", self.label_selector().unwrap_or_default()),
+        }
+    }
+
+    /// The labels of an `all` assertion as `key=value,...`. `None` for a named assertion and for an
+    /// `all` assertion without labels.
+    pub fn label_selector(&self) -> Option<String> {
+        match &self.claim {
+            Claim::All { labels } if !labels.is_empty() => Some(
+                labels
+                    .iter()
+                    .map(|(key, value)| format!("{key}={value}"))
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            _ => None,
+        }
+    }
+
     /// Fails when the assertion declares a `metadata.namespace` other than `run_namespace`, or any
     /// namespace on a kind `scope` says is cluster-scoped. `None` is a scope nobody could tell.
     ///
@@ -98,10 +138,18 @@ impl AssertionSpec {
     /// as a field. Either mistake would poll to the deadline and fail on the field, or pass an
     /// `absent` assertion that checked the wrong place.
     pub fn check_namespace(&self, run_namespace: &str, scope: Option<ResourceScope>) -> Result<()> {
+        let (kind, name) = (&self.kind, self.subject());
+        // Listed outside a namespace, a cluster-scoped kind is every such object on the cluster,
+        // most of them nothing to do with the test.
+        if matches!(self.claim, Claim::All { .. }) && scope == Some(ResourceScope::Cluster) {
+            bail!(
+                "assertion {kind}/{name} reads every {kind} in the run's namespace, but {kind} is \
+                 cluster-scoped. Name the object and use 'exists'"
+            );
+        }
         let Some(declared) = &self.namespace else {
             return Ok(());
         };
-        let (kind, name) = (&self.kind, &self.name);
         match scope {
             Some(ResourceScope::Cluster) => bail!(
                 "assertion {kind}/{name} declares namespace '{declared}', but {kind} is \
@@ -175,7 +223,7 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
     match raw.as_str().and_then(AssertionMode::parse) {
         Some(mode) => Ok(Some(mode)),
         None => bail!(
-            "label '{ASSERTION_LABEL_KEY}' must be 'exists' or 'absent', got {raw:?} \
+            "label '{ASSERTION_LABEL_KEY}' must be 'exists', 'absent' or 'all', got {raw:?} \
              (note an unquoted true is a YAML bool, not a string)"
         ),
     }
@@ -686,25 +734,85 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
         .get("metadata")
         .context("assertion missing metadata")?;
 
-    let name = metadata
-        .get("name")
-        .and_then(|v| v.as_str())
-        .context("assertion missing metadata.name")?
-        .to_string();
-
     let namespace = metadata
         .get("namespace")
         .and_then(|v| v.as_str())
         .map(std::string::ToString::to_string);
 
+    let name = metadata.get("name");
+    let claim = match mode {
+        AssertionMode::All => {
+            if name.is_some() {
+                bail!(
+                    "an 'all' assertion reads every {kind} carrying its labels, so it cannot also \
+                     name one, but this one declares metadata.name. Remove it, or use 'exists' for \
+                     that one object"
+                );
+            }
+            Claim::All {
+                labels: selector_labels(metadata)?,
+            }
+        }
+        AssertionMode::Exists | AssertionMode::Absent => {
+            let Some(name) = name.and_then(Value::as_str) else {
+                if mode == AssertionMode::Exists {
+                    bail!(
+                        "assertion missing metadata.name. To assert every {kind} carrying the \
+                         other labels instead, set '{ASSERTION_LABEL_KEY}: all'"
+                    );
+                }
+                bail!("assertion missing metadata.name");
+            };
+            let name = name.to_string();
+            if mode == AssertionMode::Exists {
+                Claim::Exists { name }
+            } else {
+                Claim::Absent { name }
+            }
+        }
+    };
+
     Ok(AssertionSpec {
         api_version,
         kind,
-        name,
+        claim,
         namespace,
         expected_fields: value.clone(),
-        mode,
     })
+}
+
+/// The labels of an `all` assertion other than the assertion label, which select the objects.
+///
+/// Each has to be a plain string: a selector has no matchers, and an unquoted `true` or `8080` is
+/// not a string to the API server either.
+fn selector_labels(metadata: &Value) -> Result<Vec<(String, String)>> {
+    let Some(labels) = metadata.get("labels").and_then(Value::as_mapping) else {
+        return Ok(Vec::new());
+    };
+    let mut selected = Vec::new();
+    for (key, value) in labels {
+        let Some(key) = key.as_str() else {
+            bail!("label key {key:?} is not a string");
+        };
+        if key == ASSERTION_LABEL_KEY {
+            continue;
+        }
+        let Some(value) = value.as_str() else {
+            bail!(
+                "the labels of an 'all' assertion select the objects it reads, so each is a plain \
+                 string, and {key:?}: {value:?} is not one. Quote it, or assert the label on each \
+                 object with 'exists'"
+            );
+        };
+        // Either would split the selector the API server is sent into other requirements.
+        if key.contains([',', '=', '!']) || value.contains([',', '=', '!']) {
+            bail!(
+                "label {key:?}: {value:?} cannot be a selector, since it contains ',', '=' or '!'"
+            );
+        }
+        selected.push((key.to_string(), value.to_string()));
+    }
+    Ok(selected)
 }
 
 /// Replace every `$jig/fromFile` mapping with the contents of the file it names.
