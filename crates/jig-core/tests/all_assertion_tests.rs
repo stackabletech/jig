@@ -319,6 +319,74 @@ async fn remains_holds_every_object() {
     assert!(diff.contains("Job/start-job"), "{diff}");
 }
 
+/// The selection is listed again on every check of the hold, so an object that appears during it
+/// has to match as well.
+#[tokio::test]
+async fn remains_holds_an_object_created_during_the_hold() {
+    let reactor = Arc::new(MockReactor::new());
+    add_job(&reactor, "create-tables", Some(1), &[]);
+    let later = Arc::clone(&reactor);
+    let create = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        add_job(&later, "start-job", None, &[]);
+    });
+
+    let outcome = run(
+        reactor,
+        "hold-new",
+        EVERY_JOB,
+        "        remains: 1s\n",
+        Duration::from_secs(3),
+    )
+    .await;
+    create.await.expect("the late Job must be added");
+
+    assert!(!outcome.passed);
+    let diff = outcome.failure_diff();
+    assert!(diff.contains("then stopped matching"), "{diff}");
+    assert!(diff.contains("1 of 2 do not match"), "{diff}");
+    assert!(diff.contains("Job/start-job\n"), "{diff}");
+}
+
+#[tokio::test]
+async fn remains_breaks_when_the_selection_empties() {
+    let reactor = Arc::new(MockReactor::new());
+    add_job(&reactor, "airflow-setup", Some(1), &[("app", "airflow")]);
+    let later = Arc::clone(&reactor);
+    let relabel = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        add_job(&later, "airflow-setup", Some(1), &[("app", "trino")]);
+    });
+    let manifest = r"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app: airflow
+status:
+  succeeded: 1
+";
+
+    let outcome = run(
+        reactor,
+        "hold-empty",
+        manifest,
+        "        remains: 1s\n",
+        Duration::from_secs(3),
+    )
+    .await;
+    relabel.await.expect("the Job must be relabelled");
+
+    assert!(!outcome.passed);
+    let diff = outcome.failure_diff();
+    assert!(diff.contains("then stopped matching"), "{diff}");
+    assert!(
+        diff.contains("no Job in the namespace carries app=airflow"),
+        "{diff}"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_missing_image_stops_the_wait_early() {
     let reactor = Arc::new(MockReactor::new());
