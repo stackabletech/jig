@@ -65,7 +65,7 @@ To work on jig instead, clone it and use `target/release/jig`:
 cargo build --release
 ```
 
-A `jig-x.y.z` tag makes the release workflow attach a binary and a CycloneDX SBOM for Linux (static, musl) and macOS on x86_64 and aarch64, and publish a container image with jig, kubectl and helm, built from [docker/Dockerfile](docker/Dockerfile).
+A `jig-x.y.z` tag makes the release workflow attach a binary and a CycloneDX SBOM for Linux (static, musl) and macOS on x86_64 and aarch64, and publish a container image with jig, kubectl, helm and stackablectl, built from [docker/Dockerfile](docker/Dockerfile).
 How an operator repository runs a released jig in CI is in [docs/operations.md](docs/operations.md#running-jig-in-ci).
 
 jig runs other command-line tools rather than talking to them as libraries, so these have to be on `PATH`:
