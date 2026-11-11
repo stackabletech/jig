@@ -340,8 +340,8 @@ impl EventFormatter {
                 format!("{ts} [{task_id}] {}", s.green("Done"))
             }
             Event::TaskFailed { task_id, error } => {
-                // A failed `run:` step builds this error out of its own stdout and stderr, so it
-                // is command output wearing an error's clothes.
+                // A failed `run:` step quotes its own stderr in this error, so it is partly command
+                // output wearing an error's clothes.
                 format!("{ts} [{task_id}] {}: {}", s.red("FAILED"), sanitize(error))
             }
             Event::TaskSkipped { task_id, reason } => {

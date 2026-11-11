@@ -1965,11 +1965,7 @@ impl Runner {
                     stdout: cut_off.stdout.clone(),
                     stderr: cut_off.stderr.clone(),
                 });
-                anyhow::bail!(
-                    "{error}\nstdout: {}\nstderr: {}",
-                    cut_off.stdout,
-                    cut_off.stderr
-                );
+                anyhow::bail!(error);
             }
         };
 
@@ -1988,8 +1984,8 @@ impl Runner {
             // A `run:` step is imperative, so its own stderr is usually the answer — but when it is a
             // kubectl that failed because the cluster is unhappy, the cluster's version is better.
             let error = format!(
-                "command exited with code {}{}",
-                output.exit_code,
+                "command {}{}",
+                exited(&output),
                 self.cluster_complaints(ctx.namespace, started).await
             );
             let _ = ctx.event_tx.send(Event::RunFailed {
@@ -1998,11 +1994,7 @@ impl Runner {
                 stdout: output.stdout.clone(),
                 stderr: output.stderr.clone(),
             });
-            anyhow::bail!(
-                "{error}\nstdout: {}\nstderr: {}",
-                output.stdout,
-                output.stderr
-            )
+            anyhow::bail!(error)
         }
     }
 
@@ -2078,27 +2070,11 @@ impl Runner {
                 if output.exit_code == 0 {
                     Ok(output)
                 } else {
-                    anyhow::bail!("exited with code {}", output.exit_code)
+                    anyhow::bail!(exited(&output))
                 }
             },
             |error| {
-                // The exit code alone repeats what the `assert` line already implies, so the last
-                // line of stderr comes with it — that is where a script says what went wrong.
-                let last_line = last_attempt
-                    .lock()
-                    .expect("the lock must not be poisoned")
-                    .as_ref()
-                    .and_then(|output| {
-                        crate::output::sanitize(&output.stderr)
-                            .lines()
-                            .rev()
-                            .find(|line| !line.trim().is_empty())
-                            .map(str::to_string)
-                    });
-                let detail = match last_line {
-                    Some(line) => format!("{error}: {line}"),
-                    None => error.to_string(),
-                };
+                let detail = error.to_string();
                 if last_reported.as_deref() == Some(detail.as_str()) {
                     return;
                 }
@@ -2137,7 +2113,7 @@ impl Runner {
                         if output.exit_code == 0 {
                             Ok(())
                         } else {
-                            anyhow::bail!("exited with code {}", output.exit_code)
+                            anyhow::bail!(exited(&output))
                         }
                     })
                     .await
@@ -2197,10 +2173,9 @@ impl Runner {
                     (Some(cut_off), Some(finished)) => (
                         anyhow::anyhow!(
                             "assert command '{rendered_command}' did not pass: the deadline ended \
-                             the attempt in progress after {:.1}s; the one before it exited with \
-                             code {}, and its output is below",
+                             the attempt in progress after {:.1}s; the one before it {}",
                             cut_off.ran_for.as_secs_f64(),
-                            finished.exit_code
+                            exited(&finished)
                         ),
                         stdout,
                         stderr,
@@ -2217,9 +2192,26 @@ impl Runner {
                         ctx,
                     )
                     .await;
-                anyhow::bail!("{error}\nstdout: {stdout}\nstderr: {stderr}")
+                anyhow::bail!(error)
             }
         }
+    }
+}
+
+/// `exited with code N`, and the last line the command wrote to stderr, which is where a script
+/// says what went wrong. The command's whole output travels in the step's failure event, so an
+/// error never repeats it.
+fn exited(output: &CommandOutput) -> String {
+    // `kubectl exec` closes with this line, which repeats the exit code.
+    let reason = crate::output::sanitize(&output.stderr)
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with("command terminated with exit code "))
+        .map(str::to_string);
+    match reason {
+        Some(reason) => format!("exited with code {}: {reason}", output.exit_code),
+        None => format!("exited with code {}", output.exit_code),
     }
 }
 

@@ -1099,6 +1099,53 @@ async fn run_step_captures_output_when_it_fails() {
     )));
 }
 
+const TRACEBACK: &str = "Traceback (most recent call last):\n  File \"check.py\", line 3, in \
+                         <module>\nAssertionError: No events were sent\n\n";
+
+// The first line of a task's error is all the end-of-run table and a JUnit message show of it.
+#[tokio::test]
+async fn a_failed_run_step_names_its_last_stderr_line_and_leaves_the_rest_to_its_output() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("check", 1, "checking\n", TRACEBACK);
+
+    let events = run_under_short_deadline(reactor, run_step("check")).await;
+    let error = task_error(&events);
+    assert_eq!(
+        error,
+        "command exited with code 1: AssertionError: No events were sent"
+    );
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::RunFailed { stderr, .. } if stderr == TRACEBACK
+    )));
+}
+
+#[tokio::test]
+async fn a_failed_assert_skips_the_exit_code_line_kubectl_exec_appends() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        "check",
+        1,
+        "",
+        &format!("{TRACEBACK}command terminated with exit code 1\n"),
+    );
+
+    let events = run_under_short_deadline(reactor, assert_step("check")).await;
+    assert_eq!(
+        task_error(&events),
+        "exited with code 1: AssertionError: No events were sent"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_command_with_nothing_on_stderr_names_only_its_exit_code() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("check", 2, "everything is fine\n", "\n");
+
+    let events = run_under_short_deadline(reactor, run_step("check")).await;
+    assert_eq!(task_error(&events), "command exited with code 2");
+}
+
 #[tokio::test]
 async fn assert_step_captures_output_of_the_attempt_that_passed() {
     let reactor = MockReactor::new();

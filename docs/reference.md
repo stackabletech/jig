@@ -443,6 +443,10 @@ A held document says so, with the kind and how long it may wait, and says again 
 
 `run:` executes once; exit 0 passes. `assert:` retries until it exits 0 or the deadline passes.
 
+A failed command's error is its exit code and the last line it wrote to stderr, such as `exited with code 1: AssertionError: No events were sent`, which is the line [the end of a run](#the-end-of-a-run) shows for it.
+`command terminated with exit code N`, which `kubectl exec` appends, is skipped.
+The command's whole stdout and stderr are under `output before failure` in the failure report.
+
 A command still running at the deadline is ended, with every process it started.
 jig sends its process group SIGTERM and SIGKILL five seconds later if it is still running, so a script's `trap … EXIT` gets to clean up; the step fails as timed out either way.
 The failure says how long it had run and shows what it had written by then.
@@ -1509,6 +1513,7 @@ jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /t
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
 jig run --case cut-off     --test-directory examples/failing/tests   # an assert: the deadline ends
+jig run --case failed-script --test-directory examples/failing/tests --all  # a script's reason, in the error and the end-of-run table
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 jig run --case wrong-element --test-directory examples/failing/tests  # a list element picked by a selector

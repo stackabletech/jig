@@ -1,0 +1,22 @@
+# Shows where a failed command's reason goes: the last line it wrote to stderr ends the error's
+# first line, which is all the end-of-run table and a JUnit message show of it, and the whole output
+# is under `output before failure`.
+#
+# With `--all`, variant=b passes, so the end-of-run table has a red row next to a green one.
+# Deliberately fails in ~5s. Needs a cluster but pulls no images and needs no CRDs.
+dimensions:
+  - variant
+
+tasks:
+  - id: check-log-aggregation
+    timeout: 5s
+    steps:
+      # What a Python test script run through `kubectl exec` prints when it fails.
+      - assert: |
+          [ "{{ dimensions.variant }}" = b ] && exit 0
+          echo "querying the aggregator"
+          echo 'Traceback (most recent call last):' >&2
+          echo '  File "test_log_aggregation.py", line 41, in <module>' >&2
+          echo 'AssertionError: No events were sent in "filteredAutomaticLogConfigPrepare"' >&2
+          echo 'command terminated with exit code 1' >&2
+          exit 1

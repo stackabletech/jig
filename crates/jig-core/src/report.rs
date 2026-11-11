@@ -351,7 +351,7 @@ impl RunReport {
             }
             Event::TaskFailed { task_id, error } => {
                 // Sanitized where it is stored rather than where it is printed: a failed `run:`
-                // step builds this error out of its own stdout and stderr, and it leaves here for
+                // step quotes its own stderr in this error, and it leaves here for
                 // both the rendered report and the JSON one.
                 if let Some(task) = find_task(entry, task_id) {
                     task.outcome = TaskOutcome::Failed(crate::output::sanitize(error));
