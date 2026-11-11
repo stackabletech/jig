@@ -235,6 +235,41 @@ async fn a_refused_get_reads_as_the_api_servers_message() {
     );
 }
 
+/// The API server puts the type on the list and not on its items. A listed object is matched like a
+/// fetched one, so without the type every `all` assertion declaring `apiVersion` failed on it.
+#[tokio::test]
+async fn a_listed_object_carries_its_type() {
+    let (url, _, _) = fake_api_server_answering(true, |method, path| {
+        (method == "GET"
+            && path == "/apis/zookeeper.stackable.tech/v1alpha1/namespaces/ns/zookeeperclusters")
+            .then_some((
+                "200 OK",
+                r#"{"kind":"ZookeeperClusterList","apiVersion":"zookeeper.stackable.tech/v1alpha1","metadata":{},"items":[{"metadata":{"name":"zk"}}]}"#,
+            ))
+    })
+    .await;
+
+    let listed = reactor(&url)
+        .list(
+            "ns",
+            "zookeeper.stackable.tech/v1alpha1",
+            "ZookeeperCluster",
+            None,
+        )
+        .await
+        .expect("the list must succeed");
+
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        listed[0].get("apiVersion").and_then(|v| v.as_str()),
+        Some("zookeeper.stackable.tech/v1alpha1")
+    );
+    assert_eq!(
+        listed[0].get("kind").and_then(|v| v.as_str()),
+        Some("ZookeeperCluster")
+    );
+}
+
 /// Owner-reference GC runs concurrently with teardown, so an object already gone is success.
 #[tokio::test]
 async fn deleting_an_object_already_gone_succeeds() {

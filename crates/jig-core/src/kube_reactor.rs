@@ -11,7 +11,7 @@ use kube::{
     Client, Resource,
     api::{
         Api, ApiResource, DeleteParams, DynamicObject, ListParams, LogParams, Patch, PatchParams,
-        PostParams,
+        PostParams, TypeMeta,
     },
     client::{ClientBuilder, retry::RetryPolicy},
     discovery::{self, Discovery, Scope, verbs},
@@ -608,7 +608,13 @@ impl Reactor for KubeReactor {
             .map_err(|e| readable(e, format!("failed to list {kind} in {namespace}")))?;
 
         let mut objects = Vec::new();
-        for item in list.items {
+        for mut item in list.items {
+            // A list carries the type once, on the list, so its items arrive without one, and an
+            // assertion declaring `apiVersion` and `kind` would fail on every object.
+            item.types = Some(TypeMeta {
+                api_version: ar.api_version.clone(),
+                kind: ar.kind.clone(),
+            });
             let json =
                 serde_json::to_value(&item).context("failed to serialize resource to JSON")?;
             objects.push(yaml_serde::from_value(
