@@ -61,6 +61,16 @@ fn a_set_value_is_checked_when_the_case_does_not_use_the_dimension() {
     );
 }
 
+/// Every duration flag parses the same way, so the error has to say which one it is about.
+#[test]
+fn a_duration_without_a_unit_names_its_flag() {
+    let output = run_without_a_cluster(&["--case", "znode", "--timeout", "10"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+    assert!(stderr.contains("'--timeout <TIMEOUT>'"), "{stderr}");
+}
+
 /// No combination could ever acquire a slot, so the run would wait forever.
 #[test]
 fn parallel_zero_is_refused() {

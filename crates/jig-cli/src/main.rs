@@ -68,21 +68,21 @@ enum Commands {
         test_directory: PathBuf,
 
         /// Default task deadline, for tasks that declare no `timeout:` (e.g. 5m, 30s)
-        #[arg(long, default_value = "5m")]
-        timeout: String,
+        #[arg(long, default_value = "5m", value_parser = parse_duration_arg)]
+        timeout: std::time::Duration,
 
         /// Assertion poll interval (e.g. 5s)
-        #[arg(long, default_value = "5s")]
-        poll_interval: String,
+        #[arg(long, default_value = "5s", value_parser = parse_duration_arg)]
+        poll_interval: std::time::Duration,
 
         /// Cap every task deadline, including one a case declares for itself (e.g. 2m). For
         /// checking that something fails at all, not for a real run.
-        #[arg(long, value_name = "DUR")]
-        max_timeout: Option<String>,
+        #[arg(long, value_name = "DUR", value_parser = parse_duration_arg)]
+        max_timeout: Option<std::time::Duration>,
 
         /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
-        #[arg(long, default_value = "10m")]
-        cleanup_timeout: String,
+        #[arg(long, default_value = "10m", value_parser = parse_duration_arg)]
+        cleanup_timeout: std::time::Duration,
 
         /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
         #[arg(long, value_enum, default_value = "auto")]
@@ -553,6 +553,10 @@ fn fallback_exit_after(
 }
 
 /// Zero would start no combination and then wait for one forever.
+fn parse_duration_arg(s: &str) -> Result<std::time::Duration, String> {
+    parse_duration_str(s).map_err(|error| format!("{error:#}"))
+}
+
 fn parse_parallel(s: &str) -> Result<usize, String> {
     match s.parse::<usize>() {
         Ok(0) => Err("must be at least 1".to_string()),
@@ -876,11 +880,11 @@ async fn run_command() -> anyhow::Result<()> {
                 assertions_enabled: !no_assertions,
                 cleanup: cleanup.into(),
                 fail_fast,
-                cleanup_timeout: parse_duration_str(&cleanup_timeout)?,
+                cleanup_timeout,
                 dump: dump_dir.map(jig_core::dump::StateDump::new),
-                timeout: parse_duration_str(&timeout)?,
-                poll_interval: parse_duration_str(&poll_interval)?,
-                max_timeout: max_timeout.as_deref().map(parse_duration_str).transpose()?,
+                timeout,
+                poll_interval,
+                max_timeout,
             };
 
             let report_paths = ReportPaths {
