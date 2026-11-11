@@ -805,8 +805,8 @@ fn selector_labels(metadata: &Value) -> Result<Vec<(String, String)>> {
                  each object with 'exists' instead"
             ),
             scalar => {
-                let shown = yaml_serde::to_string(scalar)
-                    .context("failed to serialise a label value")?;
+                let shown =
+                    yaml_serde::to_string(scalar).context("failed to serialise a label value")?;
                 bail!(
                     "label {key:?} of an 'all' assertion is part of the selector that picks the \
                      objects, so its value has to be a string, and {} is not one. Quote it",
@@ -820,7 +820,7 @@ fn selector_labels(metadata: &Value) -> Result<Vec<(String, String)>> {
                 "label {key:?}: {value:?} cannot be a selector, since it contains ',', '=' or '!'"
             );
         }
-        selected.push((key.to_string(), value.to_string()));
+        selected.push((key.to_string(), value.clone()));
     }
     Ok(selected)
 }
