@@ -14,6 +14,8 @@
 # What jig lacks for this case:
 # - Waiting until a moment derived from an object, here the CA Secret's age, so `wait-for-rotation`
 #   computes a `sleep` in shell.
+# - Marking a case slow, or leaving it out of a default run; a preset `cases:` allowlist is the only
+#   selection.
 # - Passing a value to a manifest file from the step that applies it, so the two consumers are two
 #   files that differ in their name.
 tasks:
@@ -40,7 +42,9 @@ tasks:
           pod: consumer-before
           args: ["1"]
 
-  # Rotation happens on the first mount after 4.5 minutes, so wait 15 seconds past that.
+  # Rotation happens on the first mount after 4.5 minutes, and until 6.5 minutes the old CA can still
+  # sign a 30-second leaf, so `consumer-after` has to mount inside those two minutes. Waiting 15
+  # seconds past the start leaves room for the scheduler.
   - id: wait-for-rotation
     needs: [check-before-rotation]
     timeout: 6m

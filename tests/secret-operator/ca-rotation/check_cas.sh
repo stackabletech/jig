@@ -16,7 +16,7 @@ count_certs() {
 pem_cas=$(count_certs < /stackable/pem/ca.crt)
 [ "$pem_cas" = "$expected" ] || fail "/stackable/pem/ca.crt holds $pem_cas certificates, expected $expected"
 
-# secret-operator encrypts both stores with RC2, which OpenSSL 3 reads only with -legacy.
+# secret-operator encrypts the truststore with RC2, which OpenSSL 3 reads only with -legacy.
 p12_cas=$(openssl pkcs12 -legacy -in /stackable/pkcs12/truststore.p12 -passin pass: -nokeys | count_certs)
 [ "$p12_cas" = "$expected" ] || fail "truststore.p12 holds $p12_cas certificates, expected $expected"
 
