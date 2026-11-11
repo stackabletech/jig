@@ -4,7 +4,9 @@
 # Not upstream's:
 # - The pods are reached on every cluster. Upstream's Job sets its `command` only on OpenShift, and
 #   there only for IP and HostnameConservative, so everywhere else it runs the image's default
-#   `bash` with no input, exits 0 and passes without connecting to anything.
+#   `bash` with no input, exits 0 and passes without connecting to anything. Upstream left Hostname
+#   out on OpenShift because hostname resolution does not work on its OKD clusters, so the Hostname
+#   combination is expected to fail there.
 # - The address has to have the shape of its type, an IP or a hostname, on both pods. Upstream
 #   asserts the type the operator reports on pod 0 only, and never the address.
 # - Each pod's listener volume, which is what a product reads its address from, has to record the
