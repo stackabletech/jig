@@ -8,6 +8,8 @@ The language a test is written in is in [the reference](reference.md).
 - [A kind the cluster does not serve](#a-kind-the-cluster-does-not-serve)
 - [Teardown and kept namespaces](#teardown-and-kept-namespaces)
 - [A demo case](#a-demo-case)
+- [A namespace that will not delete](#a-namespace-that-will-not-delete)
+- [Interrupting a run](#interrupting-a-run)
 - [Exit codes](#exit-codes)
 - [A failure that is not the test's](#a-failure-that-is-not-the-tests)
 - [Saving a failed namespace](#saving-a-failed-namespace)

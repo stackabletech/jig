@@ -20,7 +20,7 @@
 
 ## Project Overview
 
-**jig** is a Rust Kubernetes integration test runner replacing the unmaintained [kuttl](https://kuttl.dev). It uses a DAG of tasks with explicit dependencies, label-based assertions co-located in manifest YAML files, and Tera templating.
+**jig** is a Rust Kubernetes integration test runner replacing [kuttl](https://kuttl.dev) for testing the Stackable operators. It uses a DAG of tasks with explicit dependencies, label-based assertions co-located in manifest YAML files, and Tera templating.
 
 ## Architecture
 

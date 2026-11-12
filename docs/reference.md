@@ -4,6 +4,7 @@ Everything you can write in a jig test, and every flag you can pass.
 
 Running jig in CI, teardown, exit codes and traces: [operations.md](operations.md).
 Working on jig itself: [AGENTS.md](../AGENTS.md).
+A first case, written and run end to end: [the README](../README.md#a-first-test).
 
 - [How a run is put together](#how-a-run-is-put-together)
 - [Layout](#layout)
@@ -43,6 +44,13 @@ test directory          tests/trino/            one operator's tests
   The live view and the failure report mark each task as passed, failed or skipped.
 - A **step** is one action inside a task, and runs in order with its siblings.
 - An **assertion** is a labelled document inside a `manifests:` step. One step commonly holds many.
+
+Four more terms appear before their own sections:
+
+- A **const** is a fixed value from `jig.yaml` or the scenario file, read in templates as `{{ consts.<name> }}`; see [`consts:`](#consts).
+- A **fact** is something jig detects about the cluster, such as whether it is OpenShift, read as `{{ facts.cluster.<name> }}`; see [Cluster facts](#cluster-facts).
+- A **preset** is a named way to run the suite, declared in `jig.yaml` and selected with `--preset`; see [`presets:`](#presets).
+- A **directive** is a mapping key starting with `$jig/`, such as `$jig/regex`, that changes how an assertion compares a value or how an applied value is built; see [Matchers and directives](#matchers-and-directives).
 
 Two of these collapse in the common case, which is why they get confused.
 A case with no dimensions, or a plain `jig run` without `--all` or `--preset`, has a single combination, so "the case ran" and "the combination ran" are the same sentence.
@@ -326,11 +334,9 @@ dimensions:
 Any value other than `last` is an error, not a silent "take everything". A `--set`
 on the command line beats it.
 
-A `--set` is checked against the config, on every subcommand that takes one. A key naming no
-declared dimension is an error, and so is a value the dimension does not declare — either would
-otherwise select nothing, run the default, and report a pass for a test of something else. That
-matters most for the paste-a-combination workflow below: renaming a dimension makes every stale
-paste in a CI job or a runbook fail loudly instead of quietly testing the wrong thing.
+A `--set` is checked against the config, on every subcommand that takes one.
+A key naming neither a declared dimension nor a const is an error, and so is a value the dimension does not declare — either would otherwise select nothing, run the default, and report a pass for a test of something else; a key naming a const [replaces it](#replacing-a-const-for-one-run).
+That matters most for the paste-a-combination workflow below: renaming a dimension makes every stale paste in a CI job or a runbook fail loudly instead of quietly testing the wrong thing.
 A dimension named by two `--set`s is refused too, even with the same value twice, because a `--set` pins one value; `jig run --all` without that `--set` runs every value.
 
 ### `tasks:`
@@ -1544,7 +1550,7 @@ jig run --case unreachable-repo --test-directory examples/failing/tests --all  #
 
 A demo case installs the demo with stackablectl 1.5.0 or later, the way a customer does, and checks it with assertions written next to it.
 The demo itself is not rewritten as jig YAML, so the case tests what customers run, including stackablectl and the demo and stack files.
-`tests/demos/` holds one.
+`tests/demos/` holds the demo cases.
 
 ```yaml
 tasks:
