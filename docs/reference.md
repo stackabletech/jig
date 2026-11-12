@@ -1482,6 +1482,7 @@ A failed command's reason and [what the cluster reported](#what-a-failure-says-a
 The failure report follows each case, after teardown, and carries the same failure in full for whoever reads it without scrolling back: the task list, each failed task with its reason, then the commands, their output and the assertion diffs, then the namespace and the `reproduce` command.
 A failed assertion's reason keeps only its first line there, such as `2 assertions in drifted-config.yaml never matched`, since the diffs under it name each assertion.
 In the live view a run of one combination leaves its task list out of the report, because the record of the live block just above it lists the same tasks.
+A combination that failed exactly as an earlier one of its case, its namespace aside, gets `same failure as [1/8]` in place of its task list and failure, and keeps its namespace and `reproduce` lines.
 
 ### The end of a run
 
@@ -1500,6 +1501,7 @@ After the failure report of each case, a run of more than one combination lists 
 
 Failed and errored combinations come first, each with the first line of why every failed task failed and the command that runs that combination alone, and the rest follow in the order the run planned them.
 A row names its case when the run has several, and its `[i/n]` when its case has more than one combination.
+A failed row whose report says `same failure as [1/8]` says the same in place of its reasons and its `reproduce` command, since rerunning the first of them reproduces the failure.
 A row's duration is the test's, the same as on the combination's `Scenario FAILED (15.2s)` line, and leaves out teardown, which the log shows as `Cleanup done (11.5s)`.
 The live view lists only the failed rows, since the record it leaves of each case already shows every combination with its outcome and duration.
 The counts are of combinations, across every case of the run.

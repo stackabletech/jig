@@ -435,6 +435,7 @@ impl RunReport {
                 namespace_kept,
                 delete_hint,
                 timeline,
+                self.same_failure_as(combination),
             ));
         }
 
@@ -490,7 +491,8 @@ impl RunReport {
     }
 
     /// One failed or errored combination's section of the failure report. Without `delete_hint`,
-    /// a kept namespace is named without the command that deletes it.
+    /// a kept namespace is named without the command that deletes it. With `same_as`, the index of
+    /// an earlier combination that failed the same way, its task list and failure are left out.
     pub(crate) fn render_combination(
         &self,
         combination: &CombinationReport,
@@ -498,6 +500,7 @@ impl RunReport {
         namespace_kept: bool,
         delete_hint: bool,
         timeline: bool,
+        same_as: Option<usize>,
     ) -> String {
         let total = self.combinations.len();
         let mut out = String::new();
@@ -521,11 +524,41 @@ impl RunReport {
             )
         };
         out.push_str(&style.red(&heading));
-        if timeline {
-            out.push('\n');
-            out.push_str(&Self::render_timeline(combination, style));
+        if let Some(first) = same_as {
+            let _ = writeln!(out, "\n  same failure as [{}/{total}]", first + 1);
+        } else {
+            if timeline {
+                out.push('\n');
+                out.push_str(&Self::render_timeline(combination, style));
+            }
+            out.push_str(&Self::render_failure(combination, style));
         }
 
+        out.push_str(&self.render_footer(combination, style, namespace_kept, delete_hint));
+        out
+    }
+
+    /// The index of the first combination before `combination` whose failure reads the same, once
+    /// each one's namespace is taken out.
+    fn same_failure_as(&self, combination: &CombinationReport) -> Option<usize> {
+        let failure = |c: &CombinationReport| {
+            let rendered = Self::render_failure(c, Style::plain());
+            match &c.namespace {
+                Some(namespace) => rendered.replace(namespace.as_str(), "<namespace>"),
+                None => rendered,
+            }
+        };
+        let this = failure(combination);
+        self.failures()
+            .into_iter()
+            .take_while(|c| c.index < combination.index)
+            .find(|c| failure(c) == this)
+            .map(|c| c.index)
+    }
+
+    /// Why a combination failed: its error, or each failed task with its reason and log.
+    fn render_failure(combination: &CombinationReport, style: Style) -> String {
+        let mut out = String::new();
         // An errored combination has no failed task to point at, so the error is the report.
         if let CombinationOutcome::Errored(error) = &combination.outcome {
             let _ = write!(out, "\n  {}\n", style.bold("error:"));
@@ -575,8 +608,6 @@ impl RunReport {
                 }
             }
         }
-
-        out.push_str(&self.render_footer(combination, style, namespace_kept, delete_hint));
         out
     }
 
@@ -817,7 +848,8 @@ fn without_reason<'a>(diff: &'a str, reason: &str) -> &'a str {
 
 /// One row per combination of the run with its outcome, duration and dimension values: failed and
 /// errored ones first, each with why and the command that runs it again, then the rest in the order
-/// the run planned them.
+/// the run planned them. A failure that reads the same as an earlier one of its case names that one
+/// instead.
 ///
 /// Empty for a run of one combination, whose failure report and closing line already say all of
 /// it. With `failures_only`, passed and skipped rows are left out, for the live view, whose record
@@ -873,6 +905,15 @@ pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: St
         let name: Vec<String> = name.into_iter().filter(|part| !part.is_empty()).collect();
         let _ = writeln!(out, "  {verdict}  {duration:>width$}  {}", name.join(" "));
 
+        // The report above has this combination's reproduce command, and the first of the
+        // combinations that failed alike is the one to rerun.
+        if combination.outcome.is_failure()
+            && let Some(first) = report.same_failure_as(combination)
+        {
+            let same = format!("same failure as [{}/{in_case}]", first + 1);
+            let _ = writeln!(out, "{indent}{}", style.dim(&same));
+            continue;
+        }
         if let CombinationOutcome::Errored(error) = &combination.outcome {
             let _ = writeln!(out, "{indent}{}", style.dim(headline(error)));
         }

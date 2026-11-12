@@ -134,7 +134,7 @@ fn testcase(
 ) -> Testcase {
     let body = || {
         report
-            .render_combination(c, Style::plain(), namespace_kept, true, true)
+            .render_combination(c, Style::plain(), namespace_kept, true, true, None)
             .trim_matches('\n')
             .to_string()
     };

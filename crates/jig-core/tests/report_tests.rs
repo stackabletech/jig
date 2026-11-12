@@ -1414,3 +1414,83 @@ fn without_a_timeline_the_report_lists_no_tasks() {
     assert!(!rendered.contains("✖ drift"), "{rendered}");
     assert!(rendered.contains("drift:\n  boom"), "{rendered}");
 }
+
+/// A combination that ran `check` in its own namespace and failed it with `error`.
+fn failed_alike(report: &mut RunReport, index: usize, value: &str, error: &str) {
+    report.plan(index, variant(value));
+    report.observe(
+        index,
+        &Event::ScenarioStarted {
+            name: "some-fail".to_string(),
+            namespace: format!("jig-some-fail-{value}"),
+        },
+    );
+    report.observe(index, &started("check"));
+    report.observe(
+        index,
+        &Event::TaskFailed {
+            task_id: "check".to_string(),
+            error: error.to_string(),
+        },
+    );
+    report.finish(index, false, Duration::from_secs(15));
+}
+
+#[test]
+fn a_failure_identical_to_an_earlier_one_is_printed_once() {
+    let mut report = RunReport::new("some-fail", Path::new("tests"), false);
+    failed_alike(
+        &mut report,
+        0,
+        "a",
+        "ConfigMap/x in jig-some-fail-a: data.v is a, expected b",
+    );
+    failed_alike(
+        &mut report,
+        1,
+        "b",
+        "ConfigMap/x in jig-some-fail-b: data.v is a, expected b",
+    );
+    failed_alike(
+        &mut report,
+        2,
+        "c",
+        "ConfigMap/x in jig-some-fail-c: data.v is c, expected b",
+    );
+
+    let rendered = report.render(&Style::plain(), true, true);
+    assert_eq!(
+        rendered.matches("data.v is a, expected b").count(),
+        1,
+        "{rendered}"
+    );
+    assert!(rendered.contains("data.v is c, expected b"), "{rendered}");
+    let second = rendered
+        .split("━━━ [2/3]")
+        .nth(1)
+        .and_then(|rest| rest.split("━━━ [3/3]").next())
+        .expect("the second combination has a section");
+    assert!(second.contains("same failure as [1/3]"), "{rendered}");
+    assert!(
+        second.contains("reproduce  jig run --case some-fail --set variant=b"),
+        "{rendered}"
+    );
+
+    let table = render_combinations(&[report], true, Style::plain());
+    let lines: Vec<&str> = table.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "",
+            "  FAILED   15.0s  [1/3] variant=a",
+            "                  task 'check': ConfigMap/x in jig-some-fail-a: data.v is a, expected b",
+            "                  reproduce  jig run --case some-fail --set variant=a",
+            "  FAILED   15.0s  [2/3] variant=b",
+            "                  same failure as [1/3]",
+            "  FAILED   15.0s  [3/3] variant=c",
+            "                  task 'check': ConfigMap/x in jig-some-fail-c: data.v is c, expected b",
+            "                  reproduce  jig run --case some-fail --set variant=c",
+        ],
+        "{table}"
+    );
+}
