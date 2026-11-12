@@ -599,22 +599,39 @@ fn selected_cases(
     selection: &RunSelection,
     test_directory: &Path,
 ) -> Vec<jig_core::config::TestCase> {
+    if let Some(name) = case {
+        refuse_unknown_case(name, &cases, test_directory);
+    }
     let selected: Vec<_> = cases
         .into_iter()
         .filter(|c| case.is_none_or(|name| c.name == name) && selection.runs_case(&c.name))
         .collect();
     if selected.is_empty() {
-        match (case, &selection.preset) {
-            (Some(name), _) => errln!("Test case '{name}' not found"),
-            (None, Some(preset)) => errln!(
+        // A named case is here, and `select_run` refuses it with a preset that has `cases:`.
+        match &selection.preset {
+            Some(preset) => errln!(
                 "The preset '{preset}' selects no case in {}",
                 test_directory.display()
             ),
-            (None, None) => errln!("No test cases found in {}", test_directory.display()),
+            None => errln!("No test cases found in {}", test_directory.display()),
         }
         std::process::exit(EXIT_REFUSED);
     }
     selected
+}
+
+/// Exits refusing the command when `name` is none of `cases`, listing them.
+fn refuse_unknown_case(name: &str, cases: &[jig_core::config::TestCase], test_directory: &Path) {
+    if cases.iter().any(|c| c.name == name) {
+        return;
+    }
+    let names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
+    errln!(
+        "No case '{name}' in {}. Its cases: {}",
+        test_directory.display(),
+        names.join(", ")
+    );
+    std::process::exit(EXIT_REFUSED);
 }
 
 /// Everything the run decided before it started, in one block with a blank line under it. Cluster
@@ -1560,15 +1577,11 @@ async fn run_command() -> anyhow::Result<()> {
                 }
 
                 let filtered: Vec<_> = if let Some(ref name) = case {
+                    refuse_unknown_case(name, &cases, &test_directory);
                     cases.into_iter().filter(|c| c.name == *name).collect()
                 } else {
                     cases
                 };
-
-                if filtered.is_empty() {
-                    errln!("Test case '{}' not found", case.as_deref().unwrap_or("?"));
-                    std::process::exit(EXIT_REFUSED);
-                }
 
                 if expanded {
                     let mut config = Config::from_file(&config_path(config, &test_directory))?;
@@ -1790,10 +1803,11 @@ async fn run_command() -> anyhow::Result<()> {
         } => {
             let mut config = Config::from_file(&config_path(config, &test_directory))?;
             let cases = discover_test_cases(&test_directory)?;
+            refuse_unknown_case(&case, &cases, &test_directory);
             let tc = cases
                 .iter()
                 .find(|c| c.name == case)
-                .ok_or_else(|| anyhow::anyhow!("test case '{case}' not found"))?;
+                .context("an unknown case was refused above")?;
 
             let scenario = Scenario::from_file(&tc.scenario_file)?;
             // The same resolution the run path uses, so `--set` means one thing across subcommands:

@@ -234,3 +234,23 @@ fn the_plain_listing_also_says_how_to_run_one() {
         "it points at the fuller view: {out}"
     );
 }
+
+/// A mistyped case is the commonest refusal, and the fix is one of a handful of names.
+#[test]
+fn an_unknown_case_is_refused_alike_by_every_subcommand_with_the_cases_listed() {
+    for args in [&["run"][..], &["render"], &["list", "cases"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+            .args(args)
+            .args(["--case", "narow", "--test-directory", FIXTURE])
+            .env("KUBECONFIG", "/nonexistent")
+            .output()
+            .expect("jig must be runnable");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert_eq!(
+            stderr.trim_end(),
+            format!("No case 'narow' in {FIXTURE}. Its cases: narrow, wide"),
+            "{args:?}"
+        );
+    }
+}
