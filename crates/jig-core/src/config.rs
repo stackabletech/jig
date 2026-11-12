@@ -567,7 +567,8 @@ impl Config {
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config file: {}", path.display()))?;
-        let config: Self = yaml_serde::from_str(&content).context("failed to parse config file")?;
+        let config: Self = yaml_serde::from_str(&content)
+            .with_context(|| format!("failed to parse config file: {}", path.display()))?;
         config
             .validate()
             .with_context(|| format!("invalid config file: {}", path.display()))?;
@@ -1137,8 +1138,8 @@ impl Scenario {
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read scenario file: {}", path.display()))?;
-        let scenario: Self =
-            yaml_serde::from_str(&content).context("failed to parse scenario file")?;
+        let scenario: Self = yaml_serde::from_str(&content)
+            .with_context(|| format!("failed to parse scenario file: {}", path.display()))?;
         check_template_names("const", scenario.consts.keys())
             .with_context(|| format!("invalid scenario file: {}", path.display()))?;
         for task in &scenario.tasks {

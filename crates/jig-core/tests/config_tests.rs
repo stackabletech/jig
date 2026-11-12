@@ -840,3 +840,16 @@ fn allow_entry_matches_on_kind_and_optional_fields() {
         "nifi-users"
     ));
 }
+
+/// `render` prints only this error, and a line and column mean nothing without the file.
+#[rstest]
+#[case::scenario("tests/fixtures/unparseable-scenario.yaml")]
+#[case::config("tests/fixtures/unparseable-config.yaml")]
+fn a_file_that_does_not_parse_is_named_in_the_error(#[case] path: &str) {
+    let err = if path.ends_with("scenario.yaml") {
+        format!("{:#}", Scenario::from_file(Path::new(path)).unwrap_err())
+    } else {
+        format!("{:#}", Config::from_file(Path::new(path)).unwrap_err())
+    };
+    assert!(err.contains(path), "{err}");
+}
