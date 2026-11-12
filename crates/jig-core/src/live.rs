@@ -691,6 +691,7 @@ pub fn summary_line(
     done: usize,
     total: usize,
     failed: usize,
+    skipped: usize,
     elapsed: std::time::Duration,
 ) -> String {
     let phase = match phase {
@@ -702,8 +703,13 @@ pub fn summary_line(
     } else {
         String::new()
     };
+    let skipped = if skipped > 0 {
+        format!(", {skipped} skipped")
+    } else {
+        String::new()
+    };
     format!(
-        "{label}{phase}  {done}/{total} done{failed}  {}",
+        "{label}{phase}  {done}/{total} done{failed}{skipped}  {}",
         format_duration(elapsed)
     )
 }
@@ -775,8 +781,21 @@ impl LiveDisplay {
             .iter()
             .filter(|u| u.status == UnitStatus::Failed)
             .count();
+        let skipped = self
+            .units
+            .iter()
+            .filter(|u| u.status == UnitStatus::Skipped)
+            .count();
         let elapsed = started.elapsed();
-        let counts = summary_line("", self.phase, done, self.units.len(), failed, elapsed);
+        let counts = summary_line(
+            "",
+            self.phase,
+            done,
+            self.units.len(),
+            failed,
+            skipped,
+            elapsed,
+        );
         let namespace = self.namespace.as_deref().filter(|_| with_namespace);
         let label = summary_label(
             case,
@@ -789,6 +808,7 @@ impl LiveDisplay {
             done,
             self.units.len(),
             failed,
+            skipped,
             elapsed,
         ))
     }
