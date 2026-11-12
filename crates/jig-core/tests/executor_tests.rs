@@ -4136,3 +4136,27 @@ async fn a_task_gated_on_a_fact_runs_only_where_the_cluster_has_it() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_multi_line_event_message_is_printed_on_one_line() {
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[jig_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "Unhealthy".to_string(),
+        object: "Pod/test-zk-server-default-0".to_string(),
+        message: "Readiness probe failed: bash: connect: Connection refused\nbash: line 1: \
+                  /dev/tcp/127.0.0.1/2282: Connection refused\n"
+            .to_string(),
+        count: 4,
+        age: Some(Duration::from_secs(5)),
+    }]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(
+        diff.contains(
+            "Pod/test-zk-server-default-0 Unhealthy: Readiness probe failed: bash: connect: \
+             Connection refused / bash: line 1: /dev/tcp/127.0.0.1/2282: Connection refused (x4)"
+        ),
+        "{diff}"
+    );
+}

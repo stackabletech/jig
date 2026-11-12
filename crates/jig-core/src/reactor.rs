@@ -171,15 +171,32 @@ impl std::fmt::Display for PodTrouble {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Pod/{} ({}) {}", self.pod, self.container, self.reason)?;
         if !self.message.is_empty() {
-            write!(f, ": {}", self.message)?;
+            write!(f, ": {}", one_line(&self.message))?;
         }
         Ok(())
     }
 }
 
+/// `message` with its lines joined by ` / `. A readiness probe's message is its command's output,
+/// which spans lines, and a line break would leave the rest at column 0 under an indented block.
+fn one_line(message: &str) -> String {
+    message
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
 impl std::fmt::Display for ClusterEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}: {}", self.object, self.reason, self.message)?;
+        write!(
+            f,
+            "{} {}: {}",
+            self.object,
+            self.reason,
+            one_line(&self.message)
+        )?;
         if self.count > 1 {
             write!(f, " (x{})", self.count)?;
         }
