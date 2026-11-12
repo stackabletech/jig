@@ -299,9 +299,10 @@ fn values_that_clip_identically_say_so_instead_of_quoting() {
     let diff = match_fields(&expected, &actual).unwrap_err();
     let summary = summarise_diff("ConfigMap", "config", &diff);
 
-    assert!(
-        summary.contains("differs further in"),
-        "should not quote two clips that are the same: {summary}"
+    assert_eq!(
+        summary,
+        "ConfigMap/config: data.\"app.properties\" has line log.level=INFO, expected \
+         log.level=DEBUG"
     );
     assert!(!summary.contains("is listen.port=8080…, expected listen.port=8080…"));
 }
@@ -777,5 +778,59 @@ fn a_missing_mapping_holding_a_multi_line_string_reads_as_a_block() {
     assert_eq!(
         summarise_diff("ConfigMap", "vector", &diff),
         "ConfigMap/vector: transforms.processed is <missing>, expected {inputs: [files], type: remap, source: \"…"
+    );
+}
+
+/// The shape of a config file an operator stopped writing some lines to, the commonest drift.
+#[test]
+fn values_that_clip_identically_name_the_first_missing_line() {
+    let shared = "listen.port=8080\nlisten.host=0.0.0.0";
+    let expected = yaml(&format!(
+        "data:\n  app.properties: |\n    {}",
+        format!("{shared}\nadmin.port=8081\nadmin.host=0.0.0.0").replace('\n', "\n    ")
+    ));
+    let actual = yaml(&format!(
+        "data:\n  app.properties: |\n    {}",
+        shared.replace('\n', "\n    ")
+    ));
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        summarise_diff("ConfigMap", "config", &diff),
+        "ConfigMap/config: data.\"app.properties\" lacks 2 expected lines, first: admin.port=8081"
+    );
+}
+
+/// A single line past the clip width, differing only past it: both quotes would read alike.
+#[test]
+fn a_long_line_differing_past_the_clip_names_the_column() {
+    let prefix = "jvm.options=-Xmx512m -XX:+UseG1GC -Dlisten.port=";
+    let expected = yaml(&format!("data:\n  app.properties: \"{prefix}8080\""));
+    let actual = yaml(&format!("data:\n  app.properties: \"{prefix}8081\""));
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let summary = summarise_diff("ConfigMap", "config", &diff);
+    assert_eq!(
+        summary,
+        "ConfigMap/config: data.\"app.properties\" differs at column 52: …Dlisten.port=8081, \
+         expected …Dlisten.port=8080"
+    );
+}
+
+#[test]
+fn a_long_line_inside_a_multi_line_value_names_the_column() {
+    let prefix = "jvm.options=-Xmx512m -XX:+UseG1GC -Dlisten.port=";
+    let expected = yaml(&format!(
+        "data:\n  app.properties: |\n    a=1\n    {prefix}8080"
+    ));
+    let actual = yaml(&format!(
+        "data:\n  app.properties: |\n    a=1\n    {prefix}8081"
+    ));
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        summarise_diff("ConfigMap", "config", &diff),
+        "ConfigMap/config: data.\"app.properties\" has a line that differs at column 52: \
+         …Dlisten.port=8081, expected …Dlisten.port=8080"
     );
 }

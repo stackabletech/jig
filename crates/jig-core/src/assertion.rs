@@ -602,15 +602,91 @@ fn describe(mismatch: &Mismatch) -> String {
 
     // Two long values differing past the fortieth character clip to the same text, and a summary
     // reading `is listen.port=8080…, expected listen.port=8080…` claims a difference while showing
-    // none. The diff below is where that difference is legible; say so rather than quoting.
+    // none, so compare them by line instead.
     if actual == expected {
         return format!(
-            "{} differs further in than this line shows",
-            mismatch.path()
+            "{} {}",
+            mismatch.path(),
+            describe_lines(&mismatch.actual, &mismatch.expected)
         );
     }
 
     format!("{} is {actual}, expected {expected}", mismatch.path())
+}
+
+/// What differs between two multi-line values, by line: the first line one has and the other
+/// lacks, and how many there are.
+fn describe_lines(actual: &str, expected: &str) -> String {
+    let missing: Vec<&str> = expected
+        .lines()
+        .filter(|line| !actual.lines().any(|other| other == *line))
+        .collect();
+    let unexpected: Vec<&str> = actual
+        .lines()
+        .filter(|line| !expected.lines().any(|other| other == *line))
+        .collect();
+    let lines = |n: usize| if n == 1 { "line" } else { "lines" };
+    match (missing.as_slice(), unexpected.as_slice()) {
+        ([], []) => "has the expected lines, but not in the expected order or number".to_string(),
+        ([first, ..], []) => format!(
+            "lacks {} expected {}, first: {}",
+            missing.len(),
+            lines(missing.len()),
+            short_value(first)
+        ),
+        ([], [first, ..]) => format!(
+            "has {} {} not expected, first: {}",
+            unexpected.len(),
+            lines(unexpected.len()),
+            short_value(first)
+        ),
+        ([expected_line, ..], [actual_line, ..]) => {
+            let more = match unexpected.len().max(missing.len()) - 1 {
+                0 => String::new(),
+                n => format!(", and {n} more {} differ", lines(n)),
+            };
+            if short_value(actual_line) != short_value(expected_line) {
+                return format!(
+                    "has line {}, expected {}{more}",
+                    short_value(actual_line),
+                    short_value(expected_line)
+                );
+            }
+            let (column, actual_window, expected_window) =
+                first_difference(actual_line, expected_line);
+            let subject = if actual.lines().count() > 1 || expected.lines().count() > 1 {
+                "has a line that differs"
+            } else {
+                "differs"
+            };
+            format!(
+                "{subject} at column {column}: {actual_window}, expected {expected_window}{more}"
+            )
+        }
+    }
+}
+
+/// The 1-based column of the first character two lines differ in, and each line quoted from a
+/// little before it, for two lines whose first 40 characters are the same.
+fn first_difference(actual: &str, expected: &str) -> (usize, String, String) {
+    const LEAD: usize = 16;
+    const WIDTH: usize = 40;
+
+    let index = actual
+        .chars()
+        .zip(expected.chars())
+        .take_while(|(a, e)| a == e)
+        .count();
+    let start = index.saturating_sub(LEAD);
+    let window = |line: &str| {
+        let mut out = "…".to_string();
+        out.extend(line.chars().skip(start).take(WIDTH));
+        if line.chars().count() > start + WIDTH {
+            out.push('…');
+        }
+        out
+    };
+    (index + 1, window(actual), window(expected))
 }
 
 /// How many field names a summary lists before it starts counting instead.
