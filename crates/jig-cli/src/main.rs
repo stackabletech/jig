@@ -29,8 +29,23 @@ use jig_core::{
     telemetry::Telemetry,
 };
 
+const WHAT: &str = "What runs";
+const HOW: &str = "How it runs";
+const CLEANUP: &str = "Cleanup";
+const OUTPUT: &str = "Output and reports";
+const REFERENCE: &str = concat!(
+    "Every flag, and the language of jig.yaml and a case: ",
+    env!("CARGO_PKG_REPOSITORY"),
+    "/blob/main/docs/reference.md"
+);
+
 #[derive(Parser)]
-#[command(name = "jig", version, about = "Kubernetes integration test runner")]
+#[command(
+    name = "jig",
+    version,
+    about = "Kubernetes integration test runner",
+    after_help = REFERENCE
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -44,121 +59,122 @@ struct Cli {
 )]
 enum Commands {
     /// Run test cases
+    #[command(after_help = REFERENCE)]
     Run {
-        /// Run a specific test case
-        #[arg(long)]
-        case: Option<String>,
-
-        /// When to tear down the test namespace. Defaults to keeping failed namespaces, because
-        /// jig runs against throwaway clusters, and a failure is when you want to look at the
-        /// pods.
-        #[arg(long, default_value = "on-success")]
-        cleanup: CleanupArg,
-
-        /// Stop on first failure
-        #[arg(long)]
-        fail_fast: bool,
-
-        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
-        #[arg(long)]
-        config: Option<PathBuf>,
-
-        /// Path to test directory
-        #[arg(long, default_value = "tests")]
+        /// Directory holding jig.yaml and one directory per case
+        #[arg(help_heading = WHAT, long, default_value = "tests")]
         test_directory: PathBuf,
 
-        /// Default task deadline, for tasks that declare no `timeout:` (e.g. 5m, 30s)
-        #[arg(long, default_value = "5m", value_parser = parse_duration_arg)]
-        timeout: std::time::Duration,
+        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
+        #[arg(help_heading = WHAT, long)]
+        config: Option<PathBuf>,
 
-        /// Assertion poll interval (e.g. 5s)
-        #[arg(long, default_value = "5s", value_parser = parse_duration_arg)]
-        poll_interval: std::time::Duration,
+        /// Run a specific test case
+        #[arg(help_heading = WHAT, long)]
+        case: Option<String>,
 
-        /// Cap every task deadline, including one a case declares for itself (e.g. 2m). For
-        /// checking that something fails at all, not for a real run.
-        #[arg(long, value_name = "DUR", value_parser = parse_duration_arg)]
-        max_timeout: Option<std::time::Duration>,
+        /// Run all dimension combinations
+        #[arg(help_heading = WHAT, long)]
+        all: bool,
 
-        /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
-        #[arg(long, default_value = "10m", value_parser = parse_duration_arg)]
-        cleanup_timeout: std::time::Duration,
-
-        /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
-        #[arg(long, value_enum, default_value = "auto")]
-        color: ColorArg,
-
-        /// Keep output from passing tasks in the failure report
-        #[arg(long)]
-        verbose: bool,
-
-        /// auto = a live status block when stdout is a terminal; plain = one line per event,
-        /// which is what CI wants
-        #[arg(long, value_enum, default_value = "auto")]
-        progress: ProgressArg,
-
-        /// Write machine-readable results to this path. Kept off stdout so it cannot interleave
-        /// with the live output.
-        #[arg(long, value_name = "PATH")]
-        report_json: Option<PathBuf>,
-
-        /// Write the results as JUnit XML to this path, one testcase per combination, for CI
-        /// systems that show test results natively.
-        #[arg(long, value_name = "PATH")]
-        report_junit: Option<PathBuf>,
-
-        /// Write the results as GitHub-flavoured Markdown to this path, to post on a pull request
-        /// or an issue: gh pr comment <n> --body-file <PATH>
-        #[arg(long, value_name = "PATH")]
-        report_markdown: Option<PathBuf>,
-
-        /// When a combination fails, write its namespace's objects, events and container logs to
-        /// <PATH>/<namespace>/ before teardown. Secrets are written without their values.
-        #[arg(long, value_name = "PATH")]
-        dump_dir: Option<PathBuf>,
-
-        /// Export OpenTelemetry spans for this run to an OTLP endpoint (e.g.
-        /// http://localhost:4318). Also enabled by OTEL_EXPORTER_OTLP_ENDPOINT, in which case pass
-        /// this with no value to use it.
-        #[arg(long, value_name = "URL", num_args = 0..=1, default_missing_value = "")]
-        otlp: Option<String>,
-
-        /// Disable assertions (demo mode)
-        #[arg(long)]
-        no_assertions: bool,
+        /// Use a named preset (implies --all for unpinned dimensions)
+        #[arg(help_heading = WHAT, long)]
+        preset: Option<String>,
 
         /// Set dimension values. Repeatable, and comma-separated so a whole combination from
         /// `jig list cases --expanded` pastes in one go:
         /// --set use_server_tls=true,zookeeper_version=3.9.4
-        #[arg(long = "set", value_parser = parse_key_value, value_delimiter = ',')]
+        #[arg(help_heading = WHAT, long = "set", value_parser = parse_key_value, value_delimiter = ',')]
         sets: Vec<(String, String)>,
 
         /// Add a value jig.yaml does not declare to a dimension's values for this run. Repeatable:
         /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension; add
         /// --set zookeeper_version=3.9.7 to run it alone
-        #[arg(long = "add", value_parser = parse_key_value)]
+        #[arg(help_heading = WHAT, long = "add", value_parser = parse_key_value)]
         adds: Vec<(String, String)>,
 
         /// Give a `type: image` dimension a custom image. Repeatable, one dimension each:
         /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev
-        #[arg(long = "image", value_parser = parse_key_value)]
+        #[arg(help_heading = WHAT, long = "image", value_parser = parse_key_value)]
         images: Vec<(String, String)>,
 
         /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
-        #[arg(long = "fact", value_parser = parse_key_value)]
+        #[arg(help_heading = WHAT, long = "fact", value_parser = parse_key_value)]
         facts: Vec<(String, String)>,
 
-        /// Run all dimension combinations
-        #[arg(long)]
-        all: bool,
-
-        /// Use a named preset (implies --all for unpinned dimensions)
-        #[arg(long)]
-        preset: Option<String>,
-
-        /// Number of parallel combinations (default: 1)
-        #[arg(long, default_value = "1", value_parser = parse_parallel)]
+        /// Number of combinations to run at once
+        #[arg(help_heading = HOW, long, default_value = "1", value_parser = parse_parallel)]
         parallel: usize,
+
+        /// Default task deadline, for tasks that declare no `timeout:` (e.g. 5m, 30s)
+        #[arg(help_heading = HOW, long, default_value = "5m", value_parser = parse_duration_arg)]
+        timeout: std::time::Duration,
+
+        /// Cap every task deadline, including one a case declares for itself (e.g. 2m). For
+        /// checking that something fails at all, not for a real run.
+        #[arg(help_heading = HOW, long, value_name = "DUR", value_parser = parse_duration_arg)]
+        max_timeout: Option<std::time::Duration>,
+
+        /// Assertion poll interval (e.g. 5s)
+        #[arg(help_heading = HOW, long, default_value = "5s", value_parser = parse_duration_arg)]
+        poll_interval: std::time::Duration,
+
+        /// Stop on first failure
+        #[arg(help_heading = HOW, long)]
+        fail_fast: bool,
+
+        /// Disable assertions (demo mode)
+        #[arg(help_heading = HOW, long)]
+        no_assertions: bool,
+
+        /// When to tear down the test namespace. Defaults to keeping failed namespaces, because
+        /// jig runs against throwaway clusters, and a failure is when you want to look at the
+        /// pods.
+        #[arg(help_heading = CLEANUP, long, default_value = "on-success")]
+        cleanup: CleanupArg,
+
+        /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
+        #[arg(help_heading = CLEANUP, long, default_value = "10m", value_parser = parse_duration_arg)]
+        cleanup_timeout: std::time::Duration,
+
+        /// auto = a live status block when stdout is a terminal; plain = one line per event,
+        /// which is what CI wants
+        #[arg(help_heading = OUTPUT, long, value_enum, default_value = "auto")]
+        progress: ProgressArg,
+
+        /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
+        #[arg(help_heading = OUTPUT, long, value_enum, default_value = "auto")]
+        color: ColorArg,
+
+        /// Keep output from passing tasks in the failure report
+        #[arg(help_heading = OUTPUT, long)]
+        verbose: bool,
+
+        /// Write machine-readable results to this path. Kept off stdout so it cannot interleave
+        /// with the live output.
+        #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
+        report_json: Option<PathBuf>,
+
+        /// Write the results as JUnit XML to this path, one testcase per combination, for CI
+        /// systems that show test results natively.
+        #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
+        report_junit: Option<PathBuf>,
+
+        /// Write the results as GitHub-flavoured Markdown to this path, to post on a pull request
+        /// or an issue: gh pr comment <n> --body-file <PATH>
+        #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
+        report_markdown: Option<PathBuf>,
+
+        /// When a combination fails, write its namespace's objects, events and container logs to
+        /// <PATH>/<namespace>/ before teardown. Secrets are written without their values.
+        #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
+        dump_dir: Option<PathBuf>,
+
+        /// Export OpenTelemetry spans for this run to an OTLP endpoint (e.g.
+        /// http://localhost:4318). Also enabled by OTEL_EXPORTER_OTLP_ENDPOINT, in which case pass
+        /// this with no value to use it.
+        #[arg(help_heading = OUTPUT, long, value_name = "URL", num_args = 0..=1, default_missing_value = "")]
+        otlp: Option<String>,
     },
 
     /// List available test cases
@@ -169,6 +185,7 @@ enum Commands {
 
     /// Check every case for problems that need no cluster
     Lint {
+        /// Directory holding jig.yaml and one directory per case
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
@@ -194,7 +211,7 @@ enum Commands {
         #[arg(long)]
         config: Option<PathBuf>,
 
-        /// Path to test directory
+        /// Directory holding jig.yaml and one directory per case
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
@@ -221,6 +238,7 @@ enum Commands {
 enum ListCommands {
     /// List test cases
     Cases {
+        /// Directory holding jig.yaml and one directory per case
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
@@ -242,6 +260,7 @@ enum ListCommands {
     },
     /// List dimensions, their values and which cases use them
     Dimensions {
+        /// Directory holding jig.yaml and one directory per case
         #[arg(long, default_value = "tests")]
         test_directory: PathBuf,
 
