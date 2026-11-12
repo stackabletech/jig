@@ -1111,6 +1111,7 @@ a silently inert flag: `--fact openshfit=true` reports
 
 `--config` defaults to `<test-directory>/jig.yaml` and `--test-directory` to `tests`. In an operator
 repo with one operator, `jig run --all` needs no flags.
+Without `--config`, a test directory with no `jig.yaml` is refused before anything is read: one that holds test directories is refused with their paths, and a case directory with the `--test-directory` and `--case` that run it.
 
 `jig --version` takes no subcommand and prints the version a bug report needs.
 

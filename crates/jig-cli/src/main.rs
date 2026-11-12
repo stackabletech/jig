@@ -341,6 +341,52 @@ fn config_path(config: Option<PathBuf>, test_directory: &Path) -> PathBuf {
     config.unwrap_or_else(|| test_directory.join("jig.yaml"))
 }
 
+/// Exits refusing the command when `test_directory` has no `jig.yaml` but is recognisably a case,
+/// or holds test directories of its own, saying which directory to pass instead. Does nothing when
+/// `--config` names the config, or when neither is true and the missing file is the error.
+fn refuse_wrong_test_directory(test_directory: &Path, config: Option<&Path>) {
+    if config.is_some() || test_directory.join("jig.yaml").exists() {
+        return;
+    }
+    if let (Some(parent), Some(name)) = (test_directory.parent(), test_directory.file_name())
+        && test_directory
+            .join(format!("{}.yaml", name.to_string_lossy()))
+            .exists()
+    {
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        errln!(
+            "{} is a case. Run it with --test-directory {} --case {}",
+            test_directory.display(),
+            parent.display(),
+            name.to_string_lossy()
+        );
+        std::process::exit(EXIT_REFUSED);
+    }
+    let mut inner: Vec<String> = std::fs::read_dir(test_directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.join("jig.yaml").exists())
+        .map(|path| path.display().to_string())
+        .collect();
+    if inner.is_empty() {
+        return;
+    }
+    inner.sort();
+    errln!(
+        "{} has no jig.yaml, so it is not a test directory. These are: {}. Pass one with \
+         --test-directory",
+        test_directory.display(),
+        inner.join(", ")
+    );
+    std::process::exit(EXIT_REFUSED);
+}
+
 #[derive(Clone, ValueEnum)]
 enum CleanupArg {
     Always,
@@ -879,6 +925,7 @@ async fn run_command() -> anyhow::Result<()> {
             preset,
             parallel,
         } => {
+            refuse_wrong_test_directory(&test_directory, config.as_deref());
             let config_flag = config.clone();
             let mut config = Config::from_file(&config_path(config, &test_directory))?;
 
@@ -1570,6 +1617,7 @@ async fn run_command() -> anyhow::Result<()> {
                 expanded,
                 preset,
             } => {
+                refuse_wrong_test_directory(&test_directory, config.as_deref());
                 let cases = discover_test_cases(&test_directory)?;
                 if cases.is_empty() {
                     errln!("No test cases found in {}", test_directory.display());
@@ -1677,6 +1725,7 @@ async fn run_command() -> anyhow::Result<()> {
                 test_directory,
                 config,
             } => {
+                refuse_wrong_test_directory(&test_directory, config.as_deref());
                 let config = Config::from_file(&config_path(config, &test_directory))?;
                 if config.dimensions.is_empty() {
                     outln!("No dimensions declared in {}", test_directory.display());
@@ -1730,6 +1779,7 @@ async fn run_command() -> anyhow::Result<()> {
             deny_warnings,
             color,
         } => {
+            refuse_wrong_test_directory(&test_directory, config.as_deref());
             let config_file = config_path(config, &test_directory);
             let cases = discover_test_cases(&test_directory)?;
             if cases.is_empty() {
@@ -1801,6 +1851,7 @@ async fn run_command() -> anyhow::Result<()> {
             adds,
             images,
         } => {
+            refuse_wrong_test_directory(&test_directory, config.as_deref());
             let mut config = Config::from_file(&config_path(config, &test_directory))?;
             let cases = discover_test_cases(&test_directory)?;
             refuse_unknown_case(&case, &cases, &test_directory);

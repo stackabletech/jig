@@ -254,3 +254,66 @@ fn an_unknown_case_is_refused_alike_by_every_subcommand_with_the_cases_listed() 
         );
     }
 }
+
+fn refusal(args: &[&str], test_directory: &str) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args(args)
+        .args(["--test-directory", test_directory])
+        .env("KUBECONFIG", "/nonexistent")
+        .output()
+        .expect("jig must be runnable");
+    let stderr = String::from_utf8_lossy(&output.stderr)
+        .trim_end()
+        .to_string();
+    assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+    stderr
+}
+
+/// The jig repository's own `tests/` holds a test directory per operator, so `jig run` there
+/// without `--test-directory` is the first thing someone trying jig does.
+#[test]
+fn a_directory_of_test_directories_names_them() {
+    for args in [&["run"][..], &["lint"], &["list", "cases"]] {
+        let stderr = refusal(args, "tests/fixtures");
+        assert!(
+            stderr.starts_with("tests/fixtures has no jig.yaml, so it is not a test directory."),
+            "{args:?}: {stderr}"
+        );
+        assert!(stderr.contains(" tests/fixtures/listing,"), "{stderr}");
+        assert!(
+            stderr.ends_with("Pass one with --test-directory"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_case_given_as_the_test_directory_is_named_as_one() {
+    for args in [&["run"][..], &["lint"]] {
+        assert_eq!(
+            refusal(args, "tests/fixtures/listing/narrow"),
+            "tests/fixtures/listing/narrow is a case. Run it with --test-directory \
+             tests/fixtures/listing --case narrow",
+            "{args:?}"
+        );
+    }
+}
+
+/// `Path::with_extension` would read `zk.v2` as the stem `zk` with the extension `v2`.
+#[test]
+fn a_case_with_a_dot_in_its_name_is_named_as_one() {
+    let root = std::env::temp_dir().join(format!("jig-dotted-case-{}", std::process::id()));
+    let case = root.join("zk.v2");
+    std::fs::create_dir_all(&case).unwrap();
+    std::fs::write(case.join("zk.v2.yaml"), "tasks: {}\n").unwrap();
+
+    let stderr = refusal(&["lint"], case.to_str().unwrap());
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(
+        stderr.ends_with(&format!(
+            "is a case. Run it with --test-directory {} --case zk.v2",
+            root.display()
+        )),
+        "{stderr}"
+    );
+}
