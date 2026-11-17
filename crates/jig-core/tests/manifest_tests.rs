@@ -84,7 +84,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key: value
 ";
@@ -134,7 +134,7 @@ metadata:
     let err = parse_manifest_documents(yaml).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
-        msg.contains("exists"),
+        msg.contains("match"),
         "error should point at the replacement vocabulary: {msg}"
     );
 }
@@ -210,7 +210,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   key: value
@@ -249,7 +249,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exsact: true
   key: value
@@ -272,7 +272,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: "true"
   key: value
@@ -293,7 +293,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   ZOOKEEPER_CHROOT:
     $jig/regex: '^/znode-[0-9a-f-]+$'
@@ -313,7 +313,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key:
     $jig/regex: '^/znode-[0-9a-f-+$'
@@ -334,7 +334,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key:
     $jig/regex: true
@@ -356,7 +356,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key:
     $jig/regex: '^ok$'
@@ -377,7 +377,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key:
     $jig/regexp: '^ok$'
@@ -423,7 +423,7 @@ kind: ConfigMap
 metadata:
   name: c
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   conf:
     $jig/lines: []
@@ -445,7 +445,7 @@ kind: ConfigMap
 metadata:
   name: c
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   conf:
     $jig/lines: ["alpha\nbeta"]
@@ -465,7 +465,7 @@ kind: ConfigMap
 metadata:
   name: c
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   conf:
     $jig/lines: ["alpha"]
@@ -552,7 +552,7 @@ kind: ConfigMap
 metadata:
   name: x
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   k:
     $jig/fromFile: some.txt
@@ -609,7 +609,7 @@ fn from_file_rejects_sibling_keys() {
 #[test]
 fn not_empty_false_is_rejected() {
     let err = parse_manifest_documents(
-        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    jig.stackable.tech/assertion: exists\ndata:\n  k: {$jig/notEmpty: false}\n",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    jig.stackable.tech/assertion: match\ndata:\n  k: {$jig/notEmpty: false}\n",
     )
     .unwrap_err();
     let msg = format!("{err:#}");
@@ -620,7 +620,7 @@ fn not_empty_false_is_rejected() {
 #[test]
 fn not_empty_must_be_a_bool() {
     let err = parse_manifest_documents(
-        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    jig.stackable.tech/assertion: exists\ndata:\n  k: {$jig/notEmpty: \"true\"}\n",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    jig.stackable.tech/assertion: match\ndata:\n  k: {$jig/notEmpty: \"true\"}\n",
     )
     .unwrap_err();
     let msg = format!("{err:#}");
@@ -633,7 +633,7 @@ fn not_empty_must_be_a_bool() {
 fn assertion_with(data: &str) -> String {
     format!(
         "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  labels:\n    \
-         jig.stackable.tech/assertion: exists\ndata:\n{data}"
+         jig.stackable.tech/assertion: match\ndata:\n{data}"
     )
 }
 
@@ -692,7 +692,7 @@ fn a_selector_in_a_yaml_document_is_rejected_with_the_reason() {
 fn status_assertion(status: &str) -> String {
     format!(
         "apiVersion: v1\nkind: Pod\nmetadata:\n  name: x\n  labels:\n    \
-         jig.stackable.tech/assertion: exists\nstatus:\n{status}"
+         jig.stackable.tech/assertion: match\nstatus:\n{status}"
     )
 }
 
@@ -811,7 +811,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key: "$jig/regex: ^abc"
 "#,
@@ -831,7 +831,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key: "$jig/notEmpty"
 "#,
@@ -869,7 +869,7 @@ kind: Pod
 metadata:
   name: my-pod
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   containers:
     - name: main
@@ -889,7 +889,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key: "$jig/glob: abc*"
 "#,
@@ -926,7 +926,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key:
     $jig/notempty: true
@@ -945,7 +945,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key:
     '{key}': '^ok$'
@@ -962,9 +962,9 @@ data:
 #[test]
 fn the_assertion_label_outside_metadata_labels_is_rejected() {
     for placement in [
-        "metadata:\n  name: my-config\n  annotations:\n    jig.stackable.tech/assertion: exists\n",
-        "metadata:\n  name: my-config\nlabels:\n  jig.stackable.tech/assertion: exists\n",
-        "metadata:\n  name: my-config\njig.stackable.tech/assertion: exists\n",
+        "metadata:\n  name: my-config\n  annotations:\n    jig.stackable.tech/assertion: match\n",
+        "metadata:\n  name: my-config\nlabels:\n  jig.stackable.tech/assertion: match\n",
+        "metadata:\n  name: my-config\njig.stackable.tech/assertion: match\n",
     ] {
         let yaml = format!("apiVersion: v1\nkind: ConfigMap\n{placement}data:\n  key: value\n");
         let msg = parse_error(&yaml);
@@ -1018,7 +1018,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   config.yaml: "$jig/yaml: a: b"
 "#,
@@ -1035,7 +1035,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data: "$jig/exact"
 "#,
     );
@@ -1054,7 +1054,7 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   run.sh:
     $jig/lines:
@@ -1077,7 +1077,7 @@ spec:
   template:
     metadata:
       labels:
-        jig.stackable.tech/assertion: exists
+        jig.stackable.tech/assertion: match
 ",
         // Each item of a List has metadata of its own.
         r"
@@ -1089,7 +1089,7 @@ items:
     metadata:
       name: c
       labels:
-        jig.stackable.tech/assertion: exists
+        jig.stackable.tech/assertion: match
 ",
         // An embedded manifest asserted as parsed content.
         r"
@@ -1098,13 +1098,13 @@ kind: ConfigMap
 metadata:
   name: c
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   manifest.yaml:
     $jig/yaml:
       metadata:
         labels:
-          jig.stackable.tech/assertion: exists
+          jig.stackable.tech/assertion: match
 ",
     ] {
         parse_manifest_documents(yaml).unwrap();
@@ -1190,7 +1190,7 @@ metadata:
     .expect_err("a name and 'all' contradict each other");
     let message = format!("{error:#}");
     assert!(message.contains("cannot also name one"), "{message}");
-    assert!(message.contains("'exists'"), "{message}");
+    assert!(message.contains("'match'"), "{message}");
 }
 
 fn all_assertion_selector_label_error(label: &str) -> String {
@@ -1206,7 +1206,7 @@ fn all_assertion_selector_label_error(label: &str) -> String {
 fn all_assertion_refuses_a_matcher_in_its_selector() {
     let message = all_assertion_selector_label_error("tier: {$jig/regex: 'a.*'}");
     assert!(message.contains("not matchers"), "{message}");
-    assert!(message.contains("'exists'"), "{message}");
+    assert!(message.contains("'match'"), "{message}");
     assert!(!message.contains("Quote it"), "{message}");
     assert!(!message.contains("Mapping"), "{message}");
 }
@@ -1232,7 +1232,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app: airflow
 ",
     )
@@ -1285,5 +1285,25 @@ fn a_wrong_assertion_label_is_quoted_as_written() {
     assert!(
         unquoted.contains("got true, which unquoted is a YAML bool, not a string"),
         "{unquoted}"
+    );
+}
+
+#[test]
+fn the_exists_assertion_label_names_its_new_value() {
+    let yaml = r"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-config
+  labels:
+    jig.stackable.tech/assertion: exists
+";
+    let msg = format!("{:#}", parse_manifest_documents(yaml).unwrap_err());
+    assert!(
+        msg.contains(
+            "'jig.stackable.tech/assertion: exists' was renamed to \
+             'jig.stackable.tech/assertion: match'"
+        ),
+        "{msg}"
     );
 }

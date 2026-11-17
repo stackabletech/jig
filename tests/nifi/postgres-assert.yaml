@@ -3,7 +3,7 @@ kind: StatefulSet
 metadata:
   name: postgresql
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
 ---
@@ -12,4 +12,4 @@ kind: Service
 metadata:
   name: postgresql
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match

@@ -38,7 +38,7 @@ kind: Pod
 metadata:
   name: consumer
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Ready]:
     status: "True"

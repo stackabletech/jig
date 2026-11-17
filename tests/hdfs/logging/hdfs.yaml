@@ -241,7 +241,7 @@ kind: StatefulSet
 metadata:
   name: test-hdfs-{{ cluster }}-{{ row.role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:

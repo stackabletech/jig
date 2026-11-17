@@ -28,7 +28,7 @@ kind: ConfigMap
 metadata:
   name: trino-coordinator-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   config.properties:
     $jig/lines:

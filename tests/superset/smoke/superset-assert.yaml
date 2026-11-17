@@ -10,7 +10,7 @@ kind: SupersetCluster
 metadata:
   name: superset
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"
@@ -20,7 +20,7 @@ kind: StatefulSet
 metadata:
   name: superset-node-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: node
     app.kubernetes.io/instance: superset
     app.kubernetes.io/managed-by: superset.stackable.tech_supersetcluster
@@ -79,7 +79,7 @@ kind: Service
 metadata:
   name: superset-node
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: node
     app.kubernetes.io/instance: superset-node
     app.kubernetes.io/managed-by: listeners.stackable.tech_listener
@@ -103,7 +103,7 @@ kind: Service
 metadata:
   name: superset-node-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: node
     app.kubernetes.io/instance: superset
     app.kubernetes.io/managed-by: superset.stackable.tech_supersetcluster
@@ -140,7 +140,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: node
     app.kubernetes.io/instance: superset
     app.kubernetes.io/managed-by: superset.stackable.tech_supersetcluster
@@ -173,7 +173,7 @@ kind: Listener
 metadata:
   name: superset-node
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: node
     app.kubernetes.io/instance: superset
     app.kubernetes.io/managed-by: superset.stackable.tech_supersetcluster
@@ -197,7 +197,7 @@ kind: Secret
 metadata:
   name: superset-secret-key
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   ownerReferences:
     - apiVersion: superset.stackable.tech/v1alpha1
       controller: true
@@ -210,7 +210,7 @@ kind: ServiceAccount
 metadata:
   name: superset-serviceaccount
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: superset
     app.kubernetes.io/managed-by: superset.stackable.tech_supersetcluster
     app.kubernetes.io/name: superset
@@ -225,7 +225,7 @@ kind: RoleBinding
 metadata:
   name: superset-rolebinding
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: superset
     app.kubernetes.io/managed-by: superset.stackable.tech_supersetcluster
     app.kubernetes.io/name: superset
@@ -243,7 +243,7 @@ kind: PodDisruptionBudget
 metadata:
   name: superset-node
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: node
     app.kubernetes.io/instance: superset
     app.kubernetes.io/managed-by: superset.stackable.tech_supersetcluster
@@ -273,7 +273,7 @@ kind: ConfigMap
 metadata:
   name: superset-node-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   log_config.py: |+

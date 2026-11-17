@@ -49,7 +49,7 @@ tasks:
     needs: [install-hive, install-test-metastore]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: ../test_metastore.py
           pod: test-metastore-0
           args: ["--local-only", "-m", "hive-metastore-default-headless.{{ namespace }}.svc.cluster.local"]
@@ -76,7 +76,7 @@ tasks:
     steps:
       # An assertion, so it polls: the headless Service's DNS record can trail the new pod's
       # readiness.
-      - assert:
+      - check:
           program: ../test_metastore.py
           pod: test-metastore-0
           args:

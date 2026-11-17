@@ -4,7 +4,7 @@ metadata:
   name: pinned
   namespace: "{{ namespace }}"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   generation: 1
   resourceVersion: "4711"
 status:
@@ -19,7 +19,7 @@ metadata:
   name: data-named-like-counters
   namespace: "{{ namespace }}"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   generation: "7"
   observedGeneration: "7"
@@ -41,7 +41,7 @@ metadata:
   name: matched
   namespace: "{{ namespace }}"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   generation: {$jig/notEmpty: true}
 status:
   observedGeneration: {$jig/regex: '[0-9]+'}

@@ -30,7 +30,7 @@ tasks:
     timeout: 2m
     steps:
       # A file inside a running container, which no assertion can reach.
-      - assert: |
+      - check: |
           kubectl exec -n {{ namespace }} --container kafka test-kafka-broker-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
   # Not upstream's. Upstream never sends a record, so a broker that answers metadata requests and
@@ -43,7 +43,7 @@ tasks:
     vars:
       bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
     steps:
-      - assert:
+      - check:
           program: ../round_trip.sh
           pod: test-kafka-broker-default-0
           container: kafka
@@ -62,7 +62,7 @@ tasks:
     steps:
       # A Prometheus scrape and two claims about its text. A program only because jig has no way
       # to assert a metric.
-      - assert:
+      - check:
           program: metrics.py
           pod: python-0
 

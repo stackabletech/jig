@@ -105,7 +105,7 @@ fn render_step(
             render_command(&step.command, renderer, case_dir, out)?;
         }
         Step::Assert(step) => {
-            let _ = writeln!(out, "# assert:");
+            let _ = writeln!(out, "# check:");
             render_command(&step.command, renderer, case_dir, out)?;
         }
         Step::Helm(step) => {

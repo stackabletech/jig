@@ -13,7 +13,7 @@ kind: ConfigMap
 metadata:
   name: hdfs-{{ rolegroup.role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: {{ rolegroup.role }}
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller

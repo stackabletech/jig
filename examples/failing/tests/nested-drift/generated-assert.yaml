@@ -3,7 +3,7 @@ kind: ConfigMap
 metadata:
   name: generated
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   # Missing from the live object altogether, so the whole mapping is the expected value.
   annotations:
     $jig/exact: true

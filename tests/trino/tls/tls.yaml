@@ -34,7 +34,7 @@ tasks:
       - manifests: internal-tls-assert.yaml
       # The behavioural half, and new. A worker that cannot complete the internal TLS handshake
       # comes up ready and never registers, which is invisible to every assertion upstream makes.
-      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 1 {{ dimensions.client_security }}"
+      - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 1 {{ dimensions.client_security }}"
 
   - id: test-helper
     needs: [install-trino]
@@ -56,7 +56,7 @@ tasks:
       - run: >
           kubectl cp -n {{ namespace }} untrusted-cert.crt
           trino-test-helper-0:/stackable/untrusted-cert.crt
-      # `run:`, not `assert:`. install-trino already asserted readyReplicas and the helper is up, so
+      # `run:`, not `check:`. install-trino already asserted readyReplicas and the helper is up, so
       # there is nothing left to converge on — a refused connection is the answer, not a not-yet.
       # Upstream retries this to a 300s deadline, which retries a verdict that cannot change.
       - run:

@@ -5,6 +5,6 @@ kind: ConfigMap
 metadata:
   name: discovery-copy
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   server: "{{ vars.server }}"

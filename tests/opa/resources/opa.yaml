@@ -52,7 +52,7 @@ kind: OpaCluster
 metadata:
   name: opa
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"
@@ -63,7 +63,7 @@ kind: DaemonSet
 metadata:
   name: opa-server-{{ row.name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:

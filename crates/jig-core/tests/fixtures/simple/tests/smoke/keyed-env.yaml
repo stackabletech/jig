@@ -5,7 +5,7 @@ kind: Pod
 metadata:
   name: keyed
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   containers:
     - name: main

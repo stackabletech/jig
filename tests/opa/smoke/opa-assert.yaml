@@ -11,7 +11,7 @@ kind: DaemonSet
 metadata:
   name: test-opa-server-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-opa
     app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
@@ -111,7 +111,7 @@ kind: Service
 metadata:
   name: test-opa-server
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-opa
     app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
@@ -141,7 +141,7 @@ kind: Service
 metadata:
   name: test-opa-server-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-opa
     app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
@@ -178,7 +178,7 @@ metadata:
     prometheus.io/scheme: {{ port_name }}
     prometheus.io/scrape: "true"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-opa
     app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
@@ -212,7 +212,7 @@ kind: ConfigMap
 metadata:
   name: test-opa-server-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-opa
     app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
@@ -253,7 +253,7 @@ kind: ConfigMap
 metadata:
   name: test-opa
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-opa
     app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
@@ -278,7 +278,7 @@ kind: ServiceAccount
 metadata:
   name: test-opa-serviceaccount
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: test-opa
     app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
     app.kubernetes.io/name: opa
@@ -293,7 +293,7 @@ kind: RoleBinding
 metadata:
   name: test-opa-rolebinding
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: test-opa
     app.kubernetes.io/managed-by: opa.stackable.tech_opacluster
     app.kubernetes.io/name: opa

@@ -63,7 +63,7 @@ tasks:
     needs: [replace-rolegroup, install-test-metastore]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: ../test_metastore.py
           pod: test-metastore-0
           args: ["--local-only", "-m", "test-hive-metastore.{{ namespace }}.svc.cluster.local"]

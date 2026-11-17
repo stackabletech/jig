@@ -45,7 +45,7 @@ kind: Service
 metadata:
   name: listener
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   annotations:
     deprecated: was here
     serviceOverrides: was here

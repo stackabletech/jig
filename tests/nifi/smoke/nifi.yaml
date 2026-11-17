@@ -92,7 +92,7 @@ kind: StatefulSet
 metadata:
   name: nifi-node-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     # The operator sets this, and the restarter watches for it. Asserted here because a missing
     # label means a config change never restarts the pods, which no other assertion would notice.
     restarter.stackable.tech/enabled: "true"
@@ -123,7 +123,7 @@ kind: PodDisruptionBudget
 metadata:
   name: nifi-node
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   expectedPods: 2
   currentHealthy: 2
@@ -134,7 +134,7 @@ kind: ConfigMap
 metadata:
   name: nifi-node-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   nifi.properties:
     # The three configOverrides upstream greps for, in one place. `$jig/lines` ignores the several
@@ -156,7 +156,7 @@ kind: ConfigMap
 metadata:
   name: nifi-node-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   nifi.properties:
     $jig/regex: '(?s).*nifi\.web\.proxy\.host=.*example\.com:1234.*'
@@ -173,7 +173,7 @@ kind: ConfigMap
 metadata:
   name: nifi-node-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   # `$jig/lines` needs the lines in the order the file has them, and the operator renders
   # nifi.properties alphabetically, so leader.election comes before state.management before
@@ -213,7 +213,7 @@ kind: Service
 metadata:
   name: nifi-node
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   ports:
     - name: https

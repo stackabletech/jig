@@ -56,7 +56,7 @@ kind: StatefulSet
 metadata:
   name: airflow-webserver-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -66,7 +66,7 @@ kind: StatefulSet
 metadata:
   name: airflow-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 2
   replicas: 2
@@ -76,7 +76,7 @@ kind: StatefulSet
 metadata:
   name: airflow-scheduler-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -88,53 +88,53 @@ kind: ConfigMap
 metadata:
   name: airflow-webserver-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: airflow-webserver-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: airflow-webserver-default-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:
   name: airflow-webserver
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: airflow-webserver
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: airflow-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: airflow-worker-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: airflow-worker-default-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match

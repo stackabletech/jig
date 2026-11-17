@@ -597,7 +597,7 @@ impl RunReport {
                 })
                 .filter(|(_, entry)| !entry.is_empty())
                 .collect();
-            // No heading: each entry says what it is, with `$`, `assert:`, `out |`, `err |` or
+            // No heading: each entry says what it is, with `$`, `check:`, `out |`, `err |` or
             // `Assertion failed:`.
             if !entries.is_empty() {
                 out.push('\n');
@@ -1249,7 +1249,7 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
         }
         Event::RunStarted { command, .. } => Some((Detail::Output, whole_command("$ ", command))),
         Event::AssertStarted { command, .. } => {
-            Some((Detail::Output, whole_command("assert: ", command)))
+            Some((Detail::Output, whole_command("check: ", command)))
         }
         Event::RunCompleted { stdout, stderr, .. }
         | Event::RunFailed { stdout, stderr, .. }

@@ -41,7 +41,7 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-primary
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 3
   replicas: 3
@@ -51,7 +51,7 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-secondary
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 2
   replicas: 2

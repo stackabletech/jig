@@ -3,6 +3,6 @@ kind: SparkApplication
 metadata:
   name: before-upgrade-sixty-three-characters-the-kubernetes-name-limit
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Succeeded

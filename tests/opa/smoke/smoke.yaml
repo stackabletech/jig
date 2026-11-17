@@ -27,7 +27,7 @@ tasks:
     timeout: 2m
     steps:
       # A file inside a running container, which no assertion can reach.
-      - assert: |
+      - check: |
           kubectl exec -n {{ namespace }} --container opa daemonset/test-opa-server-default -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
   # Mounts the SecretClass CA, which exists once the SecretClass does.
@@ -47,7 +47,7 @@ tasks:
     vars:
       opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
-      - assert:
+      - check:
           program: ../opa.py
           pod: test-runner-0
           args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]
@@ -58,7 +58,7 @@ tasks:
     steps:
       # A Prometheus scrape and one claim about its text. A program only because jig has no way to
       # assert a metric.
-      - assert:
+      - check:
           program: ../opa.py
           pod: test-runner-0
           args:
@@ -74,7 +74,7 @@ tasks:
       opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
       - manifests: bundle-changed.yaml
-      - assert:
+      - check:
           program: ../opa.py
           pod: test-runner-0
           args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", bob, alice]

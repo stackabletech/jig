@@ -33,7 +33,7 @@ tasks:
     needs: [install-nifi, test-helper]
     timeout: 6m
     steps:
-      - assert:
+      - check:
           program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
           args:
@@ -48,7 +48,7 @@ tasks:
           args: [trigger, "{{ namespace }}", admin, supersecretpassword]
       # Upstream gives the cluster 180 seconds to be CONNECTED for 30 in a row. A node whose sync
       # failed is disconnected again and retries, so a single CONNECTED reading proves nothing.
-      - assert:
+      - check:
           program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
           args:
@@ -58,7 +58,7 @@ tasks:
             - "2"
         timeout: 3m
         remains: 30s
-      - assert:
+      - check:
           program: reconnect.py
           pod: test-nifi-0
           args: [synced, "{{ namespace }}", admin, supersecretpassword]

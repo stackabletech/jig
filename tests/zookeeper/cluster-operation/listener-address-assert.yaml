@@ -5,7 +5,7 @@ kind: Listener
 metadata:
   name: test-zk-server
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   ingressAddresses:
     - address: {$jig/notEmpty: true}

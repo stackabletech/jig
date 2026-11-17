@@ -89,8 +89,8 @@ tasks:
     steps:
       # The only allowed check on `/` itself, which of the policy's resource rules only the recursive
       # one grants.
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, allowed, -ls, /]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, allowed, -mkdir, -p, /alice, /bob, /developers, /developers-ro]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, allowed, -ls, /]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, allowed, -mkdir, -p, /alice, /bob, /developers, /developers-ro]}
 
   # What the policy in opa.yaml grants, per user. admins: everything. developers (alice): rw on
   # /developers, ro on /developers-ro. alice: rw on /alice. bob: rw on /bob, ro on /developers, and rw
@@ -99,23 +99,23 @@ tasks:
     needs: [create-directories]
     timeout: 10m
     steps:
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -ls, /]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /alice]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -ls, /bob]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /developers]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /developers-ro]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -put, -f, /etc/hosts, /alice/]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -put, -f, /etc/hosts, /bob/]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -put, -f, /etc/hosts, /developers/]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -put, -f, /etc/hosts, /developers-ro/]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -ls, /]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /alice]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -ls, /bob]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /developers]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -ls, /developers-ro]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -put, -f, /etc/hosts, /alice/]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -put, -f, /etc/hosts, /bob/]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, allowed, -put, -f, /etc/hosts, /developers/]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, denied, -put, -f, /etc/hosts, /developers-ro/]}
 
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /alice]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -ls, /bob]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -ls, /developers]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /developers-ro]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -put, -f, /etc/hosts, /developers/]}
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -put, -f, -d, /etc/hosts, /developers/file-from-bob]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /alice]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -ls, /bob]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -ls, /developers]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -ls, /developers-ro]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, denied, -put, -f, /etc/hosts, /developers/]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, allowed, -put, -f, -d, /etc/hosts, /developers/file-from-bob]}
 
   # Needs a block written, which `check-authorization` does. Reads the logs of both datanodes, since
   # the namenode picks which ones receive a block, so one of them may log no codec at all. Shell
@@ -124,7 +124,7 @@ tasks:
     needs: [check-authorization]
     timeout: 2m
     steps:
-      - assert: |
+      - check: |
           logs=$(for pod in hdfs-datanode-default-0 hdfs-datanode-default-1; do
             kubectl logs -n {{ namespace }} "$pod" --container datanode
           done)
@@ -156,7 +156,7 @@ tasks:
         manifests: ready.yaml
         timeout: 5m
       - &check-ha
-        assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, ha]}
+        check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, ha]}
         timeout: 3m
 
       # The last pod of every role.
@@ -201,5 +201,5 @@ tasks:
       - *ready
       - *check-ha
 
-      - assert: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, reads-back, /developers/hosts, /etc/hosts]}
+      - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [admin, reads-back, /developers/hosts, /etc/hosts]}
         timeout: 3m

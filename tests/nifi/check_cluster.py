@@ -3,7 +3,7 @@
 #
 #   check_cluster.py <base url> <user> <password> <expected nodes>
 #
-# Checks once and exits non-zero on anything else; the `assert:` step does the retrying.
+# Checks once and exits non-zero on anything else; the `check:` step does the retrying.
 import sys
 
 import requests

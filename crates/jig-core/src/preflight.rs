@@ -262,7 +262,7 @@ enum Installer {
         kind: String,
         versions: Vec<String>,
     },
-    /// A step whose effect jig cannot see: `helm:`, `run:`, `assert:`, or a manifest file that does
+    /// A step whose effect jig cannot see: `helm:`, `run:`, `check:`, or a manifest file that does
     /// not render or parse before the run.
     Opaque,
 }
@@ -295,7 +295,7 @@ struct Position {
 ///
 /// Walks only the combinations this run executes, under `matrix`, and skips a task whose `if:` is
 /// false. A kind is not reported when anything that may run before the document could install it:
-/// a CRD the case applies, or a `helm:`, `run:` or `assert:` step, which jig cannot see into. Steps
+/// a CRD the case applies, or a `helm:`, `run:` or `check:` step, which jig cannot see into. Steps
 /// may run before a document unless they are later in its own task or in a task that needs it.
 /// A kind discovery cannot answer for, such as on a refused request, is not reported either.
 /// Nor is a kind listed under `unserved_kinds.allow`.

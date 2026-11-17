@@ -8,6 +8,6 @@ metadata:
   uid: "{{ vars.uid }}"
   resourceVersion: "{{ vars.resource_version }}"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   ZOOKEEPER: "{{ vars.connection_string }}"

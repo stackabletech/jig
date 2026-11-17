@@ -17,7 +17,7 @@ kind: ConfigMap
 metadata:
   name: superset-node-{{ role_group }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   vector.yaml:
     $jig/yaml:

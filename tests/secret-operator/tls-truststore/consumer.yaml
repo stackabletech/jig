@@ -44,7 +44,7 @@ kind: Pod
 metadata:
   name: truststore-consumer
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Ready]:
     status: "True"

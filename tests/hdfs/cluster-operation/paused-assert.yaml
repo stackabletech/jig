@@ -8,7 +8,7 @@ kind: StatefulSet
 metadata:
   name: hdfs-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   replicas: 0
 {% endfor %}
@@ -18,7 +18,7 @@ kind: HdfsCluster
 metadata:
   name: hdfs
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=ReconciliationPaused]:
     status: "True"

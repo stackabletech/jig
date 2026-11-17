@@ -57,16 +57,16 @@ tasks:
       node: {apiVersion: v1, kind: Pod, name: consumer, field: spec.nodeName}
     steps:
       # The window proves nothing unless the kubelet used it.
-      - assert: ./csi_node.sh publishes {{ vars.uid }} {{ vars.node }} 3
+      - check: ./csi_node.sh publishes {{ vars.uid }} {{ vars.node }} 3
       # Final once the window has closed, so a stacked count is not waited out.
-      - assert: ./csi_node.sh mounts {{ vars.uid }} {{ vars.node }} 1
+      - check: ./csi_node.sh mounts {{ vars.uid }} {{ vars.node }} 1
         timeout: 10s
 
   - id: check-files
     needs: [check-mounts]
     timeout: 1m
     steps:
-      - assert:
+      - check:
           program: check_files.sh
           pod: consumer
 
@@ -79,5 +79,5 @@ tasks:
     steps:
       - delete: {apiVersion: v1, kind: Pod, metadata: {name: consumer}}
       - manifests: consumer-absent.yaml
-      - assert: ./csi_node.sh mounts {{ vars.uid }} {{ vars.node }} 0
+      - check: ./csi_node.sh mounts {{ vars.uid }} {{ vars.node }} 0
         timeout: 30s

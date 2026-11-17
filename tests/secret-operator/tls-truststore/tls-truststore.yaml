@@ -39,6 +39,6 @@ tasks:
     needs: [consumer]
     timeout: 1m
     steps:
-      - assert:
+      - check:
           program: check_truststores.sh
           pod: truststore-consumer

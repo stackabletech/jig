@@ -70,7 +70,7 @@ enum AssertionMode {
 impl AssertionMode {
     fn parse(value: &str) -> Option<Self> {
         match value {
-            "exists" => Some(Self::Exists),
+            "match" => Some(Self::Exists),
             "absent" => Some(Self::Absent),
             "all" => Some(Self::All),
             _ => None,
@@ -144,7 +144,7 @@ impl AssertionSpec {
         if matches!(self.claim, Claim::All { .. }) && scope == Some(ResourceScope::Cluster) {
             bail!(
                 "assertion {kind}/{name} reads every {kind} in the run's namespace, but {kind} is \
-                 cluster-scoped. Name the object and use 'exists'"
+                 cluster-scoped. Name the object and use 'match'"
             );
         }
         let Some(declared) = &self.namespace else {
@@ -223,6 +223,11 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
     if let Some(mode) = raw.as_str().and_then(AssertionMode::parse) {
         return Ok(Some(mode));
     }
+    if raw.as_str() == Some("exists") {
+        bail!(
+            "label '{ASSERTION_LABEL_KEY}: exists' was renamed to '{ASSERTION_LABEL_KEY}: match'"
+        );
+    }
     let got = match raw {
         Value::String(text) => format!("'{text}'"),
         Value::Bool(flag) => format!("{flag}, which unquoted is a YAML bool, not a string"),
@@ -231,7 +236,7 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
             .trim_end()
             .to_string(),
     };
-    bail!("label '{ASSERTION_LABEL_KEY}' must be 'exists', 'absent' or 'all', got {got}")
+    bail!("label '{ASSERTION_LABEL_KEY}' must be 'match', 'absent' or 'all', got {got}")
 }
 
 /// The assertion label is read from `metadata.labels` only. At the document root, or anywhere else
@@ -716,7 +721,7 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
                 if !matches!(key, "apiVersion" | "kind" | "metadata") {
                     bail!(
                         "absent assertions match on name only, but this one declares '{key}'. \
-                         Remove it, or use 'exists' if you meant to match fields"
+                         Remove it, or use 'match' if you meant to match fields"
                     );
                 }
             }
@@ -750,7 +755,7 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
             if name.is_some() {
                 bail!(
                     "an 'all' assertion reads every {kind} carrying its labels, so it cannot also \
-                     name one, but this one declares metadata.name. Remove it, or use 'exists' for \
+                     name one, but this one declares metadata.name. Remove it, or use 'match' for \
                      that one object"
                 );
             }
@@ -807,7 +812,7 @@ fn selector_labels(metadata: &Value) -> Result<Vec<(String, String)>> {
             Value::Mapping(_) | Value::Sequence(_) | Value::Tagged(_) => bail!(
                 "label {key:?} of an 'all' assertion is part of the selector that picks the \
                  objects, and a selector takes plain values, not matchers. Assert the label on \
-                 each object with 'exists' instead"
+                 each object with 'match' instead"
             ),
             scalar => {
                 let shown =

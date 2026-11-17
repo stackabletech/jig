@@ -10,6 +10,6 @@ kind: ConfigMap
 metadata:
   name: jig-demo
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   greeting: "{{ consts.greeting }}"

@@ -4,7 +4,7 @@ kind: StatefulSet
 metadata:
   name: test-hdfs-datanode-newrolegroup
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -14,21 +14,21 @@ kind: ConfigMap
 metadata:
   name: test-hdfs-datanode-newrolegroup
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: test-hdfs-datanode-newrolegroup
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: test-hdfs-datanode-newrolegroup-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: apps/v1
 kind: StatefulSet

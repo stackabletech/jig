@@ -4,4 +4,4 @@ metadata:
   name: users-{{ namespace }}
   namespace: "{{ namespace }}"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match

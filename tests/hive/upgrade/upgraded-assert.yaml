@@ -9,7 +9,7 @@ kind: Pod
 metadata:
   name: hive-metastore-default-0
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   containers:
     - name: hive
@@ -21,7 +21,7 @@ kind: StatefulSet
 metadata:
   name: hive-metastore-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1

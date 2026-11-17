@@ -51,7 +51,7 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -62,11 +62,11 @@ kind: ConfigMap
 metadata:
   name: test-znode
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: test-znode-b
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match

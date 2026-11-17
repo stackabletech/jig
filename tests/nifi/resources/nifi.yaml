@@ -97,7 +97,7 @@ kind: StatefulSet
 metadata:
   name: test-nifi-node-{{ row.name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:
@@ -128,7 +128,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ repository }}-test-nifi-node-{{ row.name }}-0
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   resources:
     requests:

@@ -73,7 +73,7 @@ tasks:
     timeout: 10m
     steps:
       - run: stackablectl release upgrade {{ consts.to_release }} --no-cache --release-file {{ test_dir }}/releases.yaml
-      - assert: kubectl -n stackable-operators rollout status deployment/zookeeper-operator-deployment --timeout=1s
+      - check: kubectl -n stackable-operators rollout status deployment/zookeeper-operator-deployment --timeout=1s
 
   - id: resume
     needs: [upgrade]
@@ -116,5 +116,5 @@ tasks:
     steps:
       - delete: {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zookeeper-before-the-upgrade-forty-chars}}
       - delete: {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zookeeper-after-upgrade-forty-characters}}
-      - assert: out=$(kubectl -n {{ namespace }} get pods -o name) && { test -z "$out" || { echo "$out"; false; }; }
+      - check: out=$(kubectl -n {{ namespace }} get pods -o name) && { test -z "$out" || { echo "$out"; false; }; }
       - run: stackablectl operator uninstall{% for operator in consts.operators %} {{ operator }}{% endfor %}

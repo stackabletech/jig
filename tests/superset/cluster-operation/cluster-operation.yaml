@@ -53,7 +53,7 @@ tasks:
           pod: python-0
           args: [create, "http://superset-node:8088", written-before-the-pause]
       - &read-dashboard
-        assert:
+        check:
           program: dashboard.py
           pod: python-0
           args: [read, "http://superset-node:8088", written-before-the-pause]
@@ -183,7 +183,7 @@ tasks:
       # before the sweep deleted it, and listener-operator selects a Listener's pods by a label
       # carrying the Listener's UID, so the recreated Listener's Service has no endpoints until the
       # pods restart.
-      - assert:
+      - check:
           program: dashboard.py
           pod: python-0
           args: [read, "http://superset-node-default-headless:8088", written-before-the-pause]

@@ -156,7 +156,7 @@ kind: StatefulSet
 metadata:
   name: test-trino-{{ sidecar.role }}-{{ sidecar.group }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:
@@ -216,7 +216,7 @@ kind: ConfigMap
 metadata:
   name: test-trino-coordinator-automatic-log-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   log.properties:
     $jig/lines:
@@ -228,7 +228,7 @@ kind: ConfigMap
 metadata:
   name: test-trino-worker-automatic-log-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   log.properties:
     $jig/lines:

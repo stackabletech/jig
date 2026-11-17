@@ -3,7 +3,7 @@ kind: StatefulSet
 metadata:
   name: trino-coordinator-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   replicas: 0
 ---
@@ -12,7 +12,7 @@ kind: StatefulSet
 metadata:
   name: trino-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   replicas: 0
 ---
@@ -21,7 +21,7 @@ kind: TrinoCluster
 metadata:
   name: trino
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Stopped]:
     status: "True"

@@ -17,6 +17,6 @@ kind: Pod
 metadata:
   name: greedy
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Running

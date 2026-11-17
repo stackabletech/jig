@@ -31,7 +31,7 @@ kind: StatefulSet
 metadata:
   name: test-hbase-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -45,7 +45,7 @@ kind: ConfigMap
 metadata:
   name: test-hbase-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 {%- for suffix in ["headless", "metrics"] %}
 ---
 apiVersion: v1
@@ -53,7 +53,7 @@ kind: Service
 metadata:
   name: test-hbase-{{ role }}-default-{{ suffix }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 {%- endfor %}
 ---
 apiVersion: policy/v1
@@ -61,7 +61,7 @@ kind: PodDisruptionBudget
 metadata:
   name: test-hbase-{{ role }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 {%- endfor %}
 ---
 # The region server's per-pod Listener, and the Service listener-operator creates for it, which
@@ -72,11 +72,11 @@ kind: Listener
 metadata:
   name: test-hbase-regionserver-default-0-listener
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: test-hbase-regionserver-default-0-listener
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match

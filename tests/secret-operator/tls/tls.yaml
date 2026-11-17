@@ -42,7 +42,7 @@ tasks:
     needs: [consumer]
     timeout: 1m
     steps:
-      - assert:
+      - check:
           program: check_tls.sh
           pod: tls-consumer
           args: ["{{ namespace }}", "{{ dimensions.rsa_key_length }}", "{{ dimensions.custom_secret_names }}"]

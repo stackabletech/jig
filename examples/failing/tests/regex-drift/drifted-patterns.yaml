@@ -28,7 +28,7 @@ kind: ConfigMap
 metadata:
   name: drifted-patterns
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   chroot: {$jig/regex: '/znode-[0-9-]+'}
   mode: {$jig/regex: 'leader'}

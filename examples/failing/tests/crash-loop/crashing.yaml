@@ -34,6 +34,6 @@ kind: StatefulSet
 metadata:
   name: crashing
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1

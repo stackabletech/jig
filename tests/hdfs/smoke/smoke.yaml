@@ -74,7 +74,7 @@ tasks:
     timeout: 2m
     steps:
       # A file inside a running container, which no assertion can reach.
-      - assert: |
+      - check: |
           kubectl exec -n {{ namespace }} --container namenode hdfs-namenode-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
           kubectl exec -n {{ namespace }} --container datanode hdfs-datanode-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
           kubectl exec -n {{ namespace }} --container journalnode hdfs-journalnode-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
@@ -83,7 +83,7 @@ tasks:
     needs: [install-hdfs]
     timeout: 2m
     steps:
-      - assert:
+      - check:
           program: check_native.sh
           pod: hdfs-namenode-default-0
           container: namenode
@@ -104,7 +104,7 @@ tasks:
     steps:
       - &check-cluster
         timeout: 2m
-        assert:
+        check:
           program: ../webhdfs.py
           pod: test-runner-0
           args:
@@ -118,7 +118,7 @@ tasks:
     needs: [check-cluster]
     timeout: 3m
     steps:
-      - assert:
+      - check:
           program: ../webhdfs.py
           pod: test-runner-0
           args: [write, /smoke/testdata.txt]
@@ -130,7 +130,7 @@ tasks:
     if: dimensions.datanode_pvcs == "2hdd-1ssd"
     timeout: 3m
     steps:
-      - assert:
+      - check:
           program: ../webhdfs.py
           pod: test-runner-0
           args: [write, /smoke-ssd/testdata.txt, ALL_SSD]
@@ -140,11 +140,11 @@ tasks:
     timeout: 2m
     steps:
       # Scrapes and claims about their text. Programs only because jig has no way to assert a metric.
-      - assert:
+      - check:
           program: test_jmx_metrics.py
           pod: test-runner-0
           args: ["{{ namespace }}"]
-      - assert:
+      - check:
           program: test_prometheus_metrics.py
           pod: test-runner-0
           args: ["{{ namespace }}", "{{ dimensions.datanode_pvcs }}"]
@@ -221,7 +221,7 @@ tasks:
       - *ready
       - *check-cluster
 
-      - assert:
+      - check:
           program: ../webhdfs.py
           pod: test-runner-0
           args: [read, /smoke/testdata.txt]

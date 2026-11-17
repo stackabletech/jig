@@ -42,8 +42,8 @@ tasks:
     timeout: 5m
     steps:
       - manifests: heap-assert.yaml
-      # `run:`, not `assert:`. install-trino already asserted readyReplicas, so every JVM has
-      # started and there is nothing left to converge on — the heap is what it is. An `assert:`
+      # `run:`, not `check:`. install-trino already asserted readyReplicas, so every JVM has
+      # started and there is nothing left to converge on — the heap is what it is. A `check:`
       # would retry that verdict to the task deadline before reporting it.
       # The table is passed in rather than repeated inside the script: `run:` steps are templated,
       # which is what makes one table reach a shell array too.
@@ -54,4 +54,4 @@ tasks:
       # reason it belongs in *this* case: a rolegroup given too little memory comes up ready and
       # never registers, which is exactly the failure a resources test should see and the
       # StatefulSet assertions above cannot.
-      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 3"
+      - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 3"

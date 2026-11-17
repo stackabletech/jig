@@ -3,6 +3,6 @@ kind: SparkApplication
 metadata:
   name: spark-config-overrides
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Succeeded

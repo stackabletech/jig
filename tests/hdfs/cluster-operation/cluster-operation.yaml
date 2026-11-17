@@ -47,11 +47,11 @@ tasks:
     timeout: 5m
     steps:
       - &check-cluster
-        assert:
+        check:
           program: ../webhdfs.py
           pod: test-runner-0
           args: [cluster, "{{ dimensions.hadoop_version.version }}", "1", DISK]
-      - assert:
+      - check:
           program: ../webhdfs.py
           pod: test-runner-0
           args: [write, /cluster-operation/testdata.txt]
@@ -108,7 +108,7 @@ tasks:
       - manifests: running-assert.yaml
       - *check-cluster
       - &read-file
-        assert:
+        check:
           program: ../webhdfs.py
           pod: test-runner-0
           args: [read, /cluster-operation/testdata.txt]

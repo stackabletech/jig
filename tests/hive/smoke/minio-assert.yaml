@@ -5,6 +5,6 @@ kind: Deployment
 metadata:
   name: minio
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1

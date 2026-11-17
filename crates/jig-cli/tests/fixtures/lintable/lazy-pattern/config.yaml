@@ -4,7 +4,7 @@ metadata:
   name: demo
   namespace: "{{ namespace }}"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   # Matches every possible value, so it only claims the field exists.
   anything: {$jig/regex: '.*'}

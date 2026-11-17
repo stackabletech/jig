@@ -46,7 +46,7 @@ tasks:
     needs: [jobs-done]
     timeout: 10m
     steps:
-      - assert:
+      - check:
           program: check-rows.sh
           pod: postgresql-timescaledb-0
           container: timescaledb
@@ -55,7 +55,7 @@ tasks:
     needs: [data-arrived]
     timeout: 5m
     steps:
-      - assert: ./grafana-query.sh {{ namespace }}
+      - check: ./grafana-query.sh {{ namespace }}
 
   # A task rather than teardown, because customers run it too, so a failing uninstall fails the
   # case. After a failure it does not run, and the demo stays on the cluster to be looked at.

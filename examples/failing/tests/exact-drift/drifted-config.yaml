@@ -28,7 +28,7 @@ kind: ConfigMap
 metadata:
   name: second-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   replicas: "7"
 ---
@@ -44,7 +44,7 @@ kind: ConfigMap
 metadata:
   name: drifted-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   app.properties: |

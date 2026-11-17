@@ -122,7 +122,7 @@ kind: Deployment
 metadata:
   name: git-proxy
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1

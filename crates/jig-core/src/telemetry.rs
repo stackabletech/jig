@@ -102,8 +102,8 @@ mod event {
         COMMAND_STARTED = "command.started";
         COMMAND_COMPLETED = "command.completed";
         COMMAND_FAILED = "command.failed";
-        ASSERT_PASSED = "assert.passed";
-        ASSERT_FAILED = "assert.failed";
+        CHECK_PASSED = "check.passed";
+        CHECK_FAILED = "check.failed";
         NAMESPACE_EMPTY = "namespace.empty";
         STATE_DUMP_NOT_SAVED = "state_dump.not_saved";
         CLEANUP_WARNING = "cleanup.warning";
@@ -768,7 +768,7 @@ impl State {
             } => {
                 self.event(
                     index,
-                    event::ASSERT_PASSED,
+                    event::CHECK_PASSED,
                     vec![
                         KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),
                         KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
@@ -783,7 +783,7 @@ impl State {
             } => {
                 self.fail(
                     index,
-                    event::ASSERT_FAILED,
+                    event::CHECK_FAILED,
                     error.clone(),
                     vec![
                         KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),

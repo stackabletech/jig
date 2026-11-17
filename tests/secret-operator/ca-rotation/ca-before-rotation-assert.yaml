@@ -4,7 +4,7 @@ kind: Secret
 metadata:
   name: ca-rotation-ca
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   0.ca.crt:

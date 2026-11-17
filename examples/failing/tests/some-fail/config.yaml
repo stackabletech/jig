@@ -14,6 +14,6 @@ kind: ConfigMap
 metadata:
   name: demo-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   variant: "b"

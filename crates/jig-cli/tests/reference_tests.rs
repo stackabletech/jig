@@ -220,7 +220,7 @@ fn every_step_key_is_documented() {
     for key in [
         "manifests",
         "run",
-        "assert",
+        "check",
         "helm",
         "patch",
         "timeout",

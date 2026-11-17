@@ -5,7 +5,7 @@ kind: ConfigMap
 metadata:
   name: generated
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   log.properties:
     $jig/lines:

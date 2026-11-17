@@ -40,7 +40,7 @@ tasks:
     timeout: 2m
     steps:
       # The pod writes this at startup, so it is legitimately absent for the first few seconds.
-      - assert: |
+      - check: |
           kubectl exec -n {{ namespace }} --container nifi nifi-node-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
   - id: scale-up
@@ -73,7 +73,7 @@ tasks:
     steps:
       # Upstream copies three files into the pod with `kubectl cp` and then execs the scripts.
       # `program:` does the copy, the chmod and the exec, so the test says what it runs and where.
-      - assert:
+      - check:
           program: test_nifi.py
           pod: test-nifi-0
           args:
@@ -86,7 +86,7 @@ tasks:
             - "-c"
             - "3"
 
-      - assert:
+      - check:
           program: test_nifi_metrics.py
           pod: test-nifi-0
           args: ["-n", "{{ namespace }}"]

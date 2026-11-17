@@ -12,7 +12,7 @@ kind: Service
 metadata:
   name: hdfs-{{ role.role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: {{ role.role }}
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller
@@ -52,7 +52,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: {{ role.role }}
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller
@@ -87,7 +87,7 @@ kind: PodDisruptionBudget
 metadata:
   name: hdfs-{{ role.role }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   ownerReferences:
     - apiVersion: hdfs.stackable.tech/v1alpha1
       controller: true
@@ -112,7 +112,7 @@ kind: StatefulSet
 metadata:
   name: hdfs-namenode-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: namenode
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller
@@ -262,7 +262,7 @@ kind: StatefulSet
 metadata:
   name: hdfs-datanode-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: datanode
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller
@@ -414,7 +414,7 @@ kind: StatefulSet
 metadata:
   name: hdfs-journalnode-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: journalnode
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller
@@ -519,7 +519,7 @@ kind: ServiceAccount
 metadata:
   name: hdfs-serviceaccount
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller
     app.kubernetes.io/name: hdfs
@@ -534,7 +534,7 @@ kind: RoleBinding
 metadata:
   name: hdfs-rolebinding
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller
     app.kubernetes.io/name: hdfs
@@ -559,7 +559,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ pvc[0] }}-hdfs-datanode-default-{{ i }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   resources:
     requests:
@@ -584,7 +584,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: data-hdfs-datanode-default-{{ i }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   resources:
     requests:
@@ -601,7 +601,7 @@ kind: HdfsCluster
 metadata:
   name: hdfs
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"

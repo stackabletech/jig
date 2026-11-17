@@ -61,7 +61,7 @@ kind: DaemonSet
 metadata:
   name: opa-server-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   numberReady: 1
   desiredNumberScheduled: 1

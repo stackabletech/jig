@@ -23,7 +23,7 @@ tasks:
     steps:
       - manifests: openldap.yaml
       # The fixture, before NiFi depends on it: the seeded user can bind.
-      - assert:
+      - check:
           program: check_bind.sh
           pod: openldap-0
           args: ["{{ namespace }}", "{{ consts.ldap_password }}"]
@@ -52,7 +52,7 @@ tasks:
     steps:
       # Programs only because jig cannot send an HTTP request from inside the cluster and match the
       # status and body it gets back.
-      - assert:
+      - check:
           program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
           args:
@@ -60,7 +60,7 @@ tasks:
             - integrationtest
             - "{{ consts.ldap_password }}"
             - "2"
-      - assert:
+      - check:
           program: "{{ test_dir }}/login.py"
           pod: test-nifi-0
           args:

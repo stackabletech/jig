@@ -8,10 +8,10 @@ tasks:
       - run: "true"
   - id: shared-program
     steps:
-      - assert:
+      - check:
           program: "{{ test_dir }}/shared.sh"
           pod: somewhere
-      - assert:
+      - check:
           program: "{% if facts.cluster.openshift %}{{ test_dir }}/shared.sh{% else %}only-on-openshift.sh{% endif %}"
           pod: somewhere
       - run:

@@ -81,7 +81,7 @@ LABEL org.opencontainers.image.description="Kubernetes integration test runner"
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
-# `run:` and `assert:` run under bash, and suites call jq, timeout and grep in them.
+# `run:` and `check:` run under bash, and suites call jq, timeout and grep in them.
 # tar is for `kubectl cp`, which a `program:` step uses.
 # util-linux-core has the `kill` binary jig signals a process group with on an interrupt.
 # hadolint ignore=DL3041

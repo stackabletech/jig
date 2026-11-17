@@ -3,6 +3,6 @@ kind: SparkApplication
 metadata:
   name: resources-sparkconf
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Succeeded

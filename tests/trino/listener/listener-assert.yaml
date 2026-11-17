@@ -10,7 +10,7 @@ kind: Listener
 metadata:
   name: trino-coordinator
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   className: external-unstable
 status:
@@ -31,7 +31,7 @@ kind: Service
 metadata:
   name: trino-coordinator
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   type: NodePort
   ports:
@@ -46,7 +46,7 @@ kind: Service
 metadata:
   name: trino-coordinator-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   type: ClusterIP
 ---
@@ -55,7 +55,7 @@ kind: Service
 metadata:
   name: trino-coordinator-default-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   type: ClusterIP
 ---
@@ -64,7 +64,7 @@ kind: Service
 metadata:
   name: trino-worker-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   type: ClusterIP
 ---
@@ -73,7 +73,7 @@ kind: Service
 metadata:
   name: trino-worker-default-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   type: ClusterIP
 ---
@@ -84,7 +84,7 @@ kind: PodDisruptionBudget
 metadata:
   name: trino-coordinator
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   expectedPods: 1
   currentHealthy: 1
@@ -95,7 +95,7 @@ kind: PodDisruptionBudget
 metadata:
   name: trino-worker
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   expectedPods: 1
   currentHealthy: 1

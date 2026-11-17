@@ -35,7 +35,7 @@ tasks:
       address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-0, field: "status.ingressAddresses[0].address"}
       port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-0, field: "status.ingressAddresses[0].ports.https"}
     steps:
-      - assert:
+      - check:
           program: fetch_address.sh
           pod: client
           args: ["{{ vars.address }}", "{{ vars.port }}"]

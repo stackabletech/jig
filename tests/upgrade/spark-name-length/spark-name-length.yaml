@@ -66,7 +66,7 @@ tasks:
     timeout: 10m
     steps:
       - run: stackablectl release upgrade {{ consts.to_release }} --no-cache --release-file {{ test_dir }}/releases.yaml
-      - assert: kubectl -n stackable-operators rollout status deployment/spark-k8s-operator-deployment --timeout=1s
+      - check: kubectl -n stackable-operators rollout status deployment/spark-k8s-operator-deployment --timeout=1s
 
   - id: create-after-upgrade
     needs: [upgrade]

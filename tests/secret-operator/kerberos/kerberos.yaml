@@ -32,4 +32,4 @@ tasks:
     needs: [client]
     timeout: 1m
     steps:
-      - assert: kubectl exec -i -n {{ namespace }} krb5-client -- bash -s -- {{ namespace }} < kinit.sh
+      - check: kubectl exec -i -n {{ namespace }} krb5-client -- bash -s -- {{ namespace }} < kinit.sh

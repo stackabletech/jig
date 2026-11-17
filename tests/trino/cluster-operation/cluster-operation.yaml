@@ -22,7 +22,7 @@ tasks:
       - manifests: running-assert.yaml
       # Not upstream's, and the reason the restart below means anything: a ready worker pod is not a
       # worker that joined the cluster. This is the baseline the same check re-establishes at the end.
-      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
+      - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
 
   - id: stop-trino
     needs: [install-trino]
@@ -88,10 +88,10 @@ tasks:
       # rejoined the coordinator satisfies perfectly well — so a restart that left Trino unable to
       # plan a query would pass. This runs one.
       #
-      # `assert:`, not `run:`: worker registration is genuinely something to converge on. The pod
+      # `check:`, not `run:`: worker registration is genuinely something to converge on. The pod
       # passes its readiness probe before it has announced itself to the coordinator, so this is a
       # real wait rather than a verdict being retried.
-      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
+      - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
 
   # After verify-cluster, because deleting the StatefulSets restarts the pods that check talks to.
   #
@@ -160,4 +160,4 @@ tasks:
       - manifests: running-assert.yaml
       # Not upstream's: recreated StatefulSets mean new pods, and a ready worker pod is not yet a
       # worker the coordinator knows about.
-      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"
+      - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"

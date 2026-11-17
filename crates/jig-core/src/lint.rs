@@ -361,7 +361,7 @@ fn check_step(
             at,
             task,
             program_of(&assert.command),
-            "asserts with program",
+            "checks with program",
             case_dir,
             paths,
         )),

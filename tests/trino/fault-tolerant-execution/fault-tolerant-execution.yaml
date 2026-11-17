@@ -39,7 +39,7 @@ tasks:
     needs: [install-trino]
     timeout: 5m
     steps:
-      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 2 tls"
+      - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 2 tls"
 
   - id: check-fte
     needs: [check-workers, test-helper]
@@ -57,6 +57,6 @@ tasks:
     needs: [check-fte]
     timeout: 2m
     steps:
-      - assert: >-
+      - check: >-
           kubectl -n {{ namespace }} logs deploy/garage -c nginx
           | grep --count '"PUT /trino/exchange/[^ ]* HTTP/1.1" 200 '

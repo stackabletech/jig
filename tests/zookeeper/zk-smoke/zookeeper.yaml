@@ -141,7 +141,7 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-primary
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
@@ -205,7 +205,7 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-secondary
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
@@ -257,7 +257,7 @@ kind: Service
 metadata:
   name: test-zk-server
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-zk-server
     app.kubernetes.io/managed-by: listeners.stackable.tech_listener
@@ -281,7 +281,7 @@ kind: Service
 metadata:
   name: test-zk-server-primary-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
@@ -321,7 +321,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
@@ -357,7 +357,7 @@ kind: Service
 metadata:
   name: test-zk-server-secondary-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
@@ -397,7 +397,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
@@ -433,7 +433,7 @@ kind: PodDisruptionBudget
 metadata:
   name: test-zk-server
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: server
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
@@ -460,7 +460,7 @@ kind: ServiceAccount
 metadata:
   name: test-zk-serviceaccount
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
     app.kubernetes.io/name: zookeeper
@@ -475,7 +475,7 @@ kind: RoleBinding
 metadata:
   name: test-zk-rolebinding
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: test-zk
     app.kubernetes.io/managed-by: zookeeper.stackable.tech_zookeepercluster
     app.kubernetes.io/name: zookeeper
@@ -496,7 +496,7 @@ kind: ConfigMap
 metadata:
   name: test-zk
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   ZOOKEEPER: "test-zk-server.{{ namespace }}.svc.cluster.local:{% if dimensions.use_server_tls or dimensions.use_client_auth_tls %}2282{% else %}2181{% endif %}"
@@ -520,7 +520,7 @@ kind: ConfigMap
 metadata:
   name: test-znode
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   ZOOKEEPER: {$jig/regex: 'test-zk-server\.{{ namespace }}\.svc\.cluster\.local:{{ client_port }}/znode-{{ znode_uid }}'}
@@ -533,7 +533,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: data-test-zk-server-primary-0
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   resources:
     requests:
@@ -546,7 +546,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: data-test-zk-server-primary-1
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   resources:
     requests:
@@ -559,7 +559,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: data-test-zk-server-secondary-0
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   resources:
     requests:
@@ -592,7 +592,7 @@ kind: ConfigMap
 metadata:
   name: test-zk-server-{{ role_group }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   logback.xml: |

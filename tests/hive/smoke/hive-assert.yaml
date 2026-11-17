@@ -13,7 +13,7 @@ kind: Service
 metadata:
   name: hive-metastore
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   ports:
     - name: hive
@@ -26,21 +26,21 @@ kind: Service
 metadata:
   name: hive-metastore-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: hive-metastore-default-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hive-metastore-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   replicas: 1
   serviceName: hive-metastore-default-headless
@@ -69,14 +69,14 @@ kind: ServiceAccount
 metadata:
   name: hive-serviceaccount
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: hive-metastore
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 # `configOverrides`, upstream's four `yq -p=xml | select(.name == X) | .value | grep -qx` pipelines.
 #
@@ -94,7 +94,7 @@ kind: ConfigMap
 metadata:
   name: hive-metastore-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   hive-site.xml:
     $jig/xml:

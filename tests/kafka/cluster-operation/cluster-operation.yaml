@@ -44,7 +44,7 @@ tasks:
           container: kafka
           args: [write, "{{ vars.bootstrap }}", written before the stop]
       - &read-record
-        assert:
+        check:
           program: ../records.sh
           pod: test-kafka-broker-default-0
           container: kafka
@@ -171,7 +171,7 @@ tasks:
       # label carrying the Listener's UID, so the recreated Listener's Service has no endpoints until
       # the pod restarts. Clients are unreachable through it, which is a product defect this case
       # does not assert.
-      - assert:
+      - check:
           program: ../records.sh
           pod: test-kafka-broker-default-0
           container: kafka

@@ -5,6 +5,6 @@ kind: ConfigMap
 metadata:
   name: drifting
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   state: quiet

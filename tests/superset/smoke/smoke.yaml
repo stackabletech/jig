@@ -38,7 +38,7 @@ tasks:
     timeout: 2m
     steps:
       # A file inside a running container, which no assertion can reach.
-      - assert: |
+      - check: |
           kubectl exec -n {{ namespace }} --container superset superset-node-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
   - id: test-helper
@@ -53,7 +53,7 @@ tasks:
     needs: [install-superset, test-helper]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: login.py
           pod: python-0
           args: ["{{ dimensions.superset_version.version }}"]
@@ -64,6 +64,6 @@ tasks:
     steps:
       # A Prometheus scrape and one claim about its text. A program only because jig has no way to
       # assert a metric.
-      - assert:
+      - check:
           program: metrics.py
           pod: python-0

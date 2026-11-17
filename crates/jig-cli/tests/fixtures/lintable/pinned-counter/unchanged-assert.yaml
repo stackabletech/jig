@@ -5,7 +5,7 @@ metadata:
   name: read
   namespace: "{{ namespace }}"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   resourceVersion: "{{ vars.resource_version }}"
 status:
   observedGeneration: {{ vars.observed }}

@@ -23,7 +23,7 @@ kind: Service
 metadata:
   name: listener
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   type: LoadBalancer
   loadBalancerClass: custom-lbclass

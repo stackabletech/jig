@@ -12,7 +12,7 @@ tasks:
     timeout: 5s
     steps:
       # What a Python test script run through `kubectl exec` prints when it fails.
-      - assert: |
+      - check: |
           [ "{{ dimensions.variant }}" = b ] && exit 0
           echo "querying the aggregator"
           echo 'Traceback (most recent call last):' >&2

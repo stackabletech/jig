@@ -49,7 +49,7 @@ tasks:
       # From a pod, since a node address is only reachable from inside the cluster's network.
       # A program only because jig cannot send an HTTP request from inside the cluster and match the
       # status and body it gets back.
-      - assert:
+      - check:
           program: "{{ test_dir }}/login.py"
           pod: test-nifi-0
           args: ["https://{{ vars.address }}:{{ vars.port }}", "admin", "{{ consts.admin_password }}", "accepted"]

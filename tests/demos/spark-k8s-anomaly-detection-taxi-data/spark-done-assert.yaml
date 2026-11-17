@@ -5,6 +5,6 @@ kind: SparkApplication
 metadata:
   name: spark-ad
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Succeeded

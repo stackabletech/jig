@@ -6,7 +6,7 @@ kind: StatefulSet
 metadata:
   name: never-ready-a
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 3
 ---
@@ -15,7 +15,7 @@ kind: StatefulSet
 metadata:
   name: never-ready-b
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 3
 ---
@@ -24,6 +24,6 @@ kind: StatefulSet
 metadata:
   name: never-ready-c
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 3

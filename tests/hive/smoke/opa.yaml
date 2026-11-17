@@ -104,4 +104,4 @@ kind: ConfigMap
 metadata:
   name: hive-opa-bundle
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match

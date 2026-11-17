@@ -84,7 +84,7 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-automatic-log-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:
@@ -136,7 +136,7 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-custom-log-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:

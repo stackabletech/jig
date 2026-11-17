@@ -6,7 +6,7 @@ kind: Listener
 metadata:
   name: listener
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   serviceName: listener
   ingressAddresses:

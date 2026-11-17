@@ -11,7 +11,7 @@ kind: StatefulSet
 metadata:
   name: airflow-webserver-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -25,7 +25,7 @@ kind: StatefulSet
 metadata:
   name: airflow-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -39,7 +39,7 @@ kind: StatefulSet
 metadata:
   name: airflow-scheduler-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -53,7 +53,7 @@ kind: ServiceAccount
 metadata:
   name: airflow-serviceaccount
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -67,7 +67,7 @@ kind: RoleBinding
 metadata:
   name: airflow-rolebinding
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -81,7 +81,7 @@ kind: PodDisruptionBudget
 metadata:
   name: airflow-webserver
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -95,7 +95,7 @@ kind: PodDisruptionBudget
 metadata:
   name: airflow-worker
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -109,7 +109,7 @@ kind: PodDisruptionBudget
 metadata:
   name: airflow-scheduler
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -123,7 +123,7 @@ kind: Listener
 metadata:
   name: airflow-webserver
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -137,7 +137,7 @@ kind: ConfigMap
 metadata:
   name: airflow-webserver-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -151,7 +151,7 @@ kind: ConfigMap
 metadata:
   name: airflow-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -165,7 +165,7 @@ kind: ConfigMap
 metadata:
   name: airflow-scheduler-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -179,7 +179,7 @@ kind: Service
 metadata:
   name: airflow-webserver-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -193,7 +193,7 @@ kind: Service
 metadata:
   name: airflow-webserver-default-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -207,7 +207,7 @@ kind: Service
 metadata:
   name: airflow-worker-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -221,7 +221,7 @@ kind: Service
 metadata:
   name: airflow-worker-default-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -235,7 +235,7 @@ kind: Service
 metadata:
   name: airflow-scheduler-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:
@@ -249,7 +249,7 @@ kind: Service
 metadata:
   name: airflow-scheduler-default-metrics
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: airflow
     app.kubernetes.io/managed-by: airflow.stackable.tech_airflowcluster
   ownerReferences:

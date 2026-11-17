@@ -37,7 +37,7 @@ tasks:
       opa: &discovery {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
       - &decide
-        assert:
+        check:
           program: ../opa.py
           pod: test-runner-0
           args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]

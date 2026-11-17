@@ -50,6 +50,6 @@ tasks:
     needs: [test-helper]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: test_log_aggregation.py
           pod: zk-test-helper-0

@@ -54,7 +54,7 @@ tasks:
     steps:
       # An assertion, so it polls: a log line still has to be written, tailed, shipped and counted
       # after OPA is ready. Each attempt asks OPA for a decision, which writes a decision log.
-      - assert:
+      - check:
           program: test_log_aggregation.py
           pod: test-runner-0
       # The console level is ERROR, so the decision logs just counted from the file must not be on

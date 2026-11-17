@@ -43,7 +43,7 @@ kind: StatefulSet
 metadata:
   name: test-kafka-{{ row.name }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:
@@ -84,7 +84,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: log-dirs-test-kafka-{{ row.name }}-default-0
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Bound
   capacity:

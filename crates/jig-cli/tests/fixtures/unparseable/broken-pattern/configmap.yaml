@@ -6,7 +6,7 @@ metadata:
   name: cm
   namespace: "{{ namespace }}"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   chroot:
     $jig/regex: '/znode-[0-9a-f'

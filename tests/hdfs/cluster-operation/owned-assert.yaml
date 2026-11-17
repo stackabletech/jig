@@ -24,7 +24,7 @@ kind: {{ group.kind }}
 metadata:
   name: {{ name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: hdfs
     app.kubernetes.io/managed-by: hdfs.stackable.tech_hdfs-controller
   ownerReferences:

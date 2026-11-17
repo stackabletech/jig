@@ -1466,10 +1466,10 @@ pub struct RunStep {
     pub timeout: Option<Duration>,
 }
 
-/// What a `run:` or `assert:` step executes.
+/// What a `run:` or `check:` step executes.
 ///
 /// A string is a shell command on jig's host. A mapping is a program copied into a pod and run
-/// there. Either way `run:` runs once and `assert:` retries.
+/// there. Either way `run:` runs once and `check:` retries.
 #[derive(Debug, Clone)]
 pub enum Command {
     Shell(String),
@@ -1534,7 +1534,7 @@ impl Step {
         match self {
             Self::Manifests(step) => format!("manifests {}", step.path),
             Self::Run(step) => format!("run {}", short_command(&step.command.describe())),
-            Self::Assert(step) => format!("assert {}", short_command(&step.command.describe())),
+            Self::Assert(step) => format!("check {}", short_command(&step.command.describe())),
             Self::Helm(step) => format!("helm {}", step.release),
             Self::Patch(step) => format!("patch {}", step.target()),
             Self::Delete(step) => format!("delete {}", short_command(&step.target())),
@@ -1564,7 +1564,9 @@ impl<'de> Deserialize<'de> for Step {
         struct RawStep {
             manifests: Option<String>,
             run: Option<yaml_serde::Value>,
-            assert: Option<yaml_serde::Value>,
+            check: Option<yaml_serde::Value>,
+            /// The name `check:` had before 0.1.0, accepted only to say it was renamed.
+            assert: Option<serde::de::IgnoredAny>,
             helm: Option<yaml_serde::Value>,
             patch: Option<yaml_serde::Value>,
             delete: Option<yaml_serde::Value>,
@@ -1577,6 +1579,11 @@ impl<'de> Deserialize<'de> for Step {
         }
 
         let raw = RawStep::deserialize(deserializer)?;
+        if raw.assert.is_some() {
+            return Err(serde::de::Error::custom(
+                "'assert:' was renamed to 'check:'",
+            ));
+        }
         let timeout = raw.timeout;
         let remains = raw.remains;
 
@@ -1585,14 +1592,14 @@ impl<'de> Deserialize<'de> for Step {
         let kinds = [
             raw.manifests.is_some(),
             raw.run.is_some(),
-            raw.assert.is_some(),
+            raw.check.is_some(),
             raw.helm.is_some(),
             raw.patch.is_some(),
             raw.delete.is_some(),
         ];
         if kinds.iter().filter(|present| **present).count() != 1 {
             return Err(serde::de::Error::custom(
-                "a step must have exactly one of 'manifests', 'run', 'assert', 'helm', 'patch' or \
+                "a step must have exactly one of 'manifests', 'run', 'check', 'helm', 'patch' or \
                  'delete'",
             ));
         }
@@ -1630,7 +1637,7 @@ impl<'de> Deserialize<'de> for Step {
             }));
         }
 
-        if let Some(value) = raw.assert {
+        if let Some(value) = raw.check {
             return Ok(Self::Assert(AssertStep {
                 command: parse_command(value)?,
                 timeout,
@@ -1644,7 +1651,7 @@ impl<'de> Deserialize<'de> for Step {
         if let Some(value) = raw.run {
             if remains.is_some() {
                 return Err(serde::de::Error::custom(
-                    "'remains' is not valid on a 'run' step, which executes once — use 'assert' if \
+                    "'remains' is not valid on a 'run' step, which executes once — use 'check' if \
                      the command should keep passing",
                 ));
             }
@@ -1731,12 +1738,12 @@ fn parse_command<E: serde::de::Error>(value: yaml_serde::Value) -> std::result::
             .map(Command::Program)
             .map_err(|e| {
                 serde::de::Error::custom(format!(
-                    "a mapping under 'run'/'assert' is a program in a pod and needs 'program' and \
+                    "a mapping under 'run'/'check' is a program in a pod and needs 'program' and \
                      'pod' (optionally 'container' and 'args'): {e}"
                 ))
             }),
         other => Err(serde::de::Error::custom(format!(
-            "'run'/'assert' takes a shell command as a string, or a mapping to run a program in a \
+            "'run'/'check' takes a shell command as a string, or a mapping to run a program in a \
              pod, got {other:?}"
         ))),
     }

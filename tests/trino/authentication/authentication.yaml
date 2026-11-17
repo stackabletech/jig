@@ -24,11 +24,11 @@ tasks:
     steps:
       - manifests: openldap.yaml
       # The fixtures, before Trino depends on them: each seeded user can bind to its own directory.
-      - assert:
+      - check:
           program: check_bind.sh
           pod: openldap-0
           args: ["{{ namespace }}", "openldap", "integrationtest"]
-      - assert:
+      - check:
           program: check_bind.sh
           pod: openldap-other-0
           args: ["{{ namespace }}", "openldap-other", "integrationtest-other"]
@@ -57,23 +57,23 @@ tasks:
     needs: [install-trino, test-helper]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: login.py
           pod: trino-test-helper-0
           args: ["trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local", "test_user_1", "test_user_1", "accepted"]
-      - assert:
+      - check:
           program: login.py
           pod: trino-test-helper-0
           args: ["trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local", "test_user_2_other", "test_user_2_other", "accepted"]
-      - assert:
+      - check:
           program: login.py
           pod: trino-test-helper-0
           args: ["trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local", "integrationtest", "integrationtest", "accepted"]
-      - assert:
+      - check:
           program: login.py
           pod: trino-test-helper-0
           args: ["trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local", "integrationtest-other", "integrationtest-other", "accepted"]
-      - assert:
+      - check:
           program: login.py
           pod: trino-test-helper-0
           args: ["trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local", "test_user_1", "wrong", "refused"]
@@ -82,7 +82,7 @@ tasks:
     needs: [install-trino, test-helper]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: check_oauth_login.py
           pod: trino-test-helper-0
           args: ["https://trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local:8443/ui/"]
@@ -100,7 +100,7 @@ tasks:
             name: password-file-users
           stringData:
             hot_reloaded: hot_reloaded
-      - assert:
+      - check:
           program: login.py
           pod: trino-test-helper-0
           args: ["trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local", "hot_reloaded", "hot_reloaded", "accepted"]
@@ -111,7 +111,7 @@ tasks:
             name: password-file-users
           data:
             hot_reloaded: null
-      - assert:
+      - check:
           program: login.py
           pod: trino-test-helper-0
           args: ["trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local", "hot_reloaded", "hot_reloaded", "refused"]

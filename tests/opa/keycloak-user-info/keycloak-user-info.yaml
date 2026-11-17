@@ -46,7 +46,7 @@ tasks:
     vars:
       opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
-      - assert:
+      - check:
           program: user_info.py
           pod: test-runner-0
           args: ["{{ vars.opa }}"]
@@ -59,7 +59,7 @@ tasks:
     needs: [install-opa]
     timeout: 3m
     steps:
-      - assert: |
+      - check: |
           status=$(kubectl exec -n {{ namespace }} --container user-info-fetcher daemonset/test-opa-server-default -- \
             curl --silent --output /dev/stderr --write-out '%{http_code}' \
               --header 'Content-Type: application/json' --data '{"username": "carol"}' http://127.0.0.1:9476/user)

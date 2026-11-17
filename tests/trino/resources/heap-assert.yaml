@@ -19,7 +19,7 @@ kind: ConfigMap
 metadata:
   name: trino-{{ row.name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   jvm.config:
     $jig/lines: ["-Xms{{ row.heap }}m", "-Xmx{{ row.heap }}m"]

@@ -43,7 +43,7 @@ tasks:
     needs: [install-kafka]
     timeout: 2m
     steps:
-      # Not upstream. `run:`, not `assert:`: install-kafka already asserted readiness, so every JVM
+      # Not upstream. `run:`, not `check:`: install-kafka already asserted readiness, so every JVM
       # has started with whatever flags it was going to get.
       - run: >
           ./check_heap.sh {{ namespace }}

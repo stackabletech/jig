@@ -72,7 +72,7 @@ kind: StatefulSet
 metadata:
   name: trino-coordinator-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -82,7 +82,7 @@ kind: StatefulSet
 metadata:
   name: trino-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1

@@ -9,7 +9,7 @@ kind: AirflowCluster
 metadata:
   name: airflow
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"
@@ -20,7 +20,7 @@ kind: StatefulSet
 metadata:
   name: airflow-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     restarter.stackable.tech/enabled: "true"
 spec:
   template:
@@ -43,7 +43,7 @@ kind: PodDisruptionBudget
 metadata:
   name: airflow-{{ role }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   expectedPods: 1
   currentHealthy: 1
@@ -58,7 +58,7 @@ kind: StatefulSet
 metadata:
   name: airflow-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     restarter.stackable.tech/enabled: "true"
 spec:
   template:
@@ -73,7 +73,7 @@ kind: PodDisruptionBudget
 metadata:
   name: airflow-worker
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   expectedPods: 2
   currentHealthy: 2
@@ -98,7 +98,7 @@ kind: ConfigMap
 metadata:
   name: airflow-executor-pod-template
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   airflow_executor_pod_template.yaml: {$jig/notEmpty: true}
 {% endif -%}
@@ -112,7 +112,7 @@ kind: ConfigMap
 metadata:
   name: airflow-webserver-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   webserver_config.py: {$jig/regex: '(?s)COMMON_HEADER_VAR = "group-value"\n\nimport os\n.*\nROLE_FOOTER_VAR = "role-value"\n\n'}
 ---
@@ -121,6 +121,6 @@ kind: Listener
 metadata:
   name: airflow-webserver
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   className: external-unstable

@@ -60,13 +60,13 @@ tasks:
     needs: [spark-done]
     timeout: 5m
     steps:
-      - assert: ./trino-query.sh {{ namespace }}
+      - check: ./trino-query.sh {{ namespace }}
 
   - id: superset-reads-them
     needs: [scores-in-trino]
     timeout: 5m
     steps:
-      - assert: ./superset-query.sh {{ namespace }}
+      - check: ./superset-query.sh {{ namespace }}
 
   # A task rather than teardown, because customers run it too, so a failing uninstall fails the
   # case. After a failure it does not run, and the demo stays on the cluster to be looked at.

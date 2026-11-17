@@ -13,7 +13,7 @@ kind: ConfigMap
 metadata:
   name: test-hbase-{{ rolegroup.role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: {{ rolegroup.role }}
     app.kubernetes.io/instance: test-hbase
     app.kubernetes.io/managed-by: hbase.stackable.tech_hbasecluster
@@ -182,7 +182,7 @@ kind: ConfigMap
 metadata:
   name: test-hbase
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: regionserver
     app.kubernetes.io/instance: test-hbase
     app.kubernetes.io/managed-by: hbase.stackable.tech_hbasecluster

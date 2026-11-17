@@ -3,7 +3,7 @@ kind: AirflowCluster
 metadata:
   name: airflow
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"
@@ -13,7 +13,7 @@ kind: StatefulSet
 metadata:
   name: airflow-webserver-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -23,7 +23,7 @@ kind: StatefulSet
 metadata:
   name: airflow-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 2
   replicas: 2
@@ -33,7 +33,7 @@ kind: StatefulSet
 metadata:
   name: airflow-scheduler-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1

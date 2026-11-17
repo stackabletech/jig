@@ -52,7 +52,7 @@ tasks:
     needs: [install-hbase, test-runner]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: rows.py
           pod: test-runner-0
           args: [write, "{{ namespace }}"]
@@ -116,7 +116,7 @@ tasks:
               reconciliationPaused: false
       - manifests: running-assert.yaml
       - &read-rows
-        assert:
+        check:
           program: rows.py
           pod: test-runner-0
           args: [read, "{{ namespace }}"]

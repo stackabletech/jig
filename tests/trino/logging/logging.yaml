@@ -73,8 +73,8 @@ tasks:
     needs: [test-helper]
     timeout: 5m
     steps:
-      # `assert:`, not `run:`. The counters are what the test is waiting for: Trino has started and
+      # `check:`, not `run:`. The counters are what the test is waiting for: Trino has started and
       # the agent has connected, but a log line still has to be written, tailed, shipped and counted.
-      - assert:
+      - check:
           program: test_log_aggregation.py
           pod: trino-test-helper-0

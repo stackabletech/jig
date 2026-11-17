@@ -65,7 +65,7 @@ kind: StatefulSet
 metadata:
   name: hdfs-client
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1

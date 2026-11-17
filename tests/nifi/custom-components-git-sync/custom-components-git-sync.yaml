@@ -38,7 +38,7 @@ tasks:
     needs: [install-nifi, test-helper]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: check_greeting.sh
           pod: test-nifi-0
           args: ["{{ namespace }}", test-nifi-node-default-0, test-nifi-node-default-1]

@@ -32,7 +32,7 @@ kind: {{ kind }}
 metadata:
   name: truststore-pem
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   ca.crt: {$jig/notEmpty: true}
@@ -42,7 +42,7 @@ kind: {{ kind }}
 metadata:
   name: truststore-pkcs12
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 {%- if kind == "ConfigMap" %}
 binaryData:
   $jig/exact: true
@@ -60,7 +60,7 @@ kind: {{ kind }}
 metadata:
   name: truststore-k8ssearch
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 {%- if kind == "ConfigMap" %}
 data:
   $jig/exact: true

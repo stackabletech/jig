@@ -23,7 +23,7 @@ tasks:
     timeout: 2m
     steps:
       # The pod writes this file at startup, so it is legitimately absent for the first seconds.
-      - assert: |
+      - check: |
           kubectl exec -n {{ namespace }} --container zookeeper test-zk-server-primary-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
   - id: test-helper
@@ -37,7 +37,7 @@ tasks:
     timeout: 5m
     steps:
       # Connects to ZooKeeper over the network, which is not accepting connections immediately.
-      - assert:
+      - check:
           program: test_zookeeper.py
           pod: zk-test-helper-0
           args: ["-n", "{{ namespace }}"]
@@ -51,7 +51,7 @@ tasks:
   # certificate must be rejected.
   - id: test-tls
     # After run-tests rather than install-zookeeper, so ZooKeeper has already proven it serves
-    # clients. That makes this a `run:` rather than an `assert:`: there is nothing left to wait for,
+    # clients. That makes this a `run:` rather than a `check:`: there is nothing left to wait for,
     # so a failure is a real TLS failure and reports in seconds instead of polling to the deadline.
     needs: [run-tests]
     if: dimensions.use_server_tls or dimensions.use_client_auth_tls

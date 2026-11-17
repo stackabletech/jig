@@ -6,7 +6,7 @@ kind: StatefulSet
 metadata:
   name: test-hive-metastore-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   replicas: 0
 ---
@@ -15,7 +15,7 @@ kind: HiveCluster
 metadata:
   name: test-hive
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=ReconciliationPaused]:
     status: "True"

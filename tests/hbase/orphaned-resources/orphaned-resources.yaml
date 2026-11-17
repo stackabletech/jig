@@ -54,7 +54,7 @@ tasks:
           spec:
             restServers: null
       - manifests: restserver-gone.yaml
-      - assert:
+      - check:
           program: region_servers.py
           pod: test-runner-0
           args: ["{{ namespace }}", test-hbase-regionserver-default-0]
@@ -75,7 +75,7 @@ tasks:
                 newrolegroup:
                   replicas: 1
       - manifests: default-replaced.yaml
-      - assert:
+      - check:
           program: region_servers.py
           pod: test-runner-0
           args: ["{{ namespace }}", test-hbase-regionserver-newrolegroup-0]

@@ -9,7 +9,7 @@ kind: ConfigMap
 metadata:
   name: node-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   # 1. Six disagreements inside a forty-line file. Only the changed lines are shown, which is what
   #    makes a whole-file diff readable at all — and the cap at twenty lines per side is visible here.
@@ -110,7 +110,7 @@ kind: ConfigMap
 metadata:
   name: node-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   replicas: "{{ dimensions.replica_count }}"
@@ -133,7 +133,7 @@ kind: ConfigMap
 metadata:
   name: worker-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   role: "worker"
 ---
@@ -144,7 +144,7 @@ kind: ConfigMap
 metadata:
   name: coordinator-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   role: "coordinator"
   discovery: "https://coordinator.{{ namespace }}.svc.cluster.local:8443"

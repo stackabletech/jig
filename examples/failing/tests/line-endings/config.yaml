@@ -12,7 +12,7 @@ kind: ConfigMap
 metadata:
   name: line-endings
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   app.properties: |
     listen.port=8080

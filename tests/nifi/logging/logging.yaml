@@ -60,6 +60,6 @@ tasks:
     steps:
       # An assertion, so it polls: a log line still has to be written, tailed, shipped and counted
       # after the nodes are ready.
-      - assert:
+      - check:
           program: test_log_aggregation.py
           pod: nifi-test-runner-0

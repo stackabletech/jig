@@ -120,7 +120,7 @@ kind: StatefulSet
 metadata:
   name: test-nifi-node-{{ role_group }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:

@@ -58,7 +58,7 @@ tasks:
       - manifests: opa.yaml
       # A DaemonSet is ready when `numberReady` equals `desiredNumberScheduled`, a comparison
       # between two fields, which jig cannot express. See smoke.
-      - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
+      - check: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
 
   - id: install-trino
     needs: [install-hive, install-opa]
@@ -98,7 +98,7 @@ tasks:
           spec:
             clusterOperation:
               stopped: true
-      - assert: >-
+      - check: >-
           kubectl -n {{ namespace }} logs trino-worker-default-0
           | sed 's/\x1b\[[0-9;]*m//g'
           | grep --count -P 'io.trino.server.NodeStateManager\h*Shutdown requested'

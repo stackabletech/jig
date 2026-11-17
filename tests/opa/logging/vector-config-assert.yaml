@@ -15,7 +15,7 @@ kind: ConfigMap
 metadata:
   name: test-opa-server-automatic-log-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   vector.yaml:
     $jig/yaml:

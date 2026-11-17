@@ -17,7 +17,7 @@ kind: Service
 metadata:
   name: test-hbase-{{ r.role }}-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: {{ r.role }}
     app.kubernetes.io/instance: test-hbase
     app.kubernetes.io/managed-by: hbase.stackable.tech_hbasecluster
@@ -55,7 +55,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: {{ r.role }}
     app.kubernetes.io/instance: test-hbase
     app.kubernetes.io/managed-by: hbase.stackable.tech_hbasecluster
@@ -83,7 +83,7 @@ kind: StatefulSet
 metadata:
   name: test-hbase-{{ r.role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: {{ r.role }}
     app.kubernetes.io/instance: test-hbase
     app.kubernetes.io/managed-by: hbase.stackable.tech_hbasecluster
@@ -232,7 +232,7 @@ kind: PodDisruptionBudget
 metadata:
   name: test-hbase-{{ r.role }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   ownerReferences:
     - apiVersion: hbase.stackable.tech/v1alpha1
       controller: true
@@ -256,7 +256,7 @@ metadata:
   name: test-hbase-{{ r.role }}-default-0-listener
 {%- endif %}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: {{ r.role }}
     app.kubernetes.io/instance: test-hbase
 {%- if r.role != "restserver" %}
@@ -297,7 +297,7 @@ kind: ServiceAccount
 metadata:
   name: test-hbase-serviceaccount
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: test-hbase
     app.kubernetes.io/managed-by: hbase.stackable.tech_hbasecluster
     app.kubernetes.io/name: hbase
@@ -312,7 +312,7 @@ kind: RoleBinding
 metadata:
   name: test-hbase-rolebinding
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: test-hbase
     app.kubernetes.io/managed-by: hbase.stackable.tech_hbasecluster
     app.kubernetes.io/name: hbase

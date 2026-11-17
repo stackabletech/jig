@@ -11,7 +11,7 @@ kind: Pod
 metadata:
   name: test-kafka-{{ role }}-default-0
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   containers:
     - name: kafka
@@ -23,7 +23,7 @@ kind: StatefulSet
 metadata:
   name: test-kafka-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1

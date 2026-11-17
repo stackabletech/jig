@@ -50,7 +50,7 @@ tasks:
     vars:
       bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
     steps:
-      - assert:
+      - check:
           program: ../round_trip.sh
           pod: test-kafka-broker-default-0
           container: kafka

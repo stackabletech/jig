@@ -68,7 +68,7 @@ tasks:
       port1: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-long-name-approaching-k8s-limits-1, field: "status.ingressAddresses[0].ports.http"}
     steps:
       - manifests: podlisteners.yaml
-      - assert:
+      - check:
           program: check_listeners.sh
           pod: client
           args:

@@ -55,7 +55,7 @@ kind: StatefulSet
 metadata:
   name: nginx-long-name-approaching-k8s-limits
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 2
   replicas: 2

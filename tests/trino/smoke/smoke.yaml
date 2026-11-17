@@ -76,7 +76,7 @@ tasks:
       # "ready" means `numberReady == desiredNumberScheduled` — a comparison between two fields,
       # which jig cannot express. Hardcoding `numberReady: 1` would pass here and be wrong on any
       # cluster with more than one node. See TODO.
-      - assert: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
+      - check: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
 
   - id: install-hive
     needs: [install-hdfs, install-postgres, install-garage]
@@ -152,7 +152,7 @@ tasks:
       # The claim the StatefulSet assertion cannot make: a second worker pod being ready is not the
       # same as Trino having registered it. The gap was measured at twelve seconds on ZooKeeper, so
       # this is the assertion that would catch a regression inside that window.
-      - assert:
+      - check:
           program: check-active-workers.py
           pod: trino-test-helper-0
           args: ["-u", "admin", "-p", "admin", "-c", "trino-coordinator", "-w", "2"]
@@ -162,7 +162,7 @@ tasks:
     timeout: 5m
     steps:
       # Legitimately imperative: it reads a file out of a running container and asks whether it
-      # parses. `run:`, not `assert:`, because install-trino already waited for readiness — the file
+      # parses. `run:`, not `check:`, because install-trino already waited for readiness — the file
       # is either valid JSON or it is not, and retrying that verdict to the deadline says nothing.
       - run: >
           kubectl exec -n {{ namespace }} --container trino trino-coordinator-default-0

@@ -62,7 +62,7 @@ kind: SparkApplication
 metadata:
   name: failure-propagation
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: {$jig/regex: 'Succeeded|Failed'}
 ---
@@ -73,7 +73,7 @@ kind: Job
 metadata:
   name: failure-propagation
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:
@@ -92,7 +92,7 @@ kind: ConfigMap
 metadata:
   name: failure-propagation-driver-pod-template
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   template.yaml:
     $jig/yaml:

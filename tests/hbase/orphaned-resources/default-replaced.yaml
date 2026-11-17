@@ -7,7 +7,7 @@ kind: StatefulSet
 metadata:
   name: test-hbase-regionserver-newrolegroup
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -17,7 +17,7 @@ kind: ConfigMap
 metadata:
   name: test-hbase-regionserver-newrolegroup
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 {%- for suffix in ["headless", "metrics"] %}
 ---
 apiVersion: v1
@@ -25,7 +25,7 @@ kind: Service
 metadata:
   name: test-hbase-regionserver-newrolegroup-{{ suffix }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 {%- endfor %}
 ---
 apiVersion: policy/v1
@@ -33,7 +33,7 @@ kind: PodDisruptionBudget
 metadata:
   name: test-hbase-regionserver
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 ---
 apiVersion: apps/v1
 kind: StatefulSet

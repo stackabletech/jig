@@ -31,7 +31,7 @@ jig runs other command-line tools rather than talking to them as libraries, so t
 
 | Tool | Needed for |
 | --- | --- |
-| `bash` | every `run:` and `assert:` step |
+| `bash` | every `run:` and `check:` step |
 | `kubectl` | `program:` steps, which copy a file into a pod and execute it |
 | `helm` | `helm:` steps |
 
@@ -62,10 +62,10 @@ tasks:
     needs: [config]
     steps:
       - manifests: pod.yaml
-      - assert: kubectl -n {{ namespace }} exec web -- cat /config/greeting | grep -qx "{{ consts.greeting }}"
+      - check: kubectl -n {{ namespace }} exec web -- cat /config/greeting | grep -qx "{{ consts.greeting }}"
 ```
 
-A manifest file holds what to apply and, labelled `jig.stackable.tech/assertion: exists`, what to wait for.
+A manifest file holds what to apply and, labelled `jig.stackable.tech/assertion: match`, what to wait for.
 An assertion is not applied: it is polled against the live cluster until the fields it declares match, or the task's deadline passes.
 Only the declared fields have to match, so it leaves out `uid`, `resourceVersion` and everything else the test does not care about:
 
@@ -83,7 +83,7 @@ kind: ConfigMap
 metadata:
   name: web
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   greeting: "{{ consts.greeting }}"
 ```
@@ -113,7 +113,7 @@ kind: Pod
 metadata:
   name: web
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Running
 ```
@@ -154,8 +154,8 @@ kubectl delete ns -l app.kubernetes.io/managed-by=jig
 - **A task graph.** `needs:` decides what may run.
   A task whose dependency failed is skipped rather than reported as a second failure.
   Cycles and unknown dependencies are refused before anything reaches the cluster.
-- **Six step types.** `manifests:`, `run:` (once), `assert:` (until it passes or the deadline), `helm:`, `patch:` and `delete:`.
-- **Three kinds of assertion.** `exists` waits for one object to match, `absent` for one to be gone, and `all` for every object of a kind carrying the given labels to match.
+- **Six step types.** `manifests:`, `run:` (once), `check:` (until it passes or the deadline), `helm:`, `patch:` and `delete:`.
+- **Three kinds of assertion.** `match` waits for one object to match, `absent` for one to be gone, and `all` for every object of a kind carrying the given labels to match.
 - **A dimension matrix.** A suite declares what it varies — a product version, a TLS flag — and a case declares which of those it uses.
   `--all` runs every combination, each in its own namespace, and `--set` pins a dimension to one value or replaces a string const for one run.
 - **Cluster facts.** Whether the target is OpenShift is detected, and can be used as a `fact` in tests.

@@ -3,6 +3,6 @@ kind: SparkApplication
 metadata:
   name: resources-crd
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Succeeded

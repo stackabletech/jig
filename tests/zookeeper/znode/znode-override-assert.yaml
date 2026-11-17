@@ -4,6 +4,6 @@ kind: ConfigMap
 metadata:
   name: test-znode
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   ZOOKEEPER_CHROOT: /znode-override

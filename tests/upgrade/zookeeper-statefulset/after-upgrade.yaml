@@ -19,7 +19,7 @@ kind: ZookeeperCluster
 metadata:
   name: zookeeper-after-upgrade-forty-characters
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"

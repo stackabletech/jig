@@ -37,7 +37,7 @@ tasks:
     needs: [install-nifi, test-helper]
     timeout: 10m
     steps:
-      - assert:
+      - check:
           program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
           args:
@@ -71,7 +71,7 @@ tasks:
     needs: [upgrade-nifi]
     timeout: 10m
     steps:
-      - assert:
+      - check:
           program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
           args:
@@ -80,7 +80,7 @@ tasks:
             - supersecretpassword
             - "3"
       # An assertion, so it polls: a node that has just rejoined may not report its queue yet.
-      - assert:
+      - check:
           program: flow.py
           pod: test-nifi-0
           args: ["check"]

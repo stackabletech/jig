@@ -94,7 +94,7 @@ kind: TrinoCluster
 metadata:
   name: trino
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"

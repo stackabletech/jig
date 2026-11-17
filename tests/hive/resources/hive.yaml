@@ -56,7 +56,7 @@ kind: StatefulSet
 metadata:
   name: hive-metastore-{{ row.name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:

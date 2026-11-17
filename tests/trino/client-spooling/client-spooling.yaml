@@ -41,7 +41,7 @@ tasks:
     needs: [install-trino]
     timeout: 5m
     steps:
-      - assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 2 tls"
+      - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 2 tls"
 
   - id: read-spooled-segment
     needs: [check-workers, test-helper]
@@ -58,7 +58,7 @@ tasks:
     needs: [read-spooled-segment]
     timeout: 2m
     steps:
-      - assert: >-
+      - check: >-
           kubectl -n {{ namespace }} exec deploy/garage -c s3-client --
           curl --fail --silent --show-error
           --aws-sigv4 "aws:amz:region-1:s3"

@@ -28,7 +28,7 @@ kind: StatefulSet
 metadata:
   name: test-kafka-broker-{{ role_group }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -41,7 +41,7 @@ kind: ConfigMap
 metadata:
   name: test-kafka
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   $jig/exact: true
   KAFKA: test-kafka-broker-default-bootstrap.{{ namespace }}.svc.cluster.local:9093,test-kafka-broker-secondary-bootstrap.{{ namespace }}.svc.cluster.local:9093

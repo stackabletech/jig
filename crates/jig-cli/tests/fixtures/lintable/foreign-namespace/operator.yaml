@@ -4,6 +4,6 @@ metadata:
   name: zookeeper-operator
   namespace: stackable-operators
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1

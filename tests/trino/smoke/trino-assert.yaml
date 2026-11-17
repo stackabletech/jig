@@ -14,7 +14,7 @@ metadata:
   annotations:
     restarter.stackable.tech/ignore-secret.0: trino-users
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -74,7 +74,7 @@ metadata:
   annotations:
     restarter.stackable.tech/ignore-secret.0: trino-users
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -132,7 +132,7 @@ kind: ConfigMap
 metadata:
   name: trino-coordinator-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -150,7 +150,7 @@ kind: ConfigMap
 metadata:
   name: trino-coordinator-default-catalog
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -168,7 +168,7 @@ kind: ConfigMap
 metadata:
   name: trino-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -186,7 +186,7 @@ kind: ConfigMap
 metadata:
   name: trino-worker-default-catalog
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -203,7 +203,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   name: trino-internal-secret
   ownerReferences:
     - apiVersion: trino.stackable.tech/v1alpha1
@@ -218,7 +218,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
   name: trino-spooling-secret
   ownerReferences:
     - apiVersion: trino.stackable.tech/v1alpha1
@@ -234,7 +234,7 @@ kind: Service
 metadata:
   name: trino-coordinator-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -271,7 +271,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -304,7 +304,7 @@ kind: Service
 metadata:
   name: trino-worker-default-headless
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -341,7 +341,7 @@ metadata:
     prometheus.io/scheme: http
     prometheus.io/scrape: "true"
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -374,7 +374,7 @@ kind: ServiceAccount
 metadata:
   name: trino-serviceaccount
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
     app.kubernetes.io/name: trino
@@ -389,7 +389,7 @@ kind: RoleBinding
 metadata:
   name: trino-rolebinding
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
     app.kubernetes.io/name: trino
@@ -406,7 +406,7 @@ kind: PodDisruptionBudget
 metadata:
   name: trino-coordinator
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -433,7 +433,7 @@ kind: PodDisruptionBudget
 metadata:
   name: trino-worker
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: worker
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster
@@ -460,7 +460,7 @@ kind: Listener
 metadata:
   name: trino-coordinator
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/component: coordinator
     app.kubernetes.io/instance: trino
     app.kubernetes.io/managed-by: trino.stackable.tech_trinocluster

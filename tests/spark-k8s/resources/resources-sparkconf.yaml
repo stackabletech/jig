@@ -47,7 +47,7 @@ kind: Pod
 metadata:
   name: resources-sparkconf-exec-1
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   containers:
     - name: spark
@@ -64,7 +64,7 @@ kind: Pod
 metadata:
   name: resources-sparkconf-driver
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   containers:
     - name: spark
@@ -82,7 +82,7 @@ kind: Job
 metadata:
   name: resources-sparkconf
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:
@@ -106,6 +106,6 @@ kind: SparkApplication
 metadata:
   name: resources-sparkconf
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: {$jig/regex: 'Succeeded|Failed'}

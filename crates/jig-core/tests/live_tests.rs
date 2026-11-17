@@ -597,7 +597,7 @@ fn cleanup_clears_the_step_list() {
         &Event::StepStarted {
             task_id: "check".to_string(),
             index: 0,
-            label: "assert check.py".to_string(),
+            label: "check check.py".to_string(),
         },
     );
     assert_eq!(u.steps.len(), 1);

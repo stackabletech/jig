@@ -21,7 +21,7 @@ kind: {{ group.kind }}
 metadata:
   name: {{ name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: test-kafka
     app.kubernetes.io/managed-by: kafka.stackable.tech_kafkacluster
   ownerReferences:

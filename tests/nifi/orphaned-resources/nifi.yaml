@@ -59,7 +59,7 @@ kind: StatefulSet
 metadata:
   name: test-nifi-node-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 2
   replicas: 2
@@ -69,7 +69,7 @@ kind: StatefulSet
 metadata:
   name: test-nifi-node-throwaway
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1

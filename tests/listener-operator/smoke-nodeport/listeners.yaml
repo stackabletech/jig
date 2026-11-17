@@ -16,7 +16,7 @@ kind: Listener
 metadata:
   name: listener-nginx-long-name-approaching-k8s-limits-{{ pod }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   ingressAddresses:
     - addressType: {{ expected_type }}

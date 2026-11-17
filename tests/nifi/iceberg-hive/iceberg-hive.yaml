@@ -94,7 +94,7 @@ tasks:
     needs: [install-trino, test-helper]
     timeout: 5m
     steps:
-      - assert:
+      - check:
           program: "{{ test_dir }}/query.py"
           pod: test-nifi-0
           args:
@@ -113,14 +113,14 @@ tasks:
           program: "{{ test_dir }}/provision_flow.py"
           pod: test-nifi-0
           args: ["{{ namespace }}"]
-      - assert:
+      - check:
           program: "{{ test_dir }}/query.py"
           pod: test-nifi-0
           args:
             - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
             - SELECT COUNT(*) FROM iceberg.s3.greetings WHERE hello = 'world from NiFi :)'
             - --expect-positive
-      - assert:
+      - check:
           program: "{{ test_dir }}/query.py"
           pod: test-nifi-0
           args:

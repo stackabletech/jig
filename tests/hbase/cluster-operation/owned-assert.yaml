@@ -24,7 +24,7 @@ kind: {{ group.kind }}
 metadata:
   name: {{ name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
     app.kubernetes.io/instance: test-hbase
     app.kubernetes.io/managed-by: hbase.stackable.tech_hbasecluster
   ownerReferences:

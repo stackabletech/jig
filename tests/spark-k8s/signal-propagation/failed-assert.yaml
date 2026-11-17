@@ -3,6 +3,6 @@ kind: SparkApplication
 metadata:
   name: failure-propagation
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: Failed

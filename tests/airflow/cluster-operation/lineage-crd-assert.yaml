@@ -5,4 +5,4 @@ kind: CustomResourceDefinition
 metadata:
   name: openlineageconnections.lineage.stackable.tech
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match

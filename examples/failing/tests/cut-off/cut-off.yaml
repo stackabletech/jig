@@ -1,4 +1,4 @@
-# Shows what an `assert:` reports when the deadline ends an attempt that is still running: a client
+# Shows what a `check:` reports when the deadline ends an attempt that is still running: a client
 # pointed at a port that accepts the connection and never answers looks like this.
 #
 # Deliberately fails in 15s. Needs a cluster but pulls no images and needs no CRDs.
@@ -6,7 +6,7 @@ tasks:
   - id: never-answers
     timeout: 15s
     steps:
-      - assert: |
+      - check: |
           echo "connecting to localhost:9084"
           echo "connected, waiting for a reply" >&2
           sleep 600

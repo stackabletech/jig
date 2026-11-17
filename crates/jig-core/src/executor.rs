@@ -2061,7 +2061,7 @@ impl Runner {
     }
 
     /// Sends `AssertFailed` and returns its error text, which carries what the cluster is
-    /// complaining about: like a failed manifest assertion, an `assert:` that never went green is
+    /// complaining about: like a failed manifest assertion, a `check:` that never went green is
     /// usually waiting on something the cluster has already explained.
     async fn report_assert_failed(
         &self,
@@ -2167,7 +2167,7 @@ impl Runner {
                     });
 
                     let holding = format!(
-                        "assert command '{}'",
+                        "check command '{}'",
                         crate::output::command_headline(&rendered_command)
                     );
                     if let Err(e) = hold_for(window, deadline, interval, &holding, || async {
@@ -2228,7 +2228,7 @@ impl Runner {
                 let (e, stdout, stderr) = match (e.downcast_ref::<CommandCutOff>(), last_attempt) {
                     (Some(cut_off), None) => (
                         anyhow::anyhow!(
-                            "assert command '{}' did not finish: the deadline ended its only \
+                            "check command '{}' did not finish: the deadline ended its only \
                              attempt after {:.1}s",
                             crate::output::command_headline(&rendered_command),
                             cut_off.ran_for.as_secs_f64()
@@ -2238,7 +2238,7 @@ impl Runner {
                     ),
                     (Some(cut_off), Some(finished)) => (
                         anyhow::anyhow!(
-                            "assert command '{}' did not pass: the deadline ended the attempt in \
+                            "check command '{}' did not pass: the deadline ended the attempt in \
                              progress after {:.1}s; the one before it {}",
                             crate::output::command_headline(&rendered_command),
                             cut_off.ran_for.as_secs_f64(),

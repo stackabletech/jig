@@ -178,7 +178,7 @@ fn parse_assert_step() {
 tasks:
   - id: verify
     steps:
-      - assert: kubectl get pods
+      - check: kubectl get pods
 ";
     let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     match &scenario.tasks[0].steps[0] {
@@ -196,7 +196,7 @@ fn parse_step_with_timeout() {
 tasks:
   - id: verify
     steps:
-      - assert: kubectl get pods
+      - check: kubectl get pods
         timeout: 90s
 ";
     let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
@@ -230,7 +230,7 @@ tasks:
   - id: verify
     steps:
       - run: kubectl get pods
-        assert: kubectl get sts
+        check: kubectl get sts
 ";
     let err = yaml_serde::from_str::<Scenario>(yaml).unwrap_err();
     let msg = err.to_string();
@@ -852,4 +852,18 @@ fn a_file_that_does_not_parse_is_named_in_the_error(#[case] path: &str) {
         format!("{:#}", Config::from_file(Path::new(path)).unwrap_err())
     };
     assert!(err.contains(path), "{err}");
+}
+
+#[test]
+fn an_assert_step_names_its_new_key() {
+    let yaml = r"
+tasks:
+  - id: t
+    steps:
+      - assert: kubectl get sts
+";
+    let err = yaml_serde::from_str::<Scenario>(yaml)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("'assert:' was renamed to 'check:'"), "{err}");
 }

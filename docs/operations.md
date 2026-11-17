@@ -103,7 +103,7 @@ The kinds come from the manifest files the run applies, rendered for each combin
 The check refuses only when it knows nothing in the case could install the kind before the document applies it, so a kind is not checked when one of these can run first:
 
 - a `CustomResourceDefinition` the case applies for that group, version and kind;
-- a `helm:`, `run:` or `assert:` step, since jig cannot see what a chart or a command installs;
+- a `helm:`, `run:` or `check:` step, since jig cannot see what a chart or a command installs;
 - a manifest file that does not render before the run.
 
 A `{{ vars.* }}` binding is read from the cluster only once its task runs, so the check renders a placeholder in its place, and a file reading one is checked like any other.
@@ -170,7 +170,7 @@ Ctrl+C stops the run and tears down each running combination's namespace the way
 SIGTERM does the same, which is what a killed CI job sends.
 A cancelled task is not a failure, so `on-success` deletes an interrupted combination's namespace unless a task failed before the signal, and `never` keeps it.
 A combination that had already finished keeps what its own teardown left.
-Commands jig started for `run:`, `assert:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
+Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
 A `helm uninstall` that teardown is already running when the signal arrives is left to finish, bounded by the teardown deadline, because ending it partway leaks what the chart had not deleted yet.
 A second Ctrl+C exits immediately and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
 If the run has not ended by itself 10 seconds after `--cleanup-timeout` has passed since the signal, or 10 seconds after the signal under `--cleanup never`, jig exits without writing the reports and prints the same delete command.
@@ -379,8 +379,8 @@ Attributes use OpenTelemetry conventions where they exist — `test.suite.name`,
 Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
 The case root carries neither: it is the parent of every combination, so it belongs to no single one.
 
-Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`, `assert.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
-`command.failed` and `assert.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
+Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`, `check.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
+`command.failed` and `check.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
 A failed assertion span carries `error.type` `assertion_failed`, and a failed task span `task_failed`.
 
 To look at one:

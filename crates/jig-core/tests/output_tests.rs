@@ -278,7 +278,7 @@ fn a_delete_names_what_it_took_and_how_long_each_has_to_come_back() {
     );
 }
 
-/// The plain stream for one failed `assert:`: the step's line, then the task's.
+/// The plain stream for one failed `check:`: the step's line, then the task's.
 fn failed_assert_lines(error: &str) -> String {
     let formatter = jig_core::output::EventFormatter::with_style(jig_core::style::Style::plain());
     [

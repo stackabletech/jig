@@ -3,7 +3,7 @@ kind: StatefulSet
 metadata:
   name: test-zk-server-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -13,7 +13,7 @@ kind: ZookeeperCluster
 metadata:
   name: test-zk
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"

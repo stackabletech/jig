@@ -7,7 +7,7 @@ kind: StatefulSet
 metadata:
   name: {{ statefulset[0] }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:
@@ -31,7 +31,7 @@ kind: ConfigMap
 metadata:
   name: {{ config_map }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   core-site.xml:
     $jig/xml:

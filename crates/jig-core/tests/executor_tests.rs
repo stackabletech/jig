@@ -920,7 +920,7 @@ async fn a_multi_line_assert_is_quoted_by_its_first_line() {
     let error = task_error(&events);
 
     assert!(
-        error.starts_with("assert command 'echo connecting …' did not finish"),
+        error.starts_with("check command 'echo connecting …' did not finish"),
         "{error}"
     );
     assert!(!error.contains("sleep 600"), "{error}");
@@ -1011,7 +1011,7 @@ async fn assert_step_retries_until_the_command_succeeds() {
 
     assert!(
         result.passed,
-        "assert: must retry, not fail on the first attempt"
+        "check: must retry, not fail on the first attempt"
     );
     let events = collect_events(rx);
     assert!(has_event(&events, |e| matches!(
@@ -3124,7 +3124,7 @@ async fn a_namespace_label_value_can_read_a_dimension() {
 /// The last surviving relative of the unbounded `run:` bug.
 ///
 /// `hold_for` checks the deadline between attempts, so an attempt that never returns never gets
-/// back to the check: a `kubectl exec` into a wedged pod inside `assert: … remains: 30s` held the
+/// back to the check: a `kubectl exec` into a wedged pod inside `check: … remains: 30s` held the
 /// whole run open past the task deadline. The command here succeeds once — which is what gets the
 /// hold entered at all — and hangs from the second call on.
 #[tokio::test]

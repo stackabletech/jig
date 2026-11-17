@@ -10,8 +10,8 @@ The language is described in [docs/reference.md](https://github.com/stackabletec
 ### Added
 
 - A case is a DAG of tasks with `needs:`, `if:`, `vars:` read from the live cluster, and a deadline per task. A task whose dependency failed is skipped, and cycles or unknown dependencies are refused before anything reaches the cluster.
-- Steps: `manifests:`, `run:`, `assert:` (retried until the deadline), `helm:`, `patch:` and `delete:`, plus `remains:` for a claim that has to keep holding.
-- `run:` and `assert:` take a shell command, or a program to copy into a pod and execute there.
+- Steps: `manifests:`, `run:`, `check:` (retried until the deadline), `helm:`, `patch:` and `delete:`, plus `remains:` for a claim that has to keep holding.
+- `run:` and `check:` take a shell command, or a program to copy into a pod and execute there.
 - Assertions live in the manifest files as documents labelled `jig.stackable.tech/assertion`, matched as a subset of the live object, and a failure shows a field-level diff with the Kubernetes events that explain it.
 - Matchers for values a test cannot know in advance: `$jig/exact`, `$jig/regex`, `$jig/lines`, `$jig/notEmpty`, `$jig/fromFile`, and `$jig/xml`, `$jig/yaml` and `$jig/json` for assertions inside an embedded document.
 - Tera templating with `consts:`, dimension values, `vars:` and cluster facts. The `openshift` fact is detected from the API groups and can be overridden with `--fact`.

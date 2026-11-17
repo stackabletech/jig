@@ -5,7 +5,7 @@ kind: StatefulSet
 metadata:
   name: airflow-worker-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   replicas: 2
 status:
@@ -17,7 +17,7 @@ kind: AirflowCluster
 metadata:
   name: airflow
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=ReconciliationPaused]:
     status: "True"

@@ -53,7 +53,7 @@ tasks:
             webservers: null
       - manifests: webserver-gone.yaml
       # Not upstream: the workers still serve.
-      - assert:
+      - check:
           program: celery_workers.sh
           pod: airflow-scheduler-default-0
           container: airflow
@@ -76,7 +76,7 @@ tasks:
                   replicas: 1
       - manifests: default-replaced.yaml
       # Not upstream: the replaced workers stopped serving, and the new one reached the broker.
-      - assert:
+      - check:
           program: celery_workers.sh
           pod: airflow-scheduler-default-0
           container: airflow

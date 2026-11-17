@@ -144,7 +144,7 @@ pub(crate) fn stream_lines(stdout: &str, stderr: &str) -> Vec<(&'static str, Str
 
 /// A command's first line, with `…` when more follow.
 ///
-/// A `run: |` or `assert: |` block is a script, and quoting it whole puts its later lines at column
+/// A `run: |` or `check: |` block is a script, and quoting it whole puts its later lines at column
 /// 0, under whatever indentation the line quoting it had. The test file has the rest.
 pub fn command_headline(command: &str) -> String {
     let command = command.trim_end();
@@ -566,7 +566,7 @@ impl EventFormatter {
                 format!("{ts} Scenario {status} ({:.1}s)", elapsed.as_secs_f64())
             }
             Event::AssertStarted { task_id, command } => {
-                format!("{ts} [{task_id}] assert: {}", command_headline(command))
+                format!("{ts} [{task_id}] check: {}", command_headline(command))
             }
             Event::AssertPassed {
                 task_id,
@@ -575,7 +575,7 @@ impl EventFormatter {
                 stdout,
                 stderr,
             } => format!(
-                "{ts} [{task_id}] assert {} after {:.1}s: {}{}",
+                "{ts} [{task_id}] check {} after {:.1}s: {}{}",
                 s.green("passed"),
                 elapsed.as_secs_f64(),
                 command_headline(command),
@@ -590,7 +590,7 @@ impl EventFormatter {
                 stderr,
                 ..
             } => format!(
-                "{ts} [{task_id}] assert {} after {:.1}s: {}{}",
+                "{ts} [{task_id}] check {} after {:.1}s: {}{}",
                 s.red("FAILED"),
                 elapsed.as_secs_f64(),
                 command_headline(command),

@@ -35,7 +35,7 @@ tasks:
       # Not upstream's, which writes and only reads after the upgrade: a read that fails there could
       # as well be a write that never arrived.
       - &read-record
-        assert:
+        check:
           program: ../records.sh
           pod: test-kafka-broker-default-0
           container: kafka

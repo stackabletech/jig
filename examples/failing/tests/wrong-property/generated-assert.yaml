@@ -3,7 +3,7 @@ kind: ConfigMap
 metadata:
   name: generated
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   # The pairing. Selecting the property means the claim is about *this* property's value, so the
   # regression is caught rather than satisfied by the same line under a different name.

@@ -10,7 +10,7 @@
 # including the sweep stackabletech/hive-operator#754 added, which says only that the readiness
 # probe reached the Thrift port, not that the metastore answers a call. The same check runs once
 # before the first transition, so a failure later is not a check that never worked. Each is an
-# `assert:`, because a Service's endpoints and DNS record can trail the pod's readiness.
+# `check:`, because a Service's endpoints and DNS record can trail the pod's readiness.
 #
 # kuttl re-declared the whole HiveCluster for each transition. Here the cluster is declared once and
 # each transition is a `patch:` step, so what changes between states is the only thing written down.
@@ -37,11 +37,11 @@ tasks:
     timeout: 5m
     steps:
       # Through the Listener's Service and through the headless one, as `smoke` does.
-      - assert:
+      - check:
           program: ../test_metastore.py
           pod: test-metastore-0
           args: ["--local-only", "-m", "test-hive-metastore.{{ namespace }}.svc.cluster.local"]
-      - assert:
+      - check:
           program: ../test_metastore.py
           pod: test-metastore-0
           args:
@@ -100,11 +100,11 @@ tasks:
               reconciliationPaused: false
       - manifests: running-assert.yaml
       # Through the Listener's Service and through the headless one, as `smoke` does.
-      - assert:
+      - check:
           program: ../test_metastore.py
           pod: test-metastore-0
           args: ["--local-only", "-m", "test-hive-metastore.{{ namespace }}.svc.cluster.local"]
-      - assert:
+      - check:
           program: ../test_metastore.py
           pod: test-metastore-0
           args:
@@ -179,7 +179,7 @@ tasks:
       # and listener-operator selects a Listener's pods by a label carrying the Listener's UID, so
       # the recreated Listener's Service has no endpoints until the pod restarts. The metastore is
       # unreachable through it, which is a product defect this case does not assert.
-      - assert:
+      - check:
           program: ../test_metastore.py
           pod: test-metastore-0
           args:

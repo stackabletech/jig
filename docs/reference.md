@@ -79,7 +79,7 @@ A directory is a test case if it contains `<dirname>.yaml`. There is no list to 
 
 **Every relative path in a case is relative to the case directory.** `manifests:`, `program:`, and a
 shell command's own paths: `run: ./check.sh` runs the script sitting next to the scenario file, and
-`run:` and `assert:` execute with the case directory as their working directory.
+`run:` and `check:` execute with the case directory as their working directory.
 
 Each combination gets its own namespace, `jig-<case>-<random>`, labelled `app.kubernetes.io/managed-by=jig`.
 [Teardown and kept namespaces](operations.md#teardown-and-kept-namespaces) says when it is left behind and how to delete it.
@@ -90,7 +90,7 @@ A file two cases both need goes in the test directory, next to `jig.yaml`, and s
 `{{ test_dir }}`:
 
 ```yaml
-- assert: "{{ test_dir }}/check_workers.sh {{ namespace }} 3"
+- check: "{{ test_dir }}/check_workers.sh {{ namespace }} 3"
 ```
 
 The path is absolute, so it does not depend on where you started jig, and it survives the case
@@ -289,7 +289,7 @@ kind: ConfigMap
 metadata:
   name: trino-{{ row.name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   jvm.config:
     $jig/lines: ["-Xms{{ row.heap }}m", "-Xmx{{ row.heap }}m"]
@@ -416,7 +416,7 @@ what you want anyway, since the pod in between may have been recreated.
 
 ## Steps
 
-A step has exactly one of `manifests:`, `run:`, `assert:`, `helm:`, `patch:` or `delete:`, plus
+A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:` or `delete:`, plus
 optional `timeout:` and `remains:`, and `recreated:` on a `delete:`. Steps run in order.
 
 ```yaml
@@ -425,7 +425,7 @@ steps:
   - manifests: paused.yaml
     remains: 30s
   - run: kubectl -n {{ namespace }} delete pod test-zk-server-default-0
-  - assert: kubectl -n {{ namespace }} exec test-zk-server-default-0 -- bin/zkCli.sh ls /
+  - check: kubectl -n {{ namespace }} exec test-zk-server-default-0 -- bin/zkCli.sh ls /
 ```
 
 ### `manifests:`
@@ -445,9 +445,9 @@ The wait runs to the step's deadline for a kind the run expects to appear: one a
 Any other kind gets 30 seconds, then fails the step naming the kind, so an `apiVersion` with a typo does not hold the step to its deadline.
 A held document says so, with the kind and how long it may wait, and says again once the kind is served.
 
-### `run:` and `assert:`
+### `run:` and `check:`
 
-`run:` executes once; exit 0 passes. `assert:` retries until it exits 0 or the deadline passes.
+`run:` executes once; exit 0 passes. `check:` retries until it exits 0 or the deadline passes.
 
 A failed command's error is its exit code and the last line it wrote to stderr, such as `exited with code 1: AssertionError: No events were sent`, which is the line [the end of a run](#the-end-of-a-run) shows for it.
 `command terminated with exit code N`, which `kubectl exec` appends, is skipped.
@@ -457,7 +457,7 @@ In the log and in an error, a multi-line command such as a `run: |` block is quo
 A command still running at the deadline is ended, with every process it started.
 jig sends its process group SIGTERM and SIGKILL five seconds later if it is still running, so a script's `trap … EXIT` gets to clean up; the step fails as timed out either way.
 The failure says how long it had run and shows what it had written by then.
-An `assert:` with an earlier attempt that finished shows that attempt's output instead, because it is complete, and its exit code.
+A `check:` with an earlier attempt that finished shows that attempt's output instead, because it is complete, and its exit code.
 
 Both run with the case directory as the working directory, under `bash -euo pipefail`. So a script
 next to the scenario file is `./check.sh`, and one shared with a sibling case is
@@ -466,7 +466,7 @@ next to the scenario file is `./check.sh`, and one shared with a sibling case is
 Both take a shell command as a string, or a mapping to run a program inside a pod:
 
 ```yaml
-- assert:
+- check:
     program: test_zookeeper.py     # relative to the case directory, like manifests:
     pod: zk-test-helper-0
     container: zookeeper           # only when the pod has more than one
@@ -494,14 +494,14 @@ Those five seconds run inside the pod after the local `kubectl exec` has exited,
 The SIGKILL uses `sleep` from the image; without it, SIGKILL follows SIGTERM at once.
 A program that moves itself into a new process group or session is out of reach.
 In a container without `sh`, which jig recognises from the container runtime's "executable file not found" error, the program runs directly and keeps running after the deadline, until it exits or the pod is deleted.
-The same is true of a `kubectl exec` written into a shell `run:` or `assert:`, which jig cannot reach into: put it in a `program:`, or bound it with `timeout` inside the container.
+The same is true of a `kubectl exec` written into a shell `run:` or `check:`, which jig cannot reach into: put it in a `program:`, or bound it with `timeout` inside the container.
 
 Data files alongside the program are not supported. A program needing one has to `kubectl cp` it
 itself.
 
 A resource's condition is an assertion, not a `kubectl wait`: `status.conditions[type=Available]` [selects it](#selecting-a-list-element).
 A `kubectl wait` kept for something no assertion can say takes `--timeout=0`.
-`assert:` already owns the retrying and the deadline, and two deadlines can disagree.
+`check:` already owns the retrying and the deadline, and two deadlines can disagree.
 
 ### `helm:`
 
@@ -645,7 +645,7 @@ stayed.
 ```
 
 On a `manifests:` step it holds every assertion in the file at once: for the next 30 seconds, all of
-this stays true. On an `assert:` step the command has to keep exiting 0. It is rejected on a `run:`
+this stays true. On a `check:` step the command has to keep exiting 0. It is rejected on a `run:`
 step, which executes once, on a `helm:` or `patch:` step, which apply once, and on a `delete:` step, whose claim is `recreated:`.
 
 Running out of the task deadline mid-window is a failure, not a pass. The message says which
@@ -683,14 +683,14 @@ kind: ConfigMap
 metadata:
   name: my-config
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   key: value
 ```
 
 | Value | |
 | --- | --- |
-| `exists` | poll until the declared fields match, or the deadline passes |
+| `match` | poll until the declared fields match, or the deadline passes |
 | `absent` | poll until the named resource is gone (kuttl's `*-errors.yaml`) |
 | `all` | poll until every object of the kind carrying the other labels matches; see [Every object of a kind](#every-object-of-a-kind) |
 
@@ -724,7 +724,7 @@ status:
 
 The other labels are a label selector: only objects carrying every one of them are read, and without other labels every object of the kind is.
 They are plain strings; a matcher or an unquoted `true` there is rejected at parse time.
-A `metadata.name` is rejected too, since one named object is `exists`.
+A `metadata.name` is rejected too, since one named object is a `match` assertion.
 
 - **Every selected object has to match**, and the assertion polls until all of them do, so an object still starting holds it rather than failing it.
   Each poll reads what exists at that moment, so an object created after the assertion passed is not checked; put the assertion after whatever creates the objects.
@@ -762,7 +762,7 @@ kind: KafkaCluster
 metadata:
   name: test-kafka
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Available]:
     status: "True"
@@ -1289,7 +1289,7 @@ run. Errors come before warnings.
 | a dimension declared in `jig.yaml` and used by no case |
 | a `$jig/regex` matching any value, which claims only that the field exists |
 | a `$jig/regex` of `.+`, which `$jig/notEmpty` says directly |
-| an `exists` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
+| a `match` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
 | an applied document declaring `status:`, which is [an assertion missing its label](#assertions) |
 
 Warnings do not fail: a suite that works is not broken because one pattern is lazy. `--deny-warnings`
@@ -1462,7 +1462,7 @@ Every other pod trouble waits for the deadline, because it can clear before it: 
 
 ### What a failure says about the cluster
 
-A failed assertion, `assert:` or `run:` appends two things, and only when there is something to say:
+A failed assertion, `check:` or `run:` appends two things, and only when there is something to say:
 
 - **`pods that are not ready`**, read off each pod's `containerStatuses`. Current state, so it
   cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
@@ -1552,7 +1552,7 @@ jig run --case unschedulable --test-directory examples/failing/tests  # a pod no
 jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # a crash loop's log, and what --dump-dir keeps
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
-jig run --case cut-off     --test-directory examples/failing/tests   # an assert: the deadline ends
+jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends
 jig run --case failed-script --test-directory examples/failing/tests --all  # a script's reason, in the error and the end-of-run table
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
@@ -1640,7 +1640,7 @@ tasks:
     needs: [create-before-upgrade]
     steps:
       - run: stackablectl release upgrade {{ consts.to_release }} --no-cache --release-file {{ test_dir }}/releases.yaml
-      - assert: kubectl -n stackable-operators rollout status deployment/zookeeper-operator-deployment --timeout=1s
+      - check: kubectl -n stackable-operators rollout status deployment/zookeeper-operator-deployment --timeout=1s
 
   - id: create-after-upgrade
     needs: [upgrade]
@@ -1651,7 +1651,7 @@ tasks:
 - **`from_release` is the release before `to_release`**, because skipping a release is not supported. `--set from_release=26.3,to_release=26.7` replays an older step for every case; see [Replacing a const for one run](#replacing-a-const-for-one-run).
 - **`dev` is not a published release.** `tests/upgrade/releases.yaml` defines it with the `0.0.0-dev` operators, and every stackablectl call passes that file with `--release-file`, so `to_release: dev` and a published release take the same commands.
 - **`stackablectl release upgrade` replaces every operator it finds installed**: it uninstalls them with Helm, replaces the CRDs from the release branch's `crds.yaml` where an operator still ships one, and installs the new versions. An operator that maintains its own CRDs replaces them when it starts. `-i` on the install is therefore the only place a case names its operators.
-- **The operators run in `stackable-operators`**, outside the run's namespace, which an assertion cannot read, so the new operator's readiness is a `kubectl rollout status` with a short timeout under `assert:`.
+- **The operators run in `stackable-operators`**, outside the run's namespace, which an assertion cannot read, so the new operator's readiness is a `kubectl rollout status` with a short timeout under `check:`.
 - **A step the release notes require by hand is a task with an `if:`**, such as `if: consts.to_release == "26.7"` for deleting the cluster-scoped `sparkapptemplates` CRD before that upgrade. A task skipped by its condition does not skip its dependents, so the upgrade runs either way.
 - **The product version is one both releases ship**, because the guide moves every stacklet to one before replacing the operators. A case keeps a table keyed by `from_release`, such as `{{ consts.zookeeper_versions[consts.from_release] }}`, and needs a row for each new release.
 - **Pause reconciliation around the upgrade** where the stacklet has `clusterOperation`, as the guide does, and assert it resumed: the upgraded operator restarts the stacklet only once it is resumed.

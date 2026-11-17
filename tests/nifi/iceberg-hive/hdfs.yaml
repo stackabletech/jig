@@ -51,7 +51,7 @@ kind: StatefulSet
 metadata:
   name: hdfs-namenode-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 2
   replicas: 2
@@ -61,7 +61,7 @@ kind: StatefulSet
 metadata:
   name: hdfs-journalnode-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1
@@ -71,7 +71,7 @@ kind: StatefulSet
 metadata:
   name: hdfs-datanode-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   readyReplicas: 1
   replicas: 1

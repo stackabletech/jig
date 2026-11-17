@@ -27,7 +27,7 @@ tasks:
     needs: [consumer]
     timeout: 1m
     steps:
-      - assert:
+      - check:
           program: check_certificate.sh
           pod: tls-consumer
           args: ["{{ namespace }}"]

@@ -39,7 +39,7 @@ kind: SparkApplication
 metadata:
   name: spark-examples
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   phase: {$jig/regex: 'Succeeded|Failed'}
 ---
@@ -50,7 +50,7 @@ kind: Job
 metadata:
   name: spark-examples
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:

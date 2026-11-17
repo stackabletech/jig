@@ -50,7 +50,7 @@ tasks:
       - manifests: running-assert.yaml
       # The control for the check after the restart, which requires this line to be missing. Shell,
       # because jig cannot assert on a container's log.
-      - assert: >-
+      - check: >-
           kubectl -n {{ namespace }} logs airflow-scheduler-default-0 -c airflow
           | grep -E "Database migrat(ing|ion) done!"
 
@@ -90,7 +90,7 @@ tasks:
     steps:
       - manifests: scheduler-unrestarted-assert.yaml
       # Killing a scheduler that is not up yet would prove nothing.
-      - assert:
+      - check:
           program: "{{ test_dir }}/health.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", --component, scheduler]
@@ -115,7 +115,7 @@ tasks:
       # The DAG processor runs in the scheduler's container, so the restart has to bring it back
       # too. A heartbeat from before the restart can still count as healthy, so each has to be
       # newer than the container.
-      - assert:
+      - check:
           program: "{{ test_dir }}/health.py"
           pod: python-0
           args:
@@ -159,7 +159,7 @@ tasks:
               databaseInitialization:
                 enabled: false
       - manifests: restarted-assert.yaml
-      - assert:
+      - check:
           program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", celery, "{{ namespace }}-restarted", registered]
@@ -167,7 +167,7 @@ tasks:
           program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", celery, "{{ namespace }}-restarted", trigger]
-      - assert:
+      - check:
           program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", celery, "{{ namespace }}-restarted", check]

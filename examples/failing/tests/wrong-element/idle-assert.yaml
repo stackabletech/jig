@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: idle
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:

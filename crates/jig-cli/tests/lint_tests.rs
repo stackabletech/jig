@@ -122,7 +122,7 @@ fn a_step_string_that_does_not_render_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);
     for step in [
         "run echo {{ vars.servr }}",
-        "assert check.sh {{ vars.servr }} (in somewhere)",
+        "check check.sh {{ vars.servr }} (in somewhere)",
     ] {
         assert!(
             out.contains(&format!("task 'check', {step}: ")),

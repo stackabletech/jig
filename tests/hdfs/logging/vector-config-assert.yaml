@@ -18,7 +18,7 @@ kind: ConfigMap
 metadata:
   name: test-hdfs-{{ cluster }}-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   vector.yaml:
     $jig/yaml:

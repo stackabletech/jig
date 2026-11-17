@@ -71,7 +71,7 @@ kind: StatefulSet
 metadata:
   name: trino-{{ row.name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:

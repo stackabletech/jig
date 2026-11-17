@@ -11,7 +11,7 @@ kind: ConfigMap
 metadata:
   name: trino-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   config.properties:
     $jig/lines:
@@ -32,7 +32,7 @@ kind: StatefulSet
 metadata:
   name: trino-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 spec:
   template:
     spec:
@@ -51,7 +51,7 @@ kind: Secret
 metadata:
   name: trino-spooling-secret
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   SPOOLING_SECRET:
     $jig/notEmpty: true

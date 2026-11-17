@@ -16,7 +16,7 @@ kind: ConfigMap
 metadata:
   name: test-nifi-node-{{ row.name }}
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 data:
   bootstrap.conf:
     $jig/regex: '(?ms).*^java\.arg\.[0-9]+=-{{ flag }}{{ row.heap }}m$.*'

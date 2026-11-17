@@ -1385,7 +1385,7 @@ fn a_failed_commands_reason_output_and_reproduce_command_appear_once() {
     let rendered = report.render(&Style::plain(), false, true);
     for once in [
         "exited with code 1",
-        "assert: ./check.sh",
+        "check: ./check.sh",
         "out | querying",
         "err | AssertionError: no events",
         "reproduce",

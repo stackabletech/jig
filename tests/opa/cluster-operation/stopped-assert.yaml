@@ -3,7 +3,7 @@ kind: DaemonSet
 metadata:
   name: test-opa-server-default
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   desiredNumberScheduled: 0
   numberReady: 0
@@ -13,7 +13,7 @@ kind: OpaCluster
 metadata:
   name: test-opa
   labels:
-    jig.stackable.tech/assertion: exists
+    jig.stackable.tech/assertion: match
 status:
   conditions[type=Stopped]:
     status: "True"

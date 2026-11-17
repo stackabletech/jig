@@ -61,7 +61,7 @@ tasks:
     timeout: 5m
     steps:
       # A GET and a match on its JSON. A program only because jig cannot assert an HTTP response.
-      - assert:
+      - check:
           program: "{{ test_dir }}/health.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}"]
@@ -71,7 +71,7 @@ tasks:
     needs: [check-health]
     timeout: 10m
     steps:
-      - assert:
+      - check:
           program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", registered]
@@ -79,7 +79,7 @@ tasks:
           program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", trigger]
-      - assert:
+      - check:
           program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", check]
@@ -90,7 +90,7 @@ tasks:
     steps:
       # A Prometheus scrape and three thresholds. A program only because jig has no way to assert a
       # metric.
-      - assert:
+      - check:
           program: "{{ test_dir }}/metrics.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}"]

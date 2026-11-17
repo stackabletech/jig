@@ -23,6 +23,6 @@ tasks:
     needs: [consumer]
     timeout: 1m
     steps:
-      - assert:
+      - check:
           program: check_files.sh
           pod: secret-consumer

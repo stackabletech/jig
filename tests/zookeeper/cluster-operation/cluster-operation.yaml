@@ -99,9 +99,9 @@ tasks:
     vars:
       server: {apiVersion: v1, kind: ConfigMap, name: test-zk, field: data.ZOOKEEPER_HOSTS}
     steps:
-      # `run:`, not `assert:`. restart-zookeeper already asserted readyReplicas: 1, so the readiness
+      # `run:`, not `check:`. restart-zookeeper already asserted readyReplicas: 1, so the readiness
       # probe has passed and the server is accepting connections — there is nothing left to converge
-      # on. The data either survived or it did not, and an `assert:` would retry that verdict until
+      # on. The data either survived or it did not, and a `check:` would retry that verdict until
       # the task deadline before reporting it.
       - run:
           program: test_durability.sh
