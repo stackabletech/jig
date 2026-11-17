@@ -397,6 +397,7 @@ async fn a_missing_image_stops_the_wait_early() {
         reason: "ErrImagePull".to_string(),
         message: "rpc error: code = NotFound desc = failed to pull and unpack image: not found"
             .to_string(),
+        exited: None,
     }]);
 
     let started = std::time::Instant::now();

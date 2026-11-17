@@ -5,7 +5,7 @@
 //! got there first". Three objects survived 21 hours while every run reported clean. A fake client is
 //! enough to catch it: no request is ever sent.
 
-use jig_core::kube_reactor::api_for;
+use jig_core::{kube_reactor::api_for, reactor::Instance};
 use kube::{
     Client, Config,
     api::ApiResource,
@@ -279,5 +279,52 @@ fn a_pending_pod_without_a_scheduling_verdict_reports_its_phase() {
     assert_eq!(
         troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
         ["Pod/fresh (-) Pending"]
+    );
+}
+
+/// The kubelet keeps one stopped instance per container, so once the current one has stopped too,
+/// the instance before it is gone and the current one has the log that says why.
+#[test]
+fn a_stopped_container_points_at_the_instance_whose_log_says_why() {
+    let status = |name: &str, state: serde_json::Value, last: serde_json::Value| {
+        serde_json::json!({
+            "name": name, "image": "busybox", "imageID": "", "ready": false, "restartCount": 3,
+            "state": state, "lastState": last,
+        })
+    };
+    let terminated = serde_json::json!({"terminated": {"exitCode": 1, "reason": "Error"}});
+    let pod: k8s_openapi::api::core::v1::Pod = serde_json::from_value(serde_json::json!({
+        "metadata": {"name": "crashing-0"},
+        "status": {
+            "phase": "Running",
+            "containerStatuses": [
+                status(
+                    "waiting",
+                    serde_json::json!({"waiting": {"reason": "CrashLoopBackOff"}}),
+                    terminated.clone(),
+                ),
+                status("exited", terminated.clone(), terminated),
+                status(
+                    "pulling",
+                    serde_json::json!({"waiting": {"reason": "ImagePullBackOff"}}),
+                    serde_json::json!({}),
+                ),
+            ],
+        },
+    }))
+    .expect("the fixture must be a valid Pod");
+
+    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+
+    assert_eq!(
+        troubles
+            .iter()
+            .map(|t| (t.container.as_str(), t.exited))
+            .collect::<Vec<_>>(),
+        [
+            ("waiting", Some(Instance::Previous)),
+            ("exited", Some(Instance::Current)),
+            ("pulling", None),
+        ]
     );
 }

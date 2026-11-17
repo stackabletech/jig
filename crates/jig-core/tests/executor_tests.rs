@@ -2231,6 +2231,7 @@ async fn a_pod_that_is_still_broken_is_reported_however_old_its_events_are() {
         container: "zookeeper".to_string(),
         reason: "ImagePullBackOff".to_string(),
         message: "Back-off pulling image \"zookeeper:9.9.9\"".to_string(),
+        exited: None,
     }]);
 
     let diff = failure_diagnostics(reactor).await;
@@ -2238,6 +2239,104 @@ async fn a_pod_that_is_still_broken_is_reported_however_old_its_events_are() {
     assert!(diff.contains("ImagePullBackOff"), "{diff}");
     // The event itself is stale and stays out; the pod carries the same news, currently.
     assert!(!diff.contains("what the cluster reported"), "{diff}");
+}
+
+fn crash_looping(pod: &str, container: &str) -> jig_core::reactor::PodTrouble {
+    jig_core::reactor::PodTrouble {
+        pod: pod.to_string(),
+        container: container.to_string(),
+        reason: "CrashLoopBackOff".to_string(),
+        message: "back-off 40s restarting failed container".to_string(),
+        exited: Some(jig_core::reactor::Instance::Previous),
+    }
+}
+
+#[tokio::test]
+async fn a_crash_looping_container_shows_the_end_of_its_previous_log() {
+    let reactor = MockReactor::new();
+    reactor.set_unready_pods(&[crash_looping("zookeeper-server-default-0", "zookeeper")]);
+    let log: String = (1..=12)
+        .map(|n| format!("line {n}\n"))
+        .chain(["\x1b[31mcannot open /config/zoo.cfg\x1b[0m\n".to_string()])
+        .chain([format!("{}\n", "x".repeat(500))])
+        .collect();
+    reactor.set_log("zookeeper-server-default-0", "zookeeper", &log);
+
+    let diff = failure_diagnostics(reactor).await;
+    let Some((_, block)) = diff.split_once("pods that are not ready:\n") else {
+        panic!("no pod list: {diff}");
+    };
+    let lines: Vec<&str> = block.lines().take(12).collect();
+    assert_eq!(
+        lines[..3],
+        [
+            "  Pod/zookeeper-server-default-0 (zookeeper) CrashLoopBackOff: back-off 40s restarting failed container",
+            "    previous log, last 10 lines:",
+            "      line 5",
+        ],
+        "{diff}"
+    );
+    assert_eq!(lines[10], "      cannot open /config/zoo.cfg", "{diff}");
+    assert!(lines[11].ends_with('…'), "{diff}");
+    assert!(lines[11].chars().count() < 200, "{diff}");
+    assert!(!diff.contains("line 4\n"), "{diff}");
+}
+
+#[tokio::test]
+async fn a_container_that_has_just_exited_shows_its_own_log() {
+    let reactor = MockReactor::new();
+    let mut exited = crash_looping("zookeeper-server-default-0", "zookeeper");
+    exited.reason = "Error".to_string();
+    exited.message = String::new();
+    exited.exited = Some(jig_core::reactor::Instance::Current);
+    reactor.set_unready_pods(&[exited]);
+    reactor.set_log(
+        "zookeeper-server-default-0",
+        "zookeeper",
+        "cannot open /config/zoo.cfg\n",
+    );
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(
+        diff.contains(
+            "  Pod/zookeeper-server-default-0 (zookeeper) Error\n    log:\n      cannot open /config/zoo.cfg"
+        ),
+        "{diff}"
+    );
+}
+
+#[tokio::test]
+async fn a_previous_log_that_cannot_be_read_adds_nothing() {
+    let reactor = MockReactor::new();
+    reactor.set_unready_pods(&[crash_looping("zookeeper-server-default-0", "zookeeper")]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(diff.contains("CrashLoopBackOff"), "{diff}");
+    assert!(!diff.contains("previous log"), "{diff}");
+}
+
+#[tokio::test]
+async fn only_a_few_previous_logs_are_shown_crash_loops_first() {
+    let reactor = MockReactor::new();
+    let mut pulled = crash_looping("zookeeper-server-default-0", "prepare");
+    pulled.reason = "ImagePullBackOff".to_string();
+    let pods = [
+        pulled,
+        crash_looping("zookeeper-server-default-1", "zookeeper"),
+        crash_looping("zookeeper-server-default-2", "zookeeper"),
+        crash_looping("zookeeper-server-default-3", "zookeeper"),
+    ];
+    reactor.set_unready_pods(&pods);
+    for pod in &pods {
+        reactor.set_log(&pod.pod, &pod.container, &format!("{} exiting\n", pod.pod));
+    }
+
+    let diff = failure_diagnostics(reactor).await;
+    assert_eq!(diff.matches("previous log:").count(), 3, "{diff}");
+    assert!(
+        !diff.contains("zookeeper-server-default-0 exiting"),
+        "a container that is not crash-looping goes after those that are: {diff}"
+    );
 }
 
 #[tokio::test]
@@ -2269,6 +2368,7 @@ async fn an_event_about_a_pod_already_listed_is_not_repeated() {
         container: "zookeeper".to_string(),
         reason: "ImagePullBackOff".to_string(),
         message: "Back-off pulling image".to_string(),
+        exited: None,
     }]);
 
     let diff = failure_diagnostics(reactor).await;

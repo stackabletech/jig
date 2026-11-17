@@ -25,6 +25,7 @@ fn trouble(reason: &str, message: &str) -> PodTrouble {
         container: "opa".to_string(),
         reason: reason.to_string(),
         message: message.to_string(),
+        exited: None,
     }
 }
 

@@ -26,8 +26,9 @@ use crate::{
     interrupt::OnInterrupt,
     manifest::{ObjectId, object_id},
     reactor::{
-        ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, KindRef, NamespaceCondition,
-        PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef, ResourceScope, Stdin,
+        ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef,
+        NamespaceCondition, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef,
+        ResourceScope, Stdin,
     },
 };
 
@@ -239,7 +240,14 @@ impl KubeReactor {
                     } else {
                         "log"
                     };
-                    let log = container_log(&client, &namespace, &name, &target)
+                    let params = LogParams {
+                        container: Some(target.container.clone()),
+                        previous: target.previous,
+                        tail_lines: Some(dump::LOG_TAIL_LINES),
+                        limit_bytes: Some(dump::LOG_LIMIT_BYTES),
+                        ..LogParams::default()
+                    };
+                    let log = container_log(&client, &namespace, &name, &params)
                         .await
                         .with_context(|| {
                             format!("failed to read the {which} of {name}/{}", target.container)
@@ -295,17 +303,10 @@ async fn container_log(
     client: &Client,
     namespace: &str,
     pod: &str,
-    target: &dump::LogTarget,
+    params: &LogParams,
 ) -> Result<Vec<u8>> {
-    let params = LogParams {
-        container: Some(target.container.clone()),
-        previous: target.previous,
-        tail_lines: Some(dump::LOG_TAIL_LINES),
-        limit_bytes: Some(dump::LOG_LIMIT_BYTES),
-        ..LogParams::default()
-    };
     let request =
-        kube::core::Request::new(Pod::url_path(&(), Some(namespace))).logs(pod, &params)?;
+        kube::core::Request::new(Pod::url_path(&(), Some(namespace))).logs(pod, params)?;
     let response = client.send(request.map(kube::client::Body::from)).await?;
     let status = response.status();
     let body = response.into_body().collect_bytes().await?;
@@ -336,6 +337,10 @@ fn describe_cluster(config: &kube::Config) -> String {
         None => url,
     }
 }
+
+/// A failure report shows a few lines of a log, so a container that writes one huge line
+/// before it exits is cut here rather than downloaded whole.
+const LOG_TAIL_LIMIT_BYTES: i64 = 64 * 1024;
 
 /// How long a finished command's pipes are read once it has exited.
 const PIPE_GRACE: Duration = Duration::from_secs(1);
@@ -915,6 +920,26 @@ impl Reactor for KubeReactor {
         Ok(pods.iter().flat_map(pod_troubles).collect())
     }
 
+    async fn log_tail(
+        &self,
+        namespace: &str,
+        pod: &str,
+        container: &str,
+        instance: Instance,
+        lines: usize,
+    ) -> Result<Vec<u8>> {
+        let params = LogParams {
+            container: Some(container.to_string()),
+            previous: instance == Instance::Previous,
+            tail_lines: i64::try_from(lines).ok(),
+            limit_bytes: Some(LOG_TAIL_LIMIT_BYTES),
+            ..LogParams::default()
+        };
+        container_log(&self.client, namespace, pod, &params)
+            .await
+            .with_context(|| format!("failed to read the log of {pod}/{container}"))
+    }
+
     /// Cheapest and most telling first, so a dump stopped by its time limit still has them.
     async fn dump_namespace(&self, namespace: &str, dir: &Path) -> Result<Vec<String>> {
         tokio::fs::create_dir_all(dir)
@@ -1014,6 +1039,17 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
             container: container.name.clone(),
             reason,
             message: message.unwrap_or_default(),
+            exited: if terminated.is_some() {
+                Some(Instance::Current)
+            } else if container
+                .last_state
+                .as_ref()
+                .is_some_and(|last| last.terminated.is_some())
+            {
+                Some(Instance::Previous)
+            } else {
+                None
+            },
         });
     }
 
@@ -1034,6 +1070,7 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
                 .and_then(|c| c.message.as_deref())
                 .map(|message| one_line(message, MAX_SCHEDULER_MESSAGE))
                 .unwrap_or_default(),
+            exited: None,
         });
     }
     troubled

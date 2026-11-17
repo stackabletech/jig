@@ -150,6 +150,19 @@ pub struct PodTrouble {
     /// was never scheduled, the scheduler's reason such as `Unschedulable`, else the phase.
     pub reason: String,
     pub message: String,
+    /// The instance whose log says why the container stopped: the current one when it has
+    /// terminated, else the one before it when that has. `None` for a container that has never
+    /// stopped.
+    pub exited: Option<Instance>,
+}
+
+/// One instance of a container, for reading its log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instance {
+    Current,
+    /// The one before the current, which the kubelet keeps only while the current one is running
+    /// or waiting.
+    Previous,
 }
 
 impl PodTrouble {
@@ -383,6 +396,20 @@ pub trait Reactor: Send + Sync {
     /// Pods in the namespace that are not Ready, and why. Current state rather than history, so
     /// unlike `warning_events` this cannot go stale while the problem persists.
     async fn unready_pods(&self, namespace: &str) -> Result<Vec<PodTrouble>>;
+
+    /// The newest `lines` lines of the log of one instance of `container`, as the container wrote
+    /// them.
+    ///
+    /// Fails when there is no such log: the container has not started or restarted, the kubelet
+    /// has discarded that instance, or the pod is gone.
+    async fn log_tail(
+        &self,
+        namespace: &str,
+        pod: &str,
+        container: &str,
+        instance: Instance,
+        lines: usize,
+    ) -> Result<Vec<u8>>;
 
     /// Fails when the API server does not answer a request every identity may make.
     ///

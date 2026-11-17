@@ -29,8 +29,8 @@ use crate::{
     manifest::{Claim, ManifestDocument, parse_manifest_documents},
     poll::{hold_for, poll_until, poll_until_reporting},
     reactor::{
-        CommandCutOff, CommandOutput, KindRef, PodTrouble, Reactor, ResourceRef, ResourceScope,
-        Stdin,
+        CommandCutOff, CommandOutput, Instance, KindRef, PodTrouble, Reactor, ResourceRef,
+        ResourceScope, Stdin,
     },
     teardown::{Applied, StillTerminating, ordered_teardown},
     template::TemplateRenderer,
@@ -588,9 +588,13 @@ impl Runner {
         let mut covered: Vec<String> = Vec::new();
         match self.reactor.unready_pods(namespace).await {
             Ok(pods) if !pods.is_empty() => {
+                let logs = self.exit_logs(namespace, &pods).await;
                 out.push_str("\n\npods that are not ready:");
                 for pod in &pods {
                     let _ = write!(out, "\n  {pod}");
+                    if let Some(log) = logs.get(&(pod.pod.clone(), pod.container.clone())) {
+                        out.push_str(log);
+                    }
                     covered.push(format!("Pod/{}", pod.pod));
                 }
             }
@@ -631,6 +635,57 @@ impl Runner {
         }
 
         out
+    }
+
+    /// The end of the log that says why each stopped container among `pods` stopped, ready to go
+    /// under its line, by pod and container.
+    ///
+    /// A crash-looping container usually says why it exits only in its own output. A log that
+    /// cannot be read is left out without a note: the kubelet may have discarded it already.
+    async fn exit_logs(
+        &self,
+        namespace: &str,
+        pods: &[PodTrouble],
+    ) -> HashMap<(String, String), String> {
+        /// One API call each, so a namespace of crashing replicas does not turn the report into
+        /// their logs.
+        const MAX_CONTAINERS: usize = 3;
+        const MAX_LINES: usize = 10;
+        /// The log is proxied through the node's kubelet, and a node that is gone does not answer.
+        const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
+
+        let mut exited: Vec<(&PodTrouble, Instance)> = pods
+            .iter()
+            .filter_map(|pod| Some((pod, pod.exited?)))
+            .collect();
+        // A container that is down because it exited goes before one that exited once and is now
+        // down for another reason, such as an image pull.
+        exited.sort_by_key(|(pod, instance)| {
+            *instance == Instance::Previous && pod.reason != "CrashLoopBackOff"
+        });
+
+        let mut logs = HashMap::new();
+        for (trouble, instance) in exited.into_iter().take(MAX_CONTAINERS) {
+            // One more than shown, to tell whether there were earlier lines.
+            let fetch = self.reactor.log_tail(
+                namespace,
+                &trouble.pod,
+                &trouble.container,
+                instance,
+                MAX_LINES + 1,
+            );
+            let Ok(Ok(log)) = tokio::time::timeout(FETCH_TIMEOUT, fetch).await else {
+                continue;
+            };
+            let heading = match instance {
+                Instance::Current => "log",
+                Instance::Previous => "previous log",
+            };
+            if let Some(rendered) = log_tail(&log, heading, MAX_LINES) {
+                logs.insert((trouble.pod.clone(), trouble.container.clone()), rendered);
+            }
+        }
+        logs
     }
 
     /// Resolves once a pod in `namespace` has spent `MISSING_IMAGE_GRACE` failing to pull an image
@@ -2550,6 +2605,38 @@ impl std::fmt::Display for AssertionFailure {
 }
 
 impl std::error::Error for AssertionFailure {}
+
+/// The last `max_lines` non-blank lines of `log` under `heading`, sanitized, each cut to a
+/// terminal's width and indented under a pod's line. `None` for a log with nothing in it.
+fn log_tail(log: &[u8], heading: &str, max_lines: usize) -> Option<String> {
+    const MAX_WIDTH: usize = 160;
+
+    let text = crate::output::sanitize(&String::from_utf8_lossy(log));
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let skipped = lines.len().saturating_sub(max_lines);
+    let mut out = if skipped > 0 {
+        format!("\n    {heading}, last {max_lines} lines:")
+    } else {
+        format!("\n    {heading}:")
+    };
+    for line in &lines[skipped..] {
+        let line = line.replace('\t', "  ");
+        if line.chars().count() > MAX_WIDTH {
+            let cut: String = line.chars().take(MAX_WIDTH - 1).collect();
+            let _ = write!(out, "\n      {cut}…");
+        } else {
+            let _ = write!(out, "\n      {line}");
+        }
+    }
+    Some(out)
+}
 
 #[cfg(test)]
 mod tests {

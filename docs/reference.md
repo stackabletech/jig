@@ -1468,6 +1468,10 @@ A failed assertion, `assert:` or `run:` appends two things, and only when there 
   cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
   pod stuck for ten has no recent events at all.
   A pod the scheduler could not place has no container statuses, so its line carries the scheduler's verdict instead, such as `Unschedulable: 0/4 nodes are available: 3 Insufficient cpu…`, cut to 200 characters.
+  A container that has stopped gets the last 10 lines of the log that says why under its line: the previous instance's while it waits in `CrashLoopBackOff`, its own once it has exited.
+  Init containers included, for at most three containers per failure, crash loops first, each line sanitized and cut to 160 characters.
+  A log the kubelet has already discarded, or that cannot be read, leaves the pod's line on its own.
+  A log line that differs between combinations, such as a timestamp, keeps them from counting as the [same failure](#when-a-task-fails).
 - **`what the cluster reported`**: Warning events that last occurred within the past 60 seconds and no earlier than five seconds before the failed step started, for anything the pod list does not already cover.
   A complaint repeated on every reconcile stays, however long ago it first appeared.
   An operator refusing to reconcile creates no pod, so its complaint has nothing else to point at.
@@ -1479,6 +1483,16 @@ A converged namespace with a wrong value in it adds nothing here: the diff is th
 
 Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
 assertion.
+
+```text
+pods that are not ready:
+  Pod/crashing-0 (main) CrashLoopBackOff: back-off 40s restarting failed container=main pod=crashing-0_…
+    previous log:
+      starting at 23:22:42
+      cannot open /config/server.properties
+```
+
+With more than 10 lines the heading says `previous log, last 10 lines:`.
 
 ### When a task fails
 
@@ -1535,7 +1549,7 @@ jig run --case regex-drift --test-directory examples/failing/tests   # $jig/rege
 jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
 jig run --case missing-image --test-directory examples/failing/tests  # an image tag the registry does not have, stopped early
 jig run --case unschedulable --test-directory examples/failing/tests  # a pod no node has room for
-jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # what --dump-dir keeps
+jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # a crash loop's log, and what --dump-dir keeps
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
 jig run --case cut-off     --test-directory examples/failing/tests   # an assert: the deadline ends

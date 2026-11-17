@@ -7,12 +7,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use async_trait::async_trait;
 use yaml_serde::Value;
 
 use super::{
-    ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, KindRef, NamespaceCondition,
+    ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, NamespaceCondition,
     PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef, ResourceScope, Stdin,
 };
 
@@ -88,6 +88,8 @@ struct MockState {
     namespace_conditions_checks: Option<usize>,
     warning_events: Vec<ClusterEvent>,
     unready_pods: Vec<PodTrouble>,
+    /// By pod and container, whichever instance is asked for. A container not in here has no log.
+    logs: HashMap<(String, String), String>,
     list_keys: crate::assertion::ListKeys,
     api_groups: Vec<String>,
     /// Kinds `scope_of` reports as cluster-scoped. Everything else is namespaced, which is the common
@@ -158,6 +160,7 @@ impl MockReactor {
                 namespace_conditions_checks: None,
                 warning_events: Vec::new(),
                 unready_pods: Vec::new(),
+                logs: HashMap::new(),
                 list_keys: HashMap::default(),
                 api_groups: Vec::new(),
                 cluster_scoped_kinds: HashSet::new(),
@@ -236,6 +239,13 @@ impl MockReactor {
 
     pub fn set_unready_pods(&self, pods: &[PodTrouble]) {
         self.state().unready_pods = pods.to_vec();
+    }
+
+    /// Returned whole by `log_tail`, whatever number of lines is asked for.
+    pub fn set_log(&self, pod: &str, container: &str, log: &str) {
+        self.state()
+            .logs
+            .insert((pod.to_string(), container.to_string()), log.to_string());
     }
 
     /// Objects of these kinds survive deletion, like a pod wedged on a CSI mount.
@@ -962,6 +972,21 @@ impl Reactor for MockReactor {
 
     async fn unready_pods(&self, _namespace: &str) -> Result<Vec<PodTrouble>> {
         Ok(self.state().unready_pods.clone())
+    }
+
+    async fn log_tail(
+        &self,
+        _namespace: &str,
+        pod: &str,
+        container: &str,
+        _instance: Instance,
+        _lines: usize,
+    ) -> Result<Vec<u8>> {
+        self.state()
+            .logs
+            .get(&(pod.to_string(), container.to_string()))
+            .map(|log| log.clone().into_bytes())
+            .with_context(|| format!("no log for {pod}/{container}"))
     }
 
     async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {
