@@ -279,10 +279,10 @@ fn a_delete_names_what_it_took_and_how_long_each_has_to_come_back() {
 }
 
 /// The plain stream for one failed `check:`: the step's line, then the task's.
-fn failed_assert_lines(error: &str) -> String {
+fn failed_check_lines(error: &str) -> String {
     let formatter = jig_core::output::EventFormatter::with_style(jig_core::style::Style::plain());
     [
-        Event::AssertFailed {
+        Event::CheckFailed {
             task_id: "check".to_string(),
             command: "./check.sh\n--verbose\n".to_string(),
             error: error.to_string(),
@@ -302,10 +302,10 @@ fn failed_assert_lines(error: &str) -> String {
 }
 
 #[test]
-fn a_failed_assert_prints_its_reason_and_its_output_once() {
+fn a_failed_check_prints_its_reason_and_its_output_once() {
     let error = "exited with code 1: AssertionError: no events\n\npods that are not ready:\n  \
                  Pod/opa-0 ImagePullBackOff";
-    let rendered = failed_assert_lines(error);
+    let rendered = failed_check_lines(error);
 
     for once in [
         "exited with code 1",
@@ -325,10 +325,10 @@ fn a_failed_assert_prints_its_reason_and_its_output_once() {
 
 /// Text at column 0 inside an indented failure reads as output that escaped its block.
 #[test]
-fn a_failed_assert_prints_nothing_at_column_0_but_its_event_lines() {
+fn a_failed_check_prints_nothing_at_column_0_but_its_event_lines() {
     let error =
         "exited with code 1: AssertionError\n\npods that are not ready:\n  Pod/opa-0 Pending";
-    let rendered = failed_assert_lines(error);
+    let rendered = failed_check_lines(error);
 
     for line in rendered.lines() {
         assert!(
@@ -344,7 +344,7 @@ fn a_multi_line_command_is_shown_by_its_first_line() {
     let command = "echo connecting\necho waiting >&2\nsleep 600\n";
 
     for event in [
-        Event::AssertStarted {
+        Event::CheckStarted {
             task_id: "check".to_string(),
             command: command.to_string(),
         },

@@ -357,10 +357,10 @@ fn check_step(
             case_dir,
             paths,
         )),
-        Step::Assert(assert) => findings.extend(check_file_exists(
+        Step::Check(check) => findings.extend(check_file_exists(
             at,
             task,
-            program_of(&assert.command),
+            program_of(&check.command),
             "checks with program",
             case_dir,
             paths,
@@ -392,7 +392,7 @@ fn render_step_strings(
     match step {
         Step::Manifests(_) => {}
         Step::Run(run) => render_command(&run.command, renderer)?,
-        Step::Assert(assert) => render_command(&assert.command, renderer)?,
+        Step::Check(check) => render_command(&check.command, renderer)?,
         Step::Helm(helm) => {
             crate::executor::helm_command(helm, LINT_NAMESPACE, renderer)?;
             if let Some(path) = &helm.values {

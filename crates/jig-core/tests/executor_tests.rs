@@ -1,7 +1,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{AssertStep, Config, ManifestsStep, RunStep, Scenario, Step, Task},
+    config::{CheckStep, Config, ManifestsStep, RunStep, Scenario, Step, Task},
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
     reactor::{KindRef, MockReactor, Stdin},
@@ -31,16 +31,16 @@ fn run_step(command: &str) -> Step {
     })
 }
 
-fn assert_step(command: &str) -> Step {
-    Step::Assert(AssertStep {
+fn check_step(command: &str) -> Step {
+    Step::Check(CheckStep {
         command: jig_core::config::Command::Shell(command.to_string()),
         timeout: None,
         remains: None,
     })
 }
 
-fn assert_step_remaining(command: &str, remains: Duration) -> Step {
-    Step::Assert(AssertStep {
+fn check_step_remaining(command: &str, remains: Duration) -> Step {
+    Step::Check(CheckStep {
         command: jig_core::config::Command::Shell(command.to_string()),
         timeout: None,
         remains: Some(remains),
@@ -883,15 +883,15 @@ async fn probing_a_program_pod_for_a_shell_ends_at_the_task_deadline() {
 /// With no attempt finished, the one the deadline ended is all there is to report, so blank
 /// streams would read as a program that printed nothing.
 #[tokio::test]
-async fn an_assert_whose_only_attempt_the_deadline_ends_says_so_with_its_output() {
+async fn a_check_whose_only_attempt_the_deadline_ends_says_so_with_its_output() {
     let reactor = MockReactor::new();
     reactor.hang_command_printing("connect", "connecting to 9084\n", "no answer yet\n");
 
-    let events = run_under_short_deadline(reactor, assert_step("connect")).await;
+    let events = run_under_short_deadline(reactor, check_step("connect")).await;
     let (error, stdout, stderr) = events
         .iter()
         .find_map(|e| match e {
-            Event::AssertFailed {
+            Event::CheckFailed {
                 error,
                 stdout,
                 stderr,
@@ -899,7 +899,7 @@ async fn an_assert_whose_only_attempt_the_deadline_ends_says_so_with_its_output(
             } => Some((error.clone(), stdout.clone(), stderr.clone())),
             _ => None,
         })
-        .expect("the assert must fail");
+        .expect("the check must fail");
     assert!(
         error.contains("did not finish: the deadline ended its only attempt after"),
         "{error}"
@@ -911,12 +911,12 @@ async fn an_assert_whose_only_attempt_the_deadline_ends_says_so_with_its_output(
 /// A `|` block quoted whole puts its later lines, and the closing quote, at column 0 of whatever
 /// prints the error.
 #[tokio::test]
-async fn a_multi_line_assert_is_quoted_by_its_first_line() {
+async fn a_multi_line_check_is_quoted_by_its_first_line() {
     let script = "echo connecting\necho waiting >&2\nsleep 600\n";
     let reactor = MockReactor::new();
     reactor.hang_command_printing(script, "connecting\n", "");
 
-    let events = run_under_short_deadline(reactor, assert_step(script)).await;
+    let events = run_under_short_deadline(reactor, check_step(script)).await;
     let error = task_error(&events);
 
     assert!(
@@ -927,19 +927,19 @@ async fn a_multi_line_assert_is_quoted_by_its_first_line() {
 }
 
 #[tokio::test]
-async fn an_assert_cut_off_after_a_finished_attempt_reports_the_finished_one() {
+async fn a_check_cut_off_after_a_finished_attempt_reports_the_finished_one() {
     let reactor = MockReactor::new();
     reactor.set_command_result("connect", 2, "", "connection refused\n");
     reactor.hang_command_after("connect", 1);
 
-    let events = run_under_short_deadline(reactor, assert_step("connect")).await;
+    let events = run_under_short_deadline(reactor, check_step("connect")).await;
     let (error, stderr) = events
         .iter()
         .find_map(|e| match e {
-            Event::AssertFailed { error, stderr, .. } => Some((error.clone(), stderr.clone())),
+            Event::CheckFailed { error, stderr, .. } => Some((error.clone(), stderr.clone())),
             _ => None,
         })
-        .expect("the assert must fail");
+        .expect("the check must fail");
     assert!(
         error.contains("the deadline ended the attempt in progress after")
             && error.contains("the one before it exited with code 2"),
@@ -969,7 +969,7 @@ async fn a_run_step_the_deadline_ends_reports_what_it_wrote() {
 }
 
 #[tokio::test]
-async fn assert_step_retries_until_the_command_succeeds() {
+async fn check_step_retries_until_the_command_succeeds() {
     let reactor = MockReactor::new();
     // Fails the first two attempts, like a health check right after a deploy.
     reactor.fail_command_times("check-zk", 2);
@@ -989,7 +989,7 @@ async fn assert_step_retries_until_the_command_succeeds() {
             id: "verify".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![assert_step("check-zk")],
+            steps: vec![check_step("check-zk")],
             if_condition: None,
             vars: HashMap::default(),
         }],
@@ -1016,12 +1016,12 @@ async fn assert_step_retries_until_the_command_succeeds() {
     let events = collect_events(rx);
     assert!(has_event(&events, |e| matches!(
         e,
-        Event::AssertPassed { .. }
+        Event::CheckPassed { .. }
     )));
 }
 
 #[tokio::test]
-async fn assert_step_fails_when_the_deadline_passes() {
+async fn check_step_fails_when_the_deadline_passes() {
     let reactor = MockReactor::new();
     reactor.fail_command_times("never-ok", usize::MAX);
 
@@ -1039,7 +1039,7 @@ async fn assert_step_fails_when_the_deadline_passes() {
             id: "verify".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![assert_step("never-ok")],
+            steps: vec![check_step("never-ok")],
             if_condition: None,
             vars: HashMap::default(),
         }],
@@ -1065,7 +1065,7 @@ async fn assert_step_fails_when_the_deadline_passes() {
     // output is now carried structurally rather than stringified into the error.
     assert!(has_event(&events, |e| matches!(
         e,
-        Event::AssertFailed { error, stderr, .. }
+        Event::CheckFailed { error, stderr, .. }
             if error.contains("exited with code 1") && stderr.contains("not ready yet")
     )));
 }
@@ -1180,7 +1180,7 @@ async fn a_failed_run_step_names_its_last_stderr_line_and_leaves_the_rest_to_its
 }
 
 #[tokio::test]
-async fn a_failed_assert_skips_the_exit_code_line_kubectl_exec_appends() {
+async fn a_failed_check_skips_the_exit_code_line_kubectl_exec_appends() {
     let reactor = MockReactor::new();
     reactor.set_command_result(
         "check",
@@ -1189,7 +1189,7 @@ async fn a_failed_assert_skips_the_exit_code_line_kubectl_exec_appends() {
         &format!("{TRACEBACK}command terminated with exit code 1\n"),
     );
 
-    let events = run_under_short_deadline(reactor, assert_step("check")).await;
+    let events = run_under_short_deadline(reactor, check_step("check")).await;
     assert_eq!(
         task_error(&events),
         "exited with code 1: AssertionError: No events were sent"
@@ -1206,7 +1206,7 @@ async fn a_failed_command_with_nothing_on_stderr_names_only_its_exit_code() {
 }
 
 #[tokio::test]
-async fn assert_step_captures_output_of_the_attempt_that_passed() {
+async fn check_step_captures_output_of_the_attempt_that_passed() {
     let reactor = MockReactor::new();
     reactor.fail_command_times("check-zk", 1);
     reactor.set_command_result("check-zk", 0, "Test successful!\n", "");
@@ -1224,7 +1224,7 @@ async fn assert_step_captures_output_of_the_attempt_that_passed() {
             id: "verify".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![assert_step("check-zk")],
+            steps: vec![check_step("check-zk")],
             if_condition: None,
             vars: HashMap::default(),
         }],
@@ -1247,7 +1247,7 @@ async fn assert_step_captures_output_of_the_attempt_that_passed() {
     let events = collect_events(rx);
     assert!(has_event(&events, |e| matches!(
         e,
-        Event::AssertPassed { stdout, .. } if stdout.contains("Test successful!")
+        Event::CheckPassed { stdout, .. } if stdout.contains("Test successful!")
     )));
 }
 
@@ -2063,7 +2063,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
 }
 
 #[tokio::test]
-async fn an_assert_command_must_keep_passing_for_its_remains_window() {
+async fn a_check_command_must_keep_passing_for_its_remains_window() {
     let reactor = MockReactor::new();
     // Two successful runs, then it starts failing: the check passes, the window opens, and the
     // thing it was checking goes wrong underneath it.
@@ -2083,10 +2083,7 @@ async fn an_assert_command_must_keep_passing_for_its_remains_window() {
             id: "check".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![assert_step_remaining(
-                "check-it",
-                Duration::from_millis(300),
-            )],
+            steps: vec![check_step_remaining("check-it", Duration::from_millis(300))],
             if_condition: None,
             vars: HashMap::default(),
         }],
@@ -2793,7 +2790,7 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
             id: "check".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![run_step("./check.sh"), assert_step("./verify.sh")],
+            steps: vec![run_step("./check.sh"), check_step("./verify.sh")],
             if_condition: None,
             vars: HashMap::default(),
         }],
@@ -3148,7 +3145,7 @@ async fn the_remains_hold_is_bounded_by_the_deadline() {
             needs: vec![],
             timeout: None,
             // Far longer than the task deadline, so the deadline is what has to stop it.
-            steps: vec![assert_step_remaining(
+            steps: vec![check_step_remaining(
                 "check the thing",
                 Duration::from_mins(5),
             )],
@@ -3277,7 +3274,7 @@ async fn run_program_step(reactor: MockReactor) -> (Arc<MockReactor>, Vec<Event>
             id: "check".to_string(),
             needs: vec![],
             timeout: None,
-            steps: vec![Step::Assert(jig_core::config::AssertStep {
+            steps: vec![Step::Check(jig_core::config::CheckStep {
                 command: jig_core::config::Command::Program(jig_core::config::ProgramSpec {
                     program: "check script.sh".to_string(),
                     pod: "checker".to_string(),
@@ -3339,7 +3336,7 @@ async fn a_program_in_a_pod_with_a_shell_ends_when_its_exec_stream_closes() {
     let shown = events
         .iter()
         .find_map(|e| match e {
-            Event::AssertFailed { command, .. } => Some(command.clone()),
+            Event::CheckFailed { command, .. } => Some(command.clone()),
             _ => None,
         })
         .expect("the program must have failed");

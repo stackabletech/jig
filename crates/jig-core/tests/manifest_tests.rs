@@ -20,7 +20,7 @@ fn assertion_spec_extracts_metadata() {
         assert_eq!(spec.kind, "StatefulSet");
         assert_eq!(
             spec.claim,
-            Claim::Exists {
+            Claim::Match {
                 name: "zookeeper-server-default".to_string()
             }
         );
@@ -77,7 +77,7 @@ metadata:
 }
 
 #[test]
-fn exists_is_the_other_assertion_mode() {
+fn match_is_the_other_assertion_mode() {
     let yaml = r"
 apiVersion: v1
 kind: ConfigMap
@@ -91,7 +91,7 @@ data:
     let docs = parse_manifest_documents(yaml).unwrap();
     match &docs[0] {
         ManifestDocument::Assert(spec) => {
-            assert!(matches!(spec.claim, Claim::Exists { .. }));
+            assert!(matches!(spec.claim, Claim::Match { .. }));
         }
         other @ ManifestDocument::Apply(_) => {
             panic!("expected an Assert document, got {other:?}")
@@ -1225,7 +1225,7 @@ fn all_assertion_asks_for_a_bare_scalar_label_to_be_quoted() {
 }
 
 #[test]
-fn exists_assertion_without_a_name_points_at_all() {
+fn match_assertion_without_a_name_points_at_all() {
     let error = parse_manifest_documents(
         r"
 apiVersion: batch/v1

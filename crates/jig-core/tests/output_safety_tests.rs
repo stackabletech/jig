@@ -114,7 +114,7 @@ const HOSTILE: &str = "\x1b[?1049hgone\x1b[2J";
     // A failed `run:` step builds its error out of its own stdout and stderr.
     error: format!("command failed\nstdout: {HOSTILE}\nstderr: "),
 })]
-#[case::assert_failed(Event::AssertFailed {
+#[case::assert_failed(Event::CheckFailed {
     task_id: "check".to_string(),
     command: "kubectl get pods".to_string(),
     error: "exited with code 1".to_string(),

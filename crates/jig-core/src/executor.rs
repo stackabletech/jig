@@ -782,8 +782,8 @@ impl Runner {
                 self.execute_run_step(task_id, &step.command, deadline, ctx)
                     .await
             }
-            Step::Assert(step) => {
-                self.execute_assert_step(task_id, &step.command, deadline, step.remains, ctx)
+            Step::Check(step) => {
+                self.execute_check_step(task_id, &step.command, deadline, step.remains, ctx)
                     .await
             }
             Step::Helm(step) => self.execute_helm_step(task_id, step, deadline, ctx).await,
@@ -1019,7 +1019,7 @@ impl Runner {
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         match &spec.claim {
-            Claim::Exists { name } => {
+            Claim::Match { name } => {
                 // No extra context: the reactor's message already names the resource, and doubling
                 // it up is noise in the failure report.
                 let actual = self
@@ -2060,10 +2060,10 @@ impl Runner {
         }
     }
 
-    /// Sends `AssertFailed` and returns its error text, which carries what the cluster is
+    /// Sends `CheckFailed` and returns its error text, which carries what the cluster is
     /// complaining about: like a failed manifest assertion, a `check:` that never went green is
     /// usually waiting on something the cluster has already explained.
-    async fn report_assert_failed(
+    async fn report_check_failed(
         &self,
         task_id: &str,
         command: String,
@@ -2076,7 +2076,7 @@ impl Runner {
             "{e:#}{}",
             self.cluster_complaints(ctx.namespace, start).await
         );
-        let _ = ctx.event_tx.send(Event::AssertFailed {
+        let _ = ctx.event_tx.send(Event::CheckFailed {
             task_id: task_id.to_string(),
             command,
             error: error.clone(),
@@ -2091,7 +2091,7 @@ impl Runner {
     ///
     /// For a check that is legitimately false for the first seconds after a deploy, where running
     /// it once would be meaningless.
-    async fn execute_assert_step(
+    async fn execute_check_step(
         &self,
         task_id: &str,
         command: &crate::config::Command,
@@ -2108,7 +2108,7 @@ impl Runner {
         } = self.prepare_command(command, deadline, ctx).await?;
         let start = Instant::now();
 
-        let _ = ctx.event_tx.send(Event::AssertStarted {
+        let _ = ctx.event_tx.send(Event::CheckStarted {
             task_id: task_id.to_string(),
             command: described.clone(),
         });
@@ -2190,7 +2190,7 @@ impl Runner {
                             .into());
                         }
                         let error = self
-                            .report_assert_failed(
+                            .report_check_failed(
                                 task_id,
                                 rendered_command,
                                 &e,
@@ -2209,7 +2209,7 @@ impl Runner {
                     });
                 }
 
-                let _ = ctx.event_tx.send(Event::AssertPassed {
+                let _ = ctx.event_tx.send(Event::CheckPassed {
                     task_id: task_id.to_string(),
                     command: rendered_command,
                     elapsed: start.elapsed(),
@@ -2250,7 +2250,7 @@ impl Runner {
                     (None, _) => (e, stdout, stderr),
                 };
                 let error = self
-                    .report_assert_failed(
+                    .report_check_failed(
                         task_id,
                         rendered_command,
                         &e,

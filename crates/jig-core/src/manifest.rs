@@ -59,7 +59,7 @@ pub fn object_id<'a>(object: &'a Value, what: &str) -> Result<ObjectId<'a>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AssertionMode {
     /// The resource must exist and its declared fields must match.
-    Exists,
+    Match,
     /// The resource must not exist. Deletion takes time, so this polls like any other assertion.
     Absent,
     /// Every object of the kind in the namespace carrying the document's other labels must match,
@@ -70,7 +70,7 @@ enum AssertionMode {
 impl AssertionMode {
     fn parse(value: &str) -> Option<Self> {
         match value {
-            "match" => Some(Self::Exists),
+            "match" => Some(Self::Match),
             "absent" => Some(Self::Absent),
             "all" => Some(Self::All),
             _ => None,
@@ -97,7 +97,7 @@ pub struct AssertionSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Claim {
     /// The named object exists and its declared fields match.
-    Exists { name: String },
+    Match { name: String },
     /// The named object does not exist.
     Absent { name: String },
     /// At least one object of the kind carries every one of `labels`, and each that does matches.
@@ -110,7 +110,7 @@ impl AssertionSpec {
     /// Printed after the kind and a `/`, wherever a named assertion prints its name.
     pub fn subject(&self) -> String {
         match &self.claim {
-            Claim::Exists { name } | Claim::Absent { name } => name.clone(),
+            Claim::Match { name } | Claim::Absent { name } => name.clone(),
             Claim::All { labels } if labels.is_empty() => "*".to_string(),
             Claim::All { .. } => format!("*[{}]", self.label_selector().unwrap_or_default()),
         }
@@ -763,9 +763,9 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
                 labels: selector_labels(metadata)?,
             }
         }
-        AssertionMode::Exists | AssertionMode::Absent => {
+        AssertionMode::Match | AssertionMode::Absent => {
             let Some(name) = name.and_then(Value::as_str) else {
-                if mode == AssertionMode::Exists {
+                if mode == AssertionMode::Match {
                     bail!(
                         "assertion missing metadata.name. To assert every {kind} carrying the \
                          other labels instead, set '{ASSERTION_LABEL_KEY}: all'"
@@ -774,8 +774,8 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
                 bail!("assertion missing metadata.name");
             };
             let name = name.to_string();
-            if mode == AssertionMode::Exists {
-                Claim::Exists { name }
+            if mode == AssertionMode::Match {
+                Claim::Match { name }
             } else {
                 Claim::Absent { name }
             }

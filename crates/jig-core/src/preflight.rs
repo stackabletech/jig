@@ -343,7 +343,7 @@ pub async fn check_kinds_served(
                     };
                     let manifests = match step {
                         Step::Manifests(manifests) => manifests,
-                        Step::Run(_) | Step::Assert(_) | Step::Helm(_) => {
+                        Step::Run(_) | Step::Check(_) | Step::Helm(_) => {
                             installers.push((at(0), Installer::Opaque));
                             continue;
                         }

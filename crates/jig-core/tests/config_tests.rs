@@ -173,7 +173,7 @@ fn a_hyphenated_const_in_a_scenario_is_an_error() {
 }
 
 #[test]
-fn parse_assert_step() {
+fn parse_check_step() {
     let yaml = r"
 tasks:
   - id: verify
@@ -182,11 +182,11 @@ tasks:
 ";
     let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     match &scenario.tasks[0].steps[0] {
-        Step::Assert(step) => {
+        Step::Check(step) => {
             assert_eq!(step.command.as_shell(), Some("kubectl get pods"));
             assert_eq!(step.timeout, None);
         }
-        other => panic!("expected Assert step, got {other:?}"),
+        other => panic!("expected Check step, got {other:?}"),
     }
 }
 
@@ -201,8 +201,8 @@ tasks:
 ";
     let scenario: Scenario = yaml_serde::from_str(yaml).unwrap();
     match &scenario.tasks[0].steps[0] {
-        Step::Assert(step) => assert_eq!(step.timeout, Some(Duration::from_secs(90))),
-        other => panic!("expected Assert step, got {other:?}"),
+        Step::Check(step) => assert_eq!(step.timeout, Some(Duration::from_secs(90))),
+        other => panic!("expected Check step, got {other:?}"),
     }
 }
 

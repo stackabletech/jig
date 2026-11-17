@@ -189,12 +189,12 @@ pub enum Event {
         stdout: String,
         stderr: String,
     },
-    AssertStarted {
+    CheckStarted {
         task_id: String,
         command: String,
     },
     /// `stdout`/`stderr` are from the attempt that passed.
-    AssertPassed {
+    CheckPassed {
         task_id: String,
         command: String,
         elapsed: Duration,
@@ -202,7 +202,7 @@ pub enum Event {
         stderr: String,
     },
     /// `stdout`/`stderr` are from the last attempt before the deadline.
-    AssertFailed {
+    CheckFailed {
         task_id: String,
         command: String,
         error: String,
@@ -286,9 +286,9 @@ impl Event {
             | Self::RunStarted { task_id, .. }
             | Self::RunCompleted { task_id, .. }
             | Self::RunFailed { task_id, .. }
-            | Self::AssertStarted { task_id, .. }
-            | Self::AssertPassed { task_id, .. }
-            | Self::AssertFailed { task_id, .. } => Some(task_id),
+            | Self::CheckStarted { task_id, .. }
+            | Self::CheckPassed { task_id, .. }
+            | Self::CheckFailed { task_id, .. } => Some(task_id),
             Self::ScenarioStarted { .. }
             | Self::ScenarioCompleted { .. }
             | Self::NamespaceEmpty

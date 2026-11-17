@@ -1248,12 +1248,12 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
             Some((Detail::Diff, crate::output::sanitize(diff.trim_end())))
         }
         Event::RunStarted { command, .. } => Some((Detail::Output, whole_command("$ ", command))),
-        Event::AssertStarted { command, .. } => {
+        Event::CheckStarted { command, .. } => {
             Some((Detail::Output, whole_command("check: ", command)))
         }
         Event::RunCompleted { stdout, stderr, .. }
         | Event::RunFailed { stdout, stderr, .. }
-        | Event::AssertFailed { stdout, stderr, .. } => {
+        | Event::CheckFailed { stdout, stderr, .. } => {
             let streams = labelled_streams(stdout, stderr);
             (!streams.is_empty()).then_some((Detail::Output, streams))
         }

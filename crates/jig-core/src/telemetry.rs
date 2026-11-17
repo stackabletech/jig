@@ -740,7 +740,7 @@ impl State {
                 );
             }
 
-            Event::RunStarted { command, .. } | Event::AssertStarted { command, .. } => {
+            Event::RunStarted { command, .. } | Event::CheckStarted { command, .. } => {
                 self.event(
                     index,
                     event::COMMAND_STARTED,
@@ -763,7 +763,7 @@ impl State {
             Event::RunFailed { error, .. } => {
                 self.fail(index, event::COMMAND_FAILED, error.clone(), Vec::new());
             }
-            Event::AssertPassed {
+            Event::CheckPassed {
                 command, elapsed, ..
             } => {
                 self.event(
@@ -775,7 +775,7 @@ impl State {
                     ],
                 );
             }
-            Event::AssertFailed {
+            Event::CheckFailed {
                 command,
                 error,
                 elapsed,

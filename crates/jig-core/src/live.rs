@@ -649,7 +649,7 @@ pub fn is_notable(event: &crate::events::Event) -> bool {
         Event::TaskFailed { .. }
             | Event::AssertionFailed { .. }
             | Event::RunFailed { .. }
-            | Event::AssertFailed { .. }
+            | Event::CheckFailed { .. }
             | Event::CleanupFailed { .. }
             | Event::CleanupWarning { .. }
     ) || matches!(event, Event::StateDumped { problems, .. } if !problems.is_empty())

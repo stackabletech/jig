@@ -354,7 +354,7 @@ impl EventFormatter {
             Event::TaskCompleted { task_id } => {
                 format!("{ts} [{task_id}] {}", s.green("Done"))
             }
-            // `AssertFailed` and `RunFailed` leave the error to this line, and a failed assertion's
+            // `CheckFailed` and `RunFailed` leave the error to this line, and a failed assertion's
             // diff is already printed above it, so the reason is printed once.
             Event::TaskFailed { task_id, error } => {
                 let error = sanitize(error);
@@ -565,10 +565,10 @@ impl EventFormatter {
                 };
                 format!("{ts} Scenario {status} ({:.1}s)", elapsed.as_secs_f64())
             }
-            Event::AssertStarted { task_id, command } => {
+            Event::CheckStarted { task_id, command } => {
                 format!("{ts} [{task_id}] check: {}", command_headline(command))
             }
-            Event::AssertPassed {
+            Event::CheckPassed {
                 task_id,
                 command,
                 elapsed,
@@ -582,7 +582,7 @@ impl EventFormatter {
                 render_output(stdout, stderr, *s)
             ),
             // The error is left to the `TaskFailed` line that follows.
-            Event::AssertFailed {
+            Event::CheckFailed {
                 task_id,
                 command,
                 elapsed,

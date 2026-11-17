@@ -1366,11 +1366,11 @@ fn a_failed_commands_reason_output_and_reproduce_command_appear_once() {
     let error = "exited with code 1: AssertionError: no events";
     let report = failed_with(
         vec![
-            Event::AssertStarted {
+            Event::CheckStarted {
                 task_id: "drift".to_string(),
                 command: "./check.sh\n--verbose\n".to_string(),
             },
-            Event::AssertFailed {
+            Event::CheckFailed {
                 task_id: "drift".to_string(),
                 command: "./check.sh\n--verbose\n".to_string(),
                 error: error.to_string(),

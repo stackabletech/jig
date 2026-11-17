@@ -1231,7 +1231,7 @@ pub enum Step {
     /// Run a command once. Exit 0 passes.
     Run(RunStep),
     /// Run a command until it exits 0 or the deadline passes.
-    Assert(AssertStep),
+    Check(CheckStep),
     /// Install a helm chart into the test namespace.
     Helm(HelmStep),
     /// Change fields on an object that already exists.
@@ -1520,7 +1520,7 @@ pub struct ProgramSpec {
 }
 
 #[derive(Debug, Clone)]
-pub struct AssertStep {
+pub struct CheckStep {
     pub command: Command,
     pub timeout: Option<Duration>,
     /// How long the command must keep exiting 0 after it first does.
@@ -1534,7 +1534,7 @@ impl Step {
         match self {
             Self::Manifests(step) => format!("manifests {}", step.path),
             Self::Run(step) => format!("run {}", short_command(&step.command.describe())),
-            Self::Assert(step) => format!("check {}", short_command(&step.command.describe())),
+            Self::Check(step) => format!("check {}", short_command(&step.command.describe())),
             Self::Helm(step) => format!("helm {}", step.release),
             Self::Patch(step) => format!("patch {}", step.target()),
             Self::Delete(step) => format!("delete {}", short_command(&step.target())),
@@ -1546,7 +1546,7 @@ impl Step {
         match self {
             Self::Manifests(step) => step.timeout,
             Self::Run(step) => step.timeout,
-            Self::Assert(step) => step.timeout,
+            Self::Check(step) => step.timeout,
             Self::Helm(step) => step.timeout,
             Self::Patch(step) => step.timeout,
             Self::Delete(step) => step.timeout,
@@ -1638,7 +1638,7 @@ impl<'de> Deserialize<'de> for Step {
         }
 
         if let Some(value) = raw.check {
-            return Ok(Self::Assert(AssertStep {
+            return Ok(Self::Check(CheckStep {
                 command: parse_command(value)?,
                 timeout,
                 remains,
