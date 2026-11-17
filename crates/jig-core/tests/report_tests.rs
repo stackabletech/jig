@@ -542,11 +542,11 @@ fn the_run_counts_kept_namespaces_across_cases() {
     );
 }
 
+/// This is the line people copy out of a failure, and without the flag it searches again.
 #[test]
-fn the_reproduce_command_carries_the_test_directory() {
-    // Since cases moved to tests/<operator>/, the default `tests` is wrong for every one of them,
-    // and this is the line people copy out of a failure.
-    let mut report = RunReport::new("zk-smoke", Path::new("tests/zookeeper"), false);
+fn the_reproduce_command_carries_a_given_test_directory() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests/zookeeper"), false)
+        .with_test_directory_given(true);
     report.plan(0, vec![("openshift".into(), "false".into())]);
     report.observe(
         0,
@@ -564,10 +564,10 @@ fn the_reproduce_command_carries_the_test_directory() {
     );
 }
 
+/// A search from the directory the run started in finds the same test directory again.
 #[test]
-fn the_reproduce_command_omits_the_default_test_directory() {
-    // In an operator repo the cases sit in ./tests, and a redundant flag is noise.
-    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+fn the_reproduce_command_omits_a_test_directory_found_by_searching() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests/jig"), false);
     report.plan(0, vec![]);
     report.observe(
         0,
@@ -581,7 +581,7 @@ fn the_reproduce_command_omits_the_default_test_directory() {
     let rendered = report.render(&Style::plain(), true, true);
     assert!(
         !rendered.contains("--test-directory"),
-        "the default should not be spelled out: {rendered}"
+        "a searched directory should not be spelled out: {rendered}"
     );
 }
 

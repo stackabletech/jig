@@ -19,10 +19,6 @@ use serde::Serialize;
 
 use crate::{config::CommandLineValues, events::Event, reactor::NamespaceCondition, style::Style};
 
-/// Matches the CLI's `--test-directory` default, so the reproduce command can leave it out when
-/// it would say nothing.
-const DEFAULT_TEST_DIRECTORY: &str = "tests";
-
 /// Where a retained entry came from. The report colours assertion diffs by their leading `-`/`+`,
 /// and must not do the same to captured command output: a shell line beginning with a dash is
 /// ordinary text, not a removal.
@@ -232,6 +228,7 @@ impl CombinationReport {
 pub struct RunReport {
     pub(crate) case: String,
     test_directory: PathBuf,
+    test_directory_given: bool,
     verbose: bool,
     pub(crate) command_line: CommandLineValues,
     /// `--config` as given, when it was.
@@ -245,6 +242,7 @@ impl RunReport {
         Self {
             case: case.to_string(),
             test_directory: test_directory.to_path_buf(),
+            test_directory_given: false,
             verbose,
             command_line: CommandLineValues::default(),
             config: None,
@@ -259,6 +257,15 @@ impl RunReport {
     #[must_use]
     pub fn with_command_line(mut self, command_line: &CommandLineValues) -> Self {
         self.command_line = command_line.clone();
+        self
+    }
+
+    /// Puts `--test-directory` into every reproduce command when the run was given one. A run
+    /// that found its test directory by searching leaves it out, because the same search from the
+    /// same directory finds it again.
+    #[must_use]
+    pub fn with_test_directory_given(mut self, given: bool) -> Self {
+        self.test_directory_given = given;
         self
     }
 
@@ -1187,12 +1194,10 @@ impl RunReport {
     /// The command that runs this one combination again, as the failure report prints it and
     /// `--report-json` records it.
     pub(crate) fn reproduce_command(&self, c: &CombinationReport) -> String {
-        // Only when it is not the default. In an operator repo the cases sit in ./tests and the
-        // flag is noise; anywhere else, omitting it produces a command that runs something else.
-        let directory = if self.test_directory == Path::new(DEFAULT_TEST_DIRECTORY) {
-            String::new()
-        } else {
+        let directory = if self.test_directory_given {
             format!(" --test-directory {}", self.test_directory.display())
+        } else {
+            String::new()
         };
 
         // Re-running one combination out of N is otherwise a matter of working out which --set

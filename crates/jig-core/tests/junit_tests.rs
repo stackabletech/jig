@@ -231,7 +231,8 @@ fn started(report: &mut RunReport, index: usize, namespace: &str) {
 
 /// One combination in each outcome the JSON report knows.
 fn mixed_report() -> RunReport {
-    let mut report = RunReport::new("znode", Path::new("tests/zookeeper"), false);
+    let mut report = RunReport::new("znode", Path::new("tests/zookeeper"), false)
+        .with_test_directory_given(true);
     for (index, version) in ["3.9.4", "3.9.5", "3.9.6", "3.9.7", "3.9.8"]
         .into_iter()
         .enumerate()

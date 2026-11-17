@@ -40,8 +40,7 @@ A kubeconfig pointing at the cluster to test against is the only other requireme
 ## A first test
 
 This needs `jig` from [Installing](#installing), `kubectl`, and a kubeconfig pointing at a disposable cluster.
-Create four files in an empty directory.
-`tests/` is the default test directory, and a test directory without a `jig.yaml` is an error:
+Create four files in an empty directory, and run jig from there, where it finds `tests/jig.yaml` without `--test-directory`:
 
 ```yaml
 # tests/jig.yaml

@@ -108,19 +108,14 @@ fn json_includes_the_task_timeline_and_a_reproduce_command() {
     assert_eq!(combination["namespace_kept"], false);
 }
 
-/// Outside an operator repository the cases are not in `./tests`, and a command without the flag
-/// finds no case.
+/// A command without the flag searches from where it is run, which finds the directory again only
+/// when the run found it the same way.
 #[rstest]
-#[case::default_directory("tests", "jig run --case smoke")]
-#[case::other_directory(
-    "tests/zookeeper",
-    "jig run --case smoke --test-directory tests/zookeeper"
-)]
-fn the_reproduce_command_names_a_test_directory_that_is_not_the_default(
-    #[case] directory: &str,
-    #[case] expected: &str,
-) {
-    let mut report = RunReport::new("smoke", Path::new(directory), false);
+#[case::found(false, "jig run --case smoke")]
+#[case::given(true, "jig run --case smoke --test-directory tests/zookeeper")]
+fn the_reproduce_command_names_a_given_test_directory(#[case] given: bool, #[case] expected: &str) {
+    let mut report = RunReport::new("smoke", Path::new("tests/zookeeper"), false)
+        .with_test_directory_given(given);
     report.plan(0, Vec::new());
     report.finish(0, false, Duration::from_secs(1));
 

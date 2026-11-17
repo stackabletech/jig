@@ -65,7 +65,7 @@ Neither is left in scrollback once the run ends; the failure report names the na
 ## Layout
 
 ```text
-tests/                        # --test-directory, defaults to ./tests
+tests/                        # --test-directory, searched for without it
 ├── jig.yaml                  # --config, defaults to <test-directory>/jig.yaml
 └── zk-smoke/                 # one directory per case
     ├── zk-smoke.yaml         # the scenario file, named after the directory
@@ -1109,8 +1109,9 @@ a silently inert flag: `--fact openshfit=true` reports
 
 ## Command line
 
-`--config` defaults to `<test-directory>/jig.yaml` and `--test-directory` to `tests`. In an operator
-repo with one operator, `jig run --all` needs no flags.
+`--config` defaults to `<test-directory>/jig.yaml`.
+Without `--test-directory`, jig uses the first of `.`, `tests` and `tests/jig` that has a `jig.yaml`, relative to the directory it is run in, and refuses the command when none has one.
+So `jig run --all` needs no flags in an operator repository, whether the suite sits beside kuttl's `test-definition.yaml` in `tests` or apart from it in `tests/jig`, and none inside the test directory itself.
 Without `--config`, a test directory with no `jig.yaml` is refused before anything is read: one that holds test directories is refused with their paths, and a case directory with the `--test-directory` and `--case` that run it.
 
 `jig --version` takes no subcommand and prints the version a bug report needs.
@@ -1147,9 +1148,10 @@ For a local cluster, unset it for the jig process.
 | `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
 | `--config <path>` | `<test-directory>/jig.yaml` | |
-| `--test-directory <path>` | `tests` | |
+| `--test-directory <path>` | the first of `.`, `tests` and `tests/jig` with a `jig.yaml` | |
 
-The `reproduce` command in the failure report, in `--report-json`, `--report-junit` and `--report-markdown` carries `--test-directory` when it is not `tests` and `--config` when it was given, so it runs from the directory jig was run in, and every `--fact` the run was given.
+The `reproduce` command in the failure report, in `--report-json`, `--report-junit` and `--report-markdown` carries `--test-directory` and `--config` when they were given, so it runs from the directory jig was run in, and every `--fact` the run was given.
+A test directory jig found by searching is left out, because the same search from the same directory finds it again.
 The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add`, `--image` and `--fact` flags; neither the directory nor the config is recorded on the object.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
@@ -1393,8 +1395,11 @@ What the run decided before it started:
 cluster        k3d-jig (https://0.0.0.0:37967/)
 run            jig.stackable.tech/run=4a4abc57
 cluster facts  openshift=false (detected)
+directory      tests/jig (found jig.yaml)
 plan           6 cases, 13 combinations
 ```
+
+`directory` is the test directory, marked `(found jig.yaml)` when jig searched for it rather than being given `--test-directory`.
 
 `run` is the label selector for everything the run creates, which is how to [delete what it left behind](operations.md#teardown-and-kept-namespaces).
 

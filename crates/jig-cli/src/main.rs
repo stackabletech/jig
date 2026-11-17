@@ -12,8 +12,9 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        Config, RunSelection, Scenario, command_line_overrides, discover_test_cases,
-        matrix_combinations, parse_duration_str, resolve_dimensions, run_combinations, select_run,
+        Config, RunSelection, Scenario, TEST_DIRECTORY_SEARCH, command_line_overrides,
+        discover_test_cases, find_test_directory, matrix_combinations, parse_duration_str,
+        resolve_dimensions, run_combinations, select_run,
     },
     errln,
     events::{Event, MatrixEvent},
@@ -61,9 +62,10 @@ enum Commands {
     /// Run test cases
     #[command(after_help = REFERENCE)]
     Run {
-        /// Directory holding jig.yaml and one directory per case
-        #[arg(help_heading = WHAT, long, default_value = "tests")]
-        test_directory: PathBuf,
+        /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
+        /// and tests/jig that has a jig.yaml)
+        #[arg(help_heading = WHAT, long)]
+        test_directory: Option<PathBuf>,
 
         /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(help_heading = WHAT, long)]
@@ -185,9 +187,10 @@ enum Commands {
 
     /// Check every case for problems that need no cluster
     Lint {
-        /// Directory holding jig.yaml and one directory per case
-        #[arg(long, default_value = "tests")]
-        test_directory: PathBuf,
+        /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
+        /// and tests/jig that has a jig.yaml)
+        #[arg(long)]
+        test_directory: Option<PathBuf>,
 
         /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
@@ -211,9 +214,10 @@ enum Commands {
         #[arg(long)]
         config: Option<PathBuf>,
 
-        /// Directory holding jig.yaml and one directory per case
-        #[arg(long, default_value = "tests")]
-        test_directory: PathBuf,
+        /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
+        /// and tests/jig that has a jig.yaml)
+        #[arg(long)]
+        test_directory: Option<PathBuf>,
 
         /// Set dimension values. Repeatable, and comma-separated so a whole combination from
         /// `jig list cases --expanded` pastes in one go:
@@ -238,9 +242,10 @@ enum Commands {
 enum ListCommands {
     /// List test cases
     Cases {
-        /// Directory holding jig.yaml and one directory per case
-        #[arg(long, default_value = "tests")]
-        test_directory: PathBuf,
+        /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
+        /// and tests/jig that has a jig.yaml)
+        #[arg(long)]
+        test_directory: Option<PathBuf>,
 
         /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
@@ -260,9 +265,10 @@ enum ListCommands {
     },
     /// List dimensions, their values and which cases use them
     Dimensions {
-        /// Directory holding jig.yaml and one directory per case
-        #[arg(long, default_value = "tests")]
-        test_directory: PathBuf,
+        /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
+        /// and tests/jig that has a jig.yaml)
+        #[arg(long)]
+        test_directory: Option<PathBuf>,
 
         /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
         #[arg(long)]
@@ -294,7 +300,7 @@ fn otlp_endpoint(flag: &str) -> Option<&str> {
 /// The line that turns a listed combination into a command you can run.
 ///
 /// A real combination and not a template, and the *default* one rather than the first.
-fn run_hint(plan: &jig_core::plan::Plan, test_directory: &std::path::Path) -> String {
+fn run_hint(plan: &jig_core::plan::Plan, directory_flag: &str) -> String {
     let Some(case) = plan.cases.first() else {
         return String::new();
     };
@@ -308,9 +314,8 @@ fn run_hint(plan: &jig_core::plan::Plan, test_directory: &std::path::Path) -> St
         .unwrap_or_default();
 
     format!(
-        "To run one combination, paste its line after --set:\n  jig run --test-directory {} \
-         --case {}{sets}\n\n",
-        test_directory.display(),
+        "To run one combination, paste its line after --set:\n  jig run{directory_flag} --case \
+         {}{sets}\n\n",
         case.name
     )
 }
@@ -366,7 +371,22 @@ fn refuse_wrong_test_directory(test_directory: &Path, config: Option<&Path>) {
         );
         std::process::exit(EXIT_REFUSED);
     }
-    let mut inner: Vec<String> = std::fs::read_dir(test_directory)
+    let inner = test_directories_in(test_directory);
+    if inner.is_empty() {
+        return;
+    }
+    errln!(
+        "{} has no jig.yaml, so it is not a test directory. These are: {}. Pass one with \
+         --test-directory",
+        test_directory.display(),
+        inner.join(", ")
+    );
+    std::process::exit(EXIT_REFUSED);
+}
+
+/// The directories inside `directory` that have a `jig.yaml`, sorted.
+fn test_directories_in(directory: &Path) -> Vec<String> {
+    let mut inner: Vec<String> = std::fs::read_dir(directory)
         .into_iter()
         .flatten()
         .flatten()
@@ -374,16 +394,40 @@ fn refuse_wrong_test_directory(test_directory: &Path, config: Option<&Path>) {
         .filter(|path| path.join("jig.yaml").exists())
         .map(|path| path.display().to_string())
         .collect();
-    if inner.is_empty() {
-        return;
-    }
     inner.sort();
-    errln!(
-        "{} has no jig.yaml, so it is not a test directory. These are: {}. Pass one with \
-         --test-directory",
-        test_directory.display(),
-        inner.join(", ")
-    );
+    inner
+}
+
+/// The `--test-directory` a printed command needs to run from the directory jig was run in. A
+/// directory found by searching needs none, because the same search finds it again.
+fn test_directory_flag(test_directory: &Path, found: bool) -> String {
+    if found {
+        String::new()
+    } else {
+        format!(" --test-directory {}", test_directory.display())
+    }
+}
+
+/// `--test-directory` when it was given, or else the first directory of the search that has a
+/// `jig.yaml`, and whether it was found by searching. Exits refusing the command when it was not
+/// given and the search finds nothing.
+fn test_directory_or_search(flag: Option<PathBuf>) -> (PathBuf, bool) {
+    if let Some(directory) = flag {
+        return (directory, false);
+    }
+    if let Some(directory) = find_test_directory(Path::new(".")) {
+        return (directory, true);
+    }
+    let [first, second, third] = TEST_DIRECTORY_SEARCH;
+    // The jig repository's own `tests/` holds a test directory per operator.
+    let suggestion = match test_directories_in(Path::new("tests")).as_slice() {
+        [] => "Pass the directory holding it with --test-directory".to_string(),
+        inner => format!(
+            "These have one: {}. Pass one with --test-directory",
+            inner.join(", ")
+        ),
+    };
+    errln!("No jig.yaml in {first}, {second} or {third}. {suggestion}");
     std::process::exit(EXIT_REFUSED);
 }
 
@@ -683,6 +727,10 @@ fn refuse_unknown_case(name: &str, cases: &[jig_core::config::TestCase], test_di
 /// Everything the run decided before it started, in one block with a blank line under it. Cluster
 /// identity first because it is the one that makes a run destructive in the wrong place, and
 /// `--cleanup`/`--no-assertions` because they silently change what a green run means.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one argument per line of the block, and they come from different places"
+)]
 fn print_startup_block(
     cluster: &str,
     opts: &RunOptions,
@@ -690,6 +738,8 @@ fn print_startup_block(
     planned: &jig_core::plan::Plan,
     preset_line: Option<&str>,
     config: &Config,
+    test_directory: &Path,
+    found: bool,
 ) {
     outln!("cluster        {cluster}");
     outln!(
@@ -697,6 +747,14 @@ fn print_startup_block(
         jig_core::stamp::run_selector(&opts.run_id)
     );
     outln!("cluster facts  {}", facts.summary());
+    if found {
+        outln!(
+            "directory      {} (found jig.yaml)",
+            test_directory.display()
+        );
+    } else {
+        outln!("directory      {}", test_directory.display());
+    }
     outln!("plan           {}", planned.summary());
     if let Some(preset_line) = preset_line {
         outln!("preset         {preset_line}");
@@ -925,6 +983,7 @@ async fn run_command() -> anyhow::Result<()> {
             preset,
             parallel,
         } => {
+            let (test_directory, found) = test_directory_or_search(test_directory);
             refuse_wrong_test_directory(&test_directory, config.as_deref());
             let config_flag = config.clone();
             let mut config = Config::from_file(&config_path(config, &test_directory))?;
@@ -1048,6 +1107,8 @@ async fn run_command() -> anyhow::Result<()> {
                 &planned,
                 preset_line.as_deref(),
                 &config,
+                &test_directory,
+                found,
             );
 
             // Before any namespace is created, and before the name check, whose warnings about
@@ -1117,6 +1178,7 @@ async fn run_command() -> anyhow::Result<()> {
                     let printer = tokio::spawn(async move {
                         let mut formatter = MatrixFormatter::with_style(style);
                         let mut report = RunReport::new(&case_name, &report_dir, verbose)
+                            .with_test_directory_given(!found)
                             .with_command_line(&command_line)
                             .with_config(report_config.as_deref())
                             .with_facts(&report_facts);
@@ -1392,6 +1454,7 @@ async fn run_command() -> anyhow::Result<()> {
                     let report_facts = facts.clone();
                     let printer = tokio::spawn(async move {
                         let mut report = RunReport::new(&case_name, &report_dir, verbose)
+                            .with_test_directory_given(!found)
                             .with_command_line(&command_line)
                             .with_config(report_config.as_deref())
                             .with_facts(&report_facts);
@@ -1617,6 +1680,7 @@ async fn run_command() -> anyhow::Result<()> {
                 expanded,
                 preset,
             } => {
+                let (test_directory, found) = test_directory_or_search(test_directory);
                 refuse_wrong_test_directory(&test_directory, config.as_deref());
                 let cases = discover_test_cases(&test_directory)?;
                 if cases.is_empty() {
@@ -1680,7 +1744,10 @@ async fn run_command() -> anyhow::Result<()> {
                     // A listed combination is space-separated `name=value` pairs and `--set` takes
                     // exactly that, so the transformation is mechanical. Say it once, with a real
                     // example instead of a placeholder nobody can paste.
-                    out!("{}", run_hint(&plan, &test_directory));
+                    out!(
+                        "{}",
+                        run_hint(&plan, &test_directory_flag(&test_directory, found))
+                    );
 
                     for case in &plan.cases {
                         // The per-case count first: which case is expensive is the thing you are
@@ -1713,8 +1780,8 @@ async fn run_command() -> anyhow::Result<()> {
                     if let Some(first) = filtered.first() {
                         outln!();
                         outln!(
-                            "To run one:  jig run --test-directory {} --case {}",
-                            test_directory.display(),
+                            "To run one:  jig run{} --case {}",
+                            test_directory_flag(&test_directory, found),
                             first.name
                         );
                         outln!("Add --expanded to see each case's dimension combinations.");
@@ -1725,6 +1792,7 @@ async fn run_command() -> anyhow::Result<()> {
                 test_directory,
                 config,
             } => {
+                let (test_directory, _) = test_directory_or_search(test_directory);
                 refuse_wrong_test_directory(&test_directory, config.as_deref());
                 let config = Config::from_file(&config_path(config, &test_directory))?;
                 if config.dimensions.is_empty() {
@@ -1779,6 +1847,7 @@ async fn run_command() -> anyhow::Result<()> {
             deny_warnings,
             color,
         } => {
+            let (test_directory, _) = test_directory_or_search(test_directory);
             refuse_wrong_test_directory(&test_directory, config.as_deref());
             let config_file = config_path(config, &test_directory);
             let cases = discover_test_cases(&test_directory)?;
@@ -1851,6 +1920,7 @@ async fn run_command() -> anyhow::Result<()> {
             adds,
             images,
         } => {
+            let (test_directory, _) = test_directory_or_search(test_directory);
             refuse_wrong_test_directory(&test_directory, config.as_deref());
             let mut config = Config::from_file(&config_path(config, &test_directory))?;
             let cases = discover_test_cases(&test_directory)?;

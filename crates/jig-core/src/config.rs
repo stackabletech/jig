@@ -5,7 +5,7 @@
 //! packed string.
 use std::{
     collections::{BTreeMap, HashMap},
-    path::Path,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -1830,6 +1830,20 @@ pub fn discover_test_cases(test_dir: &Path) -> Result<Vec<TestCase>> {
     }
     cases.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(cases)
+}
+
+/// Where `--test-directory` is looked for when it is not given, in order: the current directory, an
+/// operator repository's `tests/` beside kuttl's `test-definition.yaml`, and a `tests/jig/` kept
+/// apart from the kuttl suite.
+pub const TEST_DIRECTORY_SEARCH: [&str; 3] = [".", "tests", "tests/jig"];
+
+/// The first of [`TEST_DIRECTORY_SEARCH`] that has a `jig.yaml` under `base`, spelled as it is
+/// there, so relative to `base` rather than joined to it.
+pub fn find_test_directory(base: &Path) -> Option<PathBuf> {
+    TEST_DIRECTORY_SEARCH
+        .iter()
+        .map(PathBuf::from)
+        .find(|directory| base.join(directory).join("jig.yaml").is_file())
 }
 
 pub fn parse_duration_str(s: &str) -> Result<Duration> {
