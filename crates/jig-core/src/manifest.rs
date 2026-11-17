@@ -402,7 +402,7 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                             bail!(
                                 "'{full}' is an assertion directive, but this document is not \
                              labelled as an assertion and would be applied to the cluster. Add \
-                             '{ASSERTION_LABEL_KEY}: exists' or remove the directive"
+                             '{ASSERTION_LABEL_KEY}: match' or remove the directive"
                             )
                         }
                         crate::assertion::DirectiveScope::Applied if is_assertion => bail!(

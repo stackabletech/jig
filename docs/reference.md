@@ -30,7 +30,7 @@ test directory          tests/trino/            one operator's tests
 └── case                smoke                   a directory with a scenario file; what you run
     └── combination     trino_version=483       one set of dimension values, one namespace
         └── task        install-postgres        a node in the case's DAG, with needs: and a timeout
-            └── step    helm postgresql         one action: apply, run, assert, install a chart
+            └── step    helm postgresql         one action: apply, run, check, install a chart
                 └── assertion  ConfigMap/x      one labelled document inside a manifests: step
 ```
 

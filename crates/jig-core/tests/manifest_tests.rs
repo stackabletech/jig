@@ -604,6 +604,17 @@ fn from_file_rejects_sibling_keys() {
     assert!(msg.contains("only key"), "should say so: {msg}");
 }
 
+/// The hint has to name a label value that is accepted, or following it leads to the next error.
+#[test]
+fn an_assertion_directive_without_the_label_names_the_label_to_add() {
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  k: {$jig/notEmpty: true}\n",
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("jig.stackable.tech/assertion: match"), "{msg}");
+}
+
 /// `$jig/notEmpty: false` would be a matcher whose payload flips its meaning, and "must be empty"
 /// is already spelled exactly as `key: ""`.
 #[test]
