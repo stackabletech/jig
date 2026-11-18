@@ -328,3 +328,41 @@ fn a_stopped_container_points_at_the_instance_whose_log_says_why() {
         ]
     );
 }
+
+/// A crash loop spends part of every round running, and a deadline that lands then must still find
+/// the container. One that is ready again has recovered from its restarts, and one that has never
+/// restarted is starting up.
+#[test]
+fn a_running_container_is_listed_when_it_has_restarted_and_is_not_ready() {
+    let status = |name: &str, ready: bool, restarts: i32, last: serde_json::Value| {
+        serde_json::json!({
+            "name": name, "image": "busybox", "imageID": "", "ready": ready,
+            "restartCount": restarts,
+            "state": {"running": {"startedAt": "2026-11-18T10:00:00Z"}}, "lastState": last,
+        })
+    };
+    let crashed = serde_json::json!({"terminated": {"exitCode": 1, "reason": "Error"}});
+    let pod: k8s_openapi::api::core::v1::Pod = serde_json::from_value(serde_json::json!({
+        "metadata": {"name": "zookeeper-server-default-0"},
+        "status": {
+            "phase": "Running",
+            "conditions": [{"type": "Ready", "status": "False"}],
+            "containerStatuses": [
+                status("crashing", false, 4, crashed.clone()),
+                status("recovered", true, 2, crashed),
+                status("starting", false, 0, serde_json::json!({})),
+            ],
+        },
+    }))
+    .expect("the fixture must be a valid Pod");
+
+    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+
+    assert_eq!(
+        troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        [
+            "Pod/zookeeper-server-default-0 (crashing) Running: not ready, restarted 4 times (last: Error, exit code 1)"
+        ]
+    );
+    assert_eq!(troubles[0].exited, Some(Instance::Previous));
+}

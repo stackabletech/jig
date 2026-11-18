@@ -1037,10 +1037,40 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
         let state = container.state.as_ref();
         let waiting = state.and_then(|state| state.waiting.as_ref());
         let terminated = state.and_then(|state| state.terminated.as_ref());
+        let running = state.is_some_and(|state| state.running.is_some());
+        let last_terminated = container
+            .last_state
+            .as_ref()
+            .and_then(|last| last.terminated.as_ref());
         let (reason, message) = if let Some(waiting) = waiting {
             (waiting.reason.clone(), waiting.message.clone())
         } else if let Some(terminated) = terminated {
             (terminated.reason.clone(), terminated.message.clone())
+        } else if let Some(last) = last_terminated
+            && running
+            && !container.ready
+            && container.restart_count > 0
+        {
+            // A crash loop spends part of every round running, so a deadline can find it here
+            // rather than in back-off. A container that is ready again is left out whatever its
+            // restart count, or every pod that once restarted would be listed on every failure.
+            let times = if container.restart_count == 1 {
+                "time"
+            } else {
+                "times"
+            };
+            let last_reason = last
+                .reason
+                .as_deref()
+                .map(|reason| format!("{reason}, "))
+                .unwrap_or_default();
+            (
+                Some("Running".to_string()),
+                Some(format!(
+                    "not ready, restarted {} {times} (last: {last_reason}exit code {})",
+                    container.restart_count, last.exit_code
+                )),
+            )
         } else {
             continue;
         };
@@ -1060,11 +1090,7 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
             message: message.unwrap_or_default(),
             exited: if terminated.is_some() {
                 Some(Instance::Current)
-            } else if container
-                .last_state
-                .as_ref()
-                .is_some_and(|last| last.terminated.is_some())
-            {
+            } else if last_terminated.is_some() {
                 Some(Instance::Previous)
             } else {
                 None

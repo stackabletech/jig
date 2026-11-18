@@ -1496,7 +1496,9 @@ A failed assertion, `check:` or `run:` appends two things, and only when there i
   cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
   pod stuck for ten has no recent events at all.
   A pod the scheduler could not place has no container statuses, so its line carries the scheduler's verdict instead, such as `Unschedulable: 0/4 nodes are available: 3 Insufficient cpu…`, cut to 200 characters.
-  A container that has stopped gets the last 10 lines of the log that says why under its line: the previous instance's while it waits in `CrashLoopBackOff`, its own once it has exited.
+  A container that is running again after a crash and is not ready is listed as well, as `Running: not ready, restarted 4 times (last: Error, exit code 1)`, because a crash loop spends part of every round running and a deadline can fall there.
+  One that is ready again is left out, however often it restarted.
+  A container that has stopped gets the last 10 lines of the log that says why under its line: the previous instance's while it waits in `CrashLoopBackOff` or runs again, its own once it has exited.
   Init containers included, for at most three containers per failure, crash loops first, each line sanitized and cut to 160 characters.
   A log the kubelet has already discarded, or that cannot be read, leaves the pod's line on its own.
   A log line that differs between combinations, such as a timestamp, keeps them from counting as the [same failure](#when-a-task-fails).
@@ -1580,6 +1582,7 @@ jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster d
 jig run --case missing-image --test-directory examples/failing/tests  # an image tag the registry does not have, stopped early
 jig run --case unschedulable --test-directory examples/failing/tests  # a pod no node has room for
 jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /tmp/jig-dump  # a crash loop's log, and what --dump-dir keeps
+jig run --case slow-crash  --test-directory examples/failing/tests   # a crash loop found running between two crashes
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends

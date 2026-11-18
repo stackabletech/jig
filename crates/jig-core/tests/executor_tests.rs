@@ -2358,6 +2358,35 @@ async fn a_previous_log_that_cannot_be_read_adds_nothing() {
     assert!(!diff.contains("previous log"), "{diff}");
 }
 
+fn running_again(pod: &str, container: &str) -> jig_core::reactor::PodTrouble {
+    jig_core::reactor::PodTrouble {
+        reason: "Running".to_string(),
+        message: "not ready, restarted 4 times (last: Error, exit code 1)".to_string(),
+        ..crash_looping(pod, container)
+    }
+}
+
+/// Between two crashes the container is running, and the instance that says why it crashed is the
+/// one before the current, which is still starting up.
+#[tokio::test]
+async fn a_restarted_container_that_is_not_ready_shows_its_previous_log() {
+    let reactor = MockReactor::new();
+    reactor.set_unready_pods(&[running_again("zookeeper-server-default-0", "zookeeper")]);
+    reactor.set_log(
+        "zookeeper-server-default-0",
+        "zookeeper",
+        "java.lang.NumberFormatException: For input string: \"abc\"\n",
+    );
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(
+        diff.contains(
+            "pods that are not ready:\n  Pod/zookeeper-server-default-0 (zookeeper) Running: not ready, restarted 4 times (last: Error, exit code 1)\n    previous log:\n      java.lang.NumberFormatException"
+        ),
+        "{diff}"
+    );
+}
+
 #[tokio::test]
 async fn only_a_few_previous_logs_are_shown_crash_loops_first() {
     let reactor = MockReactor::new();
@@ -2366,7 +2395,7 @@ async fn only_a_few_previous_logs_are_shown_crash_loops_first() {
     let pods = [
         pulled,
         crash_looping("zookeeper-server-default-1", "zookeeper"),
-        crash_looping("zookeeper-server-default-2", "zookeeper"),
+        running_again("zookeeper-server-default-2", "zookeeper"),
         crash_looping("zookeeper-server-default-3", "zookeeper"),
     ];
     reactor.set_unready_pods(&pods);

@@ -1,0 +1,42 @@
+# Applied: a workload that starts, runs a while, and exits on every attempt.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: crashing
+spec:
+  replicas: 1
+  serviceName: crashing
+  selector:
+    matchLabels:
+      app: crashing
+  template:
+    metadata:
+      labels:
+        app: crashing
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: main
+          image: busybox:latest
+          command:
+            - sh
+            - -c
+            - |
+              echo "starting at $(date -u +%H:%M:%S)"
+              sleep 10
+              echo 'java.lang.NumberFormatException: For input string: "abc"' >&2
+              exit 1
+          # Without a probe the container counts as ready while it runs, and is left out.
+          readinessProbe:
+            exec:
+              command: ["false"]
+---
+# Asserted: readiness that cannot arrive.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: crashing
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

@@ -157,8 +157,9 @@ pub struct PodStates {
 pub struct PodTrouble {
     pub pod: String,
     pub container: String,
-    /// e.g. `ImagePullBackOff`, `CrashLoopBackOff`, `CreateContainerConfigError`, or for a pod that
-    /// was never scheduled, the scheduler's reason such as `Unschedulable`, else the phase.
+    /// e.g. `ImagePullBackOff`, `CrashLoopBackOff`, `CreateContainerConfigError`, `Running` for a
+    /// container that has restarted and is not ready, or for a pod that was never scheduled, the
+    /// scheduler's reason such as `Unschedulable`, else the phase.
     pub reason: String,
     pub message: String,
     /// The instance whose log says why the container stopped: the current one when it has

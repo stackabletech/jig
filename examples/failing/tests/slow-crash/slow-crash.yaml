@@ -1,0 +1,15 @@
+# A container that runs for ten seconds before it gives up, so a crash loop is found running
+# between two crashes rather than waiting in back-off.
+#
+#   jig run --case slow-crash --test-directory examples/failing/tests
+#
+# The deadline falls in the second run. The pod is listed in `pods that are not ready` as
+# `Running: not ready, restarted 1 time …`, with the crashed run's log under it rather than the
+# current one's, which has not got past starting.
+# Fails in ~20s. Needs a cluster, pulls only busybox, and no CRDs.
+tasks:
+  - id: never-ready
+    # The kubelet restarts the first crash at once, so the second run lasts from about 13s to 23s.
+    timeout: 18s
+    steps:
+      - manifests: crashing.yaml

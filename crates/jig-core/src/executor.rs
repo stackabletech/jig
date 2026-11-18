@@ -671,10 +671,11 @@ impl Runner {
             .iter()
             .filter_map(|pod| Some((pod, pod.exited?)))
             .collect();
-        // A container that is down because it exited goes before one that exited once and is now
-        // down for another reason, such as an image pull.
+        // A crash-looping container, whether in back-off or running again, goes before one that
+        // exited once and is now down for another reason, such as an image pull.
         exited.sort_by_key(|(pod, instance)| {
-            *instance == Instance::Previous && pod.reason != "CrashLoopBackOff"
+            *instance == Instance::Previous
+                && !matches!(pod.reason.as_str(), "CrashLoopBackOff" | "Running")
         });
 
         let mut logs = HashMap::new();
