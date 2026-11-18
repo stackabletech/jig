@@ -2386,7 +2386,6 @@ pub fn helm_command(
     Ok(parts.join(" "))
 }
 
-/// A bound value reaches a template as text, so a port number and a hostname read the same way.
 /// `metadata.name`, or empty for an object the API server returned without one.
 fn object_name(object: &yaml_serde::Value) -> String {
     object
@@ -2397,6 +2396,7 @@ fn object_name(object: &yaml_serde::Value) -> String {
         .to_string()
 }
 
+/// A bound value reaches a template as text, so a port number and a hostname read the same way.
 fn format_scalar(value: &yaml_serde::Value) -> String {
     match value {
         yaml_serde::Value::String(s) => s.clone(),

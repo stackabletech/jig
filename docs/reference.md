@@ -759,13 +759,12 @@ status:
     status: "True"
 ```
 
-- **Exactly that many**, and every one of them matching; the assertion polls until both hold. Too many fails as well as too few.
+- **Exactly that many**, and every one of them matching. The assertion polls until both hold, and too many fails as well as too few. A rolling update's surge or terminating pods count until they are gone: a plain poll waits for that, but under `remains:` they fail the assertion.
 - **Not part of the selector**, like the assertion label.
 - **A positive whole number written as a string**, so `"3"` or `"{{ consts.replicas }}"`. An unquoted `3` is rejected with a hint to quote it, and so is the count on a document that is not an `all` assertion, by `jig lint` and before a run applies the file.
 - **A wrong count is reported first**, as `3 expected, 1 found`, naming the objects found, followed by the diffs of any of them that do not match.
 
-There is no "at least n": a count is a fixed replica count's claim, and a minimum would need a different design.
-
+There is no "at least n". A count is a fixed replica count's claim, and a minimum would need a different design.
 
 ### Subset matching
 
