@@ -366,3 +366,39 @@ fn a_running_container_is_listed_when_it_has_restarted_and_is_not_ready() {
     );
     assert_eq!(troubles[0].exited, Some(Instance::Previous));
 }
+
+/// A server whose wrapper script exits 0 after the server has crashed reads as `Completed`, and is
+/// started again because its pod restarts on any exit. A finished init container or Job is not.
+#[test]
+fn a_completed_container_is_listed_only_when_it_will_be_started_again() {
+    let pod = |name: &str, restart_policy: &str| -> k8s_openapi::api::core::v1::Pod {
+        let completed = |name: &str| {
+            serde_json::json!({
+                "name": name, "image": "zookeeper", "imageID": "", "ready": false,
+                "restartCount": 4,
+                "state": {"terminated": {"exitCode": 0, "reason": "Completed"}},
+                "lastState": {"terminated": {"exitCode": 0, "reason": "Completed"}},
+            })
+        };
+        serde_json::from_value(serde_json::json!({
+            "metadata": {"name": name},
+            "spec": {"restartPolicy": restart_policy, "containers": []},
+            "status": {
+                "phase": "Running",
+                "initContainerStatuses": [completed("prepare")],
+                "containerStatuses": [completed("zookeeper")],
+            },
+        }))
+        .expect("the fixture must be a valid Pod")
+    };
+
+    let server = jig_core::kube_reactor::pod_troubles(&pod("zookeeper-server-default-0", "Always"));
+    let job = jig_core::kube_reactor::pod_troubles(&pod("migrate-abcde", "OnFailure"));
+
+    assert_eq!(
+        server.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["Pod/zookeeper-server-default-0 (zookeeper) Completed: restarted 4 times"]
+    );
+    assert_eq!(server[0].exited, Some(Instance::Current));
+    assert!(job.is_empty(), "{job:?}");
+}

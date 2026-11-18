@@ -1028,12 +1028,27 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
     // `Completed` skipped below, and that is no reason to fall back to the never-scheduled entry.
     let observed = status.init_container_statuses.iter().flatten().count()
         + status.container_statuses.iter().flatten().count();
+    // Whether a main container is started again after it exits 0, which makes its `Completed` a
+    // crash. A wrapper script that waits for the server and then exits 0 reports every crash of
+    // the server that way.
+    let restarts_completed = pod
+        .spec
+        .as_ref()
+        .and_then(|spec| spec.restart_policy.as_deref())
+        .is_none_or(|policy| policy == "Always");
     let containers = status
         .init_container_statuses
         .iter()
         .flatten()
-        .chain(status.container_statuses.iter().flatten());
-    for container in containers {
+        .map(|container| (container, false))
+        .chain(
+            status
+                .container_statuses
+                .iter()
+                .flatten()
+                .map(|container| (container, restarts_completed)),
+        );
+    for (container, restarts_completed) in containers {
         let state = container.state.as_ref();
         let waiting = state.and_then(|state| state.waiting.as_ref());
         let terminated = state.and_then(|state| state.terminated.as_ref());
@@ -1042,10 +1057,19 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
             .last_state
             .as_ref()
             .and_then(|last| last.terminated.as_ref());
+        let times = if container.restart_count == 1 {
+            "time"
+        } else {
+            "times"
+        };
         let (reason, message) = if let Some(waiting) = waiting {
             (waiting.reason.clone(), waiting.message.clone())
         } else if let Some(terminated) = terminated {
-            (terminated.reason.clone(), terminated.message.clone())
+            let message = terminated.message.clone().or_else(|| {
+                (restarts_completed && container.restart_count > 0)
+                    .then(|| format!("restarted {} {times}", container.restart_count))
+            });
+            (terminated.reason.clone(), message)
         } else if let Some(last) = last_terminated
             && running
             && !container.ready
@@ -1054,11 +1078,6 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
             // A crash loop spends part of every round running, so a deadline can find it here
             // rather than in back-off. A container that is ready again is left out whatever its
             // restart count, or every pod that once restarted would be listed on every failure.
-            let times = if container.restart_count == 1 {
-                "time"
-            } else {
-                "times"
-            };
             let last_reason = last
                 .reason
                 .as_deref()
@@ -1077,10 +1096,9 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
         // A container merely starting up says `ContainerCreating` or `PodInitializing`, and
         // reporting those on a failure would be the same noise this whole method replaces.
         let Some(reason) = reason else { continue };
-        if matches!(
-            reason.as_str(),
-            "ContainerCreating" | "PodInitializing" | "Completed"
-        ) {
+        if matches!(reason.as_str(), "ContainerCreating" | "PodInitializing")
+            || (reason == "Completed" && !restarts_completed)
+        {
             continue;
         }
         troubled.push(PodTrouble {
