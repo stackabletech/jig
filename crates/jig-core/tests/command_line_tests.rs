@@ -710,6 +710,40 @@ fn a_set_const_that_cannot_mean_what_it_says_is_refused(
     assert!(format!("{error:#}").contains(expected), "{error:#}");
 }
 
+/// The refusal names what could have been meant, and leaves out a kind the suite declares none of.
+#[test]
+fn a_set_naming_nothing_lists_the_declared_dimensions_and_consts() {
+    let (mut config, cases) = suite_with_case_consts("misspelt", &[("smoke", "{opa_version: x}")]);
+
+    let error = plan_with_sets(&mut config, &cases, &[("greting", "servus")]).unwrap_err();
+
+    assert!(
+        format!("{error:#}").ends_with(
+            "Declared dimensions: listener_class, use_server_tls, zookeeper_version. \
+             Declared consts: opa_version, registry."
+        ),
+        "{error:#}"
+    );
+}
+
+#[test]
+fn a_set_naming_nothing_in_a_suite_without_dimensions_lists_only_the_consts() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("set-const-no-dimensions");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hello")).expect("the target directory must be writable");
+    std::fs::write(dir.join("hello/hello.yaml"), "tasks: []\n")
+        .expect("the case directory must be writable");
+    let mut config: Config =
+        yaml_serde::from_str("consts:\n  greeting: hallo\n").expect("the fixture must be valid");
+    let cases = discover_test_cases(&dir).expect("the fixture must be valid");
+
+    let error = plan_with_sets(&mut config, &cases, &[("greting", "servus")]).unwrap_err();
+
+    let message = format!("{error:#}");
+    assert!(message.ends_with("Declared consts: greeting."), "{message}");
+    assert!(!message.contains("dimensions:"), "{message}");
+}
+
 /// A case with no dimensions still needs the `--set` to reproduce what ran.
 #[test]
 fn a_set_const_is_reproduced_without_any_dimension() {

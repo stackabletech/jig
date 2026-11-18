@@ -7,7 +7,10 @@
 //! The combinations come from `run_combinations`, which the run itself uses, so the plan cannot
 //! disagree with what happens next.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    fmt::Write as _,
+};
 
 use anyhow::{Context, Result};
 
@@ -155,13 +158,16 @@ pub fn plan_with_default(
     let mut added_selected: BTreeSet<(&String, &String)> = BTreeSet::new();
     // Consts a `--set` names that some case here declares.
     let mut set_consts: BTreeSet<String> = BTreeSet::new();
+    // Every const jig.yaml or a case here declares, to name when a `--set` matches none of them.
+    let mut declared_consts: BTreeSet<String> = BTreeSet::new();
 
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)
             .with_context(|| format!("failed to plan case '{}'", case.name))?;
-        // Only for its refusals, such as a `--set` on a const that is not a string.
-        merge_consts(config, &scenario)
+        // For its refusals, such as a `--set` on a const that is not a string, and for the names.
+        let consts = merge_consts(config, &scenario)
             .with_context(|| format!("failed to plan case '{}'", case.name))?;
+        declared_consts.extend(consts.into_keys());
         set_consts.extend(config.command_line_for(&scenario).consts.into_keys());
 
         let default =
@@ -215,11 +221,17 @@ pub fn plan_with_default(
         if !set_consts.contains(name) {
             let mut dimensions: Vec<&str> = config.dimensions.keys().map(String::as_str).collect();
             dimensions.sort_unstable();
+            let mut declared = String::new();
+            if !dimensions.is_empty() {
+                let _ = write!(declared, " Declared dimensions: {}.", dimensions.join(", "));
+            }
+            if !declared_consts.is_empty() {
+                let consts: Vec<&str> = declared_consts.iter().map(String::as_str).collect();
+                let _ = write!(declared, " Declared consts: {}.", consts.join(", "));
+            }
             anyhow::bail!(
                 "--set {name}={value} selects nothing: '{name}' is neither a dimension declared in \
-                 jig.yaml nor a const that jig.yaml or a case this run selects declares. Declared \
-                 dimensions: {}",
-                dimensions.join(", ")
+                 jig.yaml nor a const that jig.yaml or a case this run selects declares.{declared}"
             );
         }
         if value == "last" {
