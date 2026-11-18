@@ -707,9 +707,10 @@ fn an_all_assertion_shows_each_failing_object_under_its_name() {
             match_fields(&expected, &yaml("status:\n  succeeded: 0")).unwrap_err(),
         ),
     ];
+    let selected = names(&["a", "b", "c", "d", "e"]);
 
     assert_eq!(
-        render_every_diff("Job", "*", None, 5, &failing),
+        render_every_diff("Job", "*", None, None, &selected, &failing),
         "Assertion failed: Job/*, 2 of 5 do not match  (- actual, + expected)\n\
          \n\
          Job/a\n  status:\n    -   succeeded: <missing>\n    +   succeeded: 1\n\
@@ -717,7 +718,7 @@ fn an_all_assertion_shows_each_failing_object_under_its_name() {
          Job/b\n  status:\n    -   succeeded: 0\n    +   succeeded: 1\n"
     );
     assert_eq!(
-        summarise_every("Job", "*", None, 5, &failing),
+        summarise_every("Job", "*", None, None, &selected, &failing),
         "Job/*: 2 of 5 do not match:\n    \
          Job/a: status.succeeded is <missing>, expected 1\n    \
          Job/b: status.succeeded is 0, expected 1"
@@ -734,12 +735,84 @@ fn an_all_assertion_summary_indents_an_objects_own_list() {
     )];
 
     assert_eq!(
-        summarise_every("Job", "*[app=x]", Some("app=x"), 1, &failing),
+        summarise_every(
+            "Job",
+            "*[app=x]",
+            Some("app=x"),
+            None,
+            &names(&["a"]),
+            &failing
+        ),
         "Job/*[app=x]: 1 of 1 do not match:\n    \
          Job/a: 2 fields do not match:\n        \
          status.succeeded is 0, expected 1\n        \
          status.ready is 1, expected 0"
     );
+}
+
+fn names(names: &[&str]) -> Vec<String> {
+    names.iter().map(ToString::to_string).collect()
+}
+
+/// A wrong count comes first and names what was found, since the diffs of the objects there say
+/// nothing about the ones missing.
+#[test]
+fn an_all_assertion_with_too_few_objects_names_the_ones_found() {
+    let selected = names(&["zk-0"]);
+
+    assert_eq!(
+        render_every_diff("Pod", "*[app=zk]", Some("app=zk"), Some(3), &selected, &[]),
+        "Assertion failed: Pod/*[app=zk], 3 expected, 1 found: Pod/zk-0\n"
+    );
+    assert_eq!(
+        summarise_every("Pod", "*[app=zk]", Some("app=zk"), Some(3), &selected, &[]),
+        "Pod/*[app=zk]: 3 expected, 1 found"
+    );
+}
+
+#[test]
+fn an_all_assertion_with_a_wrong_count_still_diffs_the_failing_objects() {
+    let expected = yaml("status:\n  phase: Running");
+    let failing = vec![(
+        "zk-1".to_string(),
+        match_fields(&expected, &yaml("status:\n  phase: Pending")).unwrap_err(),
+    )];
+    let selected = names(&["zk-0", "zk-1"]);
+
+    assert_eq!(
+        render_every_diff("Pod", "*", None, Some(3), &selected, &failing),
+        "Assertion failed: Pod/*, 3 expected, 2 found: Pod/zk-0, Pod/zk-1\n\
+         \n\
+         1 of 2 do not match  (- actual, + expected)\n\
+         \n\
+         Pod/zk-1\n  status:\n    -   phase: Pending\n    +   phase: Running\n"
+    );
+    assert_eq!(
+        summarise_every("Pod", "*", None, Some(3), &selected, &failing),
+        "Pod/*: 3 expected, 2 found, and 1 of 2 do not match:\n    \
+         Pod/zk-1: status.phase is Pending, expected Running"
+    );
+}
+
+#[test]
+fn an_all_assertion_with_a_count_and_nothing_found_says_so() {
+    assert_eq!(
+        render_every_diff("Pod", "*", None, Some(3), &[], &[]),
+        "Assertion failed: Pod/*, 3 expected, 0 found\n"
+    );
+}
+
+#[test]
+fn an_all_assertion_with_many_too_many_bounds_the_names() {
+    let selected: Vec<String> = (0..15).map(|n| format!("p{n:02}")).collect();
+
+    let output = render_every_diff("Pod", "*", None, Some(3), &selected, &[]);
+
+    assert!(
+        output.starts_with("Assertion failed: Pod/*, 3 expected, 15 found: Pod/p00, "),
+        "{output}"
+    );
+    assert!(output.ends_with("Pod/p09 and 5 others\n"), "{output}");
 }
 
 /// A mapping holding a script is the usual missing Vector transform. In flow syntax its `source:`

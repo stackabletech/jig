@@ -4,12 +4,14 @@
   {%- set stackable_version = consts.to_release ~ ".[0-9]+" %}
 {%- endif %}
 # Every pod of the stacklet runs the new release's image, so a StatefulSet left on the old release
-# beside a new one fails here.
+# beside a new one fails here. The count is the one replica `before-upgrade.yaml` asks for, so a
+# second StatefulSet fails it too, whatever image it runs.
 apiVersion: v1
 kind: Pod
 metadata:
   labels:
     jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
     app.kubernetes.io/instance: zookeeper-before-the-upgrade-forty-chars
 spec:
   containers[name=zookeeper]:

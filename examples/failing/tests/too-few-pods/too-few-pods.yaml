@@ -1,0 +1,10 @@
+# The StatefulSet runs two pods and the assertion expects three, so both pods are ready and the
+# failure is the count alone: it names the two pods found, with no diff under them.
+#
+# Needs a cluster that can pull busybox, and no CRDs.
+tasks:
+  - id: pods-ready
+    timeout: 30s
+    steps:
+      - manifests: statefulset.yaml
+      - manifests: pods-assert.yaml

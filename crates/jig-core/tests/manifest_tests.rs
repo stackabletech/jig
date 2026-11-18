@@ -1157,7 +1157,8 @@ status:
                     "app.kubernetes.io/instance".to_string(),
                     "airflow".to_string()
                 ),
-            ]
+            ],
+            count: None,
         }
     );
     assert_eq!(
@@ -1181,7 +1182,13 @@ metadata:
     jig.stackable.tech/assertion: all
 ",
     );
-    assert_eq!(spec.claim, Claim::All { labels: vec![] });
+    assert_eq!(
+        spec.claim,
+        Claim::All {
+            labels: vec![],
+            count: None
+        }
+    );
     assert_eq!(spec.label_selector(), None);
     assert_eq!(spec.subject(), "*");
 }
@@ -1233,6 +1240,75 @@ fn all_assertion_asks_for_a_bare_scalar_label_to_be_quoted() {
         assert!(!message.contains("Bool"), "{label}: {message}");
         assert!(!message.contains("Number"), "{label}: {message}");
     }
+}
+
+#[test]
+fn all_assertion_reads_its_count_and_leaves_it_out_of_the_selector() {
+    let spec = only_assertion(
+        r#"
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "3"
+    app: zookeeper
+"#,
+    );
+    assert_eq!(
+        spec.claim,
+        Claim::All {
+            labels: vec![("app".to_string(), "zookeeper".to_string())],
+            count: Some(3),
+        }
+    );
+    assert_eq!(spec.label_selector().as_deref(), Some("app=zookeeper"));
+}
+
+fn count_label_error(labels: &str) -> String {
+    let error = parse_manifest_documents(&format!(
+        "apiVersion: v1\nkind: Pod\nmetadata:\n  labels:\n{labels}"
+    ))
+    .expect_err("the count label must be refused");
+    format!("{error:#}")
+}
+
+#[test]
+fn a_count_needs_an_all_assertion() {
+    for labels in [
+        "    jig.stackable.tech/count: \"3\"\n",
+        "    jig.stackable.tech/assertion: match\n    jig.stackable.tech/count: \"3\"\n",
+    ] {
+        let message = count_label_error(labels);
+        assert!(
+            message.contains("counts the objects an 'all' assertion selects"),
+            "{labels}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_count_has_to_be_a_positive_whole_number() {
+    for value in ["\"0\"", "\"-1\"", "\"+3\"", "\"three\"", "\"\""] {
+        let message = count_label_error(&format!(
+            "    jig.stackable.tech/assertion: all\n    jig.stackable.tech/count: {value}\n"
+        ));
+        assert!(
+            message.contains("must be a positive whole number"),
+            "{value}: {message}"
+        );
+    }
+}
+
+#[test]
+fn an_unquoted_count_is_asked_to_be_quoted() {
+    let error = parse_manifest_documents(
+        "apiVersion: v1\nkind: Pod\nmetadata:\n  labels:\n    \
+         jig.stackable.tech/assertion: all\n    jig.stackable.tech/count: 3\n",
+    )
+    .expect_err("an unquoted count is a YAML number");
+    let message = format!("{error:#}");
+    assert!(message.contains("3 is not one. Quote it"), "{message}");
 }
 
 #[test]

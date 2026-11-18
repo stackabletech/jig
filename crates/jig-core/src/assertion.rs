@@ -6,7 +6,7 @@ use std::fmt::Write;
 
 use yaml_serde::Value;
 
-const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
+use crate::manifest::{ASSERTION_LABEL_KEY, COUNT_LABEL_KEY};
 
 /// `$jig/exact: true` inside a mapping makes that mapping an exact match: keys the live object
 /// carries but the assertion does not declare become mismatches.
@@ -541,7 +541,7 @@ fn strip_jig_metadata(value: &Value, declared: &std::collections::HashSet<String
     value
 }
 
-/// Remove the jig assertion label from metadata.labels, and remove
+/// Remove the jig assertion and count labels from metadata.labels, and remove
 /// the labels key entirely if it becomes empty.
 fn strip_assertion_labels(value: &Value) -> Value {
     let mut value = value.clone();
@@ -549,6 +549,7 @@ fn strip_assertion_labels(value: &Value) -> Value {
         let emptied = match metadata.get_mut("labels") {
             Some(Value::Mapping(map)) => {
                 map.remove(ASSERTION_LABEL_KEY);
+                map.remove(COUNT_LABEL_KEY);
                 map.is_empty()
             }
             _ => false,
@@ -726,21 +727,31 @@ pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
 /// How many of the objects failing an `all` assertion get their diff shown. The rest are named.
 const MAX_OBJECTS_DIFFED: usize = 3;
 
-/// How many more failing objects an `all` assertion names, after the ones it shows a diff for.
+/// How many objects an `all` assertion names in one list: the ones found, when the count is wrong,
+/// or the failing ones after those it shows a diff for.
 const MAX_OBJECTS_NAMED: usize = 10;
 
-/// The summary of an `all` assertion that did not hold: nothing was selected, or some of the
-/// `selected` objects did not match. `failing` is in the order to report, by name. `selector` is
-/// the label selector the objects were listed with, if any.
+/// The summary of an `all` assertion that did not hold: nothing was selected, `expected` is given
+/// and that many were not, or some of the `selected` objects did not match. `failing` is in the
+/// order to report, by name. `selector` is the label selector the objects were listed with, if any.
 pub fn summarise_every(
     kind: &str,
     subject: &str,
     selector: Option<&str>,
-    selected: usize,
+    expected: Option<usize>,
+    selected: &[String],
     failing: &[(String, FieldDiff)],
 ) -> String {
-    if selected == 0 {
-        return format!("{kind}/{subject}: {}", nothing_selected(kind, selector));
+    let found = selected.len();
+    let heading = match expected {
+        Some(expected) if expected != found => format!("{expected} expected, {found} found"),
+        _ if found == 0 => {
+            return format!("{kind}/{subject}: {}", nothing_selected(kind, selector));
+        }
+        _ => String::new(),
+    };
+    if failing.is_empty() {
+        return format!("{kind}/{subject}: {heading}");
     }
     let listed = MAX_LISTED.min(failing.len());
     let mut lines: Vec<String> = failing[..listed]
@@ -750,56 +761,89 @@ pub fn summarise_every(
     if failing.len() > listed {
         lines.push(format!("and {} more", failing.len() - listed));
     }
+    let separator = if heading.is_empty() { "" } else { ", and " };
     format!(
-        "{kind}/{subject}: {} of {selected} do not match:\n    {}",
+        "{kind}/{subject}: {heading}{separator}{} of {found} do not match:\n    {}",
         failing.len(),
         lines.join("\n    ")
     )
 }
 
-/// The diff of an `all` assertion that did not hold, bounded: a diff for each of the first few
-/// failing objects, then the names of some more, then a count. `selector` is as for
-/// [`summarise_every`].
+/// The diff of an `all` assertion that did not hold, bounded: the objects found when that many
+/// were not `expected`, then a diff for each of the first few failing objects, then the names of
+/// some more, then a count. The rest is as for [`summarise_every`].
 pub fn render_every_diff(
     kind: &str,
     subject: &str,
     selector: Option<&str>,
-    selected: usize,
+    expected: Option<usize>,
+    selected: &[String],
     failing: &[(String, FieldDiff)],
 ) -> String {
-    if selected == 0 {
-        return format!(
-            "Assertion failed: {kind}/{subject}\n\n{}\n",
-            nothing_selected(kind, selector)
-        );
-    }
-    let mut output = format!(
-        "Assertion failed: {kind}/{subject}, {} of {selected} do not match  {DIFF_LEGEND}\n",
-        failing.len()
-    );
+    let found = selected.len();
+    let mut output = match expected {
+        // The count goes first: with too few objects, the diffs of the ones there are explain
+        // nothing about the ones missing.
+        Some(expected) if expected != found => {
+            let mut heading =
+                format!("Assertion failed: {kind}/{subject}, {expected} expected, {found} found");
+            if found > 0 {
+                let _ = write!(heading, ": {}", name_bounded(kind, selected));
+            }
+            if failing.is_empty() {
+                return heading + "\n";
+            }
+            let _ = writeln!(
+                heading,
+                "\n\n{} of {found} do not match  {DIFF_LEGEND}",
+                failing.len()
+            );
+            heading
+        }
+        _ if found == 0 => {
+            return format!(
+                "Assertion failed: {kind}/{subject}\n\n{}\n",
+                nothing_selected(kind, selector)
+            );
+        }
+        _ => format!(
+            "Assertion failed: {kind}/{subject}, {} of {found} do not match  {DIFF_LEGEND}\n",
+            failing.len()
+        ),
+    };
     for (name, diff) in failing.iter().take(MAX_OBJECTS_DIFFED) {
         let _ = writeln!(output, "\n{kind}/{name}");
         write_mismatches(&mut output, diff);
     }
-    let rest = failing.get(MAX_OBJECTS_DIFFED..).unwrap_or_default();
+    let rest: Vec<String> = failing
+        .get(MAX_OBJECTS_DIFFED..)
+        .unwrap_or_default()
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
     if !rest.is_empty() {
-        let named: Vec<String> = rest
-            .iter()
-            .take(MAX_OBJECTS_NAMED)
-            .map(|(name, _)| format!("{kind}/{name}"))
-            .collect();
-        let _ = write!(
+        let _ = writeln!(
             output,
             "\nand {} more that do not match: {}",
             rest.len(),
-            named.join(", ")
+            name_bounded(kind, &rest)
         );
-        if rest.len() > named.len() {
-            let _ = write!(output, " and {} others", rest.len() - named.len());
-        }
-        output.push('\n');
     }
     output
+}
+
+/// The first few of `names` as `kind/name`, then how many others there are.
+fn name_bounded(kind: &str, names: &[String]) -> String {
+    let shown: Vec<String> = names
+        .iter()
+        .take(MAX_OBJECTS_NAMED)
+        .map(|name| format!("{kind}/{name}"))
+        .collect();
+    let mut out = shown.join(", ");
+    if names.len() > shown.len() {
+        let _ = write!(out, " and {} others", names.len() - shown.len());
+    }
+    out
 }
 
 /// Zero objects fail an `all` assertion, since a kind with nothing in it is usually the breakage:

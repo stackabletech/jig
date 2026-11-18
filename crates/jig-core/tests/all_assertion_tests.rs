@@ -93,12 +93,23 @@ async fn run(
     step: &str,
     timeout: Duration,
 ) -> Outcome {
+    run_with_config(reactor, test, manifest, step, timeout, "{}").await
+}
+
+async fn run_with_config(
+    reactor: Arc<MockReactor>,
+    test: &str,
+    manifest: &str,
+    step: &str,
+    timeout: Duration,
+    config: &str,
+) -> Outcome {
     let case_dir = CaseDir::new(test, manifest);
     let scenario: Scenario = yaml_serde::from_str(&format!(
         "tasks:\n  - id: check\n    steps:\n      - manifests: assert.yaml\n{step}"
     ))
     .expect("the scenario must parse");
-    let config: Config = yaml_serde::from_str("{}").expect("an empty config must parse");
+    let config: Config = yaml_serde::from_str(config).expect("the config must parse");
     let opts = RunOptions {
         run_id: "testrun".to_string(),
         assertions_enabled: true,
@@ -416,4 +427,158 @@ async fn a_missing_image_stops_the_wait_early() {
         "{diff}"
     );
     assert!(diff.contains("Job/start-job"), "{diff}");
+}
+
+const THREE_JOBS: &str = r#"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "3"
+status:
+  succeeded: 1
+"#;
+
+#[tokio::test]
+async fn a_count_passes_on_exactly_that_many() {
+    let reactor = Arc::new(MockReactor::new());
+    for name in ["a", "b", "c"] {
+        add_job(&reactor, name, Some(1), &[]);
+    }
+
+    let outcome = run(reactor, "count", THREE_JOBS, "", Duration::from_secs(1)).await;
+
+    assert!(outcome.passed, "{:?}", outcome.events);
+}
+
+/// The StatefulSet case: the objects there are all fine, and the rest do not exist yet.
+#[tokio::test]
+async fn a_count_fails_on_too_few_that_all_match() {
+    let reactor = Arc::new(MockReactor::new());
+    add_job(&reactor, "a", Some(1), &[]);
+
+    let outcome = run(
+        reactor,
+        "count-few",
+        THREE_JOBS,
+        "",
+        Duration::from_millis(200),
+    )
+    .await;
+
+    assert!(!outcome.passed);
+    let diff = outcome.failure_diff();
+    assert!(
+        diff.contains("Assertion failed: Job/*, 3 expected, 1 found: Job/a\n"),
+        "{diff}"
+    );
+    let error = outcome.task_error();
+    assert!(error.contains("Job/*: 3 expected, 1 found"), "{error}");
+}
+
+#[tokio::test]
+async fn a_count_fails_on_too_many() {
+    let reactor = Arc::new(MockReactor::new());
+    for name in ["a", "b", "c", "d"] {
+        add_job(&reactor, name, Some(1), &[]);
+    }
+
+    let outcome = run(
+        reactor,
+        "count-many",
+        THREE_JOBS,
+        "",
+        Duration::from_millis(200),
+    )
+    .await;
+
+    let diff = outcome.failure_diff();
+    assert!(
+        diff.contains("3 expected, 4 found: Job/a, Job/b, Job/c, Job/d"),
+        "{diff}"
+    );
+}
+
+/// Pods of a StatefulSet appear one at a time, so the poll waits for the last one.
+#[tokio::test]
+async fn a_count_waits_for_the_last_object_to_appear() {
+    let reactor = Arc::new(MockReactor::new());
+    add_job(&reactor, "a", Some(1), &[]);
+    add_job(&reactor, "b", Some(1), &[]);
+    let later = Arc::clone(&reactor);
+    let create = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        add_job(&later, "c", Some(1), &[]);
+    });
+
+    let outcome = run(
+        reactor,
+        "count-late",
+        THREE_JOBS,
+        "",
+        Duration::from_secs(2),
+    )
+    .await;
+    create.await.expect("the late Job must be added");
+
+    assert!(outcome.passed, "{:?}", outcome.events);
+}
+
+#[tokio::test]
+async fn a_count_can_be_templated() {
+    let reactor = Arc::new(MockReactor::new());
+    add_job(&reactor, "a", Some(1), &[]);
+    add_job(&reactor, "b", Some(1), &[]);
+    let manifest = r#"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "{{ consts.replicas }}"
+status:
+  succeeded: 1
+"#;
+
+    let outcome = run_with_config(
+        reactor,
+        "count-template",
+        manifest,
+        "",
+        Duration::from_millis(200),
+        "consts:\n  replicas: 3\n",
+    )
+    .await;
+
+    let diff = outcome.failure_diff();
+    assert!(diff.contains("3 expected, 2 found"), "{diff}");
+}
+
+#[tokio::test]
+async fn remains_holds_the_count() {
+    let reactor = Arc::new(MockReactor::new());
+    for name in ["a", "b", "c"] {
+        add_job(&reactor, name, Some(1), &[]);
+    }
+    let later = Arc::clone(&reactor);
+    let create = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        add_job(&later, "d", Some(1), &[]);
+    });
+
+    let outcome = run(
+        reactor,
+        "count-hold",
+        THREE_JOBS,
+        "        remains: 1s\n",
+        Duration::from_secs(3),
+    )
+    .await;
+    create.await.expect("the extra Job must be added");
+
+    assert!(!outcome.passed);
+    let diff = outcome.failure_diff();
+    assert!(diff.contains("then stopped matching"), "{diff}");
+    assert!(diff.contains("3 expected, 4 found"), "{diff}");
 }

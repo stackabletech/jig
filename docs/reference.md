@@ -692,7 +692,7 @@ data:
 | --- | --- |
 | `match` | poll until the declared fields match, or the deadline passes |
 | `absent` | poll until the named resource is gone (kuttl's `*-errors.yaml`) |
-| `all` | poll until every object of the kind carrying the other labels matches; see [Every object of a kind](#every-object-of-a-kind) |
+| `all` | poll until every object of the kind carrying the other labels matches, and, with `jig.stackable.tech/count`, until exactly that many do; see [Every object of a kind](#every-object-of-a-kind) |
 
 `absent` matches on name only. Declaring fields is an error: ignoring them silently would be a false
 pass.
@@ -701,7 +701,7 @@ An assertion is read from the run's namespace and nowhere else.
 `metadata.namespace` can be left out; written, it has to be `"{{ namespace }}"`, and a cluster-scoped kind takes none.
 Any other value fails the task before anything in the file is applied, and `jig lint` reports it.
 
-Any other label under `jig.stackable.tech/` is rejected. A near-miss would otherwise be
+Any other label under `jig.stackable.tech/` than this one and [`jig.stackable.tech/count`](#how-many-objects) is rejected. A near-miss would otherwise be
 server-side applied against live resources.
 The label is read from `metadata.labels` only.
 Set at the document root or elsewhere in its top-level `metadata`, such as `metadata.annotations`, it is an error, because the document would be applied rather than asserted.
@@ -729,6 +729,7 @@ A `metadata.name` is rejected too, since one named object is a `match` assertion
 - **Every selected object has to match**, and the assertion polls until all of them do, so an object still starting holds it rather than failing it.
   Each poll reads what exists at that moment, so an object created after the assertion passed is not checked; put the assertion after whatever creates the objects.
 - **No object selected fails**, naming the kind and the labels: a demo that created no Jobs is broken, not finished.
+  Selecting too few fails only with [a count](#how-many-objects).
 - **A failure** says how many of the selected objects do not match, shows the diff of the first three by name, names up to ten more and counts the rest.
 - **The run's namespace only.** A cluster-scoped kind is rejected before the file is applied, because listing it would read every such object on the cluster.
 
@@ -736,8 +737,35 @@ A label selector matches every object carrying those labels, whoever made it.
 The Service listener-operator creates for a Listener carries the Listener's labels, and its owner is the Listener, not the product's custom resource.
 So `all` is a claim about every object labelled that way, not about every object one owner made; to assert ownership, name the objects and declare their `ownerReferences`.
 
-It combines with everything else an assertion takes: [`remains:`](#remains--the-claim-has-to-keep-being-true) holds every selected object for the window, including one created during it, and an empty selection mid-window breaks the hold; list selectors, `$jig/exact` and the matchers apply to each object.
+It combines with everything else an assertion takes: [`remains:`](#remains--the-claim-has-to-keep-being-true) holds every selected object for the window, including one created during it, and an empty selection or a wrong count mid-window breaks the hold; list selectors, `$jig/exact` and the matchers apply to each object.
 There is no `absent` form: to say nothing of a kind exists, name the objects with `absent`.
+
+#### How many objects
+
+Without a count, `all` checks the objects that exist when it polls, and not how many there should be.
+A StatefulSet with `replicas: 3` creates its pods one at a time, so while only `zk-0` exists and is ready, "every pod is ready" holds, and an operator that creates too few objects passes for good.
+`jig.stackable.tech/count` says how many there have to be:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "3"
+    app.kubernetes.io/name: zookeeper
+status:
+  conditions[type=Ready]:
+    status: "True"
+```
+
+- **Exactly that many**, and every one of them matching; the assertion polls until both hold. Too many fails as well as too few.
+- **Not part of the selector**, like the assertion label.
+- **A positive whole number written as a string**, so `"3"` or `"{{ consts.replicas }}"`. An unquoted `3` is rejected with a hint to quote it, and so is the count on a document that is not an `all` assertion, by `jig lint` and before a run applies the file.
+- **A wrong count is reported first**, as `3 expected, 1 found`, naming the objects found, followed by the diffs of any of them that do not match.
+
+There is no "at least n": a count is a fixed replica count's claim, and a minimum would need a different design.
+
 
 ### Subset matching
 
@@ -1559,6 +1587,7 @@ jig run --case wrong-property --test-directory examples/failing/tests  # inside 
 jig run --case wrong-element --test-directory examples/failing/tests  # a list element picked by a selector
 jig run --case nested-drift --test-directory examples/failing/tests  # a declared mapping or list
 jig run --case one-job-fails --test-directory examples/failing/tests  # an `all` assertion, one Job of two failing
+jig run --case too-few-pods --test-directory examples/failing/tests  # an `all` assertion with a count, two pods of three
 jig run --case line-endings --test-directory examples/failing/tests  # a file differing only in CRLF
 jig run --case wrong-level --test-directory examples/failing/tests  # $jig/lines on a short line
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check

@@ -18,6 +18,10 @@ use crate::{
 
 pub const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
 
+/// How many objects an `all` assertion has to select, exactly. Like the assertion label, it is not
+/// part of the selector.
+pub const COUNT_LABEL_KEY: &str = "jig.stackable.tech/count";
+
 /// Reserved prefix. Anything under it that jig does not recognise is an error rather than a
 /// document to apply — see `assertion_mode`.
 const JIG_LABEL_PREFIX: &str = "jig.stackable.tech/";
@@ -63,7 +67,7 @@ enum AssertionMode {
     /// The resource must not exist. Deletion takes time, so this polls like any other assertion.
     Absent,
     /// Every object of the kind in the namespace carrying the document's other labels must match,
-    /// and there must be at least one.
+    /// and there must be at least one, or exactly as many as the count label says.
     All,
 }
 
@@ -100,9 +104,12 @@ pub enum Claim {
     Match { name: String },
     /// The named object does not exist.
     Absent { name: String },
-    /// At least one object of the kind carries every one of `labels`, and each that does matches.
-    /// Empty `labels` selects every object of the kind.
-    All { labels: Vec<(String, String)> },
+    /// At least one object of the kind carries every one of `labels`, or exactly `count` do, and
+    /// each that does matches. Empty `labels` selects every object of the kind.
+    All {
+        labels: Vec<(String, String)>,
+        count: Option<usize>,
+    },
 }
 
 impl AssertionSpec {
@@ -111,7 +118,7 @@ impl AssertionSpec {
     pub fn subject(&self) -> String {
         match &self.claim {
             Claim::Match { name } | Claim::Absent { name } => name.clone(),
-            Claim::All { labels } if labels.is_empty() => "*".to_string(),
+            Claim::All { labels, .. } if labels.is_empty() => "*".to_string(),
             Claim::All { .. } => format!("*[{}]", self.label_selector().unwrap_or_default()),
         }
     }
@@ -120,7 +127,7 @@ impl AssertionSpec {
     /// `all` assertion without labels.
     pub fn label_selector(&self) -> Option<String> {
         match &self.claim {
-            Claim::All { labels } if !labels.is_empty() => Some(
+            Claim::All { labels, .. } if !labels.is_empty() => Some(
                 labels
                     .iter()
                     .map(|(key, value)| format!("{key}={value}"))
@@ -182,6 +189,8 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
             .with_context(|| format!("in YAML document {}", index + 1))?;
         let mode =
             assertion_mode(&value).with_context(|| format!("in YAML document {}", index + 1))?;
+        reject_count_without_all(&value, mode)
+            .with_context(|| format!("in YAML document {}", index + 1))?;
         validate_directives(&value, mode.is_some())
             .with_context(|| format!("in YAML document {}", index + 1))?;
         if mode.is_some() {
@@ -210,7 +219,10 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
 
     if let Some(mapping) = labels.as_mapping() {
         for key in mapping.keys().filter_map(|k| k.as_str()) {
-            if key.starts_with(JIG_LABEL_PREFIX) && key != ASSERTION_LABEL_KEY {
+            if key.starts_with(JIG_LABEL_PREFIX)
+                && key != ASSERTION_LABEL_KEY
+                && key != COUNT_LABEL_KEY
+            {
                 bail!("unknown label '{key}' — did you mean '{ASSERTION_LABEL_KEY}'?");
             }
         }
@@ -237,6 +249,22 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
             .to_string(),
     };
     bail!("label '{ASSERTION_LABEL_KEY}' must be 'match', 'absent' or 'all', got {got}")
+}
+
+/// Without 'all', the count label would be ignored, or applied to the cluster as an ordinary label.
+fn reject_count_without_all(value: &Value, mode: Option<AssertionMode>) -> Result<()> {
+    let has_count = value
+        .get("metadata")
+        .and_then(|m| m.get("labels"))
+        .and_then(|l| l.get(COUNT_LABEL_KEY))
+        .is_some();
+    if has_count && mode != Some(AssertionMode::All) {
+        bail!(
+            "label '{COUNT_LABEL_KEY}' counts the objects an 'all' assertion selects, and this \
+             document is not one. Set '{ASSERTION_LABEL_KEY}: all', or remove the count"
+        );
+    }
+    Ok(())
 }
 
 /// The assertion label is read from `metadata.labels` only. At the document root, or anywhere else
@@ -761,6 +789,7 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
             }
             Claim::All {
                 labels: selector_labels(metadata)?,
+                count: expected_count(metadata)?,
             }
         }
         AssertionMode::Match | AssertionMode::Absent => {
@@ -804,7 +833,7 @@ fn selector_labels(metadata: &Value) -> Result<Vec<(String, String)>> {
         let Some(key) = key.as_str() else {
             bail!("label key {key:?} is not a string");
         };
-        if key == ASSERTION_LABEL_KEY {
+        if key == ASSERTION_LABEL_KEY || key == COUNT_LABEL_KEY {
             continue;
         }
         let value = match value {
@@ -833,6 +862,25 @@ fn selector_labels(metadata: &Value) -> Result<Vec<(String, String)>> {
         selected.push((key.to_string(), value.clone()));
     }
     Ok(selected)
+}
+
+/// The value of the count label, which has to be a positive whole number written as a string.
+fn expected_count(metadata: &Value) -> Result<Option<usize>> {
+    let Some(raw) = metadata.get("labels").and_then(|l| l.get(COUNT_LABEL_KEY)) else {
+        return Ok(None);
+    };
+    let Value::String(text) = raw else {
+        let shown = yaml_serde::to_string(raw).context("failed to serialise a label value")?;
+        bail!(
+            "label '{COUNT_LABEL_KEY}' has to be a string, and {} is not one. Quote it",
+            shown.trim_end()
+        );
+    };
+    // `parse` alone would also take "+3".
+    match text.parse::<usize>() {
+        Ok(count) if count > 0 && text.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(count)),
+        _ => bail!("label '{COUNT_LABEL_KEY}' must be a positive whole number, got '{text}'"),
+    }
 }
 
 /// Replace every `$jig/fromFile` mapping with the contents of the file it names.

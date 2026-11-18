@@ -1056,7 +1056,7 @@ impl Runner {
                 }
                 Ok(())
             }
-            Claim::All { .. } => {
+            Claim::All { count, .. } => {
                 let selector = spec.label_selector();
                 let objects = self
                     .reactor
@@ -1077,33 +1077,35 @@ impl Runner {
                     .filter_map(|object| {
                         let diff =
                             match_fields_with_keys(&spec.expected_fields, object, &keys).err()?;
-                        let name = object
-                            .get("metadata")
-                            .and_then(|m| m.get("name"))
-                            .and_then(yaml_serde::Value::as_str)
-                            .unwrap_or_default()
-                            .to_string();
-                        Some((name, diff))
+                        Some((object_name(object), diff))
                     })
                     .collect();
-                if !objects.is_empty() && failing.is_empty() {
+                let enough = match count {
+                    Some(count) => objects.len() == *count,
+                    None => !objects.is_empty(),
+                };
+                if enough && failing.is_empty() {
                     return Ok(());
                 }
                 failing.sort_by(|a, b| a.0.cmp(&b.0));
+                let mut selected: Vec<String> = objects.iter().map(object_name).collect();
+                selected.sort();
                 let subject = spec.subject();
                 Err(anyhow::Error::new(AssertionFailure {
                     summary: summarise_every(
                         &spec.kind,
                         &subject,
                         selector.as_deref(),
-                        objects.len(),
+                        *count,
+                        &selected,
                         &failing,
                     ),
                     diff: render_every_diff(
                         &spec.kind,
                         &subject,
                         selector.as_deref(),
-                        objects.len(),
+                        *count,
+                        &selected,
                         &failing,
                     ),
                 }))
@@ -2385,6 +2387,16 @@ pub fn helm_command(
 }
 
 /// A bound value reaches a template as text, so a port number and a hostname read the same way.
+/// `metadata.name`, or empty for an object the API server returned without one.
+fn object_name(object: &yaml_serde::Value) -> String {
+    object
+        .get("metadata")
+        .and_then(|m| m.get("name"))
+        .and_then(yaml_serde::Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
 fn format_scalar(value: &yaml_serde::Value) -> String {
     match value {
         yaml_serde::Value::String(s) => s.clone(),
