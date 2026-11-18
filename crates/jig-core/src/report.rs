@@ -234,6 +234,7 @@ pub struct RunReport {
     /// `--config` as given, when it was.
     config: Option<PathBuf>,
     fact_flags: String,
+    max_timeout: Option<Duration>,
     pub(crate) combinations: BTreeMap<usize, CombinationReport>,
 }
 
@@ -247,6 +248,7 @@ impl RunReport {
             command_line: CommandLineValues::default(),
             config: None,
             fact_flags: String::new(),
+            max_timeout: None,
             combinations: BTreeMap::new(),
         }
     }
@@ -280,6 +282,15 @@ impl RunReport {
     #[must_use]
     pub fn with_facts(mut self, facts: &crate::facts::ClusterFacts) -> Self {
         self.fact_flags = facts.override_flags();
+        self
+    }
+
+    /// Puts `--max-timeout` into every reproduce command when the run was given one, because a
+    /// reproduce reruns the same run and a deliberately broken one would otherwise wait out every
+    /// deadline.
+    #[must_use]
+    pub fn with_max_timeout(mut self, max_timeout: Option<Duration>) -> Self {
+        self.max_timeout = max_timeout;
         self
     }
 
@@ -1214,8 +1225,10 @@ impl RunReport {
         };
 
         format!(
-            "jig run --case {}{directory}{config}{sets}{}",
-            self.case, self.fact_flags
+            "jig run --case {}{directory}{config}{sets}{}{}",
+            self.case,
+            self.fact_flags,
+            crate::plan::max_timeout_flag(self.max_timeout)
         )
     }
 }

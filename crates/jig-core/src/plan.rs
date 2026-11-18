@@ -63,6 +63,15 @@ fn join_dimensions(dimensions: &[(String, String)], separator: &str) -> String {
         .join(separator)
 }
 
+/// `--max-timeout` with a leading space when the run was given one, for a reproduce command.
+/// Whole seconds, which is all a duration flag can say.
+pub fn max_timeout_flag(max_timeout: Option<std::time::Duration>) -> String {
+    match max_timeout {
+        Some(max) => format!(" --max-timeout {}s", max.as_secs()),
+        None => String::new(),
+    }
+}
+
 /// The flags that select this one combination again: `--set`, with any const it replaced, plus the
 /// `--add` and `--image` its values came from. Empty when it needs none. `command_line` must be
 /// the case's own, from [`Config::command_line_for`], or the `--set` names a const of another case.

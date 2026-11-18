@@ -479,6 +479,27 @@ fn the_reproduce_command_leaves_a_detected_fact_out() {
     );
 }
 
+/// A rerun of a deliberately broken run would otherwise wait out every deadline the case declares.
+#[rstest]
+#[case::given(
+    Some(Duration::from_secs(45)),
+    "jig run --case smoke --set openshift=false --max-timeout 45s"
+)]
+#[case::not_given(None, "jig run --case smoke --set openshift=false")]
+fn the_reproduce_command_keeps_max_timeout_exactly_when_it_was_given(
+    #[case] max_timeout: Option<Duration>,
+    #[case] expected: &str,
+) {
+    let mut report =
+        RunReport::new("smoke", Path::new("tests"), false).with_max_timeout(max_timeout);
+    report.plan(0, vec![("openshift".to_string(), "false".to_string())]);
+    report.finish(0, false, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
+
+    assert_eq!(json["cases"][0]["combinations"][0]["reproduce"], expected);
+}
+
 /// Whatever teardown could not delete may still be on the cluster, and a retry harness reading
 /// the report is the one that has to know.
 #[test]

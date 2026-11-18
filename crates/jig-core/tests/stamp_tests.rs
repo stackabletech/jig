@@ -236,3 +236,16 @@ fn the_reproduce_annotation_keeps_an_overridden_fact() {
         "--set use_server_tls=true,zookeeper_version=3.9.4 --fact openshift=true"
     );
 }
+
+#[test]
+fn the_reproduce_annotation_keeps_a_given_max_timeout() {
+    let mut object = configmap();
+    stamp()
+        .with_max_timeout(Some(std::time::Duration::from_secs(45)))
+        .apply_to(&mut object, "t", "zookeeper.yaml");
+
+    assert_eq!(
+        annotations_of(&object)["jig.stackable.tech/reproduce"],
+        "--set use_server_tls=true,zookeeper_version=3.9.4 --max-timeout 45s"
+    );
+}

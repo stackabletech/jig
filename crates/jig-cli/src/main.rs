@@ -1181,7 +1181,8 @@ async fn run_command() -> anyhow::Result<()> {
                             .with_test_directory_given(!found)
                             .with_command_line(&command_line)
                             .with_config(report_config.as_deref())
-                            .with_facts(&report_facts);
+                            .with_facts(&report_facts)
+                            .with_max_timeout(max_timeout);
                         let mut live = LiveDisplay::new(live_enabled, style);
                         let started = std::time::Instant::now();
                         live.set_context(&case_name, started);
@@ -1457,7 +1458,8 @@ async fn run_command() -> anyhow::Result<()> {
                             .with_test_directory_given(!found)
                             .with_command_line(&command_line)
                             .with_config(report_config.as_deref())
-                            .with_facts(&report_facts);
+                            .with_facts(&report_facts)
+                            .with_max_timeout(max_timeout);
                         report.plan(0, report_dims);
                         let mut live = LiveDisplay::new(live_enabled, style);
                         live.set_units(

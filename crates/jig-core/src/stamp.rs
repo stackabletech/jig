@@ -44,6 +44,7 @@ pub struct Stamp {
     dimensions_exact: Vec<(String, String)>,
     command_line: CommandLineValues,
     fact_flags: String,
+    max_timeout: Option<std::time::Duration>,
 }
 
 impl Stamp {
@@ -75,6 +76,7 @@ impl Stamp {
             dimensions_exact: exact,
             command_line: CommandLineValues::default(),
             fact_flags: String::new(),
+            max_timeout: None,
         }
     }
 
@@ -89,6 +91,13 @@ impl Stamp {
     #[must_use]
     pub fn with_facts(mut self, facts: &crate::facts::ClusterFacts) -> Self {
         self.fact_flags = facts.override_flags();
+        self
+    }
+
+    /// Puts `--max-timeout` into the reproduce annotation when the run was given one.
+    #[must_use]
+    pub fn with_max_timeout(mut self, max_timeout: Option<std::time::Duration>) -> Self {
+        self.max_timeout = max_timeout;
         self
     }
 
@@ -146,7 +155,11 @@ impl Stamp {
         if !reproduce.is_empty() {
             out.push((
                 format!("{PREFIX}reproduce"),
-                format!("{reproduce}{}", self.fact_flags),
+                format!(
+                    "{reproduce}{}{}",
+                    self.fact_flags,
+                    crate::plan::max_timeout_flag(self.max_timeout)
+                ),
             ));
         }
 

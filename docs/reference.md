@@ -1178,8 +1178,9 @@ For a local cluster, unset it for the jig process.
 | `--test-directory <path>` | the first of `.`, `tests` and `tests/jig` with a `jig.yaml` | |
 
 The `reproduce` command in the failure report, in `--report-json`, `--report-junit` and `--report-markdown` carries `--test-directory` and `--config` when they were given, so it runs from the directory jig was run in, and every `--fact` the run was given.
+It has `--max-timeout`, in whole seconds, when the run was given one, because a rerun of a deliberately broken assertion would otherwise wait out its full deadline.
 A test directory jig found by searching is left out, because the same search from the same directory finds it again.
-The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add`, `--image` and `--fact` flags; neither the directory nor the config is recorded on the object.
+The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add`, `--image`, `--fact` and `--max-timeout` flags; neither the directory nor the config is recorded on the object.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
 right, since the case knows how long its product takes. `--max-timeout` is the other thing: a
