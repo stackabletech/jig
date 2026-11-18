@@ -329,7 +329,7 @@ fn a_stopped_container_points_at_the_instance_whose_log_says_why() {
     );
 }
 
-/// A crash loop spends part of every round running, and a deadline that lands then must still find
+/// A crash loop spends part of every round running, and a deadline that falls then must still find
 /// the container. One that is ready again has recovered from its restarts, and one that has never
 /// restarted is starting up.
 #[test]
@@ -394,6 +394,20 @@ fn a_completed_container_is_listed_only_when_it_will_be_started_again() {
 
     let server = jig_core::kube_reactor::pod_troubles(&pod("zookeeper-server-default-0", "Always"));
     let job = jig_core::kube_reactor::pod_troubles(&pod("migrate-abcde", "OnFailure"));
+    let finished: k8s_openapi::api::core::v1::Pod = serde_json::from_value(serde_json::json!({
+        "metadata": {"name": "migrate-fghij"},
+        "spec": {"restartPolicy": "Never", "containers": []},
+        "status": {
+            "phase": "Succeeded",
+            "conditions": [{"type": "Ready", "status": "False", "reason": "PodCompleted"}],
+            "containerStatuses": [{
+                "name": "migrate", "image": "migrate", "imageID": "", "ready": false,
+                "restartCount": 0,
+                "state": {"terminated": {"exitCode": 0, "reason": "Completed"}},
+            }],
+        },
+    }))
+    .expect("the fixture must be a valid Pod");
 
     assert_eq!(
         server.iter().map(ToString::to_string).collect::<Vec<_>>(),
@@ -401,4 +415,6 @@ fn a_completed_container_is_listed_only_when_it_will_be_started_again() {
     );
     assert_eq!(server[0].exited, Some(Instance::Current));
     assert!(job.is_empty(), "{job:?}");
+    let finished = jig_core::kube_reactor::pod_troubles(&finished);
+    assert!(finished.is_empty(), "{finished:?}");
 }
