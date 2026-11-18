@@ -4,6 +4,7 @@
 //! [`MockReactor`]. Keep it narrow: anything added here is something the mock must imitate
 //! faithfully or the tests start lying.
 use std::{
+    collections::HashMap,
     path::Path,
     time::{Duration, Instant},
 };
@@ -136,6 +137,16 @@ pub struct NamespaceCondition {
     /// e.g. `NamespaceDeletionDiscoveryFailure`, `NamespaceFinalizersRemaining`.
     pub condition: String,
     pub message: String,
+}
+
+/// The pods in a namespace, from one list, so the two views cannot disagree about a pod.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PodStates {
+    /// Pods that are not Ready, and why.
+    pub unready: Vec<PodTrouble>,
+    /// How long ago each Ready pod became Ready, by pod name, read off its `Ready` condition's
+    /// `lastTransitionTime`. A pod without that timestamp is left out.
+    pub ready_for: HashMap<String, Duration>,
 }
 
 /// A pod that is not Ready, and the container status that says why.
@@ -393,9 +404,9 @@ pub trait Reactor: Send + Sync {
     /// being diagnosed.
     async fn warning_events(&self, namespace: &str) -> Result<Vec<ClusterEvent>>;
 
-    /// Pods in the namespace that are not Ready, and why. Current state rather than history, so
-    /// unlike `warning_events` this cannot go stale while the problem persists.
-    async fn unready_pods(&self, namespace: &str) -> Result<Vec<PodTrouble>>;
+    /// The pods in the namespace, Ready and not. Current state rather than history, so unlike
+    /// `warning_events` this cannot go stale while a problem persists.
+    async fn pods(&self, namespace: &str) -> Result<PodStates>;
 
     /// The newest `lines` lines of the log of one instance of `container`, as the container wrote
     /// them.

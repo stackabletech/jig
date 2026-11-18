@@ -13,7 +13,8 @@ use yaml_serde::Value;
 
 use super::{
     ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, NamespaceCondition,
-    PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef, ResourceScope, Stdin,
+    PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef, ResourceScope,
+    Stdin,
 };
 
 pub struct MockReactor {
@@ -87,7 +88,7 @@ struct MockState {
     /// Status checks left that report `namespace_conditions`; `None` reports them on every one.
     namespace_conditions_checks: Option<usize>,
     warning_events: Vec<ClusterEvent>,
-    unready_pods: Vec<PodTrouble>,
+    pods: PodStates,
     /// By pod and container, whichever instance is asked for. A container not in here has no log.
     logs: HashMap<(String, String), String>,
     list_keys: crate::assertion::ListKeys,
@@ -159,7 +160,7 @@ impl MockReactor {
                 namespace_conditions: Vec::new(),
                 namespace_conditions_checks: None,
                 warning_events: Vec::new(),
-                unready_pods: Vec::new(),
+                pods: PodStates::default(),
                 logs: HashMap::new(),
                 list_keys: HashMap::default(),
                 api_groups: Vec::new(),
@@ -238,7 +239,15 @@ impl MockReactor {
     }
 
     pub fn set_unready_pods(&self, pods: &[PodTrouble]) {
-        self.state().unready_pods = pods.to_vec();
+        self.state().pods.unready = pods.to_vec();
+    }
+
+    /// Each pod with how long ago it became Ready.
+    pub fn set_ready_pods(&self, pods: &[(&str, Duration)]) {
+        self.state().pods.ready_for = pods
+            .iter()
+            .map(|(pod, ago)| ((*pod).to_string(), *ago))
+            .collect();
     }
 
     /// Returned whole by `log_tail`, whatever number of lines is asked for.
@@ -970,8 +979,8 @@ impl Reactor for MockReactor {
         Ok(state.namespace_live.then_some(conditions))
     }
 
-    async fn unready_pods(&self, _namespace: &str) -> Result<Vec<PodTrouble>> {
-        Ok(self.state().unready_pods.clone())
+    async fn pods(&self, _namespace: &str) -> Result<PodStates> {
+        Ok(self.state().pods.clone())
     }
 
     async fn log_tail(

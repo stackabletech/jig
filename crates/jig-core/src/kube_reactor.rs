@@ -27,8 +27,8 @@ use crate::{
     manifest::{ObjectId, object_id},
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef,
-        NamespaceCondition, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef,
-        ResourceScope, Stdin,
+        NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor,
+        ResourceRef, ResourceScope, Stdin,
     },
 };
 
@@ -911,13 +911,32 @@ impl Reactor for KubeReactor {
 
     /// Read straight off each pod's status rather than from events, so a problem that has stopped
     /// producing events still shows up.
-    async fn unready_pods(&self, namespace: &str) -> Result<Vec<PodTrouble>> {
+    async fn pods(&self, namespace: &str) -> Result<PodStates> {
         let api: Api<Pod> = Api::namespaced(self.client.clone(), namespace);
         let pods = api
             .list(&ListParams::default())
             .await
             .map_err(|e| readable(e, format!("failed to list pods in {namespace}")))?;
-        Ok(pods.iter().flat_map(pod_troubles).collect())
+        let unready = pods.iter().flat_map(pod_troubles).collect();
+        let now = k8s_openapi::jiff::Timestamp::now();
+        let ready_for = pods
+            .iter()
+            .filter_map(|pod| {
+                let became_ready = pod
+                    .status
+                    .as_ref()?
+                    .conditions
+                    .iter()
+                    .flatten()
+                    .find(|c| c.type_ == "Ready" && c.status == "True")?
+                    .last_transition_time
+                    .as_ref()?
+                    .0;
+                let ago = Duration::try_from(now.duration_since(became_ready)).ok()?;
+                Some((pod.metadata.name.clone()?, ago))
+            })
+            .collect();
+        Ok(PodStates { unready, ready_for })
     }
 
     async fn log_tail(

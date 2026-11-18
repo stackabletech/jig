@@ -29,8 +29,8 @@ use crate::{
     manifest::{Claim, ManifestDocument, parse_manifest_documents},
     poll::{hold_for, poll_until, poll_until_reporting},
     reactor::{
-        CommandCutOff, CommandOutput, Instance, KindRef, PodTrouble, Reactor, ResourceRef,
-        ResourceScope, Stdin,
+        CommandCutOff, CommandOutput, Instance, KindRef, PodStates, PodTrouble, Reactor,
+        ResourceRef, ResourceScope, Stdin,
     },
     teardown::{Applied, StillTerminating, ordered_teardown},
     template::TemplateRenderer,
@@ -586,21 +586,22 @@ impl Runner {
         // Named here so their events can be left out below: a pod's current status says the same
         // thing more briefly and more accurately than its event history does.
         let mut covered: Vec<String> = Vec::new();
-        match self.reactor.unready_pods(namespace).await {
-            Ok(pods) if !pods.is_empty() => {
-                let logs = self.exit_logs(namespace, &pods).await;
-                out.push_str("\n\npods that are not ready:");
-                for pod in &pods {
-                    let _ = write!(out, "\n  {pod}");
-                    if let Some(log) = logs.get(&(pod.pod.clone(), pod.container.clone())) {
-                        out.push_str(log);
-                    }
-                    covered.push(format!("Pod/{}", pod.pod));
-                }
-            }
-            Ok(_) => {}
+        let pods = match self.reactor.pods(namespace).await {
+            Ok(pods) => pods,
             Err(e) => {
                 let _ = write!(out, "\n\ncould not read pods: {e:#}");
+                PodStates::default()
+            }
+        };
+        if !pods.unready.is_empty() {
+            let logs = self.exit_logs(namespace, &pods.unready).await;
+            out.push_str("\n\npods that are not ready:");
+            for pod in &pods.unready {
+                let _ = write!(out, "\n  {pod}");
+                if let Some(log) = logs.get(&(pod.pod.clone(), pod.container.clone())) {
+                    out.push_str(log);
+                }
+                covered.push(format!("Pod/{}", pod.pod));
             }
         }
 
@@ -620,6 +621,17 @@ impl Runner {
             .iter()
             .filter(|event| event.age.is_some_and(|age| age <= window))
             .filter(|event| !covered.contains(&event.object))
+            // A pod whose last warning predates its turning Ready has recovered from what the
+            // warning describes, which is how a (re)start's readiness probe failures read as the
+            // cause of a later failure. Both times come from the pod's node, so clock skew cancels.
+            // A failed pod list drops nothing.
+            .filter(|event| {
+                let ready_for = event
+                    .object
+                    .strip_prefix("Pod/")
+                    .and_then(|pod| pods.ready_for.get(pod));
+                !matches!((event.age, ready_for), (Some(age), Some(ready_for)) if age > *ready_for)
+            })
             .collect();
 
         if !current.is_empty() {
@@ -697,9 +709,10 @@ impl Runner {
         // The runtime's clock rather than `std`'s, so a test can pause it through the grace.
         let mut since: HashMap<(String, String), tokio::time::Instant> = HashMap::new();
         loop {
-            if let Ok(pods) = self.reactor.unready_pods(namespace).await {
+            if let Ok(pods) = self.reactor.pods(namespace).await {
                 let now = tokio::time::Instant::now();
                 let missing: Vec<PodTrouble> = pods
+                    .unready
                     .into_iter()
                     .filter(PodTrouble::image_does_not_exist)
                     .collect();

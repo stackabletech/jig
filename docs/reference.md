@@ -1504,6 +1504,8 @@ A failed assertion, `check:` or `run:` appends two things, and only when there i
   An operator refusing to reconcile creates no pod, so its complaint has nothing else to point at.
 
 Older events are dropped, and so are events about a pod already listed above.
+So is an event about a pod that is Ready and last occurred before the pod's `Ready` condition turned true, because the pod has recovered from it.
+A pod restarted during a step otherwise reports its startup readiness-probe failures as the cause.
 An assertion fails at its deadline, [missing images](#when-an-assertion-stops-before-its-deadline) aside, so by then a namespace that came up normally carries minutes-old startup warnings, which say nothing about a field mismatch on a healthy object.
 A `run:` command fails the moment it exits, so its last 60 seconds can reach back into the install before it, whose readiness warnings are not its cause once every pod is ready.
 A converged namespace with a wrong value in it adds nothing here: the diff is the whole story.

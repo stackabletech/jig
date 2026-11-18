@@ -2238,6 +2238,52 @@ async fn a_pod_that_is_still_broken_is_reported_however_old_its_events_are() {
     assert!(!diff.contains("what the cluster reported"), "{diff}");
 }
 
+fn probe_warning(pod: &str, age: Duration) -> jig_core::reactor::ClusterEvent {
+    jig_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: "Unhealthy".to_string(),
+        object: format!("Pod/{pod}"),
+        message: "Readiness probe failed: dial tcp 10.42.0.17:2181: connect: connection refused"
+            .to_string(),
+        count: 20,
+        age: Some(age),
+    }
+}
+
+#[tokio::test]
+async fn a_warning_from_before_a_pod_became_ready_is_not_reported() {
+    // Recent enough for the window, but the pod has been Ready since, so the probe failures are
+    // its startup and not the cause.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[probe_warning(
+        "zookeeper-server-primary-0",
+        Duration::from_secs(3),
+    )]);
+    reactor.set_ready_pods(&[("zookeeper-server-primary-0", Duration::from_secs(1))]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(!diff.contains("what the cluster reported"), "{diff}");
+}
+
+#[tokio::test]
+async fn a_warning_about_a_pod_that_is_not_ready_is_reported() {
+    // A running container failing its readiness probe has no waiting or terminated reason, so the
+    // pod is in neither list and the warning is all there is to say about it.
+    let reactor = MockReactor::new();
+    reactor.set_warning_events(&[
+        probe_warning("zookeeper-server-primary-0", Duration::from_secs(3)),
+        probe_warning("zookeeper-server-primary-1", Duration::from_secs(3)),
+    ]);
+    reactor.set_ready_pods(&[("zookeeper-server-primary-1", Duration::from_secs(4))]);
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(diff.contains("Pod/zookeeper-server-primary-0"), "{diff}");
+    assert!(
+        diff.contains("Pod/zookeeper-server-primary-1"),
+        "a warning after the pod became ready is current: {diff}"
+    );
+}
+
 fn crash_looping(pod: &str, container: &str) -> jig_core::reactor::PodTrouble {
     jig_core::reactor::PodTrouble {
         pod: pod.to_string(),
