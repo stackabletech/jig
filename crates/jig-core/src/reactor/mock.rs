@@ -989,13 +989,15 @@ impl Reactor for MockReactor {
         pod: &str,
         container: &str,
         _instance: Instance,
-        _lines: usize,
+        lines: usize,
     ) -> Result<Vec<u8>> {
-        self.state()
+        let state = self.state();
+        let log = state
             .logs
             .get(&(pod.to_string(), container.to_string()))
-            .map(|log| log.clone().into_bytes())
-            .with_context(|| format!("no log for {pod}/{container}"))
+            .with_context(|| format!("no log for {pod}/{container}"))?;
+        let all: Vec<&str> = log.split_inclusive('\n').collect();
+        Ok(all[all.len().saturating_sub(lines)..].concat().into_bytes())
     }
 
     async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {

@@ -2348,6 +2348,89 @@ async fn a_container_that_has_just_exited_shows_its_own_log() {
     );
 }
 
+/// A product container's shell wrapper runs under `bash -x`, and the trace of its exit fills the end
+/// of the log. The end of a ZooKeeper server's log after `tickTime: abc`, as the kubelet serves it.
+#[tokio::test]
+async fn shell_trace_is_left_out_of_the_log_lines_shown() {
+    let reactor = MockReactor::new();
+    let mut exited = crash_looping("zookeeper-server-default-0", "zookeeper");
+    exited.reason = "Completed".to_string();
+    exited.message = "restarted 1 time".to_string();
+    exited.exited = Some(jig_core::reactor::Instance::Current);
+    reactor.set_unready_pods(&[exited]);
+    reactor.set_log(
+        "zookeeper-server-default-0",
+        "zookeeper",
+        "+ wait_for_termination 10\n\
+         + set +e\n\
+         + wait 10\n\
+         + bin/zkServer.sh start-foreground /stackable/rwconfig/zoo.cfg\n\
+         2026-11-18 07:34:21,093 [myid:] - ERROR [main:o.a.z.s.q.QuorumPeerMain@99] - Invalid config, exiting abnormally\n\
+         org.apache.zookeeper.server.quorum.QuorumPeerConfig$ConfigException: Error processing /stackable/rwconfig/zoo.cfg\n\
+         \tat org.apache.zookeeper.server.quorum.QuorumPeerConfig.parse(QuorumPeerConfig.java:198)\n\
+         \tat org.apache.zookeeper.server.quorum.QuorumPeerMain.initializeAndRun(QuorumPeerMain.java:125)\n\
+         \tat org.apache.zookeeper.server.quorum.QuorumPeerMain.main(QuorumPeerMain.java:91)\n\
+         Caused by: java.lang.NumberFormatException: For input string: \"abc\"\n\
+         \tat java.base/java.lang.NumberFormatException.forInputString(Unknown Source)\n\
+         \tat java.base/java.lang.Integer.parseInt(Unknown Source)\n\
+         \tat java.base/java.lang.Integer.parseInt(Unknown Source)\n\
+         \tat org.apache.zookeeper.server.quorum.QuorumPeerConfig.parseProperties(QuorumPeerConfig.java:304)\n\
+         \tat org.apache.zookeeper.server.quorum.QuorumPeerConfig.parse(QuorumPeerConfig.java:194)\n\
+         \t... 2 common frames omitted\n\
+         Invalid config, exiting abnormally\n\
+         2026-11-18 07:34:21,094 [myid:] - INFO  [main:o.a.z.a.ZKAuditProvider@42] - ZooKeeper audit is disabled.\n\
+         2026-11-18 07:34:21,150 [myid:] - ERROR [main:o.a.z.u.ServiceUtils@48] - Exiting JVM with code 2\n\
+         + trap - TERM\n\
+         + wait 10\n\
+         + set -e\n\
+         + mkdir -p /stackable/log/_vector\n\
+         + touch /stackable/log/_vector/shutdown\n",
+    );
+
+    let diff = failure_diagnostics(reactor).await;
+    let Some((_, block)) = diff.split_once("pods that are not ready:\n") else {
+        panic!("no pod list: {diff}");
+    };
+    assert_eq!(
+        block.lines().take(12).collect::<Vec<_>>(),
+        [
+            "  Pod/zookeeper-server-default-0 (zookeeper) Completed: restarted 1 time",
+            "    log, last 10 lines:",
+            "      Caused by: java.lang.NumberFormatException: For input string: \"abc\"",
+            "        at java.base/java.lang.NumberFormatException.forInputString(Unknown Source)",
+            "        at java.base/java.lang.Integer.parseInt(Unknown Source)",
+            "        at java.base/java.lang.Integer.parseInt(Unknown Source)",
+            "        at org.apache.zookeeper.server.quorum.QuorumPeerConfig.parseProperties(QuorumPeerConfig.java:304)",
+            "        at org.apache.zookeeper.server.quorum.QuorumPeerConfig.parse(QuorumPeerConfig.java:194)",
+            "        ... 2 common frames omitted",
+            "      Invalid config, exiting abnormally",
+            "      2026-11-18 07:34:21,094 [myid:] - INFO  [main:o.a.z.a.ZKAuditProvider@42] - ZooKeeper audit is disabled.",
+            "      2026-11-18 07:34:21,150 [myid:] - ERROR [main:o.a.z.u.ServiceUtils@48] - Exiting JVM with code 2",
+        ],
+        "{diff}"
+    );
+}
+
+/// A log that is nothing but trace still says what the script last did.
+#[tokio::test]
+async fn a_log_of_only_shell_trace_is_shown_as_it_is() {
+    let reactor = MockReactor::new();
+    reactor.set_unready_pods(&[crash_looping("zookeeper-server-default-0", "zookeeper")]);
+    reactor.set_log(
+        "zookeeper-server-default-0",
+        "zookeeper",
+        "+ mkdir --parents /stackable/log\n++ cat /stackable/config/missing\n",
+    );
+
+    let diff = failure_diagnostics(reactor).await;
+    assert!(
+        diff.contains(
+            "    previous log:\n      + mkdir --parents /stackable/log\n      ++ cat /stackable/config/missing"
+        ),
+        "{diff}"
+    );
+}
+
 #[tokio::test]
 async fn a_previous_log_that_cannot_be_read_adds_nothing() {
     let reactor = MockReactor::new();

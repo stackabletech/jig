@@ -1500,6 +1500,7 @@ A failed assertion, `check:` or `run:` appends two things, and only when there i
   One that is ready again is left out, however often it restarted.
   A container that exited 0 shows as `Completed` and is left out, unless it is a main container of a pod with `restartPolicy: Always`, which starts it again, so the exit was a crash.
   A container that has stopped gets the last 10 lines of the log that says why under its line: the previous instance's while it waits in `CrashLoopBackOff` or runs again, its own once it has exited.
+  Lines of `bash -x` trace, those starting with `+ `, are left out of the 10 unless the log has nothing else, because a wrapper script traces its own exit after the product has said why it stopped.
   Init containers included, for at most three containers per failure, crash loops first, each line sanitized and cut to 160 characters.
   A log the kubelet has already discarded, or that cannot be read, leaves the pod's line on its own.
   A log line that differs between combinations, such as a timestamp, keeps them from counting as the [same failure](#when-a-task-fails).

@@ -664,6 +664,10 @@ impl Runner {
         /// their logs.
         const MAX_CONTAINERS: usize = 3;
         const MAX_LINES: usize = 10;
+        /// Enough to leave `MAX_LINES`, and to tell whether there were earlier lines, once a
+        /// wrapper's shell trace is left out. Few enough to stay under the byte limit on a fetch,
+        /// which cuts the newest lines rather than the oldest.
+        const FETCH_LINES: usize = 3 * MAX_LINES;
         /// The log is proxied through the node's kubelet, and a node that is gone does not answer.
         const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -680,13 +684,12 @@ impl Runner {
 
         let mut logs = HashMap::new();
         for (trouble, instance) in exited.into_iter().take(MAX_CONTAINERS) {
-            // One more than shown, to tell whether there were earlier lines.
             let fetch = self.reactor.log_tail(
                 namespace,
                 &trouble.pod,
                 &trouble.container,
                 instance,
-                MAX_LINES + 1,
+                FETCH_LINES,
             );
             let Ok(Ok(log)) = tokio::time::timeout(FETCH_TIMEOUT, fetch).await else {
                 continue;
@@ -2635,18 +2638,28 @@ impl std::error::Error for AssertionFailure {}
 
 /// The last `max_lines` non-blank lines of `log` under `heading`, sanitized, each cut to a
 /// terminal's width and indented under a pod's line. `None` for a log with nothing in it.
+///
+/// Lines of `bash -x` trace are left out unless there is nothing else. A wrapper script run that
+/// way traces its own exit after the product's, which would otherwise push the product's last
+/// words out of the window.
 fn log_tail(log: &[u8], heading: &str, max_lines: usize) -> Option<String> {
     const MAX_WIDTH: usize = 160;
 
     let text = crate::output::sanitize(&String::from_utf8_lossy(log));
-    let lines: Vec<&str> = text
+    let all: Vec<&str> = text
         .lines()
         .map(str::trim_end)
         .filter(|line| !line.trim().is_empty())
         .collect();
-    if lines.is_empty() {
+    if all.is_empty() {
         return None;
     }
+    // The kubelet adds no timestamp unless asked, so a trace line starts with bash's `PS4`, `+`
+    // repeated once per level of nesting, and a space.
+    let is_trace =
+        |line: &&str| line.starts_with('+') && line.trim_start_matches('+').starts_with(' ');
+    let product: Vec<&str> = all.iter().copied().filter(|line| !is_trace(line)).collect();
+    let lines = if product.is_empty() { all } else { product };
     let skipped = lines.len().saturating_sub(max_lines);
     let mut out = if skipped > 0 {
         format!("\n    {heading}, last {max_lines} lines:")
