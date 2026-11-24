@@ -3,7 +3,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, HelmStep, RunStep, Scenario, Step, Task},
+    config::{Config, HelmStep, RunStep, Scenario, Step, Task, TeardownPolicy},
     events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions, RunResult, Runner},
     matrix_runner::{MatrixOptions, MatrixResult, MatrixRunner},
@@ -385,5 +385,47 @@ fn an_interrupt_wins_over_a_stop_and_a_stop_over_failures(
     assert_eq!(
         jig_core::environment::run_exit_code(interrupted, stopped, all_passed),
         code
+    );
+}
+
+const DISCOVERY: &str = "Discovery failed for some groups, 1 failing: unable to retrieve the \
+                         complete list of server APIs: broken.example.com/v1alpha1";
+
+/// An API group failing discovery holds every namespace on the cluster, so each later combination
+/// would fail its teardown the same way.
+#[test]
+fn a_namespace_held_by_a_failing_api_group_stops_a_must_succeed_run() {
+    let reason = jig_core::environment::held_by_discovery_failure(
+        TeardownPolicy::MustSucceed,
+        "jig-env-1",
+        Some(DISCOVERY),
+    )
+    .expect("the run stops");
+    assert!(reason.contains("jig-env-1"), "{reason}");
+    assert!(reason.contains("broken.example.com/v1alpha1"), "{reason}");
+}
+
+/// Under `best_effort` a later combination's tasks still give a valid result.
+#[test]
+fn a_namespace_held_by_a_failing_api_group_does_not_stop_a_best_effort_run() {
+    assert_eq!(
+        jig_core::environment::held_by_discovery_failure(
+            TeardownPolicy::BestEffort,
+            "jig-env-1",
+            Some(DISCOVERY),
+        ),
+        None
+    );
+}
+
+#[test]
+fn a_namespace_held_by_anything_else_does_not_stop_the_run() {
+    assert_eq!(
+        jig_core::environment::held_by_discovery_failure(
+            TeardownPolicy::MustSucceed,
+            "jig-env-1",
+            None
+        ),
+        None
     );
 }

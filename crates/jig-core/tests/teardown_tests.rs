@@ -353,6 +353,13 @@ async fn a_namespace_that_will_not_go_is_reported_with_what_holds_it() {
         msg.contains("NamespaceFinalizersRemaining: Some content in the namespace has finalizers remaining: example.com/hold"),
         "{msg}"
     );
+    let still = err
+        .downcast_ref::<StillTerminating>()
+        .expect("the namespace was deleted, so it is terminating");
+    assert_eq!(
+        still.discovery_failure, None,
+        "a finalizer is this namespace's own, not the cluster's"
+    );
 }
 
 const DISCOVERY_FAILED: (&str, &str) = (
@@ -394,6 +401,7 @@ async fn a_failing_api_group_stops_the_wait_for_the_namespace_after_the_grace_wi
         .downcast_ref::<StillTerminating>()
         .expect("the namespace was deleted, so it is terminating");
     assert_eq!(still.conditions[0].condition, DISCOVERY_FAILED.0);
+    assert_eq!(still.discovery_failure.as_deref(), Some(DISCOVERY_FAILED.1));
 }
 
 /// The condition is set on every sync that hits the failing group, so an `APIService` that flaps

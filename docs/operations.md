@@ -182,6 +182,7 @@ A namespace still there at `--cleanup-timeout` is reported with the conditions t
 One condition ends the wait early, once it has stayed set for 30 seconds: `NamespaceDeletionDiscoveryFailure`, set while an API group fails discovery, typically an `APIService` whose backend is down.
 The 30 seconds start again whenever it clears, so an `APIService` that flaps does not end the wait.
 The namespace controller cannot finish deleting any namespace until that group is served again, so the report names the group, and the namespace goes by itself once the group recovers.
+Under `teardown: must_succeed` it also [stops the run](#a-failure-that-is-not-the-tests), since no namespace on the cluster can go until then.
 A namespace teardown had deleted and that is still terminating is reported as `(terminating, held by <conditions> — kubectl get ns <name> -o yaml)` rather than `kept`, in a failed combination's footer as well as for a passed one, because another `kubectl delete ns` does nothing for it; `kubectl describe ns` does not show the conditions, the YAML does.
 Several such passed combinations, under `best_effort`, are listed under `passed, namespace still terminating:`, each with the conditions holding it.
 `--report-json` gives such a combination `namespace_kept: false`, `namespace_terminating: true` and the conditions under `namespace_conditions`, each a `condition` and its `message`.
@@ -245,15 +246,14 @@ run stopped: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: conne
   It would fail what is left the same way, so jig did not start 1 combination
 ```
 
-Two things count, and nothing else does:
+Three things count, and nothing else does:
 
 - **The cluster does not answer.** After any combination fails, jig asks the API server for `/version`, which every identity may read, three times over about 6s. If every attempt fails, whether the server is unreachable, rejects the credential, presents a certificate that is not accepted or gives no answer within 10s, or the kubeconfig gives no credential, the cluster cannot run what is left.
 - **Helm could not fetch the chart** for a `helm:` step with `repo:`, or with an `oci://` chart: the line of its error that names the repository's or registry's host carries `dial tcp`, which covers a name that does not resolve and a connection refused or timed out, or a TLS handshake timeout. A chart on disk never counts, and neither does an error saying the install or upgrade failed or that a webhook could not be called, because those come from the cluster, often from an operator under test that is not up yet. It does not count when `repo:` or `chart:` is templated either, because the address could then differ between combinations.
+- **An API group fails discovery at teardown**, under `teardown: must_succeed`: the namespace still carries `NamespaceDeletionDiscoveryFailure` after the 30 seconds described in [teardown](#a-namespace-that-will-not-delete). The namespace controller cannot finish any namespace while the group fails, so every combination still to run would fail at teardown the same way. The combination that hit it fails at teardown as any other would. Under `best_effort` the run goes on, because the tasks of the combinations still to run give a valid result and only their namespaces stay behind.
 
 Everything else stays a test failure, because stopping on a failure that was the test's would hide the results of everything not yet run.
 That includes an HTTP answer from a chart repository, such as a 404 or a chart version it does not have, a pod whose image cannot be pulled, and a refusal from an admission policy, any of which a dimension value can cause.
-It also includes a namespace held by `NamespaceDeletionDiscoveryFailure` at teardown, although that is the cluster's fault: the combinations still to run can run their tasks, and only their namespaces cannot go.
-Under `teardown: must_succeed` each of them then fails at teardown the same way and the run exits `1`; under `best_effort` they keep their tasks' result.
 
 Combinations already running when the run stops finish and are reported as usual.
 Those not yet started are `skipped` with the reason `run stopped`, and cases not yet started do not run.

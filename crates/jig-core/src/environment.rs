@@ -5,7 +5,7 @@
 //! stopping on a failure that was the test's hides the results of everything not yet run.
 use anyhow::Result;
 
-use crate::{executor::RunResult, reactor::Reactor};
+use crate::{config::TeardownPolicy, executor::RunResult, reactor::Reactor};
 
 /// The exit code of a run the environment stopped, or of one whose cluster did not answer at the
 /// start.
@@ -41,6 +41,26 @@ impl std::fmt::Display for EnvironmentalFailure {
 }
 
 impl std::error::Error for EnvironmentalFailure {}
+
+/// Why the run stops after a teardown that an API group failing discovery held, or `None` when it
+/// does not.
+///
+/// The group holds every namespace on the cluster, so under `must_succeed` each combination still
+/// to run would fail at teardown the same way. Under `best_effort` their tasks still give a valid
+/// result, so the run goes on.
+pub fn held_by_discovery_failure(
+    policy: TeardownPolicy,
+    namespace: &str,
+    discovery_failure: Option<&str>,
+) -> Option<String> {
+    let message = discovery_failure?;
+    (policy == TeardownPolicy::MustSucceed).then(|| {
+        format!(
+            "namespace {namespace} cannot finish terminating while an API group fails discovery, \
+             and neither could the namespace of any combination still to run: {message}"
+        )
+    })
+}
 
 /// Where helm's stderr says it could not reach the chart's source, from that point to the end of
 /// the line, if it says so at all.

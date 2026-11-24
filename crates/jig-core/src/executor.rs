@@ -353,15 +353,23 @@ impl Runner {
             CleanupMode::Never => false,
         };
 
-        let (cleanup_elapsed, teardown_failed) = if should_cleanup {
-            let (elapsed, failed) = self.tear_down(&namespace, &applied, opts, &event_tx).await;
-            (Some(elapsed), failed)
+        let (cleanup_elapsed, teardown_failed, discovery_failure) = if should_cleanup {
+            let (elapsed, failed, discovery_failure) =
+                self.tear_down(&namespace, &applied, opts, &event_tx).await;
+            (Some(elapsed), failed, discovery_failure)
         } else {
-            (None, false)
+            (None, false, None)
         };
-        let teardown_fails_it = teardown_failed
-            && crate::config::teardown_policy(config, scenario)
-                == crate::config::TeardownPolicy::MustSucceed;
+        let policy = crate::config::teardown_policy(config, scenario);
+        let teardown_fails_it =
+            teardown_failed && policy == crate::config::TeardownPolicy::MustSucceed;
+        if environmental.is_none() {
+            environmental = crate::environment::held_by_discovery_failure(
+                policy,
+                &namespace,
+                discovery_failure.as_deref(),
+            );
+        }
 
         let cancelled = crate::interrupt::is_interrupted();
         let result = RunResult {
@@ -458,15 +466,16 @@ impl Runner {
     ///
     /// A failure is reported rather than returned, because a wedged namespace is otherwise
     /// invisible, and whether it costs the combination is the caller's decision. Returns the time
-    /// spent either way, since a teardown that failed still consumed the wall clock, and whether it
-    /// failed.
+    /// spent either way, since a teardown that failed still consumed the wall clock, whether it
+    /// failed, and the message of an API group failing discovery when that is what held the
+    /// namespace.
     async fn tear_down(
         &self,
         namespace: &str,
         applied: &AppliedLog,
         opts: &RunOptions,
         event_tx: &mpsc::UnboundedSender<Event>,
-    ) -> (Duration, bool) {
+    ) -> (Duration, bool, Option<String>) {
         let started = Instant::now();
         let _ = event_tx.send(Event::CleanupStarted);
         let deadline = crate::interrupt::teardown_deadline(opts.cleanup_timeout);
@@ -488,19 +497,17 @@ impl Runner {
                 let _ = event_tx.send(Event::CleanupCompleted {
                     elapsed: started.elapsed(),
                 });
-                (started.elapsed(), false)
+                (started.elapsed(), false, None)
             }
             Err(e) => {
+                let still = e.downcast_ref::<StillTerminating>();
                 let _ = event_tx.send(Event::CleanupFailed {
                     error: format!("{e:#}"),
-                    terminating: e
-                        .downcast_ref::<StillTerminating>()
-                        .map(|still| still.conditions.clone()),
-                    remaining: e
-                        .downcast_ref::<StillTerminating>()
-                        .map(|still| still.remaining.clone()),
+                    terminating: still.map(|still| still.conditions.clone()),
+                    remaining: still.map(|still| still.remaining.clone()),
                 });
-                (started.elapsed(), true)
+                let discovery_failure = still.and_then(|still| still.discovery_failure.clone());
+                (started.elapsed(), true, discovery_failure)
             }
         }
     }

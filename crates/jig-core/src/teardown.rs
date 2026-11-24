@@ -48,6 +48,9 @@ pub struct StillTerminating {
     pub conditions: Vec<NamespaceCondition>,
     /// What was still in the namespace when teardown stopped waiting.
     pub remaining: Remaining,
+    /// The message of a [`DISCOVERY_FAILURE`] that stayed set for the grace period and ended the
+    /// wait. It holds every namespace on the cluster, not only this one.
+    pub discovery_failure: Option<String>,
     error: anyhow::Error,
 }
 
@@ -265,14 +268,17 @@ pub async fn ordered_teardown(
     })
     .await;
 
-    let error = match blocked {
+    let (error, discovery_failure) = match blocked {
         Ok(None) => return Ok(()),
-        Ok(Some(message)) => anyhow::anyhow!(
-            "namespace {namespace} cannot finish terminating while an API group fails discovery, so \
-             teardown stopped waiting; the namespace controller deletes it once the group is served \
-             again: {message}"
+        Ok(Some(message)) => (
+            anyhow::anyhow!(
+                "namespace {namespace} cannot finish terminating while an API group fails \
+                 discovery, so teardown stopped waiting; the namespace controller deletes it once \
+                 the group is served again: {message}"
+            ),
+            Some(message),
         ),
-        Err(error) => error,
+        Err(error) => (error, None),
     };
     let mut remaining = match tokio::time::timeout(
         REMAINING_TIME_LIMIT,
@@ -299,6 +305,7 @@ pub async fn ordered_teardown(
             .into_inner()
             .expect("the lock must not be poisoned"),
         remaining,
+        discovery_failure,
         error,
     }
     .into())
