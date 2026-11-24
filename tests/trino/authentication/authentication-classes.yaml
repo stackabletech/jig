@@ -75,7 +75,7 @@ spec:
       hostname: {{ server }}.{{ namespace }}.svc.cluster.local
       searchBase: ou=users,dc=example,dc=org
       bindCredentials:
-        secretClass: trino-ldap-bind-{{ namespace }}
+        secretClass: ldap-bind-{{ namespace }}
 {%- if dimensions.ldap_use_tls %}
       port: 1636
       tls:
@@ -89,10 +89,11 @@ spec:
 {%- endfor %}
 ---
 # Both directories take the same admin bind.
+# Trino mounts it as volume `<name>-bind-credentials`, which has to fit in 63 characters.
 apiVersion: secrets.stackable.tech/v1alpha1
 kind: SecretClass
 metadata:
-  name: trino-ldap-bind-{{ namespace }}
+  name: ldap-bind-{{ namespace }}
 spec:
   backend:
     k8sSearch:
@@ -104,7 +105,7 @@ kind: Secret
 metadata:
   name: trino-ldap-bind-secret
   labels:
-    secrets.stackable.tech/class: trino-ldap-bind-{{ namespace }}
+    secrets.stackable.tech/class: ldap-bind-{{ namespace }}
 stringData:
   user: cn=admin,dc=example,dc=org
   password: admin
