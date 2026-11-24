@@ -2609,13 +2609,16 @@ fn append_owner_reference(object: &mut yaml_serde::Value, namespace: &str, uid: 
     references.push(Value::Mapping(owner));
 }
 
+/// The longest case name whose namespace, `jig-<case>-` and [`random_suffix`], fits the 63
+/// characters a namespace name allows.
+pub const MAX_CASE_NAME_LEN: usize = 63 - "jig-".len() - "-".len() - 12;
+
 /// Suffix for the generated test namespace.
 ///
 /// Must be unique across concurrent runs, in-process and across processes sharing a cluster, or two
 /// runs adopt the same namespace and tear down each other's resources. The counter covers the
 /// first, the random part the second: two processes collide only when they draw the same 32 bits
-/// for the same counter value. 12 characters, so a case name of up to 46 keeps the namespace
-/// within its 63.
+/// for the same counter value. 12 characters, which [`MAX_CASE_NAME_LEN`] counts on.
 fn random_suffix() -> String {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed) as u16;
@@ -2715,5 +2718,11 @@ mod tests {
             threads,
             suffixes.len()
         );
+    }
+
+    #[test]
+    fn the_longest_case_name_lint_allows_gives_a_63_character_namespace() {
+        let case = "a".repeat(MAX_CASE_NAME_LEN);
+        assert_eq!(format!("jig-{case}-{}", random_suffix()).len(), 63);
     }
 }

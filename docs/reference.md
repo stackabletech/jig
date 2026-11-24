@@ -82,6 +82,7 @@ shell command's own paths: `run: ./check.sh` runs the script sitting next to the
 `run:` and `check:` execute with the case directory as their working directory.
 
 Each combination gets its own namespace, `jig-<case>-<random>`, labelled `app.kubernetes.io/managed-by=jig`.
+The random part is 12 characters, so a case name can have at most 46 before the namespace passes the 63 Kubernetes allows, and `jig lint` reports one that is longer.
 [Teardown and kept namespaces](operations.md#teardown-and-kept-namespaces) says when it is left behind and how to delete it.
 
 ### Sharing a file between cases
@@ -243,6 +244,7 @@ It pins dimensions, and does not turn a plain `jig run` into a matrix run; only 
 ### `cluster_scoped:` and `unserved_kinds:`
 
 Every cluster-scoped object a case applies needs `{{ namespace }}` in its name, such as `name: nifi-users-{{ namespace }}`, or the run is refused; `cluster_scoped:` exempts an object owned elsewhere, as described in [`cluster_scoped:`](operations.md#cluster_scoped).
+Keep the part before `{{ namespace }}` short where an operator builds a name from the object's: an LDAP bind SecretClass is mounted as the volume `<name>-bind-credentials` and a CA SecretClass as `<name>-ca-cert`, and a volume name has at most 63 characters, the namespace included.
 `unserved_kinds:` lets a kind the cluster does not serve at startup past the startup check, for a run that installs it in a way jig cannot see; see [`unserved_kinds:`](operations.md#unserved_kinds).
 
 ## The scenario file
@@ -1321,6 +1323,7 @@ run. Errors come before warnings.
 | a `jig.yaml` that does not load, reported alone, since no case can be checked without it |
 | a preset selecting a case that does not exist, or pinning a dimension that is not declared or to a value it does not have |
 | a `default_preset` naming a preset that is not declared |
+| a case name longer than 46 characters, which makes its namespace longer than Kubernetes allows |
 
 **Warnings** — it works and says less than it looks like:
 

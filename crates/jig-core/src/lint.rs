@@ -17,6 +17,7 @@ use yaml_serde::Value;
 use crate::{
     assertion::{FROM_FILE_KEY, REGEX_KEY},
     config::{Config, Scenario, Step, TestCase, resolve_dimensions},
+    executor::MAX_CASE_NAME_LEN,
     manifest::{ASSERTION_LABEL_KEY, Claim, ManifestDocument, parse_manifest_documents},
     template::TemplateRenderer,
 };
@@ -179,13 +180,26 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
 /// parser, and does any assertion claim less than it appears to.
 fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
     let at = &case.name;
+    let mut findings = Vec::new();
+
+    if at.len() > MAX_CASE_NAME_LEN {
+        findings.push(Finding::error(
+            at,
+            format!(
+                "the case name is {} characters, which makes its namespace longer than the 63 \
+                 Kubernetes allows; a case name can have at most {MAX_CASE_NAME_LEN}",
+                at.len()
+            ),
+        ));
+    }
 
     let scenario = match Scenario::from_file(&case.scenario_file) {
         Ok(scenario) => scenario,
-        Err(error) => return vec![Finding::error(at, format!("{error:#}"))],
+        Err(error) => {
+            findings.push(Finding::error(at, format!("{error:#}")));
+            return findings;
+        }
     };
-
-    let mut findings = Vec::new();
 
     // Unknown `needs:` and cycles are both this call, and both stop the case being runnable.
     if let Err(error) = crate::dag::TaskDag::build(&scenario.tasks) {
