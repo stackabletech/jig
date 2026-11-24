@@ -1,0 +1,10 @@
+# A DaemonSet is ready when every node it is scheduled on runs a ready pod. A literal
+# `numberReady: 1` would pass on one node and be wrong on any other cluster.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: opa-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  numberReady: {$jig/sameAs: status.desiredNumberScheduled}

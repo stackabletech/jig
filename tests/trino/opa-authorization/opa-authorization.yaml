@@ -56,9 +56,7 @@ tasks:
     timeout: 10m
     steps:
       - manifests: opa.yaml
-      # A DaemonSet is ready when `numberReady` equals `desiredNumberScheduled`, a comparison
-      # between two fields, which jig cannot express. See smoke.
-      - check: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
+      - manifests: ../opa-assert.yaml
 
   - id: install-trino
     needs: [install-hive, install-opa]

@@ -72,11 +72,7 @@ tasks:
     timeout: 10m
     steps:
       - manifests: opa.yaml
-      # A shell wait, where every other fixture asserts declaratively. OPA is a DaemonSet, so
-      # "ready" means `numberReady == desiredNumberScheduled` — a comparison between two fields,
-      # which jig cannot express. Hardcoding `numberReady: 1` would pass here and be wrong on any
-      # cluster with more than one node. See TODO.
-      - check: kubectl -n {{ namespace }} rollout status daemonset opa-server-default --timeout 30s
+      - manifests: ../opa-assert.yaml
 
   - id: install-hive
     needs: [install-hdfs, install-postgres, install-garage]
