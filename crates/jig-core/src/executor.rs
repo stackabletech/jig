@@ -484,6 +484,9 @@ impl Runner {
                     terminating: e
                         .downcast_ref::<StillTerminating>()
                         .map(|still| still.conditions.clone()),
+                    remaining: e
+                        .downcast_ref::<StillTerminating>()
+                        .map(|still| still.remaining.clone()),
                 });
             }
         }

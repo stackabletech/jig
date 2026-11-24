@@ -4,7 +4,8 @@ use jig_core::{
     config::{CheckStep, Config, ManifestsStep, RunStep, Scenario, Step, Task},
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
-    reactor::{KindRef, MockReactor, Stdin},
+    reactor::{KindRef, MockReactor, Remaining, RemainingObject, Stdin},
+    teardown::{MAX_REMAINING, REMAINING_TIME_LIMIT},
 };
 use tokio::sync::mpsc;
 
@@ -1688,6 +1689,130 @@ async fn a_namespace_still_terminating_after_teardown_is_reported_with_what_hold
             .collect::<Vec<_>>(),
         ["NamespaceFinalizersRemaining"]
     );
+}
+
+/// Runs a case with nothing in it against a namespace that never finishes terminating, and returns
+/// what the `CleanupFailed` said was left in it.
+async fn remaining_after_stuck_teardown(reactor: MockReactor) -> Remaining {
+    reactor.keep_namespace_terminating();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let scenario = Scenario {
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "noop".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+    let opts = RunOptions {
+        cleanup_timeout: Duration::from_millis(200),
+        ..default_opts()
+    };
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .expect("a stuck teardown does not fail the scenario");
+    collect_events(rx)
+        .into_iter()
+        .find_map(|e| match e {
+            Event::CleanupFailed { remaining, .. } => Some(remaining),
+            _ => None,
+        })
+        .expect("the teardown that timed out must be reported")
+        .expect("the namespace was deleted, so what is left in it was listed")
+}
+
+fn held(kind: &str, name: &str, finalizer: &str) -> RemainingObject {
+    RemainingObject {
+        kind: kind.to_string(),
+        name: name.to_string(),
+        finalizers: vec![finalizer.to_string()],
+        deletion_timestamp: Some("2026-11-24T10:00:00Z".to_string()),
+    }
+}
+
+/// The conditions name a finalizer and a count, never the object, so the object is what tells the
+/// reader which controller failed to remove it.
+#[tokio::test]
+async fn a_namespace_still_terminating_after_teardown_lists_what_is_left_in_it() {
+    let reactor = MockReactor::new();
+    let left = Remaining {
+        objects: vec![held("KafkaTopic", "orders", "kafka.stackable.tech/topic")],
+        total: 1,
+        problems: vec![],
+    };
+    reactor.set_remaining(Duration::ZERO, Ok(left.clone()));
+
+    assert_eq!(remaining_after_stuck_teardown(reactor).await, left);
+}
+
+#[tokio::test]
+async fn the_objects_left_in_a_stuck_namespace_are_cut_but_counted() {
+    let reactor = MockReactor::new();
+    let objects: Vec<RemainingObject> = (0..MAX_REMAINING + 10)
+        .map(|i| held("ConfigMap", &format!("cm-{i}"), "example.com/hold"))
+        .collect();
+    reactor.set_remaining(
+        Duration::ZERO,
+        Ok(Remaining {
+            total: objects.len(),
+            objects,
+            problems: vec![],
+        }),
+    );
+
+    let remaining = remaining_after_stuck_teardown(reactor).await;
+    assert_eq!(remaining.objects.len(), MAX_REMAINING);
+    assert_eq!(remaining.total, MAX_REMAINING + 10);
+}
+
+/// Listing is one request per kind the cluster serves, after teardown has used its timeout, so a
+/// slow API server must not hold the run.
+#[tokio::test(start_paused = true)]
+async fn listing_what_is_left_in_a_stuck_namespace_gives_up_at_its_time_limit() {
+    let reactor = MockReactor::new();
+    reactor.set_remaining(
+        REMAINING_TIME_LIMIT * 6,
+        Ok(Remaining {
+            objects: vec![held("ConfigMap", "late", "example.com/hold")],
+            total: 1,
+            problems: vec![],
+        }),
+    );
+
+    let remaining = remaining_after_stuck_teardown(reactor).await;
+    assert!(remaining.objects.is_empty());
+    assert_eq!(remaining.problems.len(), 1, "{:?}", remaining.problems);
+    assert!(
+        remaining.problems[0].starts_with("listing what is left in jig-test-")
+            && remaining.problems[0].ends_with("took longer than 10s"),
+        "{:?}",
+        remaining.problems
+    );
+}
+
+#[tokio::test]
+async fn a_failed_listing_of_a_stuck_namespace_is_reported_not_dropped() {
+    let reactor = MockReactor::new();
+    reactor.set_remaining(Duration::ZERO, Err("failed to run API discovery: refused"));
+
+    let remaining = remaining_after_stuck_teardown(reactor).await;
+    assert!(remaining.objects.is_empty());
+    assert_eq!(remaining.problems, ["failed to run API discovery: refused"]);
 }
 
 #[tokio::test]

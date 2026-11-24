@@ -137,6 +137,38 @@ fn a_cleanup_warning_names_what_may_be_left_behind() {
     assert!(output.contains("helm release minio"), "{output}");
 }
 
+/// This line is all a CI log gets of a namespace that will not go, so it names the objects.
+#[test]
+fn a_namespace_that_will_not_go_is_reported_with_what_is_left_in_it() {
+    use jig_core::reactor::{NamespaceCondition, Remaining, RemainingObject};
+
+    let output = format_event(&Event::CleanupFailed {
+        error: "namespace jig-znode-1 is still terminating: NamespaceFinalizersRemaining: …"
+            .to_string(),
+        terminating: Some(vec![NamespaceCondition {
+            condition: "NamespaceFinalizersRemaining".to_string(),
+            message: "…".to_string(),
+        }]),
+        remaining: Some(Remaining {
+            objects: vec![RemainingObject {
+                kind: "KafkaTopic".to_string(),
+                name: "orders".to_string(),
+                finalizers: vec!["kafka.stackable.tech/topic".to_string()],
+                deletion_timestamp: Some("2026-11-24T10:00:00Z".to_string()),
+            }],
+            total: 1,
+            problems: vec![],
+        }),
+    });
+    let lines: Vec<&str> = output.lines().collect();
+    assert_eq!(lines.len(), 2, "{output}");
+    assert!(lines[0].contains("Cleanup FAILED"), "{output}");
+    assert_eq!(
+        lines[1],
+        "  still in it  KafkaTopic/orders  finalizers: kafka.stackable.tech/topic"
+    );
+}
+
 #[test]
 fn an_apply_waiting_for_its_kind_names_the_kind_and_how_long_it_waits() {
     let output = format_event(&Event::KindWaiting {

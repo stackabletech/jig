@@ -631,10 +631,22 @@ impl EventFormatter {
             Event::CleanupFailed {
                 error,
                 terminating: Some(_),
-            } => format!("{ts} Cleanup {}: {error}", s.red("FAILED")),
+                remaining,
+            } => {
+                let mut line = format!("{ts} Cleanup {}: {error}", s.red("FAILED"));
+                if let Some(remaining) = remaining {
+                    let lines = crate::report::remaining_lines(remaining, "  ", *s);
+                    if !lines.is_empty() {
+                        line.push('\n');
+                        line.push_str(lines.trim_end());
+                    }
+                }
+                line
+            }
             Event::CleanupFailed {
                 error,
                 terminating: None,
+                ..
             } => {
                 format!(
                     "{ts} Cleanup {}: {error} (namespace may be left behind)",

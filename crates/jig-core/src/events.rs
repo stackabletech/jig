@@ -7,7 +7,7 @@
 //! rest. That is the one to check by hand.
 use std::time::Duration;
 
-use crate::reactor::NamespaceCondition;
+use crate::reactor::{NamespaceCondition, Remaining};
 
 /// How a step ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,6 +244,8 @@ pub enum Event {
         /// `Some` when teardown had deleted the namespace and it was still terminating, carrying
         /// what the namespace controller said holds it.
         terminating: Option<Vec<NamespaceCondition>>,
+        /// `Some` alongside `terminating`: what was still in the namespace.
+        remaining: Option<Remaining>,
     },
     /// Something teardown could not do but carried on past, such as a delete the cluster refused.
     /// Whatever it names may be left on the cluster.

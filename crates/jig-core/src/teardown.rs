@@ -10,7 +10,7 @@ use anyhow::Result;
 
 use crate::{
     poll::poll_until_through_interrupt,
-    reactor::{DeleteGrace, KindRef, NamespaceCondition, Reactor, ResourceRef},
+    reactor::{DeleteGrace, KindRef, NamespaceCondition, Reactor, Remaining, ResourceRef},
 };
 
 /// Every Stackable CRD lives under this group suffix, so discovery finds them all without
@@ -29,6 +29,14 @@ pub const DISCOVERY_FAILURE_GRACE: Duration = Duration::from_secs(30);
 
 const STACKABLE_MANAGED: &str = "stackable.tech/vendor=Stackable";
 
+/// How long listing what is left in a namespace that will not go may take. It lists every kind
+/// the cluster serves, and it runs after teardown has already used its timeout.
+pub const REMAINING_TIME_LIMIT: Duration = Duration::from_secs(10);
+
+/// How many of the objects left in a namespace that will not go are kept. The ones with finalizers
+/// come first, and they are what holds a namespace.
+pub const MAX_REMAINING: usize = 50;
+
 /// Teardown deleted the namespace and it was still there when teardown stopped waiting.
 ///
 /// Another delete does nothing for it. The namespace controller removes it once what its
@@ -38,6 +46,8 @@ pub struct StillTerminating {
     /// The conditions the namespace controller had set to True when last read, empty when it had
     /// set none or the namespace could not be read.
     pub conditions: Vec<NamespaceCondition>,
+    /// What was still in the namespace when teardown stopped waiting.
+    pub remaining: Remaining,
     error: anyhow::Error,
 }
 
@@ -264,10 +274,31 @@ pub async fn ordered_teardown(
         ),
         Err(error) => error,
     };
+    let mut remaining = match tokio::time::timeout(
+        REMAINING_TIME_LIMIT,
+        reactor.remaining_objects(namespace),
+    )
+    .await
+    {
+        Ok(Ok(remaining)) => remaining,
+        Ok(Err(e)) => Remaining {
+            problems: vec![format!("{e:#}")],
+            ..Remaining::default()
+        },
+        Err(_) => Remaining {
+            problems: vec![format!(
+                "listing what is left in {namespace} took longer than {}s",
+                REMAINING_TIME_LIMIT.as_secs()
+            )],
+            ..Remaining::default()
+        },
+    };
+    remaining.objects.truncate(MAX_REMAINING);
     Err(StillTerminating {
         conditions: last_conditions
             .into_inner()
             .expect("the lock must not be poisoned"),
+        remaining,
         error,
     }
     .into())

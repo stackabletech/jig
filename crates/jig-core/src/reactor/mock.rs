@@ -13,8 +13,8 @@ use yaml_serde::Value;
 
 use super::{
     ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, NamespaceCondition,
-    PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, ResourceRef, ResourceScope,
-    Stdin,
+    PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, Remaining, RemainingObject,
+    ResourceRef, ResourceScope, Stdin,
 };
 
 pub struct MockReactor {
@@ -106,6 +106,9 @@ struct MockState {
     /// The API server does not answer: `check_reachable` and `create_namespace` fail.
     unreachable: bool,
     namespace_contents_error: Option<String>,
+    /// What `remaining_objects` answers instead of the objects added with `add_object`, after how
+    /// long. An `Err` makes the call fail.
+    remaining: Option<(Duration, std::result::Result<Remaining, String>)>,
     /// How long `dump_namespace` takes, and what it reports as not written.
     dump: (Duration, Vec<String>),
 }
@@ -170,6 +173,7 @@ impl MockReactor {
                 served_after: HashMap::new(),
                 unreachable: false,
                 namespace_contents_error: None,
+                remaining: None,
                 dump: (Duration::ZERO, Vec::new()),
             }),
         }
@@ -191,6 +195,11 @@ impl MockReactor {
 
     fn is_unreachable(&self) -> bool {
         self.state().unreachable
+    }
+
+    /// Make `remaining_objects` take `delay` and then answer `remaining`, or fail with the error.
+    pub fn set_remaining(&self, delay: Duration, remaining: std::result::Result<Remaining, &str>) {
+        self.state().remaining = Some((delay, remaining.map_err(ToString::to_string)));
     }
 
     /// Make `namespace_contents` fail, as it does when a kind cannot be listed.
@@ -1029,6 +1038,35 @@ impl Reactor for MockReactor {
         };
         tokio::time::sleep(delay).await;
         Ok(problems)
+    }
+
+    /// What `set_remaining` gave, or else the objects added with `add_object`, with no finalizers
+    /// and not deleted.
+    async fn remaining_objects(&self, _namespace: &str) -> Result<Remaining> {
+        let configured = self.state().remaining.clone();
+        if let Some((delay, remaining)) = configured {
+            tokio::time::sleep(delay).await;
+            return remaining.map_err(|error| anyhow::anyhow!(error));
+        }
+        let state = self.state();
+        let mut objects: Vec<RemainingObject> = state
+            .objects
+            .iter()
+            .flat_map(|(kind, objects)| {
+                objects.iter().map(move |object| RemainingObject {
+                    kind: kind.kind.clone(),
+                    name: object.name.clone(),
+                    finalizers: Vec::new(),
+                    deletion_timestamp: None,
+                })
+            })
+            .collect();
+        objects.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
+        Ok(Remaining {
+            total: objects.len(),
+            objects,
+            problems: Vec::new(),
+        })
     }
 
     /// The objects added with `add_object`, of every kind. What `apply` received is not among

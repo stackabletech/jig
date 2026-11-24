@@ -28,7 +28,7 @@ use crate::{
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef,
         NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor,
-        ResourceRef, ResourceScope, Stdin,
+        Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
     },
 };
 
@@ -907,6 +907,53 @@ impl Reactor for KubeReactor {
         }
         contents.sort();
         Ok(contents)
+    }
+
+    async fn remaining_objects(&self, namespace: &str) -> Result<Remaining> {
+        let mut lists = tokio::task::JoinSet::new();
+        for ar in self.namespaced_kinds().await? {
+            let api: Api<DynamicObject> = Api::namespaced_with(self.client.clone(), namespace, &ar);
+            lists.spawn(async move {
+                let list = api.list_metadata(&ListParams::default()).await;
+                (ar, list)
+            });
+        }
+
+        let mut remaining = Remaining::default();
+        while let Some(joined) = lists.join_next().await {
+            let (ar, list) = joined.context("listing a kind panicked")?;
+            let items = match list {
+                Ok(list) => list.items,
+                Err(e) => {
+                    remaining.problems.push(format!(
+                        "{:#}",
+                        readable(e, format!("failed to list {} in {namespace}", ar.kind))
+                    ));
+                    continue;
+                }
+            };
+            for object in items {
+                remaining.objects.push(RemainingObject {
+                    kind: ar.kind.clone(),
+                    name: object.metadata.name.unwrap_or_default(),
+                    finalizers: object.metadata.finalizers.unwrap_or_default(),
+                    deletion_timestamp: object
+                        .metadata
+                        .deletion_timestamp
+                        .map(|time| time.0.to_string()),
+                });
+            }
+        }
+        remaining.objects.sort_by(|a, b| {
+            (a.finalizers.is_empty(), &a.kind, &a.name).cmp(&(
+                b.finalizers.is_empty(),
+                &b.kind,
+                &b.name,
+            ))
+        });
+        remaining.problems.sort();
+        remaining.total = remaining.objects.len();
+        Ok(remaining)
     }
 
     /// Read straight off each pod's status rather than from events, so a problem that has stopped

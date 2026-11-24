@@ -164,6 +164,12 @@ A namespace teardown had deleted and that is still terminating is reported as `(
 Several such passed combinations are listed under `passed, namespace still terminating:`, each with the conditions holding it.
 `--report-json` gives such a combination `namespace_kept: false`, `namespace_terminating: true` and the conditions under `namespace_conditions`, each a `condition` and its `message`.
 
+The conditions name finalizers and counts, not objects, so teardown then lists what is still in the namespace, once, for at most 10 seconds.
+The output names each object under `still in it`, with its finalizers, and `not deleted yet` for one the namespace controller has not deleted, which points at a controller that stopped before it got there.
+Objects with finalizers come first, since they are what holds a namespace, and the output shows 10 of them followed by `and <n> more`.
+A kind that cannot be listed is named under `not listed`, because something of that kind may be left too, and a listing that runs past its 10 seconds says so there.
+`--report-json` has the same under `namespace_remaining`: `objects`, up to 50, each with `kind`, `name`, `finalizers` and `deletion_timestamp` (RFC 3339, `null` when not deleted yet), then `total` and `problems`.
+
 ## Interrupting a run
 
 Ctrl+C stops the run and tears down each running combination's namespace the way `--cleanup` says, helm releases included, instead of leaking it.

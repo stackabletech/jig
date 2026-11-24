@@ -2,7 +2,7 @@ use std::{path::Path, time::Duration};
 
 use jig_core::{
     events::Event,
-    reactor::NamespaceCondition,
+    reactor::{NamespaceCondition, Remaining, RemainingObject},
     report::{RunReport, TaskOutcome, render_combinations, render_counts, render_run},
     style::{ColorChoice, Style},
 };
@@ -311,6 +311,7 @@ fn passed_terminating_in(
     index: usize,
     namespace: &str,
     conditions: Vec<NamespaceCondition>,
+    remaining: Remaining,
 ) {
     report.observe(
         index,
@@ -325,6 +326,7 @@ fn passed_terminating_in(
         &Event::CleanupFailed {
             error: format!("namespace {namespace} cannot finish terminating"),
             terminating: Some(conditions),
+            remaining: Some(remaining),
         },
     );
     report.finish(index, true, Duration::from_secs(1));
@@ -335,7 +337,13 @@ fn passed_terminating_in(
 fn a_passing_run_whose_namespace_is_still_terminating_says_what_holds_it() {
     let mut report = RunReport::new("znode", Path::new("tests"), false);
     report.plan(0, dims());
-    passed_terminating_in(&mut report, 0, "jig-znode-1", discovery_failure());
+    passed_terminating_in(
+        &mut report,
+        0,
+        "jig-znode-1",
+        discovery_failure(),
+        Remaining::default(),
+    );
 
     assert_eq!(
         report.render(&Style::plain(), true, true),
@@ -347,7 +355,13 @@ fn a_passing_run_whose_namespace_is_still_terminating_says_what_holds_it() {
 fn a_namespace_terminating_with_no_condition_is_still_not_called_kept() {
     let mut report = RunReport::new("znode", Path::new("tests"), false);
     report.plan(0, dims());
-    passed_terminating_in(&mut report, 0, "jig-znode-1", Vec::new());
+    passed_terminating_in(
+        &mut report,
+        0,
+        "jig-znode-1",
+        Vec::new(),
+        Remaining::default(),
+    );
 
     assert_eq!(
         report.render(&Style::plain(), true, true),
@@ -361,12 +375,71 @@ fn several_passing_combinations_list_kept_and_terminating_namespaces_apart() {
     report.plan(0, vec![("v".to_string(), "1".to_string())]);
     report.plan(1, vec![("v".to_string(), "2".to_string())]);
     passed_in(&mut report, 0, "jig-znode-1", false);
-    passed_terminating_in(&mut report, 1, "jig-znode-2", discovery_failure());
+    passed_terminating_in(
+        &mut report,
+        1,
+        "jig-znode-2",
+        discovery_failure(),
+        stuck_topic(),
+    );
 
     assert_eq!(
         report.render(&Style::plain(), true, true),
         "\n  passed, namespace kept:\n    [1/2] v=1  jig-znode-1\n\
-         \n  passed, namespace still terminating:\n    [2/2] v=2  jig-znode-2  held by NamespaceDeletionDiscoveryFailure\n"
+         \n  passed, namespace still terminating:\n    [2/2] v=2  jig-znode-2  held by NamespaceDeletionDiscoveryFailure\n\
+         \x20     still in it  KafkaTopic/orders  finalizers: kafka.stackable.tech/topic\n"
+    );
+}
+
+/// A KafkaTopic its operator never released, and a ConfigMap the namespace controller had not
+/// reached.
+fn stuck_topic() -> Remaining {
+    Remaining {
+        objects: vec![RemainingObject {
+            kind: "KafkaTopic".to_string(),
+            name: "orders".to_string(),
+            finalizers: vec!["kafka.stackable.tech/topic".to_string()],
+            deletion_timestamp: Some("2026-11-24T10:00:00Z".to_string()),
+        }],
+        total: 1,
+        problems: vec![],
+    }
+}
+
+/// The conditions name finalizers and counts, so only the objects say which controller to look at.
+#[test]
+fn a_namespace_still_terminating_lists_what_is_left_in_it() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, dims());
+    let mut remaining = stuck_topic();
+    remaining.objects.push(RemainingObject {
+        kind: "ConfigMap".to_string(),
+        name: "untouched".to_string(),
+        finalizers: vec![],
+        deletion_timestamp: None,
+    });
+    remaining.total = 14;
+    remaining.problems = vec!["failed to list Widget in jig-znode-1: 503".to_string()];
+    passed_terminating_in(
+        &mut report,
+        0,
+        "jig-znode-1",
+        discovery_failure(),
+        remaining,
+    );
+
+    assert_eq!(
+        report.render(&Style::plain(), true, true),
+        [
+            "",
+            "  namespace  jig-znode-1  (terminating, held by NamespaceDeletionDiscoveryFailure — kubectl get ns jig-znode-1 -o yaml)",
+            "  still in it  KafkaTopic/orders  finalizers: kafka.stackable.tech/topic",
+            "               ConfigMap/untouched  not deleted yet",
+            "               and 12 more",
+            "  not listed   failed to list Widget in jig-znode-1: 503",
+            "",
+        ]
+        .join("\n")
     );
 }
 
@@ -381,6 +454,7 @@ fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
         &Event::CleanupFailed {
             error: "pods still present: wedged-0".into(),
             terminating: None,
+            remaining: None,
         },
     );
     report.finish(0, false, Duration::from_secs(2));
@@ -402,6 +476,7 @@ fn a_failed_namespace_still_terminating_is_not_called_deleted() {
         &Event::CleanupFailed {
             error: "namespace jig-c-1 cannot finish terminating".into(),
             terminating: Some(discovery_failure()),
+            remaining: Some(Remaining::default()),
         },
     );
     report.finish(0, false, Duration::from_secs(2));
@@ -920,6 +995,7 @@ fn an_empty_namespace_whose_teardown_failed_is_still_kept() {
         &Event::CleanupFailed {
             error: "pods still present: wedged-0".into(),
             terminating: None,
+            remaining: None,
         },
     );
     report.finish(0, false, Duration::from_secs(2));

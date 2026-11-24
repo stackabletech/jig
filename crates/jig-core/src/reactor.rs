@@ -139,6 +139,33 @@ pub struct NamespaceCondition {
     pub message: String,
 }
 
+/// An object still in a namespace that is being deleted.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RemainingObject {
+    pub kind: String,
+    pub name: String,
+    /// What has to be removed before the object goes. A finalizer nobody removes holds the
+    /// namespace for good.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub finalizers: Vec<String>,
+    /// RFC 3339. `None` when nothing has deleted the object yet, which in a terminating namespace
+    /// means the namespace controller stopped before it reached it.
+    pub deletion_timestamp: Option<String>,
+}
+
+/// What is left in a namespace that is being deleted, as far as it could be listed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Remaining {
+    /// Those with finalizers first, then by kind and name. May be cut short of `total`.
+    pub objects: Vec<RemainingObject>,
+    /// How many objects were found, including those cut from `objects`.
+    pub total: usize,
+    /// What could not be listed, such as a kind whose API group fails. Something of that kind may
+    /// be left too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
+}
+
 /// The pods in a namespace, from one list, so the two views cannot disagree about a pod.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PodStates {
@@ -434,6 +461,14 @@ pub trait Reactor: Send + Sync {
     /// Fails when any namespaced kind cannot be listed, because a kind that was not read cannot be
     /// shown to be empty.
     async fn namespace_contents(&self, namespace: &str) -> Result<Vec<String>>;
+
+    /// Every object in a namespace, with its finalizers and when its delete was requested, for a
+    /// namespace that will not finish terminating. Events are left out.
+    ///
+    /// A kind that cannot be listed goes into `problems` rather than failing the call, since the
+    /// API group a stuck namespace waits for is often one that fails. `total` equals the number of
+    /// objects returned; the caller cuts the list.
+    async fn remaining_objects(&self, namespace: &str) -> Result<Remaining>;
 
     /// Writes the namespace's state under `dir`, creating it: the namespace object, every event,
     /// every object except the values in Secrets, and container logs. See [`crate::dump`].

@@ -2,7 +2,7 @@ use std::{path::Path, time::Duration};
 
 use jig_core::{
     events::Event,
-    reactor::NamespaceCondition,
+    reactor::{NamespaceCondition, Remaining, RemainingObject},
     report::{RunReport, RunSummary},
 };
 use rstest::rstest;
@@ -267,6 +267,7 @@ fn a_passed_combination_is_kept_when_its_teardown_did_not_finish(
             &Event::CleanupFailed {
                 error: "pods still present: wedged-0".to_string(),
                 terminating: None,
+                remaining: None,
             },
         );
     }
@@ -287,6 +288,7 @@ fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
         &Event::CleanupFailed {
             error: "pods still present: wedged-0".to_string(),
             terminating: None,
+            remaining: None,
         },
     );
 
@@ -322,6 +324,16 @@ fn a_namespace_still_terminating_is_not_kept(#[case] passed: bool) {
                 condition: "NamespaceDeletionDiscoveryFailure".to_string(),
                 message: "1 failing: broken.example.com/v1alpha1".to_string(),
             }]),
+            remaining: Some(Remaining {
+                objects: vec![RemainingObject {
+                    kind: "KafkaTopic".to_string(),
+                    name: "orders".to_string(),
+                    finalizers: vec!["kafka.stackable.tech/topic".to_string()],
+                    deletion_timestamp: Some("2026-11-24T10:00:00Z".to_string()),
+                }],
+                total: 3,
+                problems: vec![],
+            }),
         },
     );
     report.finish(0, passed, Duration::from_secs(1));
@@ -337,6 +349,18 @@ fn a_namespace_still_terminating_is_not_kept(#[case] passed: bool) {
             "condition": "NamespaceDeletionDiscoveryFailure",
             "message": "1 failing: broken.example.com/v1alpha1",
         }])
+    );
+    assert_eq!(
+        combination["namespace_remaining"],
+        serde_json::json!({
+            "objects": [{
+                "kind": "KafkaTopic",
+                "name": "orders",
+                "finalizers": ["kafka.stackable.tech/topic"],
+                "deletion_timestamp": "2026-11-24T10:00:00Z",
+            }],
+            "total": 3,
+        })
     );
 }
 

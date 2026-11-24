@@ -17,7 +17,12 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{config::CommandLineValues, events::Event, reactor::NamespaceCondition, style::Style};
+use crate::{
+    config::CommandLineValues,
+    events::Event,
+    reactor::{NamespaceCondition, Remaining},
+    style::Style,
+};
 
 /// Where a retained entry came from. The report colours assertion diffs by their leading `-`/`+`,
 /// and must not do the same to captured command output: a shell line beginning with a dash is
@@ -132,8 +137,12 @@ enum Teardown {
     Completed,
     /// Failed before it deleted the namespace, so the namespace is there and nothing deletes it.
     FailedBeforeDelete,
-    /// Deleted the namespace, which was still there, held by these conditions.
-    Terminating(Vec<NamespaceCondition>),
+    /// Deleted the namespace, which was still there, held by these conditions, with these objects
+    /// in it.
+    Terminating {
+        conditions: Vec<NamespaceCondition>,
+        remaining: Remaining,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -205,7 +214,15 @@ impl CombinationReport {
     /// The conditions holding the namespace, when teardown deleted it and it was still there.
     pub(crate) fn terminating(&self) -> Option<&[NamespaceCondition]> {
         match &self.teardown {
-            Teardown::Terminating(conditions) => Some(conditions),
+            Teardown::Terminating { conditions, .. } => Some(conditions),
+            _ => None,
+        }
+    }
+
+    /// What was still in the namespace, when teardown deleted it and it was still there.
+    pub(crate) fn remaining(&self) -> Option<&Remaining> {
+        match &self.teardown {
+            Teardown::Terminating { remaining, .. } => Some(remaining),
             _ => None,
         }
     }
@@ -345,9 +362,16 @@ impl RunReport {
                     .cleanup_warnings
                     .push(crate::output::sanitize(message));
             }
-            Event::CleanupFailed { terminating, .. } => {
+            Event::CleanupFailed {
+                terminating,
+                remaining,
+                ..
+            } => {
                 entry.teardown = match terminating {
-                    Some(conditions) => Teardown::Terminating(conditions.clone()),
+                    Some(conditions) => Teardown::Terminating {
+                        conditions: conditions.clone(),
+                        remaining: remaining.clone().unwrap_or_default(),
+                    },
                     None => Teardown::FailedBeforeDelete,
                 };
             }
@@ -647,7 +671,9 @@ impl RunReport {
                     continue;
                 }
                 Teardown::Completed => style.green("(deleted)"),
-                Teardown::Terminating(conditions) => left_behind(namespace, Some(conditions)),
+                Teardown::Terminating { conditions, .. } => {
+                    left_behind(namespace, Some(conditions))
+                }
                 Teardown::NotRun | Teardown::FailedBeforeDelete => left_behind(namespace, None),
             };
             let label = combination.label();
@@ -659,6 +685,9 @@ impl RunReport {
                 format!("[{}/{total}] {label}", combination.index + 1)
             };
             let _ = writeln!(out, "  {tag}  {namespace}  {note}");
+            if let Some(remaining) = combination.remaining() {
+                out.push_str(&remaining_lines(remaining, "    ", style));
+            }
             for warning in &combination.cleanup_warnings {
                 let _ = writeln!(out, "    {}  {warning}", style.yellow("cleanup"));
             }
@@ -686,6 +715,9 @@ impl RunReport {
                 style.dim("namespace"),
                 left_behind(namespace, combination.terminating())
             );
+            if let Some(remaining) = combination.remaining() {
+                out.push_str(&remaining_lines(remaining, "  ", style));
+            }
             return out;
         }
 
@@ -717,6 +749,9 @@ impl RunReport {
                         format!("{label}  ")
                     }
                 );
+                if let Some(remaining) = combination.remaining() {
+                    out.push_str(&remaining_lines(remaining, "      ", style));
+                }
             }
         }
         out
@@ -784,6 +819,9 @@ impl RunReport {
                 )
             };
             let _ = writeln!(out, "\n  {}  {note}", style.dim("namespace"));
+            if let Some(remaining) = combination.remaining() {
+                out.push_str(&remaining_lines(remaining, "  ", style));
+            }
         }
         if let Some(path) = &combination.state_dump {
             let _ = writeln!(out, "  {}      {path}", style.dim("state"));
@@ -1009,6 +1047,58 @@ pub fn left_behind(namespace: &str, terminating: Option<&[NamespaceCondition]>) 
     }
 }
 
+/// How many of the objects left in a stuck namespace the text output shows. `--report-json` has
+/// up to [`crate::teardown::MAX_REMAINING`].
+pub const SHOWN_REMAINING: usize = 10;
+
+/// What is still in a namespace that will not finish terminating, under `indent`: one line per
+/// object, its finalizers and whether anything has deleted it yet, then what could not be listed.
+/// Empty when nothing was found and nothing failed.
+pub fn remaining_lines(remaining: &Remaining, indent: &str, style: Style) -> String {
+    use crate::output::sanitize;
+
+    let mut out = String::new();
+    let heading = style.dim("still in it");
+    let pad = " ".repeat("still in it".len());
+    for (i, object) in remaining.objects.iter().take(SHOWN_REMAINING).enumerate() {
+        let mut line = sanitize(&format!("{}/{}", object.kind, object.name));
+        if !object.finalizers.is_empty() {
+            let _ = write!(
+                line,
+                "  finalizers: {}",
+                sanitize(&object.finalizers.join(", "))
+            );
+        }
+        if object.deletion_timestamp.is_none() {
+            line.push_str("  not deleted yet");
+        }
+        let lead = if i == 0 {
+            heading.as_str()
+        } else {
+            pad.as_str()
+        };
+        let _ = writeln!(out, "{indent}{lead}  {line}");
+    }
+    let shown = remaining.objects.len().min(SHOWN_REMAINING);
+    if remaining.total > shown {
+        let lead = if shown == 0 {
+            heading.as_str()
+        } else {
+            pad.as_str()
+        };
+        let _ = writeln!(out, "{indent}{lead}  and {} more", remaining.total - shown);
+    }
+    for problem in &remaining.problems {
+        let _ = writeln!(
+            out,
+            "{indent}{}   {}",
+            style.yellow("not listed"),
+            sanitize(problem)
+        );
+    }
+    out
+}
+
 fn held_by(conditions: &[NamespaceCondition]) -> String {
     let names: Vec<&str> = conditions.iter().map(|c| c.condition.as_str()).collect();
     format!("held by {}", names.join(", "))
@@ -1058,6 +1148,9 @@ pub struct CombinationSummary {
     /// The conditions the namespace controller had set to True on a terminating namespace.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub namespace_conditions: Vec<NamespaceCondition>,
+    /// What was still in a terminating namespace, as far as it could be listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub namespace_remaining: Option<Remaining>,
     /// The directory `--dump-dir` wrote this combination's state to.
     pub state_dump: Option<String>,
     /// What teardown could not do, such as a delete the cluster refused. Whatever it names may be
@@ -1138,6 +1231,7 @@ impl RunReport {
             namespace_kept: c.kept(namespace_kept),
             namespace_terminating: c.terminating().is_some(),
             namespace_conditions: c.terminating().map(<[_]>::to_vec).unwrap_or_default(),
+            namespace_remaining: c.remaining().cloned(),
             state_dump: c.state_dump.clone(),
             cleanup_warnings: c.cleanup_warnings.clone(),
             outcome: match c.outcome {
