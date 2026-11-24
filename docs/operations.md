@@ -252,6 +252,8 @@ Two things count, and nothing else does:
 
 Everything else stays a test failure, because stopping on a failure that was the test's would hide the results of everything not yet run.
 That includes an HTTP answer from a chart repository, such as a 404 or a chart version it does not have, a pod whose image cannot be pulled, and a refusal from an admission policy, any of which a dimension value can cause.
+It also includes a namespace held by `NamespaceDeletionDiscoveryFailure` at teardown, although that is the cluster's fault: the combinations still to run can run their tasks, and only their namespaces cannot go.
+Under `teardown: must_succeed` each of them then fails at teardown the same way and the run exits `1`; under `best_effort` they keep their tasks' result.
 
 Combinations already running when the run stops finish and are reported as usual.
 Those not yet started are `skipped` with the reason `run stopped`, and cases not yet started do not run.
