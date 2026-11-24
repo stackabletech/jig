@@ -13,8 +13,12 @@ metadata:
 spec:
   containers:
     - name: hive
+{%- if dimensions.hive_version.custom_image %}
+      image: "{{ dimensions.hive_version.custom_image }}"
+{%- else %}
       image:
         $jig/regex: '.*/hive:{{ dimensions.hive_version.version }}-stackable.*'
+{%- endif %}
 ---
 apiVersion: apps/v1
 kind: StatefulSet

@@ -15,8 +15,12 @@ metadata:
 spec:
   containers:
     - name: kafka
+{%- if dimensions.kafka_kraft_version.custom_image %}
+      image: "{{ dimensions.kafka_kraft_version.custom_image }}"
+{%- else %}
       image:
         $jig/regex: '.*/kafka:{{ dimensions.kafka_kraft_version.version | replace(from=".", to="[.]") }}-stackable.*'
+{%- endif %}
 ---
 apiVersion: apps/v1
 kind: StatefulSet

@@ -41,12 +41,12 @@ tasks:
           container: kafka
           args: [read, "{{ vars.bootstrap }}", written before the upgrade]
 
-  - id: upgrade-kafka
+  # Two patches, because templating cannot leave a key out: an empty `custom:` would be sent as an
+  # empty image. A task skipped by its `if:` does not skip `upgrade-kafka`.
+  - id: set-version
     needs: [write-record]
-    timeout: 15m
+    if: not dimensions.kafka_kraft_version.custom_image
     steps:
-      # Only the version. A scenario file is not a template, so the patch cannot add `custom:` when
-      # the dimension carries a custom image, and this case ignores `--image`.
       - patch:
           apiVersion: kafka.stackable.tech/v1alpha1
           kind: KafkaCluster
@@ -55,6 +55,25 @@ tasks:
           spec:
             image:
               productVersion: "{{ dimensions.kafka_kraft_version.version }}"
+
+  - id: set-version-and-custom-image
+    needs: [write-record]
+    if: dimensions.kafka_kraft_version.custom_image
+    steps:
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            image:
+              productVersion: "{{ dimensions.kafka_kraft_version.version }}"
+              custom: "{{ dimensions.kafka_kraft_version.custom_image }}"
+
+  - id: upgrade-kafka
+    needs: [set-version, set-version-and-custom-image]
+    timeout: 15m
+    steps:
       - manifests: upgraded-assert.yaml
 
   - id: read-record
