@@ -769,11 +769,16 @@ fn a_set_const_is_reproduced_without_any_dimension() {
 
 /// The plan of `cases` from the `custom-image` fixture with `--image product_version=...`.
 fn custom_image_plan(cases: &[&str]) -> anyhow::Result<Plan> {
+    custom_image_matrix_plan(cases, false)
+}
+
+/// [`custom_image_plan`] with `--set product_version=1.0.0`, as a matrix run or not.
+fn custom_image_matrix_plan(cases: &[&str], matrix: bool) -> anyhow::Result<Plan> {
     let dir = Path::new("tests/fixtures/custom-image");
     let mut config = Config::from_file(&dir.join("jig.yaml"))?;
     let overrides = command_line_overrides(
         &mut config,
-        &[],
+        &pairs(&[("product_version", "1.0.0")]),
         &[],
         &pairs(&[("product_version", "oci.example.com/product:pr-1")]),
         None,
@@ -782,7 +787,7 @@ fn custom_image_plan(cases: &[&str]) -> anyhow::Result<Plan> {
         .into_iter()
         .filter(|case| cases.contains(&case.name.as_str()))
         .collect();
-    plan(&config, &cases, &overrides, None, false)
+    plan(&config, &cases, &overrides, None, matrix)
 }
 
 #[test]
@@ -806,6 +811,21 @@ fn an_image_a_case_never_renders_is_refused() {
     assert!(error.contains("product_version=1.0.0"), "{error}");
 }
 
+/// The case reads the image only where `gate` is true, which is the default and the first
+/// combination of a matrix run, so the matrix's other combination would run the default image.
+#[test]
+fn an_image_one_combination_never_renders_is_refused() {
+    custom_image_matrix_plan(&["gated"], false).unwrap();
+    let error = custom_image_matrix_plan(&["gated"], true)
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        error.contains("would not be used by case 'gated' with gate=false, product_version=1.0.0"),
+        "{error}"
+    );
+}
+
 #[test]
 fn an_image_no_case_uses_is_refused() {
     let error = custom_image_plan(&["no-dimension"])
@@ -819,18 +839,22 @@ fn an_image_no_case_uses_is_refused() {
     );
 }
 
-#[test]
-fn nifi_upgrade_uses_an_image() {
-    let mut config = Config::from_file(Path::new("../../tests/nifi/jig.yaml")).unwrap();
+#[rstest]
+#[case::hive("hive", "hive_version")]
+#[case::kafka("kafka", "kafka_kraft_version")]
+#[case::nifi("nifi", "nifi_version")]
+fn an_upgrade_uses_an_image(#[case] suite: &str, #[case] dimension: &str) {
+    let dir = Path::new("../../tests").join(suite);
+    let mut config = Config::from_file(&dir.join("jig.yaml")).unwrap();
     let overrides = command_line_overrides(
         &mut config,
         &[],
         &[],
-        &pairs(&[("nifi_version", "oci.example.com/nifi:pr-1")]),
+        &pairs(&[(dimension, "oci.example.com/product:pr-1")]),
         None,
     )
     .unwrap();
-    let cases: Vec<_> = discover_test_cases(Path::new("../../tests/nifi"))
+    let cases: Vec<_> = discover_test_cases(&dir)
         .unwrap()
         .into_iter()
         .filter(|case| case.name == "upgrade")

@@ -1,0 +1,7 @@
+dimensions:
+  - product_version
+  - gate
+tasks:
+  - id: install
+    steps:
+      - manifests: cluster.yaml

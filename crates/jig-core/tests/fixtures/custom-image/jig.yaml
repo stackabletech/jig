@@ -4,3 +4,6 @@ dimensions:
     type: image
     values: ["1.0.0", "2.0.0"]
     default: "1.0.0"
+  gate:
+    type: bool
+    default: true

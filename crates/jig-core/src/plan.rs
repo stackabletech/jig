@@ -171,8 +171,8 @@ pub fn plan_with_default(
     let mut set_consts: BTreeSet<String> = BTreeSet::new();
     // Every const jig.yaml or a case here declares, to name when a `--set` matches none of them.
     let mut declared_consts: BTreeSet<String> = BTreeSet::new();
-    // A case and one of its combinations for each `--image` dimension it selects, rendered once
-    // the version check has passed.
+    // A case and its combinations for each `--image` dimension it selects, rendered once the
+    // version check has passed.
     let mut image_checks = Vec::new();
 
     for case in cases {
@@ -200,14 +200,13 @@ pub fn plan_with_default(
                     cases.push(case.name.clone());
                 }
             }
-            if let Some(combination) = expanded.iter().find(|values| values.contains_key(name)) {
-                image_checks.push((
-                    name,
-                    case,
-                    scenario.clone(),
-                    consts.clone(),
-                    combination.clone(),
-                ));
+            let combinations: Vec<_> = expanded
+                .iter()
+                .filter(|values| values.contains_key(name))
+                .cloned()
+                .collect();
+            if !combinations.is_empty() {
+                image_checks.push((name, case, scenario.clone(), consts.clone(), combinations));
             }
         }
 
@@ -287,18 +286,23 @@ pub fn plan_with_default(
             );
         }
     }
-    for (name, case, scenario, consts, combination) in image_checks {
-        let version = combination
-            .get(name)
-            .and_then(pin_string)
-            .unwrap_or_default();
-        if !renders_custom_image(case, &scenario, &consts, &combination, name)? {
+    // Every combination, because another dimension can decide whether the image is read.
+    for (name, case, scenario, consts, combinations) in image_checks {
+        for combination in combinations {
+            if renders_custom_image(case, &scenario, &consts, &combination, name)? {
+                continue;
+            }
+            let dimensions: Vec<String> = dimension_pairs(&combination)
+                .into_iter()
+                .map(|(dimension, value)| format!("{dimension}={value}"))
+                .collect();
             anyhow::bail!(
-                "--image {name}={} would not be used by case '{}': nothing it applies or runs \
-                 changes with `dimensions.{name}.custom_image`, so it would run the default image \
-                 of {name}={version}. Select the cases that use it with --case or a preset",
+                "--image {name}={} would not be used by case '{}' with {}: nothing it applies or \
+                 runs changes with `dimensions.{name}.custom_image`, so it would run the default \
+                 image of its version. Select the cases that use it with --case or a preset",
                 config.command_line.images[name],
                 case.name,
+                dimensions.join(", "),
             );
         }
     }
