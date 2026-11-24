@@ -1,6 +1,6 @@
 use std::{path::Path, time::Duration};
 
-use jig_core::config::{Config, Scenario, Step};
+use jig_core::config::{Config, Scenario, Step, TeardownPolicy, teardown_policy};
 use rstest::rstest;
 
 #[test]
@@ -866,4 +866,33 @@ tasks:
         .unwrap_err()
         .to_string();
     assert!(err.contains("'assert:' was renamed to 'check:'"), "{err}");
+}
+
+#[test]
+fn teardown_policy_defaults_to_must_succeed_and_the_case_overrides_the_suite() {
+    let suite: Config = yaml_serde::from_str("teardown: best_effort\n").unwrap();
+    let plain: Scenario = yaml_serde::from_str("tasks: []\n").unwrap();
+    let strict: Scenario = yaml_serde::from_str("teardown: must_succeed\ntasks: []\n").unwrap();
+    let default: Config = yaml_serde::from_str("{}").unwrap();
+
+    assert_eq!(
+        teardown_policy(&default, &plain),
+        TeardownPolicy::MustSucceed
+    );
+    assert_eq!(teardown_policy(&suite, &plain), TeardownPolicy::BestEffort);
+    assert_eq!(
+        teardown_policy(&suite, &strict),
+        TeardownPolicy::MustSucceed
+    );
+}
+
+#[test]
+fn an_unknown_teardown_policy_names_the_allowed_ones() {
+    let error = yaml_serde::from_str::<Config>("teardown: lenient\n")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("must_succeed") && error.contains("best_effort"),
+        "{error}"
+    );
 }

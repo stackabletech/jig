@@ -103,7 +103,7 @@ a file both want gets copied, not shared.
 
 ## `jig.yaml`
 
-The suite's configuration: the dimensions a run can vary, the consts every case can read, the labels on each generated namespace, the named ways to run the suite, and the exceptions to jig's safeguards.
+The suite's configuration: the dimensions a run can vary, the consts every case can read, the labels on each generated namespace, the named ways to run the suite, the exceptions to jig's safeguards, and whether teardown is part of the test.
 It sits in the test directory, and `--config` points elsewhere.
 Every key is optional, and an unknown key is an error.
 
@@ -247,6 +247,19 @@ Every cluster-scoped object a case applies needs `{{ namespace }}` in its name, 
 Keep the part before `{{ namespace }}` short where an operator builds a name from the object's: an LDAP bind SecretClass is mounted as the volume `<name>-bind-credentials` and a CA SecretClass as `<name>-ca-cert`, and a volume name has at most 63 characters, the namespace included.
 `unserved_kinds:` lets a kind the cluster does not serve at startup past the startup check, for a run that installs it in a way jig cannot see; see [`unserved_kinds:`](operations.md#unserved_kinds).
 
+### `teardown:`
+
+```yaml
+teardown: best_effort
+```
+
+Whether a failed teardown fails the combination.
+`must_succeed`, the default, fails it: the namespace was still there at `--cleanup-timeout`, or teardown stopped before deleting it, which usually means a finalizer nobody removes.
+`best_effort` reports the same and leaves the verdict to the tasks, for a suite whose teardown is not what it tests.
+A case's own `teardown:` overrides this one.
+A delete teardown carries on past is a warning under both, and a run that keeps the namespace has no teardown to fail.
+What a combination failed by teardown looks like is in [A namespace that will not delete](operations.md#a-namespace-that-will-not-delete).
+
 ## The scenario file
 
 ```yaml
@@ -269,7 +282,8 @@ tasks:
       - run: kubectl -n {{ namespace }} get pods
 ```
 
-Three top-level keys, `dimensions:`, `consts:` and `tasks:`. An unknown key is an error.
+Four top-level keys, `dimensions:`, `consts:`, `teardown:` and `tasks:`. An unknown key is an error.
+`teardown:` overrides [`jig.yaml`'s](#teardown) for this case.
 
 ### `consts:`
 

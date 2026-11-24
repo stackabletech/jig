@@ -23,6 +23,7 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -40,6 +41,7 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
         }],
     };
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),

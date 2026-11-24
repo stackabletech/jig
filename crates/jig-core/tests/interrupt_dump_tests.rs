@@ -38,11 +38,13 @@ async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![task("fails", "exit 1"), task("interrupted", "wait")],
     };
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),

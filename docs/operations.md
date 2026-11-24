@@ -134,7 +134,7 @@ With `--cleanup on-success`, a failed namespace that holds nothing is deleted an
 Empty means jig applied nothing in the run and a listing of every namespaced kind finds nothing besides Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap, so a failure before anything was created, such as a chart repository that could not be reached, leaves nothing behind.
 Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
 `--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one whose teardown succeeds.
-A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it, is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
+A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it under [`teardown: best_effort`](reference.md#teardown), is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
 When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed — once debugged: kubectl delete ns -l jig.stackable.tech/run=<id>)`.
 It deletes the failed combinations' namespaces too, which is why the line counts them; when every kept namespace passed it says only `(2 namespaces kept — kubectl delete ns -l …)`.
 A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
@@ -154,6 +154,28 @@ A case that installs a demo or stack with stackablectl, as [Testing a demo or st
 
 ## A namespace that will not delete
 
+A teardown that fails fails the combination, unless [`teardown:`](reference.md#teardown) in `jig.yaml` or the case says `best_effort`.
+It fails when the namespace is still there at `--cleanup-timeout`, or when teardown stops before deleting the namespace.
+The failure report then has no failed task, and says so above what teardown left:
+
+```text
+━━━ [1/1] FAILED ━━━
+
+  ✔ install
+
+  teardown:
+  every task passed, and teardown failed:
+  namespace jig-c-1 is still terminating: NamespaceFinalizersRemaining
+
+  namespace  jig-c-1  (terminating, held by NamespaceFinalizersRemaining — kubectl get ns jig-c-1 -o yaml)
+  still in it  ConfigMap/held  finalizers: example.com/hold
+```
+
+`--report-json` gives it `outcome: failed`, `failed_task: null`, and the teardown's error under both `error` and `teardown_error`.
+`teardown_error` is there for any combination whose teardown failed, also under `best_effort`, where the combination keeps its result.
+The JUnit failure message starts with `teardown:`, and the Markdown report says `Every task passed, and teardown failed:`.
+Under `best_effort`, the combination keeps the verdict its tasks gave it, and everything below is reported the same way.
+
 A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
 The run's report at the end repeats each warning: in a failed combination's footer as a `cleanup` line, and for a passed one as a `cleanup` line, or under `passed, teardown warned:` when the run has several combinations; `--report-json` lists them under the combination's `cleanup_warnings`.
 A namespace still there at `--cleanup-timeout` is reported with the conditions the namespace controller set on it, such as `NamespaceFinalizersRemaining` naming the finalizer that holds it.
@@ -161,7 +183,7 @@ One condition ends the wait early, once it has stayed set for 30 seconds: `Names
 The 30 seconds start again whenever it clears, so an `APIService` that flaps does not end the wait.
 The namespace controller cannot finish deleting any namespace until that group is served again, so the report names the group, and the namespace goes by itself once the group recovers.
 A namespace teardown had deleted and that is still terminating is reported as `(terminating, held by <conditions> — kubectl get ns <name> -o yaml)` rather than `kept`, in a failed combination's footer as well as for a passed one, because another `kubectl delete ns` does nothing for it; `kubectl describe ns` does not show the conditions, the YAML does.
-Several such passed combinations are listed under `passed, namespace still terminating:`, each with the conditions holding it.
+Several such passed combinations, under `best_effort`, are listed under `passed, namespace still terminating:`, each with the conditions holding it.
 `--report-json` gives such a combination `namespace_kept: false`, `namespace_terminating: true` and the conditions under `namespace_conditions`, each a `condition` and its `message`.
 
 The conditions name finalizers and counts, not objects, so teardown then lists what is still in the namespace, once, for at most 10 seconds.
@@ -195,7 +217,7 @@ Once the signal has arrived, any task that ends with an error counts as stopped 
 | Code | |
 | --- | --- |
 | `0` | everything passed; for `jig lint`, no errors, and no warnings under `--deny-warnings` |
-| `1` | a combination failed, `jig lint` found an error, including a `jig.yaml` or scenario file that does not load, or `jig render` found a manifest or helm values file it cannot read, or a manifest that does not render or parse |
+| `1` | a combination failed, including one whose teardown failed under `teardown: must_succeed`, `jig lint` found an error, including a `jig.yaml` or scenario file that does not load, or `jig render` found a manifest or helm values file it cannot read, or a manifest that does not render or parse |
 | `2` | jig refused to start: the command line is wrong, a command other than `jig lint` cannot load `jig.yaml` or a scenario file, a `--set` names a dimension or value that is not declared, the case does not exist or there are no cases, the kubeconfig cannot be read, the cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies, a [cluster-scoped name](#cluster_scoped) does not vary per combination, or when the run starts the kubeconfig's exec plugin or token file gives no credential, the API server rejects the credential (401 or 403), or it presents a certificate the kubeconfig does not accept (an unknown CA, expired, or not valid for the server's name) |
 | `3` | `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests), or the API server did not answer when the run started |
 | `130` | `jig run` was interrupted by Ctrl+C or SIGTERM |

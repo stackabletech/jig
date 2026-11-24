@@ -59,6 +59,7 @@ async fn run_unmatched_file(
         dump: None,
     };
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -75,6 +76,7 @@ async fn run_unmatched_file(
         }],
     };
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),

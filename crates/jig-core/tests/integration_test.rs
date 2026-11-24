@@ -149,6 +149,7 @@ tasks:
 #[tokio::test]
 async fn end_to_end_assertion_failure_skips_dependents() {
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),
@@ -226,6 +227,7 @@ tasks:
 #[tokio::test]
 async fn end_to_end_demo_mode_skips_assertions() {
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),

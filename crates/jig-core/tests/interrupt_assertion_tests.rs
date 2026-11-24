@@ -25,6 +25,7 @@ async fn an_interrupted_assertion_wait_cancels_the_step() {
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -41,6 +42,7 @@ async fn an_interrupted_assertion_wait_cancels_the_step() {
         }],
     };
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),

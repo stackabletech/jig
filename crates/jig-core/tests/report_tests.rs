@@ -2,8 +2,10 @@ use std::{path::Path, time::Duration};
 
 use jig_core::{
     events::Event,
+    junit,
+    markdown::{self, RunContext},
     reactor::{NamespaceCondition, Remaining, RemainingObject},
-    report::{RunReport, TaskOutcome, render_combinations, render_counts, render_run},
+    report::{RunReport, RunSummary, TaskOutcome, render_combinations, render_counts, render_run},
     style::{ColorChoice, Style},
 };
 
@@ -1568,5 +1570,100 @@ fn a_failure_identical_to_an_earlier_one_is_printed_once() {
             "                  reproduce  jig run --case some-fail --set variant=c",
         ],
         "{table}"
+    );
+}
+
+/// Every task passed and teardown left a namespace that will not go, which fails the combination
+/// under the default `teardown: must_succeed`.
+fn failed_by_teardown() -> RunReport {
+    let mut report = RunReport::new("c", Path::new("tests"), false);
+    report.plan(0, vec![]);
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "c".into(),
+            namespace: "jig-c-1".into(),
+        },
+    );
+    report.observe(0, &started("install"));
+    report.observe(
+        0,
+        &Event::TaskCompleted {
+            task_id: "install".into(),
+        },
+    );
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupFailed {
+            error: "namespace jig-c-1 is still terminating: NamespaceFinalizersRemaining".into(),
+            terminating: Some(vec![NamespaceCondition {
+                condition: "NamespaceFinalizersRemaining".to_string(),
+                message: "example.com/hold in 1 resource instances".to_string(),
+            }]),
+            remaining: Some(Remaining {
+                objects: vec![RemainingObject {
+                    kind: "ConfigMap".to_string(),
+                    name: "held".to_string(),
+                    finalizers: vec!["example.com/hold".to_string()],
+                    deletion_timestamp: Some("2026-11-24T10:00:00Z".to_string()),
+                }],
+                total: 1,
+                problems: vec![],
+            }),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(2));
+    report
+}
+
+#[test]
+fn a_combination_failed_by_teardown_says_its_tasks_passed() {
+    let report = failed_by_teardown();
+    let rendered = report.render(&Style::plain(), true, true);
+
+    assert!(
+        rendered.contains(
+            "  teardown:\n  every task passed, and teardown failed:\n  namespace jig-c-1 is still terminating"
+        ),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("ConfigMap/held  finalizers: example.com/hold"),
+        "the footer names what is left: {rendered}"
+    );
+}
+
+/// The JSON, JUnit and Markdown reports each say that teardown, not a task, failed the combination.
+#[test]
+fn every_report_names_the_teardown_that_failed_a_combination() {
+    let json = serde_json::to_value(RunSummary::from_reports(
+        "4a4abc57",
+        &[failed_by_teardown()],
+        true,
+    ))
+    .unwrap();
+    let combination = &json["cases"][0]["combinations"][0];
+    assert_eq!(combination["outcome"], "failed");
+    assert_eq!(combination["failed_task"], serde_json::Value::Null);
+    let error = "namespace jig-c-1 is still terminating: NamespaceFinalizersRemaining";
+    assert_eq!(combination["error"], error);
+    assert_eq!(combination["teardown_error"], error);
+
+    let xml = junit::render("4a4abc57", &[failed_by_teardown()], true, None);
+    assert!(
+        xml.contains(&format!("message=\"teardown: {error}\"")),
+        "{xml}"
+    );
+
+    let context = RunContext {
+        elapsed: None,
+        parallel: 1,
+        facts: None,
+    };
+    let markdown = markdown::render(&[failed_by_teardown()], None, &context);
+    assert!(
+        markdown.contains("Every task passed, and teardown failed:"),
+        "{markdown}"
     );
 }

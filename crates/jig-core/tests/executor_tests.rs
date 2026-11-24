@@ -1,7 +1,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{CheckStep, Config, ManifestsStep, RunStep, Scenario, Step, Task},
+    config::{CheckStep, Config, ManifestsStep, RunStep, Scenario, Step, Task, TeardownPolicy},
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
     reactor::{KindRef, MockReactor, Remaining, RemainingObject, Stdin},
@@ -64,6 +64,7 @@ fn default_opts() -> RunOptions {
 
 fn empty_config() -> Config {
     Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),
@@ -94,6 +95,7 @@ async fn executor_creates_and_deletes_namespace() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -144,6 +146,7 @@ async fn executor_applies_manifests() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -202,6 +205,7 @@ async fn executor_assertion_passes_immediately() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -253,6 +257,7 @@ async fn executor_assertion_timeout() {
     opts.poll_interval = Duration::from_millis(50);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -296,6 +301,7 @@ async fn executor_dag_ordering() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![
@@ -354,6 +360,7 @@ async fn executor_run_step() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -398,6 +405,7 @@ async fn executor_cleanup_on_success_only() {
     opts.cleanup = CleanupMode::OnSuccess;
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -442,6 +450,7 @@ async fn cleanup_is_timed_separately_from_the_run() {
     opts.cleanup = CleanupMode::Always;
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -488,6 +497,7 @@ async fn teardown_checks_the_namespace_more_often_than_the_assertion_interval() 
     opts.poll_interval = Duration::from_secs(5);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![],
@@ -527,6 +537,7 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
     opts.cleanup = CleanupMode::Never;
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -572,6 +583,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
     opts.poll_interval = Duration::from_millis(50);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -637,6 +649,7 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
     opts.poll_interval = Duration::from_millis(10);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -691,6 +704,7 @@ async fn run_step_is_bounded_by_the_deadline() {
     opts.timeout = Duration::from_millis(200);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -768,6 +782,7 @@ async fn run_under_short_deadline_in(
     opts.timeout = Duration::from_millis(300);
     opts.poll_interval = Duration::from_millis(50);
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -984,6 +999,7 @@ async fn check_step_retries_until_the_command_succeeds() {
     opts.poll_interval = Duration::from_millis(10);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1034,6 +1050,7 @@ async fn check_step_fails_when_the_deadline_passes() {
     opts.poll_interval = Duration::from_millis(20);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1080,6 +1097,7 @@ async fn run_step_captures_output_when_it_succeeds() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1124,6 +1142,7 @@ async fn run_step_captures_output_when_it_fails() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1219,6 +1238,7 @@ async fn check_step_captures_output_of_the_attempt_that_passed() {
     opts.poll_interval = Duration::from_millis(10);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1260,6 +1280,7 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1317,6 +1338,7 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
     opts.poll_interval = Duration::from_millis(20);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1360,6 +1382,7 @@ async fn an_assertion_declaring_another_namespace_fails_the_task() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1408,6 +1431,7 @@ async fn an_assertion_declaring_a_namespace_on_a_cluster_scoped_kind_fails_the_t
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1465,6 +1489,7 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
     let (tx, _rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1513,6 +1538,7 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
 
     // setup/rbac.yaml applies a ServiceAccount then a RoleBinding that references it.
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1574,8 +1600,12 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
     );
 }
 
-#[tokio::test]
-async fn cleanup_failure_is_reported_not_swallowed() {
+/// Runs a case with one empty task against a namespace whose delete fails, under `policy` from
+/// `jig.yaml` and `case_policy` from the case, and returns the result and the events.
+async fn run_with_failing_teardown(
+    policy: Option<TeardownPolicy>,
+    case_policy: Option<TeardownPolicy>,
+) -> (jig_core::executor::RunResult, Vec<Event>) {
     let reactor = MockReactor::new();
     reactor.fail_namespace_deletion("namespace stuck in Terminating");
 
@@ -1583,6 +1613,7 @@ async fn cleanup_failure_is_reported_not_swallowed() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: case_policy,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1594,12 +1625,16 @@ async fn cleanup_failure_is_reported_not_swallowed() {
             vars: HashMap::default(),
         }],
     };
+    let config = Config {
+        teardown: policy,
+        ..empty_config()
+    };
 
     let result = runner
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &config,
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -1607,12 +1642,16 @@ async fn cleanup_failure_is_reported_not_swallowed() {
             tx,
         )
         .await
-        .unwrap();
+        .expect("a failed teardown is reported, not returned");
+    (result, collect_events(rx))
+}
 
-    // The test itself passed; only cleanup failed.
-    assert!(result.passed);
+#[tokio::test]
+async fn a_failed_teardown_fails_a_combination_whose_tasks_passed() {
+    let (result, events) = run_with_failing_teardown(None, None).await;
 
-    let events = collect_events(rx);
+    assert!(!result.passed, "teardown is part of the test by default");
+    assert_eq!(result.tasks_failed, 0);
     assert!(
         has_event(&events, |e| matches!(
             e,
@@ -1628,6 +1667,38 @@ async fn cleanup_failure_is_reported_not_swallowed() {
         !has_event(&events, |e| matches!(e, Event::CleanupCompleted { .. })),
         "cleanup must not report success when the delete failed"
     );
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::ScenarioCompleted { passed: false, .. }
+    )));
+}
+
+#[tokio::test]
+async fn best_effort_teardown_keeps_the_verdict_of_the_tasks() {
+    let (result, events) = run_with_failing_teardown(Some(TeardownPolicy::BestEffort), None).await;
+
+    assert!(result.passed);
+    assert!(
+        has_event(&events, |e| matches!(e, Event::CleanupFailed { .. })),
+        "the failure is still reported"
+    );
+}
+
+#[tokio::test]
+async fn the_case_overrides_the_suite_teardown_policy() {
+    let (result, _) = run_with_failing_teardown(
+        Some(TeardownPolicy::BestEffort),
+        Some(TeardownPolicy::MustSucceed),
+    )
+    .await;
+    assert!(!result.passed);
+
+    let (result, _) = run_with_failing_teardown(
+        Some(TeardownPolicy::MustSucceed),
+        Some(TeardownPolicy::BestEffort),
+    )
+    .await;
+    assert!(result.passed);
 }
 
 /// Another delete does nothing for a namespace that is already terminating, so the report has to
@@ -1644,6 +1715,7 @@ async fn a_namespace_still_terminating_after_teardown_is_reported_with_what_hold
     let runner = Runner::new(Arc::new(reactor));
     let (tx, rx) = mpsc::unbounded_channel();
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1698,6 +1770,7 @@ async fn remaining_after_stuck_teardown(reactor: MockReactor) -> Remaining {
     let runner = Runner::new(Arc::new(reactor));
     let (tx, rx) = mpsc::unbounded_channel();
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1834,6 +1907,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     // independent one is still pending when fail-fast kicks in. Order is the point of the test, so
     // it is stated here rather than left to how the ids happen to sort.
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![
@@ -1911,6 +1985,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
     opts.poll_interval = Duration::from_millis(50);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1990,6 +2065,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
     opts.poll_interval = Duration::from_millis(20);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2063,6 +2139,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
     opts.poll_interval = Duration::from_millis(20);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2140,6 +2217,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
     opts.timeout = Duration::from_millis(100);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2202,6 +2280,7 @@ async fn a_check_command_must_keep_passing_for_its_remains_window() {
     opts.poll_interval = Duration::from_millis(20);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2249,6 +2328,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
     opts.poll_interval = Duration::from_millis(50);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2691,6 +2771,7 @@ async fn a_command_failure_reports_only_warnings_from_while_it_ran() {
     let runner = Runner::new(Arc::new(reactor));
     let (tx, rx) = mpsc::unbounded_channel();
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2764,6 +2845,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
     opts.poll_interval = Duration::from_millis(30);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2852,6 +2934,7 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
     opts.poll_interval = Duration::from_millis(30);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2919,6 +3002,7 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
     opts.poll_interval = Duration::from_millis(30);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![task],
@@ -3003,6 +3087,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3067,6 +3152,7 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
     let (tx, _rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3190,6 +3276,7 @@ spec:
     .unwrap();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3271,6 +3358,7 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3421,6 +3509,7 @@ async fn the_remains_hold_is_bounded_by_the_deadline() {
     opts.poll_interval = Duration::from_millis(50);
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3478,6 +3567,7 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
     let (tx, _rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3551,6 +3641,7 @@ async fn run_program_step(reactor: MockReactor) -> (Arc<MockReactor>, Vec<Event>
     let (tx, rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3683,6 +3774,7 @@ async fn a_shell_probe_that_fails_for_another_reason_fails_the_step() {
 
 fn single_manifest_scenario(path: &str) -> Scenario {
     Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3908,6 +4000,7 @@ async fn an_if_that_cannot_be_evaluated_fails_its_task_and_still_tears_down() {
         vars: HashMap::default(),
     };
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![
@@ -3953,6 +4046,7 @@ async fn an_if_that_cannot_be_evaluated_fails_its_task_and_still_tears_down() {
 /// A task that fails, for the state dump tests.
 fn failing_scenario() -> Scenario {
     Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4046,6 +4140,7 @@ async fn a_passing_scenario_is_not_dumped() {
     let mut opts = default_opts();
     opts.dump = Some(jig_core::dump::StateDump::new(dir.clone()));
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4384,6 +4479,7 @@ async fn passes(
     opts.timeout = Duration::from_millis(200);
     opts.poll_interval = Duration::from_millis(20);
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4419,6 +4515,7 @@ async fn a_manifest_with_no_documents_fails_its_step() {
     let runner = Runner::new(reactor.clone());
     let (tx, rx) = mpsc::unbounded_channel();
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

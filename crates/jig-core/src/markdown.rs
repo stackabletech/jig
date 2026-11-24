@@ -187,6 +187,13 @@ fn failure(report: &RunReport, combination: &CombinationReport, several_cases: b
             error_block(error)
         );
     }
+    if let Some(error) = combination.failed_by_teardown() {
+        let _ = write!(
+            out,
+            "\nEvery task passed, and teardown failed:\n\n{}",
+            error_block(error)
+        );
+    }
     for task in combination.failed_tasks() {
         if let TaskOutcome::Failed(error) = &task.outcome {
             let _ = write!(

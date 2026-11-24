@@ -161,6 +161,9 @@ pub struct CombinationReport {
     pub state_dump: Option<String>,
     /// What teardown could not do and carried on past. Whatever it names may be on the cluster.
     pub cleanup_warnings: Vec<String>,
+    /// Why teardown failed. A combination whose every task passed and that failed anyway failed
+    /// here, under `teardown: must_succeed`.
+    pub teardown_error: Option<String>,
 }
 
 impl CombinationReport {
@@ -229,6 +232,16 @@ impl CombinationReport {
 
     pub fn failed_task(&self) -> Option<&TaskRecord> {
         self.failed_tasks().next()
+    }
+
+    /// The teardown error, when the combination failed with every task passed, so teardown is what
+    /// failed it.
+    pub(crate) fn failed_by_teardown(&self) -> Option<&str> {
+        if self.outcome == CombinationOutcome::Failed && self.failed_task().is_none() {
+            self.teardown_error.as_deref()
+        } else {
+            None
+        }
     }
 
     /// Every failed task, not only the first.
@@ -326,6 +339,7 @@ impl RunReport {
                 teardown: Teardown::NotRun,
                 state_dump: None,
                 cleanup_warnings: Vec::new(),
+                teardown_error: None,
             },
         );
     }
@@ -343,6 +357,7 @@ impl RunReport {
             teardown: Teardown::NotRun,
             state_dump: None,
             cleanup_warnings: Vec::new(),
+            teardown_error: None,
         });
 
         match event {
@@ -363,10 +378,11 @@ impl RunReport {
                     .push(crate::output::sanitize(message));
             }
             Event::CleanupFailed {
+                error,
                 terminating,
                 remaining,
-                ..
             } => {
+                entry.teardown_error = Some(crate::output::sanitize(error));
                 entry.teardown = match terminating {
                     Some(conditions) => Teardown::Terminating {
                         conditions: conditions.clone(),
@@ -604,6 +620,17 @@ impl RunReport {
         // An errored combination has no failed task to point at, so the error is the report.
         if let CombinationOutcome::Errored(error) = &combination.outcome {
             let _ = write!(out, "\n  {}\n", style.bold("error:"));
+            for line in error.lines() {
+                let _ = writeln!(out, "  {line}");
+            }
+        }
+
+        if let Some(error) = combination.failed_by_teardown() {
+            let _ = write!(
+                out,
+                "\n  {}\n  every task passed, and teardown failed:\n",
+                style.bold("teardown:")
+            );
             for line in error.lines() {
                 let _ = writeln!(out, "  {line}");
             }
@@ -1157,6 +1184,9 @@ pub struct CombinationSummary {
     /// left on the cluster.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cleanup_warnings: Vec<String>,
+    /// Why teardown failed, whether or not that failed the combination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub teardown_error: Option<String>,
     pub outcome: &'static str,
     pub elapsed_seconds: Option<f64>,
     pub failed_task: Option<String>,
@@ -1234,6 +1264,7 @@ impl RunReport {
             namespace_remaining: c.remaining().cloned(),
             state_dump: c.state_dump.clone(),
             cleanup_warnings: c.cleanup_warnings.clone(),
+            teardown_error: c.teardown_error.clone(),
             outcome: match c.outcome {
                 CombinationOutcome::Passed => "passed",
                 CombinationOutcome::Failed => "failed",
@@ -1243,14 +1274,17 @@ impl RunReport {
             },
             elapsed_seconds: c.elapsed.map(|e| e.as_secs_f64()),
             failed_task: failed.map(|t| t.id.clone()),
-            // A failed task's error, or the combination's own when it never reached a task.
+            // A failed task's error, the combination's own when it never reached a task, or the
+            // teardown's when that is what failed it.
             error: match &c.outcome {
                 CombinationOutcome::Errored(error) => Some(error.clone()),
                 CombinationOutcome::Skipped(reason) => Some(reason.clone()),
-                _ => failed.and_then(|t| match &t.outcome {
-                    TaskOutcome::Failed(error) => Some(error.clone()),
-                    _ => None,
-                }),
+                _ => failed
+                    .and_then(|t| match &t.outcome {
+                        TaskOutcome::Failed(error) => Some(error.clone()),
+                        _ => None,
+                    })
+                    .or_else(|| c.failed_by_teardown().map(str::to_string)),
             },
             tasks: c
                 .tasks

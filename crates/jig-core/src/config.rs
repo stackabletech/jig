@@ -47,11 +47,35 @@ pub struct Config {
     #[serde(default)]
     pub unserved_kinds: UnservedKindsConfig,
 
+    /// Whether a teardown that fails costs the combination. A case's own `teardown:` wins.
+    #[serde(default)]
+    pub teardown: Option<TeardownPolicy>,
+
     /// What `--add` and `--image` changed in `dimensions`, and the consts a `--set` replaced, so
     /// that anything reporting a combination can say which of its values the files do not declare.
     /// Never read from the file.
     #[serde(skip)]
     pub command_line: CommandLineValues,
+}
+
+/// Whether teardown is part of the test.
+///
+/// A teardown fails when the namespace is still there at `--cleanup-timeout`, or when it stops
+/// before deleting the namespace. A delete teardown carries on past is a warning under both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TeardownPolicy {
+    /// A failed teardown fails the combination. A namespace that will not go is usually a finalizer
+    /// nobody removes, which is the operator's bug.
+    #[default]
+    MustSucceed,
+    /// A failed teardown is reported and the combination keeps the verdict its tasks gave it.
+    BestEffort,
+}
+
+/// The case's `teardown:`, else `jig.yaml`'s, else [`TeardownPolicy::MustSucceed`].
+pub fn teardown_policy(config: &Config, scenario: &Scenario) -> TeardownPolicy {
+    scenario.teardown.or(config.teardown).unwrap_or_default()
 }
 
 /// Kinds something in the run installs in a way the startup check cannot see, such as an operator
@@ -1003,6 +1027,9 @@ pub struct Scenario {
     /// iterate a table here with `{% for row in consts.rolegroups %}`.
     #[serde(default)]
     pub consts: HashMap<String, yaml_serde::Value>,
+    /// Overrides `jig.yaml`'s `teardown:` for this case.
+    #[serde(default)]
+    pub teardown: Option<TeardownPolicy>,
     pub tasks: Vec<Task>,
 }
 

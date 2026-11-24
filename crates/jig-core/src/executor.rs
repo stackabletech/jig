@@ -347,15 +347,19 @@ impl Runner {
             CleanupMode::Never => false,
         };
 
-        let cleanup_elapsed = if should_cleanup {
-            Some(self.tear_down(&namespace, &applied, opts, &event_tx).await)
+        let (cleanup_elapsed, teardown_failed) = if should_cleanup {
+            let (elapsed, failed) = self.tear_down(&namespace, &applied, opts, &event_tx).await;
+            (Some(elapsed), failed)
         } else {
-            None
+            (None, false)
         };
+        let teardown_fails_it = teardown_failed
+            && crate::config::teardown_policy(config, scenario)
+                == crate::config::TeardownPolicy::MustSucceed;
 
         let cancelled = crate::interrupt::is_interrupted();
         let result = RunResult {
-            passed: !any_failed && !cancelled,
+            passed: !any_failed && !cancelled && !teardown_fails_it,
             cancelled,
             tasks_passed: passed,
             tasks_failed: failed,
@@ -446,16 +450,17 @@ impl Runner {
 
     /// Ordered teardown, not a bare namespace delete — see teardown.rs.
     ///
-    /// Never fails: the scenario already passed or failed on its own merits. A failure is reported
-    /// rather than discarded, because a wedged namespace is otherwise invisible. Returns the time
-    /// spent either way, since a teardown that failed still consumed the wall clock.
+    /// A failure is reported rather than returned, because a wedged namespace is otherwise
+    /// invisible, and whether it costs the combination is the caller's decision. Returns the time
+    /// spent either way, since a teardown that failed still consumed the wall clock, and whether it
+    /// failed.
     async fn tear_down(
         &self,
         namespace: &str,
         applied: &AppliedLog,
         opts: &RunOptions,
         event_tx: &mpsc::UnboundedSender<Event>,
-    ) -> Duration {
+    ) -> (Duration, bool) {
         let started = Instant::now();
         let _ = event_tx.send(Event::CleanupStarted);
         let deadline = crate::interrupt::teardown_deadline(opts.cleanup_timeout);
@@ -477,6 +482,7 @@ impl Runner {
                 let _ = event_tx.send(Event::CleanupCompleted {
                     elapsed: started.elapsed(),
                 });
+                (started.elapsed(), false)
             }
             Err(e) => {
                 let _ = event_tx.send(Event::CleanupFailed {
@@ -488,9 +494,9 @@ impl Runner {
                         .downcast_ref::<StillTerminating>()
                         .map(|still| still.remaining.clone()),
                 });
+                (started.elapsed(), true)
             }
         }
-        started.elapsed()
     }
 
     /// Whether a failed scenario's namespace has nothing in it to inspect, which is announced with

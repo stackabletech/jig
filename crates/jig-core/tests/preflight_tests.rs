@@ -19,6 +19,7 @@ fn case(scenario: &str) -> TestCase {
 
 fn config() -> Config {
     Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),

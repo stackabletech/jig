@@ -37,6 +37,7 @@ async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
     let (tx, _rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -49,6 +50,7 @@ async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
         }],
     };
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),

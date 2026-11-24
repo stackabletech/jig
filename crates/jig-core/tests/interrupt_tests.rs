@@ -24,6 +24,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
     let (tx, _rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -37,6 +38,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
     };
 
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),

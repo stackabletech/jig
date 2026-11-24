@@ -149,6 +149,10 @@ fn testcase(
                     }
                     _ => None,
                 })
+                .or_else(|| {
+                    c.failed_by_teardown()
+                        .map(|error| format!("teardown: {}", first_line(error)))
+                })
                 .unwrap_or_else(|| "failed".to_string()),
             body: body(),
         },

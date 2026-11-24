@@ -45,6 +45,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let scenario = Scenario {
+        teardown: None,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![
@@ -62,6 +63,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
     };
 
     let config = Config {
+        teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
         presets: HashMap::new(),
