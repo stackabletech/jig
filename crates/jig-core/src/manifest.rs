@@ -9,8 +9,8 @@ use yaml_serde::Value;
 
 use crate::{
     assertion::{
-        Directive, EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY, NOT_EMPTY_KEY, REGEX_KEY,
-        XML_KEY, YAML_KEY, compile_pattern,
+        ABSENT_KEY, Directive, EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY, NOT_EMPTY_KEY,
+        REGEX_KEY, SAME_AS_KEY, XML_KEY, YAML_KEY, compile_pattern,
     },
     embedded::Format,
     reactor::ResourceScope,
@@ -195,6 +195,8 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
             .with_context(|| format!("in YAML document {}", index + 1))?;
         if mode.is_some() {
             validate_list_selectors(&value)
+                .with_context(|| format!("in YAML document {}", index + 1))?;
+            reject_same_as_itself(&value, &mut Vec::new())
                 .with_context(|| format!("in YAML document {}", index + 1))?;
         }
         match mode {
@@ -397,8 +399,8 @@ fn reject_directive_string(text: &str, key: Option<&str>) -> Result<()> {
              '{EXACT_KEY}' is a key flagging the mapping it sits in: add '{EXACT_KEY}: true' to \
              that mapping"
         ),
-        Directive::NotEmpty => format!("{{{key}: true}}"),
-        Directive::Regex | Directive::FromFile => {
+        Directive::NotEmpty | Directive::Absent => format!("{{{key}: true}}"),
+        Directive::Regex | Directive::FromFile | Directive::SameAs => {
             format!("{{{key}: '{}'}}", argument.replace('\'', "''"))
         }
         Directive::Lines | Directive::Xml | Directive::Yaml | Directive::Json => {
@@ -454,11 +456,14 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         Directive::Lines => validate_lines(map, val)?,
                         Directive::FromFile => validate_from_file(map, val)?,
                         Directive::NotEmpty => validate_not_empty(map, val)?,
+                        Directive::SameAs => validate_same_as(map, val)?,
+                        Directive::Absent => validate_absent(map, val)?,
                         Directive::Xml => validate_embedded(map, val, Format::Xml)?,
                         Directive::Yaml => validate_embedded(map, val, Format::Yaml)?,
                         Directive::Json => validate_embedded(map, val, Format::Json)?,
                     }
                 }
+                reject_absent_selected(key, val)?;
                 validate_directives(val, is_assertion)?;
             }
         }
@@ -619,6 +624,116 @@ fn reject_selectors(value: &Value, directive: &str, format: Format) -> Result<()
         Value::Sequence(items) => {
             for item in items {
                 reject_selectors(item, directive, format)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Names a matcher's other keys, if it has any. A matcher stands in for one value, so it is the
+/// whole mapping or it is a mistake.
+fn reject_siblings(map: &yaml_serde::Mapping, directive: &str) -> Result<()> {
+    let siblings: Vec<String> = map
+        .keys()
+        .filter_map(|k| k.as_str())
+        .filter(|k| *k != directive)
+        .map(|k| format!("'{k}'"))
+        .collect();
+    if !siblings.is_empty() {
+        bail!(
+            "'{directive}' replaces the value it stands in for, so it must be the only key, but \
+             this mapping also declares {}",
+            siblings.join(", ")
+        );
+    }
+    Ok(())
+}
+
+/// The path is parsed here, or a typo in it polls to the task deadline as a field that is never
+/// there.
+fn validate_same_as(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
+    let Some(path) = val.as_str() else {
+        bail!(
+            "'{SAME_AS_KEY}' takes the path of another field of the same object, such as \
+             'spec.replicas', got {val:?}"
+        );
+    };
+    crate::assertion::validate_field_path(path)
+        .map_err(|error| anyhow::anyhow!("'{SAME_AS_KEY}': {error}"))?;
+    reject_siblings(map, SAME_AS_KEY)
+}
+
+fn validate_absent(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
+    match val.as_bool() {
+        Some(true) => {}
+        Some(false) => bail!(
+            "'{ABSENT_KEY}: false' asserts nothing — to require the key, declare its value, or \
+             write {{{NOT_EMPTY_KEY}: true}}"
+        ),
+        None => bail!(
+            "'{ABSENT_KEY}' must be true, got {val:?} \
+             (note a quoted \"true\" is a YAML string, not a bool)"
+        ),
+    }
+    reject_siblings(map, ABSENT_KEY)
+}
+
+/// A selector picks one element that is there, so `$jig/absent` under it could never fail: a key
+/// spelled `conditions[type=Degraded]` is not in the live object either way.
+fn reject_absent_selected(key: &Value, val: &Value) -> Result<()> {
+    let Some(name) = key.as_str() else {
+        return Ok(());
+    };
+    let absent = val
+        .as_mapping()
+        .is_some_and(|map| map.len() == 1 && map.contains_key(ABSENT_KEY));
+    if absent && crate::embedded::parse_selector(name).is_ok_and(|s| s.is_some()) {
+        bail!(
+            "'{name}: {{{ABSENT_KEY}: true}}' would always pass: a selector names an element by \
+             what it holds, so there is no key '{name}' to be absent. Asserting that no element \
+             matches is not supported"
+        );
+    }
+    Ok(())
+}
+
+/// A `$jig/sameAs` naming the field it is written at compares that field with itself, and passes
+/// whatever the field holds.
+///
+/// Embedded documents are skipped, since a path there still starts at the object, and so never
+/// names the place inside the document where the matcher is written.
+fn reject_same_as_itself(value: &Value, at: &mut Vec<String>) -> Result<()> {
+    match value {
+        Value::Mapping(map) => {
+            if let Some(path) = map
+                .get(SAME_AS_KEY)
+                .and_then(Value::as_str)
+                .filter(|_| map.len() == 1)
+                && crate::assertion::names_field(at, path)
+            {
+                bail!(
+                    "'{SAME_AS_KEY}: {path}' is written at '{path}' itself, so it compares the \
+                     field with itself and always passes"
+                );
+            }
+            if crate::assertion::embedded_format(value).is_some() {
+                return Ok(());
+            }
+            for (key, val) in map {
+                let Some(name) = key.as_str() else {
+                    continue;
+                };
+                at.push(name.to_string());
+                reject_same_as_itself(val, at)?;
+                at.pop();
+            }
+        }
+        Value::Sequence(items) => {
+            for (index, item) in items.iter().enumerate() {
+                at.push(format!("[{index}]"));
+                reject_same_as_itself(item, at)?;
+                at.pop();
             }
         }
         _ => {}

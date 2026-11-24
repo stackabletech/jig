@@ -1,0 +1,13 @@
+# Four claims, two of which fail. `copy` and `retired` are here to prove each matcher passes when it
+# should and is not simply always red.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  ready: {$jig/sameAs: data.wanted}
+  copy: {$jig/sameAs: data.wanted}
+  legacy.mode: {$jig/absent: true}
+  retired: {$jig/absent: true}

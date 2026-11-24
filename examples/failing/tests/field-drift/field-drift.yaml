@@ -1,0 +1,12 @@
+# Shows what `$jig/sameAs` and `$jig/absent` say when the object disagrees with itself.
+#
+# The real use is a rollout: `readyReplicas` the same as `spec.replicas`, or a finalizer that must be
+# gone. A ConfigMap stands in, so it needs no CRDs and pulls no images.
+#
+# Deliberately fails in ~20s, the task deadline, since nothing changes a static ConfigMap.
+tasks:
+  - id: field-drift
+    timeout: 20s
+    steps:
+      - manifests: settings.yaml
+      - manifests: settings-assert.yaml

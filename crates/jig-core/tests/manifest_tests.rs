@@ -1394,3 +1394,41 @@ metadata:
         "{msg}"
     );
 }
+
+#[rstest::rstest]
+#[case::same_as_not_a_string("readyReplicas: {$jig/sameAs: 3}", "takes the path")]
+#[case::same_as_bad_path("readyReplicas: {$jig/sameAs: 'spec.containers[0'}", "never closed")]
+#[case::same_as_sibling(
+    "readyReplicas:\n    $jig/sameAs: spec.replicas\n    other: 1",
+    "only key"
+)]
+#[case::same_as_itself("readyReplicas: {$jig/sameAs: status.readyReplicas}", "with itself")]
+#[case::absent_false("finalizers: {$jig/absent: false}", "asserts nothing")]
+#[case::absent_quoted("finalizers: {$jig/absent: \"true\"}", "must be true")]
+#[case::absent_under_selector(
+    "conditions[type=Degraded]: {$jig/absent: true}",
+    "would always pass"
+)]
+fn a_malformed_field_matcher_is_rejected_at_parse_time(#[case] entry: &str, #[case] says: &str) {
+    let err = parse_manifest_documents(&status_assertion(&format!("  {entry}\n"))).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains(says), "{entry}: {msg}");
+}
+
+/// The quoting and selector spelling of the path do not hide that it names the field itself.
+#[test]
+fn a_same_as_naming_itself_is_found_through_a_selector() {
+    let err = parse_manifest_documents(&status_assertion(
+        "  conditions[type=Ready]:\n    status: {$jig/sameAs: 'status.conditions[type=Ready].status'}\n",
+    ))
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("with itself"), "{err:#}");
+}
+
+#[test]
+fn well_formed_field_matchers_parse() {
+    parse_manifest_documents(&status_assertion(
+        "  readyReplicas: {$jig/sameAs: spec.replicas}\n  config:\n    segment.ms: {$jig/absent: true}\n",
+    ))
+    .unwrap();
+}

@@ -907,3 +907,80 @@ fn a_long_line_inside_a_multi_line_value_names_the_column() {
          …Dlisten.port=8081, expected …Dlisten.port=8080"
     );
 }
+
+/// A `$jig/sameAs` mismatch shows the value it was to equal and the path it came from, so the
+/// reader does not have to look the other field up.
+#[test]
+fn a_same_as_mismatch_shows_the_other_value_and_its_path() {
+    let expected = yaml("status:\n  readyReplicas: {$jig/sameAs: spec.replicas}");
+    let actual = yaml("spec:\n  replicas: 3\nstatus:\n  readyReplicas: 2");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    assert_eq!(
+        render_diff("StatefulSet", "zk", &diff),
+        "Assertion failed: StatefulSet/zk  (- actual, + expected)\n\n  \
+         status:\n    \
+         -   readyReplicas: 2\n    \
+         +   readyReplicas: 3   (spec.replicas)\n"
+    );
+    assert_eq!(
+        summarise_diff("StatefulSet", "zk", &diff),
+        "StatefulSet/zk: status.readyReplicas is 2, expected 3   (spec.replicas)"
+    );
+}
+
+/// A field the StatefulSet leaves out while nothing is ready still shows what it should have been.
+#[test]
+fn a_same_as_on_a_missing_field_shows_the_other_value() {
+    let expected = yaml("status:\n  readyReplicas: {$jig/sameAs: spec.replicas}");
+    let actual = yaml("spec:\n  replicas: 3\nstatus:\n  replicas: 3");
+    let rendered = render_diff(
+        "StatefulSet",
+        "zk",
+        &match_fields(&expected, &actual).unwrap_err(),
+    );
+
+    assert!(
+        rendered.contains("-   readyReplicas: <missing>"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("+   readyReplicas: 3   (spec.replicas)"),
+        "{rendered}"
+    );
+}
+
+/// The other field being missing is said as such, with the levels that are there.
+#[test]
+fn a_same_as_whose_path_is_missing_says_so() {
+    let expected = yaml("status:\n  readyReplicas: {$jig/sameAs: spec.replicas}");
+    let actual = yaml("spec:\n  selector: {}\nstatus:\n  readyReplicas: 2");
+    let rendered = render_diff(
+        "StatefulSet",
+        "zk",
+        &match_fields(&expected, &actual).unwrap_err(),
+    );
+
+    assert!(
+        rendered.contains("+   readyReplicas: <missing>   (spec.replicas: no 'spec.replicas'"),
+        "{rendered}"
+    );
+}
+
+/// A key that should be absent shows its live value against `<absent>`.
+#[test]
+fn an_absent_mismatch_shows_the_value_that_is_there() {
+    let expected = yaml("metadata:\n  finalizers: {$jig/absent: true}");
+    let actual = yaml("metadata:\n  finalizers: [kafka.stackable.tech/topic]");
+    let rendered = render_diff(
+        "KafkaTopic",
+        "orders",
+        &match_fields(&expected, &actual).unwrap_err(),
+    );
+
+    assert!(
+        rendered.contains("-   finalizers: [kafka.stackable.tech/topic]"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("+   finalizers: <absent>"), "{rendered}");
+}

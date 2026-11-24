@@ -948,6 +948,61 @@ claim and wants a different matcher.
 `true` is the only accepted payload. `$jig/notEmpty: false` is rejected instead of being read as
 "assert this is empty", because that claim is already spelled `key: ""`.
 
+### `$jig/sameAs` — the value equals another field of the same object
+
+For a claim that holds whatever the numbers are, where a literal would be right on one cluster only:
+
+```yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: opa-server-default
+status:
+  numberReady: {$jig/sameAs: status.desiredNumberScheduled}
+```
+
+`numberReady: 1` passes on a one-node cluster and is wrong on any other.
+A StatefulSet that has rolled out is three such claims:
+
+```yaml
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: {$jig/sameAs: spec.replicas}
+  currentRevision: {$jig/sameAs: status.updateRevision}
+```
+
+The path starts at the object's root and is written the way a diff prints one: dotted keys, a quoted key when it contains a dot, `[n]`, and `[field=value]` for a list element.
+Inside `$jig/xml`, `$jig/yaml` and `$jig/json` it still starts at the object, not at the parsed document.
+The values compare with their types, so `3` and `"3"` differ.
+
+Both fields have to be there.
+Two missing fields do not match, so a StatefulSet scaled to 0, which leaves `readyReplicas` out, fails `readyReplicas: {$jig/sameAs: spec.replicas}`.
+A path that does not parse, and one naming the field the matcher is written at, are rejected at parse time.
+The diff shows the value it was compared with and where that came from: `+   readyReplicas: 3   (spec.replicas)`.
+
+Only fields of the one object compare.
+There is no comparison across two objects.
+
+### `$jig/absent` — the key is not there
+
+```yaml
+metadata:
+  finalizers: {$jig/absent: true}
+status:
+  config:
+    segment.ms: {$jig/absent: true}
+```
+
+A key holding `null` is there, and so is an empty list.
+A missing parent leaves every key below it absent, so the second claim holds for an object with no `status.config` at all.
+A sibling declaring a value still needs the parent.
+
+Under `$jig/exact` the key counts as declared, so the mapping may not have it and it is not reported as an extra key.
+Under a selector it is rejected at parse time, since `conditions[type=Degraded]: {$jig/absent: true}` names no key that could ever be there, and would always pass.
+Asserting that no list element matches a selector is not supported.
+
+`true` is the only accepted payload, as for `$jig/notEmpty`.
+
 ### `$jig/xml`, `$jig/yaml`, `$jig/json` — assert inside an embedded document
 
 A ConfigMap value is often a whole document in another format. These parse it and match the declared
@@ -1020,7 +1075,7 @@ is rejected at parse time instead of being read as a key.
 
 ### Where a matcher goes
 
-`$jig/regex`, `$jig/lines`, `$jig/notEmpty`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in
+`$jig/regex`, `$jig/lines`, `$jig/notEmpty`, `$jig/sameAs`, `$jig/absent`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in
 the position the value would occupy, as the mapping's only key. Sibling keys are rejected at parse
 time, since there would be nothing for them to mean.
 Note the asymmetry with `$jig/exact`, which is a sibling key flagging the mapping around it.
@@ -1628,6 +1683,7 @@ jig run --case failing-hook --test-directory examples/failing/tests  # a helm: w
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends
 jig run --case failed-script --test-directory examples/failing/tests --all  # a script's reason, in the error and the end-of-run table
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
+jig run --case field-drift --test-directory examples/failing/tests  # $jig/sameAs and $jig/absent
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 jig run --case wrong-element --test-directory examples/failing/tests  # a list element picked by a selector
 jig run --case nested-drift --test-directory examples/failing/tests  # a declared mapping or list

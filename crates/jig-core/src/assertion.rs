@@ -34,6 +34,18 @@ pub const LINES_KEY: &str = "$jig/lines";
 /// A string counts as empty when it is whitespace, not only when it is `""`.
 pub const NOT_EMPTY_KEY: &str = "$jig/notEmpty";
 
+/// `$jig/sameAs: <path>`, written as a mapping's only key, asserts the value equals the field at
+/// `<path>` of the same object, read from the object's root in the syntax a diff prints.
+///
+/// Both fields have to be there: two missing fields do not match. Inside `$jig/xml`, `$jig/yaml` and
+/// `$jig/json` the path still starts at the object, not at the embedded document.
+pub const SAME_AS_KEY: &str = "$jig/sameAs";
+
+/// `$jig/absent: true`, written as a mapping's only key, asserts the key is not there.
+///
+/// A key present with `null` is there. A missing parent leaves every key below it absent.
+pub const ABSENT_KEY: &str = "$jig/absent";
+
 /// `$jig/fromFile: <path>`, written as a mapping's only key, stands in for the value: the contents
 /// of that file, relative to the case directory.
 ///
@@ -75,6 +87,8 @@ pub enum Directive {
     Regex,
     Lines,
     NotEmpty,
+    SameAs,
+    Absent,
     Xml,
     Yaml,
     Json,
@@ -83,11 +97,13 @@ pub enum Directive {
 
 impl Directive {
     /// Every directive there is. One missing here is rejected by the parser as unknown.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Exact,
         Self::Regex,
         Self::Lines,
         Self::NotEmpty,
+        Self::SameAs,
+        Self::Absent,
         Self::Xml,
         Self::Yaml,
         Self::Json,
@@ -100,6 +116,8 @@ impl Directive {
             Self::Regex => REGEX_KEY,
             Self::Lines => LINES_KEY,
             Self::NotEmpty => NOT_EMPTY_KEY,
+            Self::SameAs => SAME_AS_KEY,
+            Self::Absent => ABSENT_KEY,
             Self::Xml => XML_KEY,
             Self::Yaml => YAML_KEY,
             Self::Json => JSON_KEY,
@@ -113,6 +131,8 @@ impl Directive {
             | Self::Regex
             | Self::Lines
             | Self::NotEmpty
+            | Self::SameAs
+            | Self::Absent
             | Self::Xml
             | Self::Yaml
             | Self::Json => DirectiveScope::Assertion,
@@ -147,10 +167,9 @@ pub fn is_matcher(value: &Value) -> bool {
         return false;
     };
     map.len() == 1
-        && map
-            .keys()
-            .filter_map(|key| key.as_str())
-            .any(|key| key == REGEX_KEY || key == LINES_KEY || key == NOT_EMPTY_KEY)
+        && map.keys().filter_map(|key| key.as_str()).any(|key| {
+            [REGEX_KEY, LINES_KEY, NOT_EMPTY_KEY, SAME_AS_KEY, ABSENT_KEY].contains(&key)
+        })
 }
 
 /// Compiles an assertion pattern, anchored at both ends: the pattern must describe the whole value.
@@ -269,7 +288,14 @@ pub fn match_fields_with_keys(
     let cleaned = strip_assertion_labels(expected);
     let actual = strip_jig_metadata(actual, &declared_metadata_keys(&cleaned));
     let mut mismatches = Vec::new();
-    compare_values(&cleaned, &actual, &mut Vec::new(), &mut mismatches, keys);
+    compare_values(
+        &cleaned,
+        &actual,
+        &actual,
+        &mut Vec::new(),
+        &mut mismatches,
+        keys,
+    );
     if mismatches.is_empty() {
         Ok(())
     } else {
@@ -415,6 +441,7 @@ fn compare_selected(
     selector: &crate::embedded::Selector<'_>,
     declared: &Value,
     actual: &yaml_serde::Mapping,
+    root: &Value,
     path: &mut Vec<String>,
     mismatches: &mut Vec<Mismatch>,
     keys: &ListKeys,
@@ -436,11 +463,14 @@ fn compare_selected(
     keys.insert(schema_path(path), selector.field_names());
 
     match actual.get(selector.element) {
-        Some(list @ Value::Sequence(_)) => compare_values(&wanted, list, path, mismatches, &keys),
+        Some(list @ Value::Sequence(_)) => {
+            compare_values(&wanted, list, root, path, mismatches, &keys);
+        }
         // Compared against an empty list, so it reads as the element missing, by its selector.
         None => compare_values(
             &wanted,
             &Value::Sequence(Vec::new()),
+            root,
             path,
             mismatches,
             &keys,
@@ -1010,9 +1040,11 @@ fn lines_only_in<'a>(a: &'a str, b: &str) -> Vec<&'a str> {
         .collect()
 }
 
+/// `root` is the whole live object, for `$jig/sameAs` to read its path from.
 fn compare_values(
     expected: &Value,
     actual: &Value,
+    root: &Value,
     path: &mut Vec<String>,
     mismatches: &mut Vec<Mismatch>,
     keys: &ListKeys,
@@ -1030,8 +1062,22 @@ fn compare_values(
         match_not_empty(actual, path, mismatches);
         return;
     }
+    if let Some(reference) = same_as_path(expected) {
+        match_same_as(reference, root, actual, path, mismatches);
+        return;
+    }
+    if is_absent_matcher(expected) {
+        mismatches.push(Mismatch {
+            segments: path.clone(),
+            expected: "<absent>".to_string(),
+            actual: format_value(actual),
+            expected_block: None,
+            actual_block: block(actual),
+        });
+        return;
+    }
     if let Some((format, declared)) = embedded_format(expected) {
-        match_embedded(format, declared, actual, path, mismatches, keys);
+        match_embedded(format, declared, actual, root, path, mismatches, keys);
         return;
     }
 
@@ -1043,13 +1089,13 @@ fn compare_values(
         && keys.contains_key(&schema_path(path))
     {
         let single = Value::Sequence(vec![actual.clone()]);
-        compare_values(expected, &single, path, mismatches, keys);
+        compare_values(expected, &single, root, path, mismatches, keys);
         return;
     }
 
     match (expected, actual) {
         (Value::Mapping(exp_map), Value::Mapping(act_map)) => {
-            compare_mapping(exp_map, act_map, path, mismatches, keys);
+            compare_mapping(exp_map, act_map, root, path, mismatches, keys);
         }
         (Value::Sequence(exp_seq), Value::Sequence(act_seq)) => {
             // Keying only applies if every declared element carries the key fields. `ownerReferences`
@@ -1068,9 +1114,9 @@ fn compare_values(
                 // its key so a diff reads `env[name=COMMON_VAR]` rather than an index that means
                 // nothing to the person reading it.
                 Some(key_fields) => {
-                    compare_keyed_seq(exp_seq, act_seq, key_fields, path, mismatches, keys);
+                    compare_keyed_seq(exp_seq, act_seq, key_fields, root, path, mismatches, keys);
                 }
-                None => compare_positional_seq(exp_seq, act_seq, path, mismatches, keys),
+                None => compare_positional_seq(exp_seq, act_seq, root, path, mismatches, keys),
             }
         }
         _ => compare_scalar(expected, actual, path, mismatches),
@@ -1080,6 +1126,7 @@ fn compare_values(
 fn compare_mapping(
     exp_map: &yaml_serde::Mapping,
     act_map: &yaml_serde::Mapping,
+    root: &Value,
     path: &mut Vec<String>,
     mismatches: &mut Vec<Mismatch>,
     keys: &ListKeys,
@@ -1094,21 +1141,16 @@ fn compare_mapping(
             continue;
         }
         if let Some(selector) = list_selector(key, exp_val, act_map) {
-            compare_selected(&selector, exp_val, act_map, path, mismatches, keys);
+            compare_selected(&selector, exp_val, act_map, root, path, mismatches, keys);
             continue;
         }
 
         path.push(key_name(key));
 
         match act_map.get(key) {
-            Some(act_val) => compare_values(exp_val, act_val, path, mismatches, keys),
-            None => mismatches.push(Mismatch {
-                segments: path.clone(),
-                expected: format_value(exp_val),
-                actual: "<missing>".to_string(),
-                expected_block: block(exp_val),
-                actual_block: None,
-            }),
+            Some(act_val) => compare_values(exp_val, act_val, root, path, mismatches, keys),
+            None if satisfied_by_absence(exp_val) => {}
+            None => mismatches.push(missing(exp_val, root, path)),
         }
 
         path.pop();
@@ -1137,6 +1179,7 @@ fn compare_keyed_seq(
     exp_seq: &[Value],
     act_seq: &[Value],
     key_fields: &[String],
+    root: &Value,
     path: &mut Vec<String>,
     mismatches: &mut Vec<Mismatch>,
     keys: &ListKeys,
@@ -1163,7 +1206,7 @@ fn compare_keyed_seq(
         match found.as_slice() {
             [act_item] => {
                 let exp_item = with_key_of(exp_item, act_item, key_fields);
-                compare_values(&exp_item, act_item, path, mismatches, keys);
+                compare_values(&exp_item, act_item, root, path, mismatches, keys);
             }
             [] => mismatches.push(Mismatch {
                 segments: path.clone(),
@@ -1191,6 +1234,7 @@ fn compare_keyed_seq(
 fn compare_positional_seq(
     exp_seq: &[Value],
     act_seq: &[Value],
+    root: &Value,
     path: &mut Vec<String>,
     mismatches: &mut Vec<Mismatch>,
     keys: &ListKeys,
@@ -1200,15 +1244,10 @@ fn compare_positional_seq(
 
         match act_seq.get(i) {
             Some(act_item) => {
-                compare_values(exp_item, act_item, path, mismatches, keys);
+                compare_values(exp_item, act_item, root, path, mismatches, keys);
             }
-            None => mismatches.push(Mismatch {
-                segments: path.clone(),
-                expected: format_value(exp_item),
-                actual: "<missing>".to_string(),
-                expected_block: block(exp_item),
-                actual_block: None,
-            }),
+            None if satisfied_by_absence(exp_item) => {}
+            None => mismatches.push(missing(exp_item, root, path)),
         }
 
         path.pop();
@@ -1248,6 +1287,7 @@ fn match_embedded(
     format: crate::embedded::Format,
     declared: &Value,
     actual: &Value,
+    root: &Value,
     path: &mut Vec<String>,
     mismatches: &mut Vec<Mismatch>,
     keys: &ListKeys,
@@ -1296,7 +1336,7 @@ fn match_embedded(
         }
     };
 
-    compare_values(&declared, &parsed, path, mismatches, &keys);
+    compare_values(&declared, &parsed, root, path, mismatches, &keys);
 }
 
 /// The wanted lines of a `$jig/lines` matcher, if that is what this expected value is.
@@ -1610,6 +1650,12 @@ fn matcher_summary(value: &Value) -> Option<String> {
     if map.contains_key(NOT_EMPTY_KEY) {
         return Some("not empty".to_string());
     }
+    if let Some(reference) = map.get(SAME_AS_KEY).and_then(|v| v.as_str()) {
+        return Some(format!("same as {reference}"));
+    }
+    if map.contains_key(ABSENT_KEY) {
+        return Some("<absent>".to_string());
+    }
 
     None
 }
@@ -1694,6 +1740,7 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
     Ok(current)
 }
 
+#[derive(PartialEq, Eq)]
 enum PathStep {
     Key(String),
     Index(usize),
@@ -1801,4 +1848,122 @@ fn match_not_empty(actual: &Value, path: &[String], mismatches: &mut Vec<Mismatc
             actual_block: block(actual),
         });
     }
+}
+
+/// A declared value nothing was found for.
+///
+/// A `$jig/sameAs` shows the value it was to equal, so a missing `readyReplicas` reads as missing
+/// against `3`, not against a path.
+fn missing(expected: &Value, root: &Value, path: &[String]) -> Mismatch {
+    let expected_text = match same_as_path(expected) {
+        Some(reference) => same_as_expected(reference, root, None),
+        None => format_value(expected),
+    };
+    Mismatch {
+        segments: path.to_vec(),
+        expected: expected_text,
+        actual: "<missing>".to_string(),
+        expected_block: block(expected),
+        actual_block: None,
+    }
+}
+
+/// The path of a `$jig/sameAs` matcher, if that is what this expected value is.
+fn same_as_path(expected: &Value) -> Option<&str> {
+    expected
+        .as_mapping()
+        .filter(|map| map.len() == 1)
+        .and_then(|map| map.get(SAME_AS_KEY))
+        .and_then(Value::as_str)
+}
+
+/// Whether this expected value is a `$jig/absent` matcher. The payload is `true`, checked at parse
+/// time.
+fn is_absent_matcher(expected: &Value) -> bool {
+    expected
+        .as_mapping()
+        .filter(|map| map.len() == 1)
+        .is_some_and(|map| map.contains_key(ABSENT_KEY))
+}
+
+/// Whether a missing value satisfies everything declared for it: a `$jig/absent`, or a mapping of
+/// fields declaring nothing else. A config map that is not there has no key in it.
+fn satisfied_by_absence(expected: &Value) -> bool {
+    if is_absent_matcher(expected) {
+        return true;
+    }
+    match expected.as_mapping() {
+        Some(map) if !is_matcher(expected) && embedded_format(expected).is_none() => {
+            let declared: Vec<&Value> = map
+                .iter()
+                .filter(|(key, _)| key.as_str() != Some(EXACT_KEY))
+                .map(|(_, value)| value)
+                .collect();
+            !declared.is_empty() && declared.into_iter().all(satisfied_by_absence)
+        }
+        _ => false,
+    }
+}
+
+/// The live value equals the one at `reference` in the same object, and both are there.
+fn match_same_as(
+    reference: &str,
+    root: &Value,
+    actual: &Value,
+    path: &[String],
+    mismatches: &mut Vec<Mismatch>,
+) {
+    if read_field(root, reference).is_ok_and(|wanted| wanted == actual) {
+        return;
+    }
+    let actual_text = match read_field(root, reference) {
+        Ok(wanted) if std::mem::discriminant(wanted) != std::mem::discriminant(actual) => {
+            typed(actual)
+        }
+        _ => format_value(actual),
+    };
+    mismatches.push(Mismatch {
+        segments: path.to_vec(),
+        expected: same_as_expected(reference, root, Some(actual)),
+        actual: actual_text,
+        expected_block: None,
+        actual_block: block(actual),
+    });
+}
+
+/// What a `$jig/sameAs` wanted, as a diff shows it: the value at the path, then the path.
+///
+/// Quoted the way YAML would when its type differs from `actual`'s, so `3` against `"3"` shows.
+fn same_as_expected(reference: &str, root: &Value, actual: Option<&Value>) -> String {
+    match read_field(root, reference) {
+        Ok(wanted) => {
+            let shown = match actual {
+                Some(actual)
+                    if std::mem::discriminant(wanted) != std::mem::discriminant(actual) =>
+                {
+                    typed(wanted)
+                }
+                _ => format_value(wanted),
+            };
+            format!("{shown}   ({reference})")
+        }
+        Err(error) => format!("<missing>   ({reference}: {error})"),
+    }
+}
+
+/// Whether `path` names the field at `segments`, the place a `$jig/sameAs` is written, so the
+/// matcher would compare a field with itself.
+///
+/// Compared after parsing both, so quoting and `[field=value]` spelling do not matter.
+pub fn names_field(segments: &[String], path: &str) -> bool {
+    let location = display_segments(segments).join(".");
+    match (parse_path(&location), parse_path(path)) {
+        (Ok(location), Ok(path)) => location == path,
+        _ => false,
+    }
+}
+
+/// Checks a path the way [`read_field`] reads it, without an object to read from.
+pub fn validate_field_path(path: &str) -> Result<(), String> {
+    parse_path(path).map(|_| ())
 }

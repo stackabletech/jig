@@ -1264,3 +1264,94 @@ fn a_quoted_selector_value_is_taken_whole() {
     let actual = yaml("args:\n  - value: ou=users,dc=example\n    name: dn");
     match_fields(&expected, &actual).expect("the quoted value is one value");
 }
+
+/// `$jig/sameAs` compares with another field of the same object, read from the object's root.
+#[rstest]
+#[case::equal("numberReady: 3\n  desiredNumberScheduled: 3", true)]
+#[case::different("numberReady: 2\n  desiredNumberScheduled: 3", false)]
+#[case::other_side_missing("numberReady: 3", false)]
+#[case::own_side_missing("desiredNumberScheduled: 3", false)]
+#[case::both_missing("other: 1", false)]
+#[case::types_differ("numberReady: \"3\"\n  desiredNumberScheduled: 3", false)]
+fn same_as_compares_two_fields_of_one_object(#[case] status: &str, #[case] matches: bool) {
+    let expected = yaml("status:\n  numberReady: {$jig/sameAs: status.desiredNumberScheduled}");
+    let actual = yaml(&format!("status:\n  {status}"));
+
+    assert_eq!(
+        match_fields(&expected, &actual).is_ok(),
+        matches,
+        "{status}"
+    );
+}
+
+/// The path reaches across the object, through a list selector, from anywhere in the assertion.
+#[test]
+fn same_as_reads_from_the_root_through_a_selector() {
+    let expected = yaml(
+        "metadata:\n  annotations:\n    ready: {$jig/sameAs: 'status.conditions[type=Ready].status'}",
+    );
+    let actual = yaml(
+        "metadata:\n  annotations:\n    ready: \"True\"\nstatus:\n  conditions:\n    - type: Ready\n      status: \"True\"",
+    );
+
+    assert!(match_fields(&expected, &actual).is_ok());
+}
+
+/// Inside an embedded document the path still starts at the object, not at the document.
+#[test]
+fn same_as_inside_an_embedded_document_reads_from_the_object() {
+    let expected =
+        yaml("data:\n  config.json:\n    $jig/json:\n      name: {$jig/sameAs: metadata.name}");
+    let matching = yaml("metadata:\n  name: zk\ndata:\n  config.json: '{\"name\": \"zk\"}'");
+    let other = yaml("metadata:\n  name: zk\ndata:\n  config.json: '{\"name\": \"kafka\"}'");
+
+    assert!(match_fields(&expected, &matching).is_ok());
+    assert!(match_fields(&expected, &other).is_err());
+}
+
+/// `$jig/absent` holds for a missing key and fails for one that is there, `null` included.
+#[rstest]
+#[case::missing("other: 1", true)]
+#[case::present("finalizers: [a]", false)]
+#[case::null("finalizers: null", false)]
+#[case::empty_list("finalizers: []", false)]
+fn absent_holds_only_for_a_missing_key(#[case] metadata: &str, #[case] matches: bool) {
+    let expected = yaml("metadata:\n  finalizers: {$jig/absent: true}");
+    let actual = yaml(&format!("metadata:\n  {metadata}"));
+
+    assert_eq!(
+        match_fields(&expected, &actual).is_ok(),
+        matches,
+        "{metadata}"
+    );
+}
+
+/// A map that is not there has none of its keys, which is what kafka-operator's topic test means by
+/// `!has(status.config) || !('segment.ms' in status.config)`.
+#[test]
+fn absent_holds_when_the_parent_is_missing() {
+    let expected = yaml("status:\n  config:\n    segment.ms: {$jig/absent: true}");
+
+    assert!(match_fields(&expected, &yaml("status:\n  topicId: x")).is_ok());
+    assert!(match_fields(&expected, &yaml("spec: {}")).is_ok());
+    assert!(match_fields(&expected, &yaml("status:\n  config:\n    retention.ms: 1")).is_ok());
+    assert!(match_fields(&expected, &yaml("status:\n  config:\n    segment.ms: 1")).is_err());
+}
+
+/// A missing parent satisfies only absences: a sibling claiming a value still fails.
+#[test]
+fn a_missing_parent_does_not_satisfy_a_sibling_value() {
+    let expected =
+        yaml("status:\n  config:\n    segment.ms: {$jig/absent: true}\n    retention.ms: 1");
+
+    assert!(match_fields(&expected, &yaml("spec: {}")).is_err());
+}
+
+/// Under `$jig/exact` the absent key is declared, so it is not reported as an extra key.
+#[test]
+fn absent_under_exact_is_a_declared_key() {
+    let expected = yaml("data:\n  $jig/exact: true\n  a: \"1\"\n  b: {$jig/absent: true}");
+
+    assert!(match_fields(&expected, &yaml("data:\n  a: \"1\"")).is_ok());
+    assert!(match_fields(&expected, &yaml("data:\n  a: \"1\"\n  b: \"2\"")).is_err());
+}
