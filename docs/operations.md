@@ -294,12 +294,30 @@ The failure report prints it as `state` under the namespace.
 
 Only the test's namespace is saved. The operator's own log lives in the operator's namespace, and jig does not know which operator a case tests.
 
+## The images a combination ran
+
+`--report-json` has `pod_images` on each combination: every image the namespace's containers and init containers ran, as their container statuses name it, mapped to the `imageID`s it resolved to.
+More than one `imageID` for an image means the tag moved while the pods were being pulled.
+
+It is one pod list, read after the last task and before `--dump-dir` and teardown, under every `--cleanup` mode, with a 10-second limit.
+A combination interrupted by Ctrl+C, or whose pods could not be read within the limit, has none.
+
+It records what the namespace holds at that moment, so it misses:
+
+- pods that are gone by then, which in an upgrade case means the images before the upgrade, and also pods a step deleted and Job pods removed by `ttlSecondsAfterFinished`;
+- anything outside the namespace, such as the operators under test;
+- a container that never pulled its image, such as one in `ImagePullBackOff`, which has no `imageID`.
+
+A completed pod still in the namespace, such as a Job's, is recorded, init containers included.
+The image name is the one the container runtime reports, which can differ from the one in the pod spec: `busybox:1.36` is recorded as `docker.io/library/busybox:1.36`, and containerd can name another tag that resolved to the same image.
+
 ## JUnit XML
 
 `--report-junit <path>` writes the run as JUnit XML for a CI system that shows test results as rows, such as a GitHub Actions test reporter, GitLab's test report or Jenkins.
 It is written wherever `--report-json` is: after an interrupt or a stop too, including a cluster that did not answer at startup, but not for a run that refused to start.
 
 Each case is a `<testsuite>` and each combination a `<testcase>`, named by its dimensions as `name=value, name=value`, or by the case when it has none, with the case as its `classname`.
+The name has no `(custom image)` marker, so a combination keeps its test history whether or not it ran a custom image.
 A task is not a testcase: tasks depend on each other, so one failure would show as a failed row followed by rows skipped because of it, and `--set` reproduces a combination, not a task.
 The tasks are in the failure text instead.
 
@@ -312,7 +330,7 @@ The tasks are in the failure text instead.
 | no outcome | `<error>` with the `message` `no outcome recorded`, so it never reads as a pass |
 
 The text of a `<failure>` or `<error>` is the combination's section of the failure report without colour: the task timeline, every failed task's error and output, the namespace and whether it was kept, `state` under `--dump-dir`, and the `reproduce` command.
-A passed combination whose namespace is still there names it in `<system-out>`, as the failure report does after the run.
+`<system-out>` names each custom image as `image  <dimension>  <image>`, because the test case's name does not mark it, and for a passed combination whose namespace is still there names the namespace, as the failure report does after the run.
 `time` is the combination's `elapsed_seconds` from `--report-json`, the test's duration without its teardown, and `0.000` for one that never finished, such as an errored or skipped combination.
 Every `<testsuite>` has a `jig.stackable.tech/run` property, the [run id](#teardown-and-kept-namespaces), because `<testsuites>` cannot carry properties.
 A `<testsuite>` and `<testsuites>` carry the sum of their testcases' `time`, which exceeds the wall clock when combinations ran in parallel.

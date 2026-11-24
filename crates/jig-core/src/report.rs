@@ -164,8 +164,8 @@ pub struct CombinationReport {
     /// Why teardown failed. A combination whose every task passed and that failed anyway failed
     /// here, under `teardown: must_succeed`.
     pub teardown_error: Option<String>,
-    /// The dimensions `--image` gave a custom image.
-    custom_images: Vec<String>,
+    /// Dimension to the custom image `--image` gave it.
+    pub(crate) custom_images: BTreeMap<String, String>,
     /// What the pods ran, from `Event::PodImages`.
     pod_images: BTreeMap<String, BTreeSet<String>>,
 }
@@ -177,7 +177,7 @@ impl CombinationReport {
         self.dimensions
             .iter()
             .map(|(name, value)| {
-                if self.custom_images.contains(name) {
+                if self.custom_images.contains_key(name) {
                     format!("{name}={value} (custom image)")
                 } else {
                     format!("{name}={value}")
@@ -341,9 +341,7 @@ impl RunReport {
     }
 
     pub fn plan(&mut self, index: usize, dimensions: Vec<(String, String)>) {
-        let custom_images = used_by(&self.command_line.images, &dimensions)
-            .into_keys()
-            .collect();
+        let custom_images = used_by(&self.command_line.images, &dimensions);
         self.combinations.insert(
             index,
             CombinationReport {
@@ -379,7 +377,7 @@ impl RunReport {
             state_dump: None,
             cleanup_warnings: Vec::new(),
             teardown_error: None,
-            custom_images: Vec::new(),
+            custom_images: BTreeMap::new(),
             pod_images: BTreeMap::new(),
         });
 

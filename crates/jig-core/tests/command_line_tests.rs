@@ -5,6 +5,7 @@ use std::{collections::HashMap, path::Path, time::Duration};
 use jig_core::{
     config::{Config, DimensionDef, command_line_overrides, discover_test_cases, run_combinations},
     events::Event,
+    junit,
     plan::{Plan, plan},
     report::{RunReport, RunSummary, render_combinations},
     stamp::Stamp,
@@ -866,7 +867,7 @@ fn an_upgrade_uses_an_image(#[case] suite: &str, #[case] dimension: &str) {
 }
 
 #[test]
-fn a_custom_image_is_marked_wherever_a_combination_is_named() {
+fn a_custom_image_is_marked_wherever_a_combination_is_read_but_not_in_the_junit_name() {
     let config = with(&[], &[("zookeeper_version", "oci.example.com/zk:1")]);
     let mut report =
         RunReport::new("smoke", Path::new("tests"), false).with_command_line(&config.command_line);
@@ -901,8 +902,21 @@ fn a_custom_image_is_marked_wherever_a_combination_is_named() {
         failure.contains(&format!("━━━ [1/2] FAILED ━━━ {label} ━━━")),
         "{failure}"
     );
-    let summary = render_combinations(&[report], false, Style::plain());
+    let summary = render_combinations(std::slice::from_ref(&report), false, Style::plain());
     assert!(summary.contains(&format!("[2/2] {label}")), "{summary}");
+
+    let junit = junit::render("4a4abc57", &[report], true, None);
+    assert!(
+        junit.contains(
+            "<testcase name=\"listener_class=cluster-internal, zookeeper_version=3.9.5\" \
+             classname=\"smoke\""
+        ),
+        "a run on a custom image keeps the test case name its history is keyed on:\n{junit}"
+    );
+    assert!(
+        junit.contains("<system-out>image  zookeeper_version  oci.example.com/zk:1</system-out>"),
+        "{junit}"
+    );
 }
 
 #[test]

@@ -182,20 +182,26 @@ fn testcase(
         },
     };
 
-    // A passed combination has no failure text to carry its namespace, and a CI reader has no
-    // terminal to read it from.
-    let system_out = c
-        .passed_and_left()
-        .then_some(c.namespace.as_deref())
-        .flatten()
-        .map(|namespace| {
-            format!(
-                "namespace  {namespace}  {}",
-                left_behind(namespace, c.terminating())
-            )
-        });
+    // A passed combination has no failure text to carry its custom images or its namespace, and a
+    // CI reader has no terminal to read them from.
+    let mut lines: Vec<String> = c
+        .custom_images
+        .iter()
+        .map(|(dimension, image)| format!("image  {dimension}  {image}"))
+        .collect();
+    if c.passed_and_left()
+        && let Some(namespace) = &c.namespace
+    {
+        lines.push(format!(
+            "namespace  {namespace}  {}",
+            left_behind(namespace, c.terminating())
+        ));
+    }
+    let system_out = (!lines.is_empty()).then(|| lines.join("\n"));
 
-    let label = c.label();
+    // Without the `(custom image)` marker `label()` adds, because CI systems key a test's history
+    // on its name, and a run on a custom image is the same test.
+    let label = crate::plan::dimensions_label(&c.dimensions);
     Testcase {
         name: if label.is_empty() {
             report.case.clone()
