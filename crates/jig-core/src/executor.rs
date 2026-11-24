@@ -589,6 +589,10 @@ impl Runner {
         /// whole seconds, so an event from the step's first moments can read as older than the step.
         const CLOCK_SLACK: Duration = Duration::from_secs(5);
 
+        /// kube's read timeout is almost five minutes, and a failure explained by an API server
+        /// that stopped answering would otherwise wait that long, twice, before it is reported.
+        const READ_TIMEOUT: Duration = Duration::from_secs(10);
+
         let window = STILL_CURRENT.min(step_started.elapsed() + CLOCK_SLACK);
 
         let mut out = String::new();
@@ -596,10 +600,18 @@ impl Runner {
         // Named here so their events can be left out below: a pod's current status says the same
         // thing more briefly and more accurately than its event history does.
         let mut covered: Vec<String> = Vec::new();
-        let pods = match self.reactor.pods(namespace).await {
-            Ok(pods) => pods,
-            Err(e) => {
+        let pods = match tokio::time::timeout(READ_TIMEOUT, self.reactor.pods(namespace)).await {
+            Ok(Ok(pods)) => pods,
+            Ok(Err(e)) => {
                 let _ = write!(out, "\n\ncould not read pods: {e:#}");
+                PodStates::default()
+            }
+            Err(_) => {
+                let _ = write!(
+                    out,
+                    "\n\ncould not read pods: no answer within {}s",
+                    READ_TIMEOUT.as_secs()
+                );
                 PodStates::default()
             }
         };
@@ -615,10 +627,23 @@ impl Runner {
             }
         }
 
-        let events = match self.reactor.warning_events(namespace).await {
-            Ok(events) => events,
-            Err(e) => {
+        let events = match tokio::time::timeout(
+            READ_TIMEOUT,
+            self.reactor.warning_events(namespace),
+        )
+        .await
+        {
+            Ok(Ok(events)) => events,
+            Ok(Err(e)) => {
                 let _ = write!(out, "\n\ncould not read cluster events: {e:#}");
+                return out;
+            }
+            Err(_) => {
+                let _ = write!(
+                    out,
+                    "\n\ncould not read cluster events: no answer within {}s",
+                    READ_TIMEOUT.as_secs()
+                );
                 return out;
             }
         };

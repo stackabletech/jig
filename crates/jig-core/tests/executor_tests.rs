@@ -871,6 +871,33 @@ async fn a_failed_helm_step_says_what_the_namespace_reports() {
     assert!(complaints.contains("r-post-install-job-x7k2p"), "{error}");
 }
 
+/// The failure is already known, so an API server that stopped answering costs its explanation and
+/// not minutes of the run.
+#[tokio::test(start_paused = true)]
+async fn a_failure_is_reported_when_the_cluster_does_not_answer_what_it_reports() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result_for_prefix("helm upgrade", 1, "", "Error: INSTALLATION FAILED");
+    reactor.hang_cluster_reads();
+
+    let events = tokio::time::timeout(
+        Duration::from_mins(1),
+        run_under_short_deadline_in(reactor, helm_step("r", "c", None, None), Path::new(".")),
+    )
+    .await
+    .expect("reading what the cluster reports must be bounded");
+
+    let error = task_error(&events);
+    assert!(error.contains("INSTALLATION FAILED"), "{error}");
+    assert!(
+        error.contains("could not read pods: no answer within"),
+        "{error}"
+    );
+    assert!(
+        error.contains("could not read cluster events: no answer within"),
+        "{error}"
+    );
+}
+
 #[tokio::test]
 async fn a_patch_step_ends_at_the_task_deadline() {
     let reactor = MockReactor::new();

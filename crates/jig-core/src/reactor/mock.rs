@@ -54,6 +54,8 @@ struct MockState {
     hanging_prefixes: Vec<String>,
     /// `patch` never returns.
     patch_hangs: bool,
+    /// `pods` and `warning_events` never return.
+    cluster_reads_hang: bool,
     /// How many of the next `create_namespace` calls panic.
     panicking_namespace_creations: usize,
     interrupting_commands: HashSet<String>,
@@ -143,6 +145,7 @@ impl MockReactor {
                 hanging_output: HashMap::new(),
                 hanging_prefixes: Vec::new(),
                 patch_hangs: false,
+                cluster_reads_hang: false,
                 panicking_namespace_creations: 0,
                 interrupting_commands: HashSet::new(),
                 interrupting_gets: HashSet::new(),
@@ -462,6 +465,11 @@ impl MockReactor {
     /// Make `patch` never return, as an API server that accepts a request and never answers.
     pub fn hang_patches(&self) {
         self.state().patch_hangs = true;
+    }
+
+    /// Make `pods` and `warning_events` never return, as an API server that stopped answering.
+    pub fn hang_cluster_reads(&self) {
+        self.state().cluster_reads_hang = true;
     }
 
     /// Make uninstalling `release` run until its deadline, then fail.
@@ -989,7 +997,14 @@ impl Reactor for MockReactor {
     }
 
     async fn pods(&self, _namespace: &str) -> Result<PodStates> {
-        Ok(self.state().pods.clone())
+        let (hangs, pods) = {
+            let state = self.state();
+            (state.cluster_reads_hang, state.pods.clone())
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
+        Ok(pods)
     }
 
     async fn log_tail(
@@ -1010,7 +1025,14 @@ impl Reactor for MockReactor {
     }
 
     async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {
-        Ok(self.state().warning_events.clone())
+        let (hangs, events) = {
+            let state = self.state();
+            (state.cluster_reads_hang, state.warning_events.clone())
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
+        Ok(events)
     }
 
     async fn check_reachable(&self) -> Result<(), ProbeFailure> {

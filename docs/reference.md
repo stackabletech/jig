@@ -1522,6 +1522,8 @@ Every other pod trouble waits for the deadline, because it can clear before it: 
 A failed assertion, `check:`, `run:` or `helm:`, and a `delete:` whose objects did not come back within `recreated:`, append two things, and only when there is something to say.
 These are the failures that waited on something running in the namespace: a chart's hooks run there, and so do the replicas a controller recreates.
 A manifest that fails to apply, a failed `patch:` and a `delete:` that fails before its `recreated:` wait append nothing: the API server or an operator's webhook outside the namespace refused it, or the target matched nothing, and its error already says which.
+So does a `helm:` that could not reach its chart repository, which [stops the run](operations.md#a-failure-that-is-not-the-tests) instead.
+Each of the two reads below waits at most 10 seconds, so an API server that stopped answering says so in the section rather than holding up the failure.
 
 - **`pods that are not ready`**, read off each pod's `containerStatuses`. Current state, so it
   cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
@@ -1605,7 +1607,7 @@ An interrupted run prints neither the list nor the counts; see [Interrupting a r
 
 These cases fail on purpose, in 15-45s, `missing-image` in about 50s — except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
 They need a cluster but no CRDs, and they live outside `tests/` so a normal run never picks them up.
-`unreachable-repo` also needs `helm`.
+`unreachable-repo` and `failing-hook` also need `helm`.
 
 ```bash
 jig run --case broken      --test-directory examples/failing/tests   # report, skips, output
@@ -1618,6 +1620,7 @@ jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /t
 jig run --case slow-crash  --test-directory examples/failing/tests   # a crash loop found running between two crashes
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
+jig run --case failing-hook --test-directory examples/failing/tests  # a helm: whose post-install hook never succeeds, with its log
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends
 jig run --case failed-script --test-directory examples/failing/tests --all  # a script's reason, in the error and the end-of-run table
 jig run --case nothing-generated --test-directory examples/failing/tests  # $jig/notEmpty
