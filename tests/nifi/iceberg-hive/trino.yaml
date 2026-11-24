@@ -1,4 +1,4 @@
-apiVersion: trino.stackable.tech/v1alpha1
+apiVersion: trino.stackable.tech/v1alpha2
 kind: TrinoCatalog
 metadata:
   name: iceberg
@@ -7,8 +7,9 @@ metadata:
 spec:
   connector:
     iceberg:
-      metastore:
-        configMap: hive
+      catalog:
+        hiveMetastore:
+          configMap: hive
       s3:
         reference: garage
       hdfs:

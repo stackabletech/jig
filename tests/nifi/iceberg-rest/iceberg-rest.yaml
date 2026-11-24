@@ -6,6 +6,9 @@
 #
 # With the 26.7.0 operators, run `--set nifi_version=2.9.0,hive_version=4.2.0,trino_version=481`:
 # NiFi 2.12.0, Hive 4.2.1 and Trino 483 have no 26.7.0 images.
+#
+# The TrinoCatalog is `v1alpha2`, which trino-operator serves from release-26.11 on, so the case does
+# not run against the 26.7.0 Trino operator at all.
 consts:
   # The region flow.json signs its S3 requests with.
   s3_region: region-1
