@@ -1254,7 +1254,12 @@ These say which values came from the command line, so a green run is not read as
 - the [startup block](#the-startup-block) prints an `added` or `custom image` line for each;
 - every reproduce command, in the failure report, in `--report-json` and on the objects, carries the `--add` and `--image` flags it needs;
 - a `--report-json` combination running an added value has `added`, and one using a dimension given an `--image` has `images`, each mapping the dimension to the value or the image;
-- the `jig.stackable.tech/dimensions` annotation marks the value, as in `zookeeper_version=3.9.7 (--add, --image oci.example.com/zk:pr-123)`.
+- the `jig.stackable.tech/dimensions` annotation marks the value, as in `zookeeper_version=3.9.7 (--add, --image oci.example.com/zk:pr-123)`;
+- the failure report's header and the per-combination summary lines mark a dimension given an `--image`, as in `zookeeper_version=3.9.5 (custom image)`, and so do the JUnit test case names and the Markdown table.
+
+Which build actually ran is a separate question, because a tag can move: `--report-json` has `pod_images` on every combination, each image the namespace's containers ran (as their statuses name it) mapped to the `imageID`s it resolved to.
+It is read once before teardown, so an interrupted combination, or one whose pods could not be read within 10 seconds, has none.
+More than one `imageID` for an image means the tag moved while the pods were being started.
 
 `--otlp` spans carry the dimension values without saying where they came from.
 

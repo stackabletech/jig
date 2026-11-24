@@ -4,7 +4,7 @@
 //! [`MockReactor`]. Keep it narrow: anything added here is something the mock must imitate
 //! faithfully or the tests start lying.
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
     time::{Duration, Instant},
 };
@@ -174,6 +174,10 @@ pub struct PodStates {
     /// How long ago each Ready pod became Ready, by pod name, read off its `Ready` condition's
     /// `lastTransitionTime`. A pod without that timestamp is left out.
     pub ready_for: HashMap<String, Duration>,
+    /// Each image a container or init container runs, as its status names it, to the `imageID`s
+    /// the kubelet resolved it to. More than one means a tag moved while the pods were started. A
+    /// container that has not pulled its image has no `imageID` and is left out.
+    pub images: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A pod that is not Ready, and the container status that says why.

@@ -2,7 +2,13 @@
 //!
 //! Dynamic throughout: objects are `DynamicObject` and every kind is resolved against the cluster's
 //! own discovery, since a test asserts on kinds this crate has never heard of.
-use std::{path::Path, process::Stdio, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    process::Stdio,
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -983,7 +989,30 @@ impl Reactor for KubeReactor {
                 Some((pod.metadata.name.clone()?, ago))
             })
             .collect();
-        Ok(PodStates { unready, ready_for })
+        let mut images: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let statuses = pods
+            .iter()
+            .filter_map(|pod| pod.status.as_ref())
+            .flat_map(|status| {
+                status
+                    .init_container_statuses
+                    .iter()
+                    .flatten()
+                    .chain(status.container_statuses.iter().flatten())
+            });
+        for status in statuses {
+            if !status.image_id.is_empty() {
+                images
+                    .entry(status.image.clone())
+                    .or_default()
+                    .insert(status.image_id.clone());
+            }
+        }
+        Ok(PodStates {
+            unready,
+            ready_for,
+            images,
+        })
     }
 
     async fn log_tail(

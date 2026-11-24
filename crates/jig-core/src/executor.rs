@@ -327,6 +327,12 @@ impl Runner {
         let (passed, failed, skipped) = dag.summary();
         let elapsed = start.elapsed();
 
+        // While the pods still exist. A floating tag can move between runs, so the version a
+        // combination names does not say which build ran.
+        if !crate::interrupt::is_interrupted() {
+            self.record_pod_images(&namespace, &event_tx).await;
+        }
+
         // Under every cleanup mode, because a CI job deletes the cluster after the run whatever jig
         // kept. Not after an interrupt, which asked for the run to end rather than for a dump that
         // can take a minute.
@@ -523,6 +529,19 @@ impl Runner {
                 tracing::debug!("keeping {namespace}, its contents could not be read: {e:#}");
                 false
             }
+        }
+    }
+
+    /// Never fails. A read that errors or gets no answer within the limit sends nothing, because
+    /// the images are a record for the JSON report and not part of the verdict.
+    async fn record_pod_images(&self, namespace: &str, event_tx: &mpsc::UnboundedSender<Event>) {
+        const READ_TIMEOUT: Duration = Duration::from_secs(10);
+        if let Ok(Ok(pods)) = tokio::time::timeout(READ_TIMEOUT, self.reactor.pods(namespace)).await
+            && !pods.images.is_empty()
+        {
+            let _ = event_tx.send(Event::PodImages {
+                images: pods.images,
+            });
         }
     }
 

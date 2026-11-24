@@ -602,6 +602,8 @@ impl EventFormatter {
             Event::NamespaceEmpty => {
                 format!("{ts} Nothing was created in the namespace, so it is not kept")
             }
+            // A record for `--report-json`. Printed, it would be a line per image on every run.
+            Event::PodImages { .. } => String::new(),
             Event::StateDumpStarted { path } => {
                 format!("{ts} Saving the namespace's state to {path}...")
             }

@@ -262,6 +262,18 @@ impl MockReactor {
             .collect();
     }
 
+    /// Each image a pod's container runs, with the `imageID` its status reports.
+    pub fn set_pod_images(&self, images: &[(&str, &str)]) {
+        let mut pods =
+            std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+        for (image, id) in images {
+            pods.entry((*image).to_string())
+                .or_default()
+                .insert((*id).to_string());
+        }
+        self.state().pods.images = pods;
+    }
+
     /// Returned whole by `log_tail`, whatever number of lines is asked for.
     pub fn set_log(&self, pod: &str, container: &str, log: &str) {
         self.state()

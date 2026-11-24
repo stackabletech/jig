@@ -4,9 +4,11 @@ use std::{collections::HashMap, path::Path, time::Duration};
 
 use jig_core::{
     config::{Config, DimensionDef, command_line_overrides, discover_test_cases, run_combinations},
+    events::Event,
     plan::{Plan, plan},
-    report::{RunReport, RunSummary},
+    report::{RunReport, RunSummary, render_combinations},
     stamp::Stamp,
+    style::Style,
 };
 use rstest::rstest;
 
@@ -861,4 +863,68 @@ fn an_upgrade_uses_an_image(#[case] suite: &str, #[case] dimension: &str) {
         .collect();
 
     plan(&config, &cases, &overrides, None, false).unwrap();
+}
+
+#[test]
+fn a_custom_image_is_marked_wherever_a_combination_is_named() {
+    let config = with(&[], &[("zookeeper_version", "oci.example.com/zk:1")]);
+    let mut report =
+        RunReport::new("smoke", Path::new("tests"), false).with_command_line(&config.command_line);
+    for index in 0..2 {
+        report.plan(
+            index,
+            pairs(&[
+                ("listener_class", "cluster-internal"),
+                ("zookeeper_version", "3.9.5"),
+            ]),
+        );
+    }
+    report.observe(
+        0,
+        &Event::TaskStarted {
+            task_id: "install".to_string(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "install".to_string(),
+            error: "broken".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(1));
+    report.finish(1, true, Duration::from_secs(1));
+
+    let label = "listener_class=cluster-internal, zookeeper_version=3.9.5 (custom image)";
+    let failure = report.render(&Style::plain(), false, false);
+    assert!(
+        failure.contains(&format!("━━━ [1/2] FAILED ━━━ {label} ━━━")),
+        "{failure}"
+    );
+    let summary = render_combinations(&[report], false, Style::plain());
+    assert!(summary.contains(&format!("[2/2] {label}")), "{summary}");
+}
+
+#[test]
+fn the_json_report_has_the_images_the_pods_ran() {
+    let mut report = RunReport::new("smoke", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    report.observe(
+        0,
+        &Event::PodImages {
+            images: [(
+                "oci.example.com/zk:1".to_string(),
+                ["oci.example.com/zk@sha256:aaa".to_string()].into(),
+            )]
+            .into(),
+        },
+    );
+    report.finish(0, true, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports("4a4abc57", &[report], true)).unwrap();
+
+    assert_eq!(
+        json["cases"][0]["combinations"][0]["pod_images"]["oci.example.com/zk:1"],
+        serde_json::json!(["oci.example.com/zk@sha256:aaa"])
+    );
 }

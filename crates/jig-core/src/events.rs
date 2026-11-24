@@ -5,7 +5,10 @@
 //! visiting all three, and two of them will fail to compile until you do — [`crate::live`] is the
 //! exception, because a row's subtree is built from the events it recognises and has to ignore the
 //! rest. That is the one to check by hand.
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use crate::reactor::{NamespaceCondition, Remaining};
 
@@ -220,6 +223,12 @@ pub enum Event {
     /// The scenario failed and its namespace holds nothing the run created, so `--cleanup
     /// on-success` deletes it rather than keeping it. Always followed by `CleanupStarted`.
     NamespaceEmpty,
+    /// What the namespace's pods ran when the tasks were done, read before teardown: each image as
+    /// a container status names it, to the `imageID`s it resolved to. Not sent when the pods could
+    /// not be read or there were none.
+    PodImages {
+        images: BTreeMap<String, BTreeSet<String>>,
+    },
     /// The scenario failed and `--dump-dir` is set, so the namespace's state is being written to
     /// `path` before teardown. Always followed by `StateDumped`.
     StateDumpStarted {
@@ -294,6 +303,7 @@ impl Event {
             Self::ScenarioStarted { .. }
             | Self::ScenarioCompleted { .. }
             | Self::NamespaceEmpty
+            | Self::PodImages { .. }
             | Self::StateDumpStarted { .. }
             | Self::StateDumped { .. }
             | Self::CleanupStarted

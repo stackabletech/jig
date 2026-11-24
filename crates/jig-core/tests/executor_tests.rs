@@ -4710,3 +4710,64 @@ async fn a_multi_line_event_message_is_printed_on_one_line() {
         "{diff}"
     );
 }
+
+#[tokio::test]
+async fn what_the_pods_ran_is_read_before_teardown() {
+    let reactor = MockReactor::new();
+    reactor.set_pod_images(&[
+        (
+            "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable26.7.0",
+            "oci.stackable.tech/sdp/zookeeper@sha256:aaa",
+        ),
+        (
+            "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable26.7.0",
+            "oci.stackable.tech/sdp/zookeeper@sha256:bbb",
+        ),
+    ]);
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let scenario = Scenario {
+        teardown: None,
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "empty".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let events = collect_events(rx);
+    let images = events
+        .iter()
+        .position(|e| matches!(e, Event::PodImages { .. }));
+    let cleanup = events
+        .iter()
+        .position(|e| matches!(e, Event::CleanupStarted));
+    assert!(images.unwrap() < cleanup.unwrap());
+    let Some(Event::PodImages { images }) = images.map(|i| &events[i]) else {
+        unreachable!()
+    };
+    // A tag that moved between two pods' pulls keeps both digests.
+    assert_eq!(
+        images["oci.stackable.tech/sdp/zookeeper:3.9.5-stackable26.7.0"].len(),
+        2
+    );
+}

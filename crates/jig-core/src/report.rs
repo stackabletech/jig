@@ -9,7 +9,7 @@
 //! * one task's output can grow unbounded, capped head+tail with a count of what was dropped.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write,
     path::{Path, PathBuf},
     time::Duration,
@@ -164,11 +164,27 @@ pub struct CombinationReport {
     /// Why teardown failed. A combination whose every task passed and that failed anyway failed
     /// here, under `teardown: must_succeed`.
     pub teardown_error: Option<String>,
+    /// The dimensions `--image` gave a custom image.
+    custom_images: Vec<String>,
+    /// What the pods ran, from `Event::PodImages`.
+    pod_images: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl CombinationReport {
+    /// The dimension values, with a dimension given a custom image marked, because the version
+    /// alone reads as the released image.
     pub fn label(&self) -> String {
-        crate::plan::dimensions_label(&self.dimensions)
+        self.dimensions
+            .iter()
+            .map(|(name, value)| {
+                if self.custom_images.contains(name) {
+                    format!("{name}={value} (custom image)")
+                } else {
+                    format!("{name}={value}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     /// A combination that passed and whose namespace is still there: `--cleanup never`, or a
@@ -325,6 +341,9 @@ impl RunReport {
     }
 
     pub fn plan(&mut self, index: usize, dimensions: Vec<(String, String)>) {
+        let custom_images = used_by(&self.command_line.images, &dimensions)
+            .into_keys()
+            .collect();
         self.combinations.insert(
             index,
             CombinationReport {
@@ -340,6 +359,8 @@ impl RunReport {
                 state_dump: None,
                 cleanup_warnings: Vec::new(),
                 teardown_error: None,
+                custom_images,
+                pod_images: BTreeMap::new(),
             },
         );
     }
@@ -358,6 +379,8 @@ impl RunReport {
             state_dump: None,
             cleanup_warnings: Vec::new(),
             teardown_error: None,
+            custom_images: Vec::new(),
+            pod_images: BTreeMap::new(),
         });
 
         match event {
@@ -365,6 +388,7 @@ impl RunReport {
                 entry.namespace = Some(namespace.clone());
             }
             Event::NamespaceEmpty => entry.namespace_found_empty = true,
+            Event::PodImages { images } => entry.pod_images.clone_from(images),
             Event::StateDumped { path, .. } => entry.state_dump.clone_from(path),
             // Only a teardown that finished deleted it. One that failed leaves it there.
             Event::CleanupCompleted { .. } => {
@@ -1203,6 +1227,11 @@ pub struct CombinationSummary {
     /// Const to the value `--set` replaced it with.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub consts: BTreeMap<String, String>,
+    /// Each image the namespace's containers ran, as their statuses name it, to the `imageID`s it
+    /// resolved to. Read before teardown, so a combination interrupted or whose pods could not be
+    /// read has none.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pod_images: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1327,6 +1356,7 @@ impl RunReport {
                 .collect(),
             images: used_by(&self.command_line.images, &c.dimensions),
             consts: self.command_line.consts.clone(),
+            pod_images: c.pod_images.clone(),
         }
     }
 

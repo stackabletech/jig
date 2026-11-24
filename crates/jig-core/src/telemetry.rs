@@ -794,6 +794,10 @@ impl State {
 
             Event::NamespaceEmpty => self.event(index, event::NAMESPACE_EMPTY, Vec::new()),
 
+            // Recorded in `--report-json` only. The `container.image.*` conventions describe one
+            // container, and this is a namespace's worth.
+            Event::PodImages { .. } => {}
+
             // A span, because it holds up teardown and its duration is the question.
             Event::StateDumpStarted { path } => {
                 let parent = self.combination(index);
