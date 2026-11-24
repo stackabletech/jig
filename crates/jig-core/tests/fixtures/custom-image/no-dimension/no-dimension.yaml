@@ -1,0 +1,4 @@
+tasks:
+  - id: install
+    steps:
+      - run: echo nothing

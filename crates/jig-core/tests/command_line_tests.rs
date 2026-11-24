@@ -766,3 +766,75 @@ fn a_set_const_is_reproduced_without_any_dimension() {
         "jig run --case smoke --set opa_version=1.16.2"
     );
 }
+
+/// The plan of `cases` from the `custom-image` fixture with `--image product_version=...`.
+fn custom_image_plan(cases: &[&str]) -> anyhow::Result<Plan> {
+    let dir = Path::new("tests/fixtures/custom-image");
+    let mut config = Config::from_file(&dir.join("jig.yaml"))?;
+    let overrides = command_line_overrides(
+        &mut config,
+        &[],
+        &[],
+        &pairs(&[("product_version", "oci.example.com/product:pr-1")]),
+        None,
+    )?;
+    let cases: Vec<_> = discover_test_cases(dir)?
+        .into_iter()
+        .filter(|case| cases.contains(&case.name.as_str()))
+        .collect();
+    plan(&config, &cases, &overrides, None, false)
+}
+
+#[test]
+fn an_image_a_case_renders_is_accepted() {
+    let planned = custom_image_plan(&["uses-image", "no-dimension"]).unwrap();
+
+    assert_eq!(planned.combination_count(), 2);
+}
+
+/// The case resolves the version, so the run would be green on the default image of that version.
+#[test]
+fn an_image_a_case_never_renders_is_refused() {
+    let error = custom_image_plan(&["uses-image", "version-only"])
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        error.contains("would not be used by case 'version-only'"),
+        "{error}"
+    );
+    assert!(error.contains("product_version=1.0.0"), "{error}");
+}
+
+#[test]
+fn an_image_no_case_uses_is_refused() {
+    let error = custom_image_plan(&["no-dimension"])
+        .unwrap_err()
+        .to_string();
+
+    assert_eq!(
+        error,
+        "--image product_version=oci.example.com/product:pr-1 selects nothing, because no case \
+         here uses 'product_version'"
+    );
+}
+
+#[test]
+fn nifi_upgrade_uses_an_image() {
+    let mut config = Config::from_file(Path::new("../../tests/nifi/jig.yaml")).unwrap();
+    let overrides = command_line_overrides(
+        &mut config,
+        &[],
+        &[],
+        &pairs(&[("nifi_version", "oci.example.com/nifi:pr-1")]),
+        None,
+    )
+    .unwrap();
+    let cases: Vec<_> = discover_test_cases(Path::new("../../tests/nifi"))
+        .unwrap()
+        .into_iter()
+        .filter(|case| case.name == "upgrade")
+        .collect();
+
+    plan(&config, &cases, &overrides, None, false).unwrap();
+}

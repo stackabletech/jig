@@ -1,0 +1,6 @@
+dimensions:
+  - product_version
+tasks:
+  - id: install
+    steps:
+      - manifests: cluster.yaml

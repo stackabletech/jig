@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: product
+data:
+  version: "{{ dimensions.product_version.version }}"
+{%- if dimensions.product_version.custom_image %}
+  image: "{{ dimensions.product_version.custom_image }}"
+{%- endif %}

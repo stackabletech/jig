@@ -1218,6 +1218,16 @@ On an `image` dimension the added value is a version with no custom image.
 Because one image is one build of one version, a run that selects more than one version of the dimension is refused, whether one case expands it or two cases pick different versions; run one with `--set`.
 A build of a version the suite does not declare takes all three: `--add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7 --image zookeeper_version=<image>`.
 
+A run that would not use the image is refused, because it would pass on the default image of that version while saying it tested the custom one:
+
+- `--image` on a dimension no selected case uses selects nothing.
+- a selected case that uses the dimension but renders the same whether or not it has a custom image is refused by name.
+
+For the second, jig renders one of the case's combinations twice, as `jig render` does, with the image and without it, and compares every manifest, patch, delete, `helm:` values file and command.
+The comparison runs with undetected [cluster facts](#cluster-facts), so a template that reads `custom_image` only under a fact true on the cluster is refused too.
+A case writes the image wherever the product resource takes it, `spec.image.custom` for an SDP product.
+A `patch:` that changes the version needs a second task for the image, because a template cannot leave the `custom:` key out and an empty value would be sent as an empty image: one task with `if: not dimensions.<name>.custom_image` patching `productVersion`, one with `if: dimensions.<name>.custom_image` patching both, and the next task needing both.
+
 `--image` takes one dimension and one image, and is repeatable for different dimensions.
 Both flags are checked before anything is created: an undeclared dimension, an empty value, a value with whitespace or a comma, and `--image` on a dimension that is not `type: image` are errors.
 

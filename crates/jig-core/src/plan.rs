@@ -15,7 +15,9 @@ use std::{
 use anyhow::{Context, Result};
 
 use crate::{
-    config::{Config, Scenario, TestCase, merge_consts, pin_string, run_combinations},
+    config::{
+        CommandLineValues, Config, Scenario, TestCase, merge_consts, pin_string, run_combinations,
+    },
     matrix_runner::dimension_pairs,
 };
 
@@ -169,6 +171,9 @@ pub fn plan_with_default(
     let mut set_consts: BTreeSet<String> = BTreeSet::new();
     // Every const jig.yaml or a case here declares, to name when a `--set` matches none of them.
     let mut declared_consts: BTreeSet<String> = BTreeSet::new();
+    // A case and one of its combinations for each `--image` dimension it selects, rendered once
+    // the version check has passed.
+    let mut image_checks = Vec::new();
 
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)
@@ -176,7 +181,7 @@ pub fn plan_with_default(
         // For its refusals, such as a `--set` on a const that is not a string, and for the names.
         let consts = merge_consts(config, &scenario)
             .with_context(|| format!("failed to plan case '{}'", case.name))?;
-        declared_consts.extend(consts.into_keys());
+        declared_consts.extend(consts.keys().cloned());
         set_consts.extend(config.command_line_for(&scenario).consts.into_keys());
 
         let default =
@@ -194,6 +199,15 @@ pub fn plan_with_default(
                 if !cases.contains(&case.name) {
                     cases.push(case.name.clone());
                 }
+            }
+            if let Some(combination) = expanded.iter().find(|values| values.contains_key(name)) {
+                image_checks.push((
+                    name,
+                    case,
+                    scenario.clone(),
+                    consts.clone(),
+                    combination.clone(),
+                ));
             }
         }
 
@@ -251,7 +265,7 @@ pub fn plan_with_default(
     }
 
     // An image is one build of one version, and `--image` puts it on every version.
-    for (name, versions) in imaged {
+    for (name, versions) in &imaged {
         if versions.len() > 1 {
             let selected: Vec<String> = versions
                 .iter()
@@ -260,9 +274,31 @@ pub fn plan_with_default(
             anyhow::bail!(
                 "--image {name}={} would give every version of '{name}' the same image, and this \
                  run selects {}: {}. Run one version with --set {name}=<version>",
-                config.command_line.images[name],
+                config.command_line.images[*name],
                 versions.len(),
                 selected.join(", ")
+            );
+        }
+    }
+    for (name, image) in &config.command_line.images {
+        if !imaged.contains_key(name) {
+            anyhow::bail!(
+                "--image {name}={image} selects nothing, because no case here uses '{name}'"
+            );
+        }
+    }
+    for (name, case, scenario, consts, combination) in image_checks {
+        let version = combination
+            .get(name)
+            .and_then(pin_string)
+            .unwrap_or_default();
+        if !renders_custom_image(case, &scenario, &consts, &combination, name)? {
+            anyhow::bail!(
+                "--image {name}={} would not be used by case '{}': nothing it applies or runs \
+                 changes with `dimensions.{name}.custom_image`, so it would run the default image \
+                 of {name}={version}. Select the cases that use it with --case or a preset",
+                config.command_line.images[name],
+                case.name,
             );
         }
     }
@@ -292,4 +328,41 @@ pub fn plan_with_default(
     }
 
     Ok(Plan { cases: planned })
+}
+
+/// Whether anything `case` applies or runs for `combination` changes when dimension `name` has no
+/// custom image.
+///
+/// Rendered as `jig render` does, so with undetected cluster facts: a template that reads the image
+/// only under a fact that is true on the cluster counts as not reading it.
+fn renders_custom_image(
+    case: &TestCase,
+    scenario: &Scenario,
+    consts: &HashMap<String, yaml_serde::Value>,
+    combination: &HashMap<String, yaml_serde::Value>,
+    name: &str,
+) -> Result<bool> {
+    let render = |dimensions: &HashMap<String, yaml_serde::Value>| -> Result<String> {
+        let mut out = String::new();
+        crate::render::render(
+            case,
+            scenario,
+            consts,
+            dimensions,
+            &CommandLineValues::default(),
+            &mut out,
+        )
+        .with_context(|| {
+            format!(
+                "failed to render case '{}' to check that it uses --image {name}",
+                case.name
+            )
+        })?;
+        Ok(out)
+    };
+    let mut without = combination.clone();
+    if let Some(yaml_serde::Value::Mapping(mapping)) = without.get_mut(name) {
+        mapping.insert("custom_image".into(), yaml_serde::Value::Null);
+    }
+    Ok(render(combination)? != render(&without)?)
 }

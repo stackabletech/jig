@@ -1,0 +1,6 @@
+# Cases that do and do not take an `--image`.
+dimensions:
+  product_version:
+    type: image
+    values: ["1.0.0", "2.0.0"]
+    default: "1.0.0"
