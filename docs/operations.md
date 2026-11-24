@@ -168,7 +168,7 @@ The conditions name finalizers and counts, not objects, so teardown then lists w
 The output names each object under `still in it`, with its finalizers, and `not deleted yet` for one the namespace controller has not deleted, which points at a controller that stopped before it got there.
 Objects with finalizers come first, since they are what holds a namespace, and the output shows 10 of them followed by `and <n> more`.
 A kind that cannot be listed is named under `not listed`, because something of that kind may be left too, and a listing that runs past its 10 seconds says so there.
-`--report-json` has the same under `namespace_remaining`: `objects`, up to 50, each with `kind`, `name`, `finalizers` and `deletion_timestamp` (RFC 3339, `null` when not deleted yet), then `total` and `problems`.
+`--report-json` has the same under `namespace_remaining`: `objects`, up to 50, each with `kind`, `name`, `finalizers` (left out when there are none) and `deletion_timestamp` (RFC 3339, `null` when not deleted yet), then `total`, and `problems`, left out when every kind was listed.
 
 ## Interrupting a run
 
