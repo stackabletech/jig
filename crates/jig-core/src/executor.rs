@@ -2610,12 +2610,14 @@ fn append_owner_reference(object: &mut yaml_serde::Value, namespace: &str, uid: 
 ///
 /// Must be unique across concurrent runs, in-process and across processes sharing a cluster, or two
 /// runs adopt the same namespace and tear down each other's resources. The counter covers the
-/// first, the random half the second.
+/// first, the random part the second: two processes collide only when they draw the same 32 bits
+/// for the same counter value. 12 characters, so a case name of up to 46 keeps the namespace
+/// within its 63.
 fn random_suffix() -> String {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed) as u16;
-    let random = rand::random::<u16>();
-    format!("{random:04x}{seq:04x}")
+    let random = rand::random::<u32>();
+    format!("{random:08x}{seq:04x}")
 }
 
 /// An assertion that did not match, carrying both registers the report needs.
