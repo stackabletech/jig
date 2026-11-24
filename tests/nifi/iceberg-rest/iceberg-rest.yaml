@@ -4,11 +4,12 @@
 # REST catalog, authenticating with OAuth2 client credentials from Keycloak, and Trino reads them
 # back through the same catalog.
 #
-# With the 26.7.0 operators, run `--set nifi_version=2.9.0,hive_version=4.2.0,trino_version=481`:
-# NiFi 2.12.0, Hive 4.2.1 and Trino 483 have no 26.7.0 images.
+# Needs trino-operator from release-26.11 on, which serves TrinoCatalog `v1alpha2`. Against 26.7.0,
+# `install-trino` holds the TrinoCatalog for 30 seconds and fails naming its kind; the startup check
+# cannot catch it, because the `helm:` step might install that CRD.
 #
-# The TrinoCatalog is `v1alpha2`, which trino-operator serves from release-26.11 on, so the case does
-# not run against the 26.7.0 Trino operator at all.
+# With the NiFi and Hive operators at 26.7.0, run `--set nifi_version=2.9.0,hive_version=4.2.0`:
+# NiFi 2.12.0 and Hive 4.2.1 have no 26.7.0 images.
 consts:
   # The region flow.json signs its S3 requests with.
   s3_region: region-1
