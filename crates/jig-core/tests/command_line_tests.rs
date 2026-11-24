@@ -340,6 +340,12 @@ fn an_image_replaces_whatever_the_selected_version_declares(
 #[case::an_image_on_an_undeclared_dimension(&[], &[("nope", "oci.example.com/x:1")], "--image names 'nope'")]
 #[case::an_empty_image(&[], &[("zookeeper_version", "")], "not an image reference")]
 #[case::two_images(&[], &[("zookeeper_version", "a:1"), ("zookeeper_version", "b:1")], "twice")]
+#[case::an_image_for_an_undeclared_version(&[], &[("zookeeper_version", "3.9.7=oci.example.com/zk:1")], "'3.9.7' is not a version of 'zookeeper_version'. Its versions: 3.9.4, 3.9.5")]
+#[case::one_version_given_two_images(&[], &[("zookeeper_version", "3.9.4=a:1"), ("zookeeper_version", "3.9.4=b:1")], "two images")]
+#[case::every_then_per_version(&[], &[("zookeeper_version", "a:1"), ("zookeeper_version", "3.9.4=b:1")], "Use one form")]
+#[case::per_version_then_every(&[], &[("zookeeper_version", "3.9.4=b:1"), ("zookeeper_version", "a:1")], "Use one form")]
+#[case::an_empty_per_version_image(&[], &[("zookeeper_version", "3.9.4=")], "not an image reference")]
+#[case::a_third_equals_sign(&[], &[("zookeeper_version", "3.9.4=a=b")], "not an image reference")]
 fn malformed_flags_are_refused_before_the_run(
     #[case] adds: &[(&str, &str)],
     #[case] images: &[(&str, &str)],
@@ -368,6 +374,52 @@ fn a_dimension_set_twice_is_refused(#[case] sets: &[(&str, &str)]) {
             .contains("--set names 'listener_class' twice"),
         "{error:#}"
     );
+}
+
+#[test]
+fn an_image_per_version_goes_only_on_its_version() {
+    let config = with(
+        &[],
+        &[
+            ("zookeeper_version", "3.9.4=oci.example.com/zk:a"),
+            ("zookeeper_version", "3.9.5=oci.example.com/zk:b"),
+        ],
+    );
+
+    let images: Vec<(&str, Option<&str>)> = config.dimensions["zookeeper_version"]
+        .values
+        .iter()
+        .map(|value| (version(value), custom_image(value)))
+        .collect();
+    assert_eq!(
+        images,
+        [
+            ("3.9.4", Some("oci.example.com/zk:a")),
+            ("3.9.5", Some("oci.example.com/zk:b"))
+        ]
+    );
+}
+
+/// The image of a version the suite does not declare goes after the `--add` that declares it.
+#[test]
+fn an_added_version_takes_an_image_of_its_own() {
+    let config = with(
+        &[("zookeeper_version", "3.9.7")],
+        &[("zookeeper_version", "3.9.7=oci.example.com/zk:c")],
+    );
+
+    let added = config.dimensions["zookeeper_version"]
+        .values
+        .iter()
+        .find(|value| version(value) == "3.9.7")
+        .unwrap();
+    assert_eq!(custom_image(added), Some("oci.example.com/zk:c"));
+    let declared = config.dimensions["zookeeper_version"]
+        .values
+        .iter()
+        .find(|value| version(value) == "3.9.4")
+        .unwrap();
+    assert_eq!(custom_image(declared), None);
 }
 
 fn zookeeper_case(name: &str) -> Vec<jig_core::config::TestCase> {
@@ -444,6 +496,104 @@ fn an_image_on_cases_selecting_different_versions_is_refused() {
             .to_string()
             .contains("3.9.5 (delete-rolegroup), 3.9.6 (znode)"),
         "{error:#}"
+    );
+}
+
+fn zookeeper_with_images(images: &[(&str, &str)]) -> Config {
+    let mut config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))
+        .expect("the fixture must be valid");
+    config
+        .add_command_line_values(&[], &pairs(images))
+        .expect("the images must be accepted");
+    config
+}
+
+#[test]
+fn an_image_for_every_version_the_run_selects_is_accepted() {
+    let planned = plan(
+        &zookeeper_with_images(&[
+            ("zookeeper_version", "3.9.5=oci.example.com/zk:a"),
+            ("zookeeper_version", "3.9.6=oci.example.com/zk:b"),
+        ]),
+        &zookeeper_case("delete-rolegroup"),
+        &HashMap::new(),
+        None,
+        true,
+    )
+    .unwrap();
+
+    assert!(planned.combination_count() > 1);
+}
+
+/// The version without an image would run its default image in a run that reads as a test of a
+/// build.
+#[test]
+fn a_selected_version_without_an_image_is_refused() {
+    let error = plan(
+        &zookeeper_with_images(&[("zookeeper_version", "3.9.5=oci.example.com/zk:a")]),
+        &zookeeper_case("delete-rolegroup"),
+        &HashMap::new(),
+        None,
+        true,
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "--image gives 'zookeeper_version' an image per version, and this run also selects a \
+         version without one: 3.9.6 (delete-rolegroup). Give it --image \
+         zookeeper_version=<version>=<image>, or narrow the run with --set \
+         zookeeper_version=<version>"
+    );
+}
+
+#[test]
+fn an_image_for_a_version_the_run_does_not_select_is_refused() {
+    let error = plan(
+        &zookeeper_with_images(&[
+            ("zookeeper_version", "3.9.5=oci.example.com/zk:a"),
+            ("zookeeper_version", "3.9.6=oci.example.com/zk:b"),
+        ]),
+        &zookeeper_case("znode"),
+        &HashMap::new(),
+        None,
+        true,
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "--image zookeeper_version=3.9.5=oci.example.com/zk:a selects nothing, because no \
+         combination of this run selects zookeeper_version=3.9.5"
+    );
+}
+
+#[test]
+fn the_flags_reproduce_only_the_image_of_a_combinations_version() {
+    let config = with(
+        &[],
+        &[
+            ("zookeeper_version", "3.9.4=oci.example.com/zk:a"),
+            ("zookeeper_version", "3.9.5=oci.example.com/zk:b"),
+        ],
+    );
+    let combination = pairs(&[("zookeeper_version", "3.9.5")]);
+
+    assert_eq!(
+        config.command_line.flags(&combination),
+        " --image zookeeper_version=3.9.5=oci.example.com/zk:b"
+    );
+    assert_eq!(
+        config.command_line.images_for(&combination),
+        [(
+            "zookeeper_version".to_string(),
+            "oci.example.com/zk:b".to_string()
+        )]
+        .into()
+    );
+    assert_eq!(
+        config.command_line.note("zookeeper_version", "3.9.4"),
+        Some("--image oci.example.com/zk:a".to_string())
     );
 }
 

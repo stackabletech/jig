@@ -1,7 +1,7 @@
 use std::{path::Path, time::Duration};
 
 use jig_core::{
-    config::CommandLineValues,
+    config::{CommandLineValues, ImageFlag},
     events::Event,
     markdown::{self, RunContext},
     report::{RunReport, StopSummary},
@@ -331,7 +331,9 @@ fn the_setup_names_what_the_command_line_changed() {
         added: [("zookeeper_version".to_string(), vec!["3.9.9".to_string()])].into(),
         images: [(
             "zookeeper_version".to_string(),
-            "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev".to_string(),
+            ImageFlag::Every(
+                "oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev".to_string(),
+            ),
         )]
         .into(),
         consts: [("keycloak_version".to_string(), "26.4.0".to_string())].into(),

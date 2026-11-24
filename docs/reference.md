@@ -1232,7 +1232,7 @@ For a local cluster, unset it for the jig process.
 | `--preset <name>` | `default_preset` | pin dimensions and narrow cases; given explicitly, implies `--all` for what it does not pin |
 | `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. One value per dimension. `last` is understood. A name that is not a dimension replaces a const; see [Replacing a const for one run](#replacing-a-const-for-one-run) |
 | `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
-| `--image <dim>=<image>` | | give a `type: image` dimension a custom image; same section |
+| `--image <dim>=[<version>=]<image>` | | give a `type: image` dimension a custom image, for every version or for one; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
 | `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
 | `--fail-fast` | off | stop on the first failure |
@@ -1274,6 +1274,7 @@ What teardown deletes and keeps, how to delete what a run left behind, a namespa
 jig run --all --add zookeeper_version=3.9.7
 jig run --case znode --add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7
 jig run --case znode --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev
+jig run --all --image nifi_version=2.6.0=<image> --image nifi_version=2.9.0=<image> --image nifi_version=2.12.0=<image>
 ```
 
 `--set` only selects a value `jig.yaml` declares, so a mistyped version is an error rather than a green run of the default.
@@ -1290,9 +1291,20 @@ An `--add` of a value the dimension already declares is refused, since it wants 
 A bool dimension takes no `--add`, and neither does `last`.
 On an `image` dimension the added value is a version with no custom image.
 
-`--image` gives every version of a `type: image` dimension a custom image, replacing any the entry declares.
-Because one image is one build of one version, a run that selects more than one version of the dimension is refused, whether one case expands it or two cases pick different versions; run one with `--set`.
-A build of a version the suite does not declare takes all three: `--add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7 --image zookeeper_version=<image>`.
+`--image <dim>=<image>` gives every version of a `type: image` dimension a custom image, replacing any the entry declares.
+Because one image is one build of one version, a run that selects more than one version of the dimension is refused, whether one case expands it or two cases pick different versions.
+Run one version with `--set`, or give each version its own image.
+
+`--image <dim>=<version>=<image>` gives one version its image, and is repeated for the others.
+A run that selects a version of the dimension with no image of its own is refused, naming the version and the cases selecting it, because that version would run its default image in a run that reads as a test of the build.
+An image for a version no combination of the run selects is refused as selecting nothing.
+The two forms do not mix for one dimension.
+An image reference contains no `=`, so a second `=` always separates the version from the image, and the version has to be one the dimension declares or an `--add` gives it.
+
+A build of a version the suite does not declare takes `--add` as well: `--add zookeeper_version=3.9.7 --set zookeeper_version=3.9.7 --image zookeeper_version=<image>`, or `--image zookeeper_version=3.9.7=<image>` beside the images of the other versions.
+
+An image reaches a case only through `dimensions.<name>.custom_image`, the selected version's.
+A version a case takes from a const, such as the version an `upgrade` case starts on, cannot get one, and an image given for it alone selects nothing.
 
 A run that would not use the image is refused, because it would pass on the default image of that version while saying it tested the custom one:
 
@@ -1306,13 +1318,13 @@ An assertion on the pod's image is what proves the run used it.
 A case writes the image wherever the product resource takes it, `spec.image.custom` for an SDP product.
 A `patch:` that changes the version needs a second task for the image, because a template cannot leave the `custom:` key out and an empty value would be sent as an empty image: one task with `if: not dimensions.<name>.custom_image` patching `productVersion`, one with `if: dimensions.<name>.custom_image` patching both, and the next task needing both.
 
-`--image` takes one dimension and one image, and is repeatable for different dimensions.
+`--image` is repeatable, for different dimensions and, in the per-version form, for the versions of one.
 Both flags are checked before anything is created: an undeclared dimension, an empty value, a value with whitespace or a comma, and `--image` on a dimension that is not `type: image` are errors.
 
 These say which values came from the command line, so a green run is not read as coverage the suite has:
 
 - the [startup block](#the-startup-block) prints an `added` or `custom image` line for each;
-- every reproduce command, in the failure report, in `--report-json` and on the objects, carries the `--add` and `--image` flags it needs;
+- every reproduce command, in the failure report, in `--report-json` and on the objects, carries the `--add` and `--image` flags it needs, the per-version form only for its own version;
 - a `--report-json` combination running an added value has `added`, and one using a dimension given an `--image` has `images`, each mapping the dimension to the value or the image;
 - the `jig.stackable.tech/dimensions` annotation marks the value, as in `zookeeper_version=3.9.7 (--add, --image oci.example.com/zk:pr-123)`;
 - the failure report's header, the per-combination summary lines and the Markdown table mark a dimension given an `--image`, as in `zookeeper_version=3.9.5 (custom image)`;

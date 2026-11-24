@@ -95,8 +95,9 @@ enum Commands {
         #[arg(help_heading = WHAT, long = "add", value_parser = parse_key_value)]
         adds: Vec<(String, String)>,
 
-        /// Give a `type: image` dimension a custom image. Repeatable, one dimension each:
-        /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev
+        /// Give a `type: image` dimension a custom image, for every version or for one:
+        /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev or
+        /// --image zookeeper_version=3.9.5=<image>, repeatable
         #[arg(help_heading = WHAT, long = "image", value_parser = parse_key_value)]
         images: Vec<(String, String)>,
 
@@ -231,8 +232,9 @@ enum Commands {
         #[arg(long = "add", value_parser = parse_key_value)]
         adds: Vec<(String, String)>,
 
-        /// Give a `type: image` dimension a custom image. Repeatable, one dimension each:
-        /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev
+        /// Give a `type: image` dimension a custom image, for every version or for one:
+        /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev or
+        /// --image zookeeper_version=3.9.5=<image>, repeatable
         #[arg(long = "image", value_parser = parse_key_value)]
         images: Vec<(String, String)>,
     },
@@ -764,8 +766,10 @@ fn print_startup_block(
             outln!("added          {name}={value} (--add, not declared in jig.yaml)");
         }
     }
-    for (name, image) in &config.command_line.images {
-        outln!("custom image   {name}={image} (--image)");
+    for (name, flag) in &config.command_line.images {
+        for argument in flag.arguments(name) {
+            outln!("custom image   {argument} (--image)");
+        }
     }
     for (name, value) in &config.command_line.consts {
         outln!("const          {name}={value} (--set)");

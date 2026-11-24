@@ -265,8 +265,10 @@ fn setup(reports: &[RunReport], context: &RunContext) -> String {
     for (name, value) in consts {
         parts.push(code_span(&format!("--set {name}={value}")));
     }
-    for (name, image) in images {
-        parts.push(code_span(&format!("--image {name}={image}")));
+    for (name, flag) in images {
+        for argument in flag.arguments(name) {
+            parts.push(code_span(&format!("--image {argument}")));
+        }
     }
     for (name, value) in added {
         parts.push(code_span(&format!("--add {name}={value}")));

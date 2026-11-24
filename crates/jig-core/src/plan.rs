@@ -16,7 +16,8 @@ use anyhow::{Context, Result};
 
 use crate::{
     config::{
-        CommandLineValues, Config, Scenario, TestCase, merge_consts, pin_string, run_combinations,
+        CommandLineValues, Config, ImageFlag, Scenario, TestCase, merge_consts, pin_string,
+        run_combinations,
     },
     matrix_runner::dimension_pairs,
 };
@@ -263,27 +264,50 @@ pub fn plan_with_default(
         }
     }
 
-    // An image is one build of one version, and `--image` puts it on every version.
-    for (name, versions) in &imaged {
-        if versions.len() > 1 {
-            let selected: Vec<String> = versions
-                .iter()
-                .map(|(version, cases)| format!("{version} ({})", cases.join(", ")))
-                .collect();
+    for (name, flag) in &config.command_line.images {
+        let Some(versions) = imaged.get(name) else {
             anyhow::bail!(
-                "--image {name}={} would give every version of '{name}' the same image, and this \
-                 run selects {}: {}. Run one version with --set {name}=<version>",
-                config.command_line.images[*name],
+                "--image {} selects nothing, because no case here uses '{name}'",
+                flag.arguments(name).join(" --image ")
+            );
+        };
+        match flag {
+            // An image is one build of one version, and this form puts it on every version.
+            ImageFlag::Every(image) if versions.len() > 1 => anyhow::bail!(
+                "--image {name}={image} would give every version of '{name}' the same image, and \
+                 this run selects {}: {}. Run one version with --set {name}=<version>, or give \
+                 each version its own image with --image {name}=<version>=<image>",
                 versions.len(),
-                selected.join(", ")
-            );
-        }
-    }
-    for (name, image) in &config.command_line.images {
-        if !imaged.contains_key(name) {
-            anyhow::bail!(
-                "--image {name}={image} selects nothing, because no case here uses '{name}'"
-            );
+                selected(versions.iter())
+            ),
+            ImageFlag::Every(_) => {}
+            ImageFlag::PerVersion(per_version) => {
+                let without: Vec<_> = versions
+                    .iter()
+                    .filter(|(version, _)| !per_version.contains_key(*version))
+                    .collect();
+                if !without.is_empty() {
+                    anyhow::bail!(
+                        "--image gives '{name}' an image per version, and this run also selects \
+                         {} without one: {}. Give it --image {name}=<version>=<image>, or narrow \
+                         the run with --set {name}=<version>",
+                        if without.len() == 1 {
+                            "a version"
+                        } else {
+                            "versions"
+                        },
+                        selected(without.into_iter())
+                    );
+                }
+                for (version, image) in per_version {
+                    if !versions.contains_key(version) {
+                        anyhow::bail!(
+                            "--image {name}={version}={image} selects nothing, because no \
+                             combination of this run selects {name}={version}"
+                        );
+                    }
+                }
+            }
         }
     }
     // Every combination, because another dimension can decide whether the image is read.
@@ -296,11 +320,17 @@ pub fn plan_with_default(
                 .into_iter()
                 .map(|(dimension, value)| format!("{dimension}={value}"))
                 .collect();
+            let version = combination
+                .get(name)
+                .and_then(pin_string)
+                .unwrap_or_default();
+            let argument = config.command_line.images[name]
+                .argument_for(name, &version)
+                .unwrap_or_default();
             anyhow::bail!(
-                "--image {name}={} would not be used by case '{}' with {}: nothing it applies or \
+                "--image {argument} would not be used by case '{}' with {}: nothing it applies or \
                  runs changes with `dimensions.{name}.custom_image`, so it would run the default \
                  image of its version. Select the cases that use it with --case or a preset",
-                config.command_line.images[name],
                 case.name,
                 dimensions.join(", "),
             );
@@ -332,6 +362,14 @@ pub fn plan_with_default(
     }
 
     Ok(Plan { cases: planned })
+}
+
+/// Versions and the cases selecting each, as `1.0.0 (smoke, upgrade), 2.0.0 (smoke)`.
+fn selected<'a>(versions: impl Iterator<Item = (&'a String, &'a Vec<String>)>) -> String {
+    versions
+        .map(|(version, cases)| format!("{version} ({})", cases.join(", ")))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Whether anything `case` applies or runs for `combination` changes when dimension `name` has no

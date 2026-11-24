@@ -408,11 +408,53 @@ pub fn pin_string(value: &yaml_serde::Value) -> Option<String> {
 pub struct CommandLineValues {
     /// Dimension name to the values `--add` declared for it, in command-line order.
     pub added: BTreeMap<String, Vec<String>>,
-    /// Dimension name to the custom image `--image` gave every one of its values.
-    pub images: BTreeMap<String, String>,
+    /// Dimension name to the custom images `--image` gave it.
+    pub images: BTreeMap<String, ImageFlag>,
     /// Const name to the value `--set` replaced it with. For one case, see
     /// [`Config::command_line_for`].
     pub consts: BTreeMap<String, String>,
+}
+
+/// The custom images `--image` gave one `type: image` dimension.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageFlag {
+    /// `--image <dim>=<image>`: one image for every version, so a run selects one version.
+    Every(String),
+    /// `--image <dim>=<version>=<image>`, once per version. A run selecting a version not in here
+    /// is refused.
+    PerVersion(BTreeMap<String, String>),
+}
+
+impl ImageFlag {
+    /// The image `version` runs, if the flag gives it one.
+    pub fn for_version(&self, version: &str) -> Option<&str> {
+        match self {
+            Self::Every(image) => Some(image),
+            Self::PerVersion(images) => images.get(version).map(String::as_str),
+        }
+    }
+
+    /// The `--image` arguments as given, without the flag: `<dim>=<image>`, or one
+    /// `<dim>=<version>=<image>` per version.
+    pub fn arguments(&self, name: &str) -> Vec<String> {
+        match self {
+            Self::Every(image) => vec![format!("{name}={image}")],
+            Self::PerVersion(images) => images
+                .iter()
+                .map(|(version, image)| format!("{name}={version}={image}"))
+                .collect(),
+        }
+    }
+
+    /// The `--image` argument a combination selecting `version` needs, in the form it was given.
+    pub fn argument_for(&self, name: &str, version: &str) -> Option<String> {
+        match self {
+            Self::Every(image) => Some(format!("{name}={image}")),
+            Self::PerVersion(images) => images
+                .get(version)
+                .map(|image| format!("{name}={version}={image}")),
+        }
+    }
 }
 
 impl CommandLineValues {
@@ -435,12 +477,25 @@ impl CommandLineValues {
             .iter()
             .filter(|(name, value)| self.is_added(name, value))
             .map(|(name, value)| format!(" --add {name}={value}"));
-        let images = self
-            .images
-            .iter()
-            .filter(|(name, _)| dimensions.iter().any(|(dimension, _)| dimension == *name))
-            .map(|(name, image)| format!(" --image {name}={image}"));
+        let images = dimensions.iter().filter_map(|(name, value)| {
+            self.images
+                .get(name)?
+                .argument_for(name, value)
+                .map(|argument| format!(" --image {argument}"))
+        });
         added.chain(images).collect()
+    }
+
+    /// The custom image of each dimension in `dimensions` that `--image` gave one, for that
+    /// combination's version.
+    pub fn images_for(&self, dimensions: &[(String, String)]) -> BTreeMap<String, String> {
+        dimensions
+            .iter()
+            .filter_map(|(name, value)| {
+                let image = self.images.get(name)?.for_version(value)?;
+                Some((name.clone(), image.to_string()))
+            })
+            .collect()
     }
 
     /// What the command line changed about this dimension's value, as the flags that did it, or
@@ -450,6 +505,7 @@ impl CommandLineValues {
         let image = self
             .images
             .get(name)
+            .and_then(|flag| flag.for_version(value))
             .map(|image| format!("--image {image}"));
         match (added, image) {
             (None, None) => None,
@@ -489,8 +545,13 @@ impl Config {
     /// Applies `--add` and `--image` to `dimensions`, and records them in `command_line`.
     ///
     /// `--add` gives the dimension a value it does not declare, which runs wherever the run expands
-    /// the dimension. `--image` gives every value of an `image` dimension the custom image, so a run
-    /// must select one value of it. [`plan`](crate::plan::plan) refuses a run that breaks either.
+    /// the dimension. `--image <dim>=<image>` gives every value of an `image` dimension the custom
+    /// image, so a run must select one value of it. `--image <dim>=<version>=<image>` gives one
+    /// version an image, so a run must select only versions that have one.
+    /// [`plan`](crate::plan::plan) refuses a run that breaks any of these.
+    ///
+    /// `images` holds each flag split at its first `=`. An image reference contains no `=`, so a
+    /// second one always separates a version from its image.
     pub fn add_command_line_values(
         &mut self,
         adds: &[(String, String)],
@@ -550,7 +611,7 @@ impl Config {
             added_values.push(value.clone());
         }
 
-        for (name, image) in images {
+        for (name, argument) in images {
             let def = flagged_dimension(&mut self.dimensions, "--image", name)?;
             if !is_image_dimension(def) {
                 anyhow::bail!(
@@ -558,22 +619,81 @@ impl Config {
                      custom image to set"
                 );
             }
-            if self.command_line.images.contains_key(name) {
-                anyhow::bail!("--image names '{name}' twice");
+            let (version, image) = match argument.split_once('=') {
+                Some((version, image)) => (Some(version), image),
+                None => (None, argument.as_str()),
+            };
+            if image.is_empty()
+                || image.contains(['=', ','])
+                || image.chars().any(char::is_whitespace)
+            {
+                anyhow::bail!("--image {name}={argument:?} is not an image reference");
             }
-            if image.is_empty() || image.contains(',') || image.chars().any(char::is_whitespace) {
-                anyhow::bail!("--image {name}={image:?} is not an image reference");
+            let Some(version) = version else {
+                match self.command_line.images.get(name) {
+                    Some(ImageFlag::Every(_)) => anyhow::bail!("--image names '{name}' twice"),
+                    Some(ImageFlag::PerVersion(_)) => anyhow::bail!(
+                        "--image {name}={image} gives every version of '{name}' one image, and \
+                         another --image gives '{name}' an image per version. Use one form"
+                    ),
+                    None => {}
+                }
+                for value in def
+                    .values
+                    .iter_mut()
+                    .chain(std::iter::once(&mut def.default))
+                {
+                    if let yaml_serde::Value::Mapping(mapping) = value {
+                        mapping.insert("custom_image".into(), image.into());
+                    }
+                }
+                self.command_line
+                    .images
+                    .insert(name.clone(), ImageFlag::Every(image.to_string()));
+                continue;
+            };
+            if !def
+                .values
+                .iter()
+                .any(|declared| pin_string(declared).as_deref() == Some(version))
+            {
+                let mut versions: Vec<String> = def.values.iter().filter_map(pin_string).collect();
+                versions.dedup();
+                anyhow::bail!(
+                    "--image {name}={version}={image}: '{version}' is not a version of '{name}'. \
+                     Its versions: {}. A version jig.yaml does not declare also needs \
+                     --add {name}={version}",
+                    versions.join(", ")
+                );
             }
+            let per_version = match self
+                .command_line
+                .images
+                .entry(name.clone())
+                .or_insert_with(|| ImageFlag::PerVersion(BTreeMap::new()))
+            {
+                ImageFlag::PerVersion(per_version) => per_version,
+                ImageFlag::Every(every) => anyhow::bail!(
+                    "--image {name}={version}={image} gives one version of '{name}' an image, and \
+                     --image {name}={every} gives every version one. Use one form"
+                ),
+            };
+            if per_version.contains_key(version) {
+                anyhow::bail!("--image gives {name}={version} two images");
+            }
+            per_version.insert(version.to_string(), image.to_string());
             for value in def
                 .values
                 .iter_mut()
                 .chain(std::iter::once(&mut def.default))
             {
+                if pin_string(value).as_deref() != Some(version) {
+                    continue;
+                }
                 if let yaml_serde::Value::Mapping(mapping) = value {
-                    mapping.insert("custom_image".into(), image.as_str().into());
+                    mapping.insert("custom_image".into(), image.into());
                 }
             }
-            self.command_line.images.insert(name.clone(), image.clone());
         }
         Ok(())
     }

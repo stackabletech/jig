@@ -341,7 +341,7 @@ impl RunReport {
     }
 
     pub fn plan(&mut self, index: usize, dimensions: Vec<(String, String)>) {
-        let custom_images = used_by(&self.command_line.images, &dimensions);
+        let custom_images = self.command_line.images_for(&dimensions);
         self.combinations.insert(
             index,
             CombinationReport {
@@ -1352,7 +1352,7 @@ impl RunReport {
                 .filter(|(name, value)| self.command_line.is_added(name, value))
                 .cloned()
                 .collect(),
-            images: used_by(&self.command_line.images, &c.dimensions),
+            images: self.command_line.images_for(&c.dimensions),
             consts: self.command_line.consts.clone(),
             pod_images: c.pod_images.clone(),
         }
@@ -1387,17 +1387,6 @@ impl RunReport {
             crate::plan::max_timeout_flag(self.max_timeout)
         )
     }
-}
-
-fn used_by(
-    supplied: &BTreeMap<String, String>,
-    dimensions: &[(String, String)],
-) -> BTreeMap<String, String> {
-    supplied
-        .iter()
-        .filter(|(name, _)| dimensions.iter().any(|(dimension, _)| dimension == *name))
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect()
 }
 
 fn find_task<'a>(entry: &'a mut CombinationReport, task_id: &str) -> Option<&'a mut TaskRecord> {
