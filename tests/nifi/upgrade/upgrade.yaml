@@ -51,12 +51,12 @@ tasks:
           pod: test-nifi-0
           args: ["run"]
 
-  - id: upgrade-nifi
+  # Two patches, because templating cannot leave a key out: an empty `custom:` would be sent as an
+  # empty image. A task skipped by its `if:` does not skip `upgrade-nifi`.
+  - id: set-version
     needs: [queue-flow-files]
-    timeout: 20m
+    if: not dimensions.nifi_version.custom_image
     steps:
-      # Only the version. A scenario file is not a template, so the patch cannot add `custom:` when
-      # the dimension carries a custom image, and this case ignores `--image`.
       - patch:
           apiVersion: nifi.stackable.tech/v1alpha1
           kind: NifiCluster
@@ -65,6 +65,25 @@ tasks:
           spec:
             image:
               productVersion: "{{ dimensions.nifi_version.version }}"
+
+  - id: set-version-and-custom-image
+    needs: [queue-flow-files]
+    if: dimensions.nifi_version.custom_image
+    steps:
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            image:
+              productVersion: "{{ dimensions.nifi_version.version }}"
+              custom: "{{ dimensions.nifi_version.custom_image }}"
+
+  - id: upgrade-nifi
+    needs: [set-version, set-version-and-custom-image]
+    timeout: 20m
+    steps:
       - manifests: upgraded-assert.yaml
 
   - id: check-flow-files

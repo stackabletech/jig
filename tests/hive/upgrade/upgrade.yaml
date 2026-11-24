@@ -54,12 +54,12 @@ tasks:
           pod: test-metastore-0
           args: ["--local-only", "-m", "hive-metastore-default-headless.{{ namespace }}.svc.cluster.local"]
 
-  - id: upgrade-hive
+  # Two patches, because templating cannot leave a key out: an empty `custom:` would be sent as an
+  # empty image. A task skipped by its `if:` does not skip `upgrade-hive`.
+  - id: set-version
     needs: [create-table]
-    timeout: 15m
+    if: not dimensions.hive_version.custom_image
     steps:
-      # Only the version. A scenario file is not a template, so the patch cannot add `custom:` when
-      # the dimension carries a custom image, and this case ignores `--image`.
       - patch:
           apiVersion: hive.stackable.tech/v1alpha1
           kind: HiveCluster
@@ -68,6 +68,25 @@ tasks:
           spec:
             image:
               productVersion: "{{ dimensions.hive_version.version }}"
+
+  - id: set-version-and-custom-image
+    needs: [create-table]
+    if: dimensions.hive_version.custom_image
+    steps:
+      - patch:
+          apiVersion: hive.stackable.tech/v1alpha1
+          kind: HiveCluster
+          metadata:
+            name: hive
+          spec:
+            image:
+              productVersion: "{{ dimensions.hive_version.version }}"
+              custom: "{{ dimensions.hive_version.custom_image }}"
+
+  - id: upgrade-hive
+    needs: [set-version, set-version-and-custom-image]
+    timeout: 15m
+    steps:
       - manifests: upgraded-assert.yaml
 
   - id: check-table

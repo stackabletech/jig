@@ -335,3 +335,41 @@ fn an_undefined_const_still_lists_the_consts() {
     );
     assert!(message.contains("Available fields: heap"), "{message}");
 }
+
+/// An upgrade case picks one of two patch tasks with these conditions, so exactly one must hold.
+#[rstest::rstest]
+#[case::no_custom_image(yaml_serde::Value::Null, false)]
+#[case::custom_image("oci.example.com/nifi:pr-1".into(), true)]
+fn exactly_one_of_two_custom_image_conditions_holds(
+    #[case] custom_image: yaml_serde::Value,
+    #[case] with_image: bool,
+) {
+    let mut version = yaml_serde::Mapping::new();
+    version.insert("version".into(), "2.12.0".into());
+    version.insert("custom_image".into(), custom_image);
+    let mut dims = HashMap::new();
+    dims.insert(
+        "nifi_version".to_string(),
+        yaml_serde::Value::Mapping(version),
+    );
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &dims,
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    );
+
+    assert_eq!(
+        renderer
+            .evaluate_condition("dimensions.nifi_version.custom_image")
+            .unwrap(),
+        with_image
+    );
+    assert_eq!(
+        renderer
+            .evaluate_condition("not dimensions.nifi_version.custom_image")
+            .unwrap(),
+        !with_image
+    );
+}
