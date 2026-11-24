@@ -1,5 +1,9 @@
 # Migrated from zookeeper-operator tests/templates/kuttl/cluster-operation.
 #
+# **Needs a zookeeper-operator newer than 26.7.0.** That release does not watch
+# PodDisruptionBudgets, RoleBindings, ServiceAccounts or Listeners (zookeeper-operator#1079), so
+# `delete-owned-resources` fails on the first of them, which is a true statement about it.
+#
 # Walks the cluster through running -> stopped -> paused -> running and checks both the CR
 # conditions and what actually happened to the StatefulSet. Then deletes everything the operator
 # owns and checks that the operator puts it back, and re-creates the role Listener and checks that
