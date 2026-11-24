@@ -685,6 +685,11 @@ impl Phase {
 /// The one-line summary above the unit rows.
 ///
 /// The phase sits left of the counts, because the line is truncated from the right.
+/// `teardown_failed` is for a run that failed with every unit passed, which the counts cannot show.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one argument per part of the line, each counted by the caller"
+)]
 pub fn summary_line(
     label: &str,
     phase: Option<Phase>,
@@ -692,6 +697,7 @@ pub fn summary_line(
     total: usize,
     failed: usize,
     skipped: usize,
+    teardown_failed: bool,
     elapsed: std::time::Duration,
 ) -> String {
     let phase = match phase {
@@ -708,8 +714,13 @@ pub fn summary_line(
     } else {
         String::new()
     };
+    let teardown = if teardown_failed {
+        ", teardown failed"
+    } else {
+        ""
+    };
     format!(
-        "{label}{phase}  {done}/{total} done{failed}{skipped}  {}",
+        "{label}{phase}  {done}/{total} done{failed}{skipped}{teardown}  {}",
         format_duration(elapsed)
     )
 }
@@ -738,6 +749,7 @@ pub struct LiveDisplay {
     context: Option<(String, std::time::Instant)>,
     phase: Option<Phase>,
     namespace: Option<String>,
+    scenario_failed: bool,
 }
 
 impl LiveDisplay {
@@ -752,6 +764,7 @@ impl LiveDisplay {
             context: None,
             phase: None,
             namespace: None,
+            scenario_failed: false,
         }
     }
 
@@ -773,6 +786,12 @@ impl LiveDisplay {
         self.namespace = Some(namespace.to_string());
     }
 
+    /// For a single-case run whose scenario failed. With no task failed, teardown is what failed
+    /// it, and the summary line says so rather than reading as a clean `7/7 done`.
+    pub fn set_scenario_failed(&mut self) {
+        self.scenario_failed = true;
+    }
+
     fn summary(&self, with_namespace: bool, width: usize) -> Option<String> {
         let (case, started) = self.context.as_ref()?;
         let done = self.units.iter().filter(|u| u.status.is_finished()).count();
@@ -786,6 +805,7 @@ impl LiveDisplay {
             .iter()
             .filter(|u| u.status == UnitStatus::Skipped)
             .count();
+        let teardown_failed = self.scenario_failed && failed == 0;
         let elapsed = started.elapsed();
         let counts = summary_line(
             "",
@@ -794,6 +814,7 @@ impl LiveDisplay {
             self.units.len(),
             failed,
             skipped,
+            teardown_failed,
             elapsed,
         );
         let namespace = self.namespace.as_deref().filter(|_| with_namespace);
@@ -809,6 +830,7 @@ impl LiveDisplay {
             self.units.len(),
             failed,
             skipped,
+            teardown_failed,
             elapsed,
         ))
     }

@@ -1541,6 +1541,11 @@ async fn run_command() -> anyhow::Result<()> {
                                 Event::CleanupStarted => {
                                     live.set_phase(jig_core::live::Phase::CleaningUp);
                                 }
+                                Event::ScenarioCompleted {
+                                    passed: false,
+                                    cancelled: false,
+                                    ..
+                                } => live.set_scenario_failed(),
                                 Event::TaskCompleted { task_id } => {
                                     if let Some(i) = index_of(task_id) {
                                         let elapsed = task_started.elapsed();

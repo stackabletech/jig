@@ -403,6 +403,7 @@ fn a_run_that_is_still_cleaning_up_does_not_read_as_finished() {
         7,
         0,
         0,
+        false,
         Duration::from_secs(48),
     );
     assert!(
@@ -422,6 +423,7 @@ fn the_phase_precedes_the_counts_so_truncation_cannot_eat_it() {
         7,
         0,
         0,
+        false,
         Duration::from_secs(48),
     );
     let phase_at = line.find("cleaning up").expect("the phase must be set");
@@ -449,7 +451,7 @@ fn a_matrix_run_has_no_single_phase() {
 
     // Combinations are genuinely at different phases at the same time, and each one's own row
     // already shows what it is doing. Inventing an aggregate would be inventing a fact.
-    let line = summary_line("zk-smoke", None, 2, 4, 1, 0, Duration::from_secs(12));
+    let line = summary_line("zk-smoke", None, 2, 4, 1, 0, false, Duration::from_secs(12));
     assert!(line.contains("2/4 done"), "{line:?}");
     assert!(line.contains("1 failed"), "{line:?}");
     // Two spaces is the line's existing separator; three would be the hole the phase left behind.
@@ -1044,6 +1046,7 @@ fn the_summary_label_yields_before_the_counts_do() {
             7,
             1,
             0,
+            false,
             Duration::from_secs(65),
         );
         let label = summary_label(
@@ -1058,6 +1061,7 @@ fn the_summary_label_yields_before_the_counts_do() {
             7,
             1,
             0,
+            false,
             Duration::from_secs(65),
         )
     };
@@ -1160,6 +1164,16 @@ fn a_single_combinations_record_and_failure_report_name_each_task_once() {
 fn the_summary_line_counts_skipped_units_apart_from_the_rest() {
     use jig_core::live::summary_line;
 
-    let line = summary_line("broken", None, 4, 4, 1, 2, Duration::from_secs(15));
+    let line = summary_line("broken", None, 4, 4, 1, 2, false, Duration::from_secs(15));
     assert_eq!(line, "broken  4/4 done, 1 failed, 2 skipped  15s");
+}
+
+/// A combination failed by teardown alone has every task row passed, so without this the record
+/// reads `1/1 done` above a FAILED report.
+#[test]
+fn the_summary_line_says_when_teardown_failed_a_run_whose_tasks_passed() {
+    use jig_core::live::summary_line;
+
+    let line = summary_line("held", None, 1, 1, 0, 0, true, Duration::from_secs(15));
+    assert_eq!(line, "held  1/1 done, teardown failed  15s");
 }
