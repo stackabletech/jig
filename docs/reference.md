@@ -958,11 +958,15 @@ kind: DaemonSet
 metadata:
   name: opa-server-default
 status:
-  numberReady: {$jig/sameAs: status.desiredNumberScheduled}
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  updatedNumberScheduled: {$jig/sameAs: status.desiredNumberScheduled}
+  numberAvailable: {$jig/sameAs: status.desiredNumberScheduled}
 ```
 
-`numberReady: 1` passes on a one-node cluster and is wrong on any other.
-A StatefulSet that has rolled out is three such claims:
+`numberAvailable: 1` passes on a one-node cluster and is wrong on any other.
+`observedGeneration` is what keeps the claim from passing at once: a DaemonSet its controller has not seen yet reports `desiredNumberScheduled: 0` and `numberReady: 0`, which are equal.
+Pair a comparison of two status fields with it.
+A StatefulSet that has rolled out is three such claims, which is what `kubectl rollout status` waits for:
 
 ```yaml
 status:
@@ -972,8 +976,9 @@ status:
 ```
 
 The path starts at the object's root and is written the way a diff prints one: dotted keys, a quoted key when it contains a dot, `[n]`, and `[field=value]` for a list element.
-Inside `$jig/xml`, `$jig/yaml` and `$jig/json` it still starts at the object, not at the parsed document.
-The values compare with their types, so `3` and `"3"` differ.
+Inside `$jig/xml`, `$jig/yaml` and `$jig/json` it still starts at the object, not at the parsed document, and no path reaches into a parsed document, so two of its properties cannot be compared with each other.
+The values compare with their types, so `3` and `"3"` differ, and so do `3` and `3.0`.
+A mapping or a list compares whole, key order aside.
 
 Both fields have to be there.
 Two missing fields do not match, so a StatefulSet scaled to 0, which leaves `readyReplicas` out, fails `readyReplicas: {$jig/sameAs: spec.replicas}`.
