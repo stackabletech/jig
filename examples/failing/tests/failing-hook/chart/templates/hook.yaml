@@ -1,0 +1,23 @@
+# helm waits for a hook Job to complete, and this one exits 1 on every attempt.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-post-install
+  annotations:
+    helm.sh/hook: post-install
+spec:
+  backoffLimit: 100
+  template:
+    spec:
+      restartPolicy: OnFailure
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: migrate
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              echo "migrating schema"
+              echo "ERROR: relation \"users\" already exists" >&2
+              exit 1

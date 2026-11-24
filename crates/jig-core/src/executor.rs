@@ -1833,6 +1833,8 @@ impl Runner {
         )
         .await;
 
+        // Whatever keeps the object from coming back, a crash-looping replica or a controller's
+        // warning, is in the namespace, as it is for an assertion that never matched.
         match outcome {
             Ok(()) => Ok(()),
             Err(e) if crate::interrupt::is_interrupted() => Err(interrupted_waiting(
@@ -1842,13 +1844,15 @@ impl Runner {
             Err(e) if deadline < window_ends => anyhow::bail!(
                 "the task deadline passed {:.1?} into the {window:.0?} the deleted {kind} had to \
                  come back in, so the claim was never tested in full — give the task a longer \
-                 timeout\n{}",
+                 timeout\n{}{}",
                 deleted_at.elapsed(),
-                indent(&format!("{e:#}"))
+                indent(&format!("{e:#}")),
+                self.cluster_complaints(ctx.namespace, deleted_at).await
             ),
             Err(e) => anyhow::bail!(
-                "deleted {kind} not recreated within {window:.0?}:\n{}",
-                indent(&format!("{e:#}"))
+                "deleted {kind} not recreated within {window:.0?}:\n{}{}",
+                indent(&format!("{e:#}")),
+                self.cluster_complaints(ctx.namespace, deleted_at).await
             ),
         }
     }
@@ -1954,13 +1958,18 @@ impl Runner {
             .await
         {
             Ok(output) => output,
+            // A chart's hooks run in the namespace, so an install that hangs or fails there is
+            // usually explained by a pod in it. A chart that could not be fetched leaves nothing to
+            // explain, and the section is then empty.
             Err(e) => match e.downcast_ref::<CommandCutOff>() {
-                Some(cut_off) if cut_off.stderr.trim().is_empty() => {
-                    anyhow::bail!("helm release '{release}' {cut_off}")
-                }
+                Some(cut_off) if cut_off.stderr.trim().is_empty() => anyhow::bail!(
+                    "helm release '{release}' {cut_off}{}",
+                    self.cluster_complaints(ctx.namespace, started).await
+                ),
                 Some(cut_off) => anyhow::bail!(
-                    "helm release '{release}' {cut_off}: {}",
-                    cut_off.stderr.trim()
+                    "helm release '{release}' {cut_off}: {}{}",
+                    cut_off.stderr.trim(),
+                    self.cluster_complaints(ctx.namespace, started).await
                 ),
                 None => return Err(e),
             },
@@ -1994,7 +2003,10 @@ impl Runner {
                     },
                 ));
             }
-            anyhow::bail!(error);
+            anyhow::bail!(
+                "{error}{}",
+                self.cluster_complaints(ctx.namespace, started).await
+            );
         }
 
         let _ = ctx.event_tx.send(Event::HelmInstalled {

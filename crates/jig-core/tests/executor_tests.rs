@@ -825,6 +825,52 @@ async fn a_helm_step_ends_at_the_task_deadline() {
     );
 }
 
+fn crash_looping_hook() -> jig_core::reactor::PodTrouble {
+    jig_core::reactor::PodTrouble {
+        pod: "r-post-install-job-x7k2p".to_string(),
+        container: "hook".to_string(),
+        reason: "CrashLoopBackOff".to_string(),
+        message: "back-off 20s restarting failed container".to_string(),
+        exited: None,
+    }
+}
+
+#[tokio::test]
+async fn a_helm_step_cut_off_at_the_deadline_says_what_the_namespace_reports() {
+    let reactor = MockReactor::new();
+    reactor.hang_commands_starting_with("helm upgrade");
+    reactor.set_unready_pods(&[crash_looping_hook()]);
+
+    let events = run_bounded(reactor, helm_step("r", "c", None, None), Path::new(".")).await;
+
+    let error = task_error(&events);
+    let Some((_, complaints)) = error.split_once("pods that are not ready:") else {
+        panic!("the namespace's complaints must follow the failure: {error}");
+    };
+    assert!(complaints.contains("r-post-install-job-x7k2p"), "{error}");
+}
+
+#[tokio::test]
+async fn a_failed_helm_step_says_what_the_namespace_reports() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result_for_prefix(
+        "helm upgrade",
+        1,
+        "",
+        "Error: INSTALLATION FAILED: failed post-install: 1 error occurred:\n\t* job r-post-install-job failed: BackoffLimitExceeded",
+    );
+    reactor.set_unready_pods(&[crash_looping_hook()]);
+
+    let events = run_bounded(reactor, helm_step("r", "c", None, None), Path::new(".")).await;
+
+    let error = task_error(&events);
+    assert!(error.contains("BackoffLimitExceeded"), "{error}");
+    let Some((_, complaints)) = error.split_once("pods that are not ready:") else {
+        panic!("the namespace's complaints must follow the failure: {error}");
+    };
+    assert!(complaints.contains("r-post-install-job-x7k2p"), "{error}");
+}
+
 #[tokio::test]
 async fn a_patch_step_ends_at_the_task_deadline() {
     let reactor = MockReactor::new();

@@ -1,0 +1,15 @@
+# A chart whose post-install hook never succeeds, so helm waits on it until the task deadline ends
+# the install.
+#
+#   jig run --case failing-hook --test-directory examples/failing/tests
+#
+# The failure names the release, and `pods that are not ready` names the hook's pod with the end of
+# its log, which is where the reason is. Fails in ~30s. Needs a cluster, pulls only busybox, and no
+# CRDs.
+tasks:
+  - id: install
+    timeout: 30s
+    steps:
+      - helm:
+          release: failing-hook
+          chart: ./chart

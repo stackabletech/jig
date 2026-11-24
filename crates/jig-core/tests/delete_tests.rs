@@ -226,6 +226,42 @@ async fn an_object_that_does_not_come_back_fails_the_step_naming_it() {
     );
 }
 
+#[tokio::test]
+async fn an_object_that_does_not_come_back_is_reported_with_what_the_namespace_says() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource(
+        "v1",
+        "ConfigMap",
+        "a",
+        config_map("a", "uid-a", Some("test-zk")),
+    );
+    reactor.set_unready_pods(&[jig_core::reactor::PodTrouble {
+        pod: "test-zk-server-default-0".to_string(),
+        container: "zookeeper".to_string(),
+        reason: "CrashLoopBackOff".to_string(),
+        message: "back-off 40s restarting failed container".to_string(),
+        exited: None,
+    }]);
+
+    let (passed, events) = run(
+        reactor,
+        OWNED_CONFIG_MAPS,
+        Path::new("."),
+        Duration::from_secs(5),
+    )
+    .await;
+
+    assert!(!passed);
+    let error = task_error(&events);
+    let Some((_, complaints)) = error.split_once("pods that are not ready:") else {
+        panic!("the namespace's complaints must follow the failure: {error}");
+    };
+    assert!(
+        complaints.contains("test-zk-server-default-0"),
+        "{complaints}"
+    );
+}
+
 /// Recreated means recreated as the target describes it. An object back without its controller
 /// reference would not be garbage collected with its owner.
 #[tokio::test]

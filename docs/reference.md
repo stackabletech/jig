@@ -1519,7 +1519,9 @@ Every other pod trouble waits for the deadline, because it can clear before it: 
 
 ### What a failure says about the cluster
 
-A failed assertion, `check:` or `run:` appends two things, and only when there is something to say:
+A failed assertion, `check:`, `run:` or `helm:`, and a `delete:` whose objects did not come back within `recreated:`, append two things, and only when there is something to say.
+These are the failures that waited on something running in the namespace: a chart's hooks run there, and so do the replicas a controller recreates.
+A manifest that fails to apply, a failed `patch:` and a `delete:` that fails before its `recreated:` wait append nothing: the API server or an operator's webhook outside the namespace refused it, or the target matched nothing, and its error already says which.
 
 - **`pods that are not ready`**, read off each pod's `containerStatuses`. Current state, so it
   cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
@@ -1533,7 +1535,7 @@ A failed assertion, `check:` or `run:` appends two things, and only when there i
   Init containers included, for at most three containers per failure, crash loops first, each line sanitized and cut to 160 characters.
   A log the kubelet has already discarded, or that cannot be read, leaves the pod's line on its own.
   A log line that differs between combinations, such as a timestamp, keeps them from counting as the [same failure](#when-a-task-fails).
-- **`what the cluster reported`**: Warning events that last occurred within the past 60 seconds and no earlier than five seconds before the failed step started, for anything the pod list does not already cover.
+- **`what the cluster reported`**: Warning events that last occurred within the past 60 seconds and no earlier than five seconds before the failed step started, or before the delete for a `delete:`, for anything the pod list does not already cover.
   A complaint repeated on every reconcile stays, however long ago it first appeared.
   An operator refusing to reconcile creates no pod, so its complaint has nothing else to point at.
 
