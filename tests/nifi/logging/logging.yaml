@@ -7,6 +7,9 @@
 # This is also the only NiFi case with a Vector agent, so it owns the sidecar assertions that
 # upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
 # nifi.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+#
+# The agent config includes the `containerdebug` source, which nifi-operator generates from
+# release-26.11 on, so `check-vector-config` fails against the 26.7.0 NiFi operator.
 dimensions:
   # Every version, as upstream does. No assertion names the version: what differs between them is
   # the product's own logback output, which the aggregator's parser either accepts or flags.
