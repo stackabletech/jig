@@ -242,12 +242,19 @@ fn error_block(error: &str) -> String {
     out
 }
 
-/// One line of what the run was given: the jig version, the cluster facts, `--parallel`, and the
+/// One line of what the run was given: the jig version, the cluster facts, the operators, `--parallel`, and the
 /// `--set`, `--image` and `--add` values of every case.
 fn setup(reports: &[RunReport], context: &RunContext) -> String {
     let mut parts = vec![format!("jig {}", env!("CARGO_PKG_VERSION"))];
     if let Some(facts) = &context.facts {
         parts.push(format!("cluster facts {}", code_span(facts)));
+    }
+    for line in context
+        .operators
+        .iter()
+        .flat_map(crate::operators::RunOperators::startup_lines)
+    {
+        parts.push(format!("operator {}", code_span(&line)));
     }
     if context.parallel > 1 {
         parts.push(code_span(&format!("--parallel {}", context.parallel)));

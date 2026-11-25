@@ -4,6 +4,7 @@ use jig_core::{
     config::{CommandLineValues, ImageFlag},
     events::Event,
     markdown::{self, RunContext},
+    operators::{Operator, RunOperators},
     report::{RunReport, StopSummary},
 };
 use pulldown_cmark::{Event as MdEvent, Options, Parser, Tag, TagEnd};
@@ -358,6 +359,36 @@ fn the_setup_names_what_the_command_line_changed() {
              keycloak_version=26.4.0, --image \
              zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev, --add \
              zookeeper_version=3.9.9.",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
+}
+
+#[test]
+fn the_setup_names_the_operators_the_run_used() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, dims("3.9.5"));
+    passed(&mut report, 0, 10);
+    let context = RunContext {
+        operators: Some(RunOperators {
+            operators: vec![Operator {
+                service: "stackable-operators/zookeeper-operator".to_string(),
+                crds: vec!["zookeeperclusters.zookeeper.stackable.tech".to_string()],
+                containers: Vec::new(),
+            }],
+            without_webhook: Vec::new(),
+        }),
+        ..context()
+    };
+
+    let document = parse(&markdown::render(&[report], None, &context));
+
+    assert_eq!(
+        document.paragraphs.last().unwrap(),
+        &format!(
+            "Setup: jig {}, cluster facts openshift=false (detected), operator zookeeper-operator  \
+             not running in the cluster: no pod behind Service \
+             stackable-operators/zookeeper-operator.",
             env!("CARGO_PKG_VERSION")
         )
     );
