@@ -1,4 +1,4 @@
-# Adopts the topic `create-foreign-topic` made, which has `cleanup.policy=compact`.
+# Adopts the topic `adopt-foreign-topic` made with `topic.sh`, which has `cleanup.policy=compact`.
 apiVersion: kafka.stackable.tech/v1alpha1
 kind: KafkaTopic
 metadata:

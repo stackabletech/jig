@@ -3,8 +3,9 @@
 #   create <topic> <key=value>      create a topic outside of KafkaTopics, with one config
 #   set-config <topic> <key=value>  set a topic config the way an administrator would
 #   listed|unlisted <topic>         the topic is, or is not, in Kafka
-#   has-config|lacks-config <topic> <key>
-#                                   the topic has, or does not have, a topic-level config for the key
+#   has-config|lacks-config <topic> <key>[=<value>]
+#                                   the topic has, or does not have, a topic-level config for the key,
+#                                   or for the key with exactly that value
 #
 # Runs in a broker pod and talks to the brokers' TLS listener, so what it reports is Kafka's view,
 # not the KafkaTopic's status.
@@ -29,7 +30,11 @@ describe_configs() {
   kafka kafka-configs.sh --describe --entity-type topics --entity-name "$topic"
 }
 key_pattern() {
-  echo "^\s+${1//./\\.}="
+  if [[ $1 == *=* ]]; then
+    echo "^\s+${1//./\\.}( |$)"
+  else
+    echo "^\s+${1//./\\.}="
+  fi
 }
 
 case $command in

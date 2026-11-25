@@ -5,7 +5,7 @@ metadata:
 spec:
   clusterRef:
     name: test-kafka
-  # Equal to the name on purpose, so that `reject-topic-name-change` shows topicName is immutable
+  # Equal to the name on purpose, so that `reject-invalid-topics` shows topicName is immutable
   # even when it would not change the topic.
   topicName: orders
   partitions: 3

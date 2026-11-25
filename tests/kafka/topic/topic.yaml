@@ -9,16 +9,19 @@
 # topic, pauses, and deletes the topic only under `deletionPolicy: Delete`. Without an agent, the
 # operator holds a deletion until the KafkaCluster goes.
 #
-# Not upstream's: wherever upstream reads the KafkaTopic's status for what is in Kafka, the case also
-# asks Kafka, with `topic.sh` in a broker pod. The status is the agent's report of Kafka, so an agent
-# that reports a reset it did not make passes upstream's assertion and fails this one.
+# Not upstream's: where the claim is about the topic itself, the case also asks Kafka, with `topic.sh`
+# in a broker pod: the configs reset, adopted, held during a pause and applied after it, the throttled
+# topic never created, and the Retain and Delete topics kept or deleted. The status is the agent's
+# report of Kafka, so an agent that reports a reset it did not make passes upstream's assertion and
+# fails this one.
 #
 # Each upstream `kubectl apply` of a partial KafkaTopic is a `patch:` here, so what changes between
 # states is the only thing written down.
 dimensions:
-  # Every KRaft version, as upstream's `kafka-kraft`. Nothing here differs between them by design:
-  # the topic API is the same, and a version whose admin client behaves differently fails the
-  # assertions on the status and on Kafka.
+  # Every KRaft version, as upstream's `kafka-kraft`. Nothing here differs between them by design.
+  # The agent's admin client comes with the operator, not the product image, so what the dimension
+  # varies is the broker it talks to, and a broker that answers differently fails the assertions on
+  # the status and on Kafka.
   - kafka_kraft_version
 
 tasks:
@@ -89,7 +92,8 @@ tasks:
           pod: test-kafka-broker-default-0
           container: kafka
           args: [set-config, orders, segment.ms=86400000]
-      - run:
+      # `check:`: a broker serves the describe from its copy of the metadata, which lags the alter.
+      - check:
           program: topic.sh
           pod: test-kafka-broker-default-0
           container: kafka
@@ -108,6 +112,11 @@ tasks:
           pod: test-kafka-broker-default-0
           container: kafka
           args: [lacks-config, orders, segment.ms]
+      - check:
+          program: topic.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: [lacks-config, orders, max.message.bytes]
 
   - id: unsupported-change
     needs: [replace-configs]
@@ -178,9 +187,14 @@ tasks:
               retention.ms: "10800000"
             topicOperation:
               reconciliationPaused: true
-      # The condition proves the agent saw the pause, and `remains:` that it did not apply the
-      # change after all. The old retention matches on the first poll otherwise.
+      # The condition proves the agent saw the pause, and `remains:` that Kafka kept the old
+      # retention while it lasted. That matches on the first poll otherwise.
       - manifests: orders-paused-assert.yaml
+      - check:
+          program: topic.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: [has-config, orders, retention.ms=7200000]
         remains: 30s
       - patch:
           apiVersion: kafka.stackable.tech/v1alpha1
@@ -191,6 +205,11 @@ tasks:
             topicOperation:
               reconciliationPaused: false
       - manifests: orders-resumed-assert.yaml
+      - check:
+          program: topic.sh
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: [has-config, orders, retention.ms=10800000]
 
   - id: invalid-config-value
     needs: [pause-topic]
