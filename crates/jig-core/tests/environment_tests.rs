@@ -108,7 +108,10 @@ async fn run_matrix(reactor: Arc<MockReactor>, step: Step) -> (MatrixResult, Vec
         &config(),
         Path::new("."),
         &opts(CleanupMode::OnSuccess),
-        &MatrixOptions { parallel: 1 },
+        &MatrixOptions {
+            parallel: 1,
+            repeat: 1,
+        },
         &combinations,
         &jig_core::facts::ClusterFacts::detect(&[]),
         reactor,

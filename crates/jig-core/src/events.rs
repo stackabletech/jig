@@ -324,6 +324,11 @@ pub enum MatrixEvent {
         /// Dimension values per combination, structured so a reader can rebuild --set flags
         /// rather than parsing a display label back apart.
         combinations: Vec<Vec<(String, String)>>,
+        /// Which attempt of its combination each index is, from 1. Every entry is 1 unless
+        /// `--repeat` is above 1, and then `combinations` lists each combination once per attempt.
+        attempts: Vec<usize>,
+        /// `--repeat`, at least 1.
+        repeat: usize,
         parallel: usize,
     },
     CombinationStarted {

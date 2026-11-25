@@ -13,8 +13,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
         Config, RunSelection, Scenario, TEST_DIRECTORY_SEARCH, command_line_overrides,
-        discover_test_cases, find_test_directory, matrix_combinations, parse_duration_str,
-        resolve_dimensions, run_combinations, select_run,
+        discover_test_cases, find_test_directory, parse_duration_str, resolve_dimensions,
+        run_combinations, select_run,
     },
     errln,
     events::{Event, MatrixEvent},
@@ -108,6 +108,11 @@ enum Commands {
         /// Number of combinations to run at once
         #[arg(help_heading = HOW, long, default_value = "1", value_parser = parse_parallel)]
         parallel: usize,
+
+        /// Run every selected combination N times, each in its own namespace, to measure a flaky
+        /// failure
+        #[arg(help_heading = HOW, long, value_name = "N", default_value = "1", value_parser = parse_repeat)]
+        repeat: usize,
 
         /// Default task deadline, for tasks that declare no `timeout:` (e.g. 5m, 30s)
         #[arg(help_heading = HOW, long, default_value = "5m", value_parser = parse_duration_arg)]
@@ -699,6 +704,15 @@ fn parse_parallel(s: &str) -> Result<usize, String> {
     }
 }
 
+/// Zero would run nothing and report a pass.
+fn parse_repeat(s: &str) -> Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(0) => Err("must be at least 1".to_string()),
+        Ok(repeat) => Ok(repeat),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 fn parse_key_value(s: &str) -> Result<(String, String), String> {
     let pos = s
         .find('=')
@@ -917,6 +931,7 @@ fn print_results(
         "{}",
         jig_core::report::render_combinations(reports, live, style)
     );
+    out!("{}", jig_core::report::render_repeats(reports, style));
     outln!("\n{}", jig_core::report::render_counts(reports, cleanup));
 }
 
@@ -1036,6 +1051,7 @@ async fn run_command() -> anyhow::Result<()> {
             all,
             preset,
             parallel,
+            repeat,
         } => {
             let (test_directory, found) = test_directory_or_search(test_directory);
             refuse_wrong_test_directory(&test_directory, config.as_deref());
@@ -1098,8 +1114,12 @@ async fn run_command() -> anyhow::Result<()> {
             }
 
             let is_matrix = is_matrix_run(all, preset.as_deref());
+            // `--repeat` turns even one combination into several units, which run through the
+            // matrix path so they can run at once. It does not change which combinations run:
+            // that is still `is_matrix`.
+            let queued = is_matrix || repeat > 1;
             // A run of one combination per case runs nothing at once.
-            let parallel = if is_matrix { parallel } else { 1 };
+            let parallel = if queued { parallel } else { 1 };
             // Printed even for "1 case, 1 combination", because it says whether `--set` or a
             // preset narrowed things the way you meant. Planned before connecting, so a refused
             // `--add` or `--image` needs no cluster.
@@ -1204,8 +1224,8 @@ async fn run_command() -> anyhow::Result<()> {
             tokio::spawn(handle_interrupt(opts.clone(), style));
             let run_started = std::time::Instant::now();
 
-            if is_matrix {
-                let matrix_opts = MatrixOptions { parallel };
+            if queued {
+                let matrix_opts = MatrixOptions { parallel, repeat };
                 let mut all_passed = true;
                 let mut reports = Vec::new();
                 let mut stopped = None;
@@ -1214,11 +1234,12 @@ async fn run_command() -> anyhow::Result<()> {
                     let scenario = Scenario::from_file(&tc.scenario_file)?;
                     // The preset's `others:` has to be applied per case: it pins whatever
                     // dimensions *this* case declares, which the preset cannot know up front.
-                    let combinations = matrix_combinations(
+                    let combinations = run_combinations(
                         &config,
                         &scenario,
                         &overrides,
                         preset_others.as_deref(),
+                        is_matrix,
                     )?;
 
                     // The live block's summary line names the case, live and in the record it
@@ -1270,9 +1291,15 @@ async fn run_command() -> anyhow::Result<()> {
                                 }
                             };
                             match &event {
-                                MatrixEvent::Planned { combinations, .. } => {
+                                MatrixEvent::Planned {
+                                    combinations,
+                                    attempts,
+                                    repeat,
+                                    ..
+                                } => {
                                     for (index, dims) in combinations.iter().enumerate() {
                                         report.plan(index, dims.clone());
+                                        report.set_attempt(index, attempts[index], *repeat);
                                         if let Some(telemetry) = &telemetry {
                                             telemetry.plan(index, dims.clone());
                                         }
@@ -1288,7 +1315,11 @@ async fn run_command() -> anyhow::Result<()> {
                                                     index + 1,
                                                     combinations.len()
                                                 ),
-                                                label: short_label(dims, &varying),
+                                                label: jig_core::report::with_attempt(
+                                                    &short_label(dims, &varying),
+                                                    attempts[index],
+                                                    *repeat,
+                                                ),
                                                 status: UnitStatus::Pending,
                                                 detail: String::new(),
                                                 steps: jig_core::live::task_rows(&task_ids),

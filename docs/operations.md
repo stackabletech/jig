@@ -386,6 +386,15 @@ A case a [stopped run](#a-failure-that-is-not-the-tests) never reached is a `<te
 A run stopped before its first case also has a `<testsuite>` named `jig` with one `<error>` testcase named `startup`, whose `message` is `run stopped:` and the reason, so the document does not read as nothing but skipped rows.
 A character XML 1.0 does not allow, such as U+FFFF or a control character in a dimension value, is written as U+FFFD, since XML cannot carry it even as a character reference.
 
+## A repeated run
+
+Under [`--repeat`](reference.md#measuring-a-flaky-failure) above 1, every attempt is an entry of its own in every report, and the reports add how the attempts of each combination came out.
+
+- `--report-json` gives each entry under `combinations` an `attempt`, from 1, and each case a `repeats` list with one entry per combination: its `dimensions`, `attempts` (the `--repeat` value), and how many attempts `passed`, `failed` and were `skipped`. An errored attempt or one without an outcome counts as failed. Without `--repeat`, neither field is there.
+- `--report-junit` has one `<testcase>` per attempt, all attempts of a combination sharing the combination's name, so a CI system keeps one test history for it. `<system-out>` says `attempt  2 of 10`.
+- `--report-markdown` names each row `…, attempt 2/10` and lists after the headline how many attempts of each combination failed. The headline counts attempts.
+- The run's closing count is of attempts.
+
 ## Markdown for a pull request
 
 `--report-markdown <path>` writes the run as GitHub-flavoured Markdown, to post as a comment on a pull request or an issue:

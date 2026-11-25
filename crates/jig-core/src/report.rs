@@ -168,13 +168,34 @@ pub struct CombinationReport {
     pub(crate) custom_images: BTreeMap<String, String>,
     /// What the pods ran, from `Event::PodImages`.
     pod_images: BTreeMap<String, BTreeSet<String>>,
+    /// Which attempt of its combination this is, under `--repeat` above 1.
+    pub attempt: Option<Attempt>,
+}
+
+/// One run of a combination that `--repeat` runs several times.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Attempt {
+    /// From 1.
+    pub number: usize,
+    pub of: usize,
+}
+
+/// `label` with the attempt appended when the combination runs more than once, because two rows
+/// with the same dimension values otherwise read as a duplicate.
+pub fn with_attempt(label: &str, attempt: usize, repeat: usize) -> String {
+    match (repeat > 1, label.is_empty()) {
+        (false, _) => label.to_string(),
+        (true, true) => format!("attempt {attempt}/{repeat}"),
+        (true, false) => format!("{label}, attempt {attempt}/{repeat}"),
+    }
 }
 
 impl CombinationReport {
     /// The dimension values, with a dimension given a custom image marked, because the version
-    /// alone reads as the released image.
+    /// alone reads as the released image, and the attempt under `--repeat`.
     pub fn label(&self) -> String {
-        self.dimensions
+        let label = self
+            .dimensions
             .iter()
             .map(|(name, value)| {
                 if self.custom_images.contains_key(name) {
@@ -184,7 +205,11 @@ impl CombinationReport {
                 }
             })
             .collect::<Vec<_>>()
-            .join(", ")
+            .join(", ");
+        match self.attempt {
+            Some(attempt) => with_attempt(&label, attempt.number, attempt.of),
+            None => label,
+        }
     }
 
     /// A combination that passed and whose namespace is still there: `--cleanup never`, or a
@@ -359,8 +384,19 @@ impl RunReport {
                 teardown_error: None,
                 custom_images,
                 pod_images: BTreeMap::new(),
+                attempt: None,
             },
         );
+    }
+
+    /// Marks `index` as attempt `number` of `of`, for a combination `--repeat` runs more than once.
+    /// Nothing for `of` of 1, so a run without `--repeat` reports exactly as before.
+    pub fn set_attempt(&mut self, index: usize, number: usize, of: usize) {
+        if of > 1
+            && let Some(entry) = self.combinations.get_mut(&index)
+        {
+            entry.attempt = Some(Attempt { number, of });
+        }
     }
 
     pub fn observe(&mut self, index: usize, event: &Event) {
@@ -379,6 +415,7 @@ impl RunReport {
             teardown_error: None,
             custom_images: BTreeMap::new(),
             pod_images: BTreeMap::new(),
+            attempt: None,
         });
 
         match event {
@@ -1043,6 +1080,93 @@ pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: St
     format!("\n{out}")
 }
 
+/// How the attempts of one combination came out, under `--repeat` above 1.
+#[derive(Debug, Clone, Serialize)]
+pub struct RepeatCount {
+    pub dimensions: BTreeMap<String, String>,
+    /// The attempts planned, `--repeat`.
+    pub attempts: usize,
+    pub passed: usize,
+    /// Failed, errored, or without an outcome, as `render_counts` counts them.
+    pub failed: usize,
+    pub skipped: usize,
+    #[serde(skip)]
+    label: String,
+}
+
+impl RunReport {
+    /// One entry per combination that ran more than once, in the order the run planned them.
+    /// Empty without `--repeat`.
+    pub fn repeat_counts(&self) -> Vec<RepeatCount> {
+        let mut counts: Vec<RepeatCount> = Vec::new();
+        for combination in self.combinations.values() {
+            let Some(attempt) = combination.attempt else {
+                continue;
+            };
+            let dimensions: BTreeMap<String, String> =
+                combination.dimensions.iter().cloned().collect();
+            let position = counts.iter().position(|c| c.dimensions == dimensions);
+            let position = position.unwrap_or_else(|| {
+                // The label without the attempt, which is the same for every attempt.
+                let mut unmarked = combination.clone();
+                unmarked.attempt = None;
+                counts.push(RepeatCount {
+                    dimensions,
+                    attempts: attempt.of,
+                    passed: 0,
+                    failed: 0,
+                    skipped: 0,
+                    label: unmarked.label(),
+                });
+                counts.len() - 1
+            });
+            let count = &mut counts[position];
+            match combination.outcome {
+                CombinationOutcome::Passed => count.passed += 1,
+                CombinationOutcome::Skipped(_) => count.skipped += 1,
+                CombinationOutcome::Failed
+                | CombinationOutcome::Errored(_)
+                | CombinationOutcome::Running => count.failed += 1,
+            }
+        }
+        counts
+    }
+}
+
+/// One line per combination that ran more than once: how many of its attempts failed. Empty
+/// without `--repeat`.
+pub fn render_repeats(reports: &[RunReport], style: Style) -> String {
+    let several_cases = reports.len() > 1;
+    let mut out = String::new();
+    for report in reports {
+        for count in report.repeat_counts() {
+            let ran = count.passed + count.failed;
+            let verdict = format!("{} of {ran} failed", count.failed);
+            let verdict = if count.failed > 0 {
+                style.red(&verdict)
+            } else {
+                style.green(&verdict)
+            };
+            let mut name = Vec::new();
+            // A case without dimensions has no label, and the line has to name something.
+            if several_cases || count.label.is_empty() {
+                name.push(report.case.clone());
+            }
+            if !count.label.is_empty() {
+                name.push(count.label.clone());
+            }
+            if count.skipped > 0 {
+                name.push(style.dim(&format!("({} skipped)", count.skipped)));
+            }
+            let _ = writeln!(out, "  {verdict}  {}", name.join(" "));
+        }
+    }
+    if out.is_empty() {
+        return out;
+    }
+    format!("\n{out}")
+}
+
 /// The run's closing count of combinations. A run of one combination also gets its duration, and
 /// `cleanup`, how long its teardown took, when it ran.
 pub fn render_counts(reports: &[RunReport], cleanup: Option<Duration>) -> String {
@@ -1062,8 +1186,15 @@ pub fn render_counts(reports: &[RunReport], cleanup: Option<Duration>) -> String
         }
     }
     let total = combinations.len();
+    // Under `--repeat` every entry is one attempt, and "of 6 combinations" for three combinations
+    // run twice each would misstate what was tested.
+    let unit = if combinations.iter().any(|c| c.attempt.is_some()) {
+        "attempt"
+    } else {
+        "combination"
+    };
     let mut line = format!(
-        "  {passed} passed, {failed} failed, {skipped} skipped of {total} combination{}",
+        "  {passed} passed, {failed} failed, {skipped} skipped of {total} {unit}{}",
         if total == 1 { "" } else { "s" }
     );
     // The duration is the test's, not the command's. Cleanup is named separately so it stays out
@@ -1186,12 +1317,18 @@ pub struct StopSummary {
 pub struct CaseSummary {
     pub case: String,
     pub combinations: Vec<CombinationSummary>,
+    /// Per combination, how its attempts came out. Only under `--repeat` above 1.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub repeats: Vec<RepeatCount>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct CombinationSummary {
     pub index: usize,
     pub dimensions: BTreeMap<String, String>,
+    /// Which attempt of its combination this is, from 1. Only under `--repeat` above 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<usize>,
     pub namespace: Option<String>,
     /// The namespace is still there and nothing is deleting it.
     pub namespace_kept: bool,
@@ -1262,6 +1399,7 @@ impl RunSummary {
                     .values()
                     .map(|c| report.summarise(c, namespace_kept))
                     .collect(),
+                repeats: report.repeat_counts(),
             })
             .collect();
 
@@ -1289,6 +1427,7 @@ impl RunReport {
         CombinationSummary {
             index: c.index,
             dimensions: c.dimensions.iter().cloned().collect(),
+            attempt: c.attempt.map(|attempt| attempt.number),
             namespace: c.namespace.clone(),
             namespace_kept: c.kept(namespace_kept),
             namespace_terminating: c.terminating().is_some(),

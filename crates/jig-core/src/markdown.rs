@@ -152,6 +152,30 @@ fn headline(
         }
     }
     line.push('.');
+    // Under `--repeat` the count above is of attempts, and a flake shows as a combination some of
+    // whose attempts failed, which the table only says row by row.
+    for report in reports {
+        for count in report.repeat_counts() {
+            let ran = count.passed + count.failed;
+            let label = crate::plan::dimensions_label(
+                &count.dimensions.clone().into_iter().collect::<Vec<_>>(),
+            );
+            let name = match (reports.len() > 1, label.is_empty()) {
+                (true, false) => format!("{} ({label})", report.case),
+                (_, true) => report.case.clone(),
+                (false, false) => label,
+            };
+            let _ = write!(
+                line,
+                "\n- {}: {} of {ran} attempts failed",
+                code_span(&name),
+                count.failed
+            );
+            if count.skipped > 0 {
+                let _ = write!(line, ", {} skipped", count.skipped);
+            }
+        }
+    }
     line
 }
 

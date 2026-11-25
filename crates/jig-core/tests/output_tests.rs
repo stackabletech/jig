@@ -14,6 +14,8 @@ fn every_line_of_a_multi_line_event_carries_its_combination_tag() {
             vec![("x".to_string(), "1".to_string())],
             vec![("x".to_string(), "2".to_string())],
         ],
+        attempts: vec![1; 4],
+        repeat: 1,
         parallel: 4,
     });
 
@@ -48,6 +50,8 @@ fn a_combination_without_dimensions_is_named_as_such() {
     let planned = formatter.format(&MatrixEvent::Planned {
         total: 1,
         combinations: vec![Vec::new()],
+        attempts: vec![1; 1],
+        repeat: 1,
         parallel: 1,
     });
     let started = formatter.format(&MatrixEvent::CombinationStarted { index: 0 });
@@ -246,6 +250,8 @@ fn a_stopped_run_says_why_under_the_combination_that_stopped_it() {
             vec![("v".to_string(), "a".to_string())],
             vec![("v".to_string(), "b".to_string())],
         ],
+        attempts: vec![1; 2],
+        repeat: 1,
         parallel: 1,
     });
 
@@ -397,4 +403,28 @@ fn a_one_line_command_with_a_trailing_newline_has_no_ellipsis() {
         jig_core::output::command_headline("kubectl get pods\n"),
         "kubectl get pods"
     );
+}
+
+/// Two attempts of one combination have the same dimensions, so without the attempt their start
+/// and finish lines read as a duplicate.
+#[test]
+fn a_repeated_combination_names_its_attempt() {
+    let mut formatter = MatrixFormatter::with_style(jig_core::style::Style::plain());
+    let planned = formatter.format(&MatrixEvent::Planned {
+        total: 2,
+        combinations: vec![
+            vec![("v".to_string(), "a".to_string())],
+            vec![("v".to_string(), "a".to_string())],
+        ],
+        attempts: vec![1, 2],
+        repeat: 2,
+        parallel: 2,
+    });
+    let started = formatter.format(&MatrixEvent::CombinationStarted { index: 1 });
+
+    assert!(
+        planned.starts_with("Running 1 combination 2 times each, 2 attempts (parallel: 2)"),
+        "{planned}"
+    );
+    assert_eq!(started, "[2/2] started: v=a, attempt 2/2");
 }

@@ -23,6 +23,8 @@ use crate::{
 
 pub struct MatrixOptions {
     pub parallel: usize,
+    /// How often each combination runs, each time in its own namespace. At least 1.
+    pub repeat: usize,
 }
 
 pub struct MatrixResult {
@@ -57,9 +59,19 @@ impl MatrixRunner {
         reactor: Arc<dyn Reactor>,
         event_tx: mpsc::UnboundedSender<MatrixEvent>,
     ) -> Result<MatrixResult> {
+        // Every combination once per round rather than each one N times in a row, so a run that
+        // stops early has run as many combinations as it could at least once.
+        let units: Vec<(&HashMap<String, yaml_serde::Value>, usize)> = (1..=matrix_opts.repeat)
+            .flat_map(|attempt| combinations.iter().map(move |dims| (dims, attempt)))
+            .collect();
         let _ = event_tx.send(MatrixEvent::Planned {
-            total: combinations.len(),
-            combinations: combinations.iter().map(dimension_pairs).collect(),
+            total: units.len(),
+            combinations: units
+                .iter()
+                .map(|(dims, _)| dimension_pairs(dims))
+                .collect(),
+            attempts: units.iter().map(|(_, attempt)| *attempt).collect(),
+            repeat: matrix_opts.repeat,
             parallel: matrix_opts.parallel,
         });
 
@@ -70,13 +82,13 @@ impl MatrixRunner {
 
         let mut handles = Vec::new();
 
-        for (index, dims) in combinations.iter().enumerate() {
+        for (index, (dims, _)) in units.iter().enumerate() {
             let permit = semaphore.clone().acquire_owned().await?;
             let runner = Runner::new(reactor.clone());
             let scenario = scenario.clone();
             let config = config.clone();
             let opts = opts.clone();
-            let dims = dims.clone();
+            let dims = (*dims).clone();
             let case_dir = case_dir.to_path_buf();
             let name = name.to_string();
             let facts = facts.clone();
@@ -229,7 +241,7 @@ impl MatrixRunner {
             passed,
             failed,
             skipped,
-            total: combinations.len(),
+            total: units.len(),
             stopped,
         })
     }

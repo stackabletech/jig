@@ -221,15 +221,32 @@ impl MatrixFormatter {
             MatrixEvent::Planned {
                 total,
                 combinations,
+                attempts,
+                repeat,
                 parallel,
             } => {
                 self.total = *total;
-                self.labels = combinations.iter().map(|dims| join_pairs(dims)).collect();
+                self.labels = combinations
+                    .iter()
+                    .zip(attempts)
+                    .map(|(dims, attempt)| {
+                        crate::report::with_attempt(&join_pairs(dims), *attempt, *repeat)
+                    })
+                    .collect();
                 let labels = &self.labels.clone();
-                let mut out = format!(
-                    "Running {total} combination{} (parallel: {parallel})",
-                    if *total == 1 { "" } else { "s" }
-                );
+                let mut out = if *repeat > 1 {
+                    let distinct = total / repeat;
+                    format!(
+                        "Running {distinct} combination{} {repeat} times each, {total} attempts \
+                         (parallel: {parallel})",
+                        if distinct == 1 { "" } else { "s" }
+                    )
+                } else {
+                    format!(
+                        "Running {total} combination{} (parallel: {parallel})",
+                        if *total == 1 { "" } else { "s" }
+                    )
+                };
                 for (index, label) in labels.iter().enumerate() {
                     let _ = write!(out, "\n  {} {label}", self.tag(index));
                 }

@@ -76,7 +76,10 @@ tasks:
             &config,
             &test_dir,
             &opts,
-            &MatrixOptions { parallel: 1 },
+            &MatrixOptions {
+                parallel: 1,
+                repeat: 1,
+            },
             &combinations,
             &jig_core::facts::ClusterFacts::detect(&[]),
             Arc::new(reactor),
@@ -136,7 +139,10 @@ async fn a_combination_that_panics_fails_alone() {
         &config,
         Path::new("tests/fixtures/simple/tests/smoke"),
         &default_opts(),
-        &MatrixOptions { parallel: 1 },
+        &MatrixOptions {
+            parallel: 1,
+            repeat: 1,
+        },
         &combinations,
         &jig_core::facts::ClusterFacts::detect(&[]),
         Arc::new(reactor),
@@ -189,7 +195,10 @@ async fn a_panic_stops_a_fail_fast_run_without_waiting_for_its_neighbour() {
             &config,
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
-            &MatrixOptions { parallel: 2 },
+            &MatrixOptions {
+                parallel: 2,
+                repeat: 1,
+            },
             &combinations,
             &jig_core::facts::ClusterFacts::detect(&[]),
             Arc::new(reactor),
@@ -244,7 +253,10 @@ tasks:
     .unwrap();
 
     let reactor = Arc::new(MockReactor::new());
-    let matrix_opts = MatrixOptions { parallel: 1 };
+    let matrix_opts = MatrixOptions {
+        parallel: 1,
+        repeat: 1,
+    };
 
     let combinations = vec![
         {
@@ -309,7 +321,10 @@ tasks:
     opts.fail_fast = true;
     opts.timeout = Duration::from_millis(200);
 
-    let matrix_opts = MatrixOptions { parallel: 1 };
+    let matrix_opts = MatrixOptions {
+        parallel: 1,
+        repeat: 1,
+    };
 
     let combinations = vec![
         {
@@ -382,7 +397,10 @@ async fn a_combination_lasts_as_long_as_its_test_without_teardown() {
         &config,
         Path::new("tests/fixtures/simple/tests/smoke"),
         &default_opts(),
-        &MatrixOptions { parallel: 1 },
+        &MatrixOptions {
+            parallel: 1,
+            repeat: 1,
+        },
         &[HashMap::new()],
         &jig_core::facts::ClusterFacts::detect(&[]),
         Arc::new(reactor),
@@ -409,4 +427,70 @@ async fn a_combination_lasts_as_long_as_its_test_without_teardown() {
     let cleanup = cleanup.expect("teardown must have completed");
     assert!(cleanup >= Duration::from_millis(200), "{cleanup:?}");
     assert_eq!(combination, test);
+}
+
+/// Every combination runs once per round, each attempt in a namespace of its own, so a run cut
+/// short has covered every combination it could at least once.
+#[tokio::test]
+async fn repeat_runs_every_combination_once_per_round_in_its_own_namespace() {
+    let config: Config = yaml_serde::from_str(
+        "consts: {}\ndimensions:\n  version:\n    values: [a, b]\n    default: a\n",
+    )
+    .unwrap();
+    let scenario: Scenario = yaml_serde::from_str(
+        "dimensions:\n  - version\ntasks:\n  - id: t\n    steps:\n      - run: 'true'\n",
+    )
+    .unwrap();
+    let reactor = MockReactor::new();
+    reactor.set_command_result("true", 0, "", "");
+    let combinations: Vec<_> = ["a", "b"]
+        .into_iter()
+        .map(|v| HashMap::from([("version".to_string(), yaml_serde::Value::from(v))]))
+        .collect();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+    let result = MatrixRunner::run(
+        "repeated",
+        &scenario,
+        &config,
+        Path::new("tests/fixtures/simple/tests/smoke"),
+        &default_opts(),
+        &MatrixOptions {
+            parallel: 2,
+            repeat: 3,
+        },
+        &combinations,
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        Arc::new(reactor),
+        tx,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!((result.total, result.passed), (6, 6));
+    let mut planned = None;
+    let mut namespaces = std::collections::BTreeSet::new();
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            MatrixEvent::Planned {
+                combinations,
+                attempts,
+                repeat,
+                ..
+            } => planned = Some((combinations, attempts, repeat)),
+            MatrixEvent::Scenario {
+                event: Event::ScenarioStarted { namespace, .. },
+                ..
+            } => {
+                namespaces.insert(namespace);
+            }
+            _ => {}
+        }
+    }
+    let (planned, attempts, repeat) = planned.expect("Planned is emitted first");
+    let values: Vec<&str> = planned.iter().map(|dims| dims[0].1.as_str()).collect();
+    assert_eq!(values, ["a", "b", "a", "b", "a", "b"]);
+    assert_eq!(attempts, [1, 1, 2, 2, 3, 3]);
+    assert_eq!(repeat, 3);
+    assert_eq!(namespaces.len(), 6, "{namespaces:?}");
 }

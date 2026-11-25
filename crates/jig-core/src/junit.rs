@@ -189,6 +189,11 @@ fn testcase(
         .iter()
         .map(|(dimension, image)| format!("image  {dimension}  {image}"))
         .collect();
+    // Not in the name, for the same reason as the custom image: every attempt is the same test,
+    // so they appear as testcases sharing one name, each with its own outcome and time.
+    if let Some(attempt) = c.attempt {
+        lines.push(format!("attempt  {} of {}", attempt.number, attempt.of));
+    }
     if c.passed_and_left()
         && let Some(namespace) = &c.namespace
     {
