@@ -1,4 +1,4 @@
-# Level with stackabletech/hive-operator `tests/` at commit a9a1e207aa (2026-10-20), so a sync with
+# Level with stackabletech/hive-operator `tests/` at commit 41201038aa (2026-11-24), so a sync with
 # upstream starts from there.
 #
 # `test_metastore.py`, `test-metastore.yaml` and the PostgreSQL fixture sit here rather than in

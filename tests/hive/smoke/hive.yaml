@@ -5,52 +5,6 @@
 # pod on its own. Same shape for `configOverrides` into hive-site.xml, where
 # `hive.metastore.warehouse.dir` additionally proves a user override beats the operator's own value.
 ---
-apiVersion: hive.stackable.tech/v1alpha1
-kind: HiveCluster
-metadata:
-  name: hive
-spec:
-  image:
-{%- if dimensions.hive_version.custom_image %}
-    custom: "{{ dimensions.hive_version.custom_image }}"
-{%- endif %}
-    productVersion: "{{ dimensions.hive_version.version }}"
-    pullPolicy: IfNotPresent
-  clusterConfig:
-    authorization:
-      opa:
-        configMapName: opa
-        package: hms
-    metadataDatabase:
-      postgresql:
-        host: postgresql
-        database: hive
-        credentialsSecretName: hive-credentials
-    s3:
-      reference: minio
-  metastore:
-    config:
-      logging:
-        enableVectorAgent: false
-    envOverrides:
-      COMMON_VAR: role-value # overridden by the role group below
-      ROLE_VAR: role-value   # only defined here, at role level
-    configOverrides:
-      hive-site.xml:
-        hive.metastore.warehouse.dir: "/stackable/warehouse/override" # the operator also sets this
-        common-var: role-value # overridden by the role group below
-        role-var: role-value   # only defined here, at role level
-    roleGroups:
-      default:
-        replicas: 1
-        envOverrides:
-          COMMON_VAR: group-value # wins over the role value
-          GROUP_VAR: group-value  # only defined here, at group level
-        configOverrides:
-          hive-site.xml:
-            common-var: group-value
-            group-var: group-value
----
 apiVersion: s3.stackable.tech/v1alpha1
 kind: S3Connection
 metadata:
@@ -100,3 +54,52 @@ type: Opaque
 stringData:
   username: hive
   password: hive
+---
+# Last, so the Secret and the S3 objects it reads exist when the operator first writes the StatefulSet.
+# Applied first, the StatefulSet is written once without them and once with them, which gives it a
+# second ControllerRevision and a rollout nobody asked for (upstream #793).
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: hive
+spec:
+  image:
+{%- if dimensions.hive_version.custom_image %}
+    custom: "{{ dimensions.hive_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.hive_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authorization:
+      opa:
+        configMapName: opa
+        package: hms
+    metadataDatabase:
+      postgresql:
+        host: postgresql
+        database: hive
+        credentialsSecretName: hive-credentials
+    s3:
+      reference: minio
+  metastore:
+    config:
+      logging:
+        enableVectorAgent: false
+    envOverrides:
+      COMMON_VAR: role-value # overridden by the role group below
+      ROLE_VAR: role-value   # only defined here, at role level
+    configOverrides:
+      hive-site.xml:
+        hive.metastore.warehouse.dir: "/stackable/warehouse/override" # the operator also sets this
+        common-var: role-value # overridden by the role group below
+        role-var: role-value   # only defined here, at role level
+    roleGroups:
+      default:
+        replicas: 1
+        envOverrides:
+          COMMON_VAR: group-value # wins over the role value
+          GROUP_VAR: group-value  # only defined here, at group level
+        configOverrides:
+          hive-site.xml:
+            common-var: group-value
+            group-var: group-value
