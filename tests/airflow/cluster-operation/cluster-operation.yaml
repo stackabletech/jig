@@ -17,8 +17,8 @@
 # and each transition is a `patch:` step, so what changes between states is the only thing written
 # down.
 dimensions:
-  # Newest only, as upstream's `airflow-latest` does for this case. The transitions are the
-  # operator's, but the DAG run is not version-neutral: only Airflow 3 has the execution API.
+  # Newest only, as upstream's `airflow-latest` does for this case: the transitions are the
+  # operator's.
   - airflow_version: last
 
 tasks:

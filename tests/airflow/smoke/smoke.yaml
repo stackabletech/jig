@@ -1,7 +1,7 @@
 # Migrated from airflow-operator tests/templates/kuttl/smoke.
 #
 # Upstream triggers `example_trigger_target_dag` for its metrics and accepts a run that is still
-# queued; a CeleryExecutor run on Airflow 3 also reads one task's log back. Here `dag_run.py` waits
+# queued; a CeleryExecutor run also reads one task's log back. Here `dag_run.py` waits
 # for the run to succeed on every combination, reads back through the API the value a task computed
 # from the run's conf, and checks which host each task ran on, which is what tells the `executor`
 # values apart. It also compares the version the server reports with the one under test.

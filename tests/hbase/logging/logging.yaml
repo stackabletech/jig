@@ -3,7 +3,7 @@
 # **Needs an hbase-operator newer than 26.7.0** for `check-vector-config`, which asserts the agent
 # config for Vector 0.58 (stackabletech/hbase-operator#826).
 # It also asserts the `containerdebug` logs in the agent config and the aggregator, which
-# hbase-operator ships from release-26.11 on (#832).
+# hbase-operator ships from release-26.11 on (stackabletech/hbase-operator#832).
 #
 # Checks that the log output of every HBase role reaches a Vector aggregator in the expected shape,
 # for automatic and custom log configuration. The aggregator's Vector config filters events per pod
