@@ -103,9 +103,8 @@ tasks:
   #
   # A reconcile re-applies every object, so one still running, or still due, when an object is
   # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
-  # from a quiet operator: the DaemonSet rolled out, then a pause longer than one reconcile. That
-  # wait is shell, because jig cannot assert "rolled out", which compares a DaemonSet's fields with
-  # each other.
+  # from a quiet operator: the DaemonSet rolled out, and still rolled out 5s later, which is longer
+  # than one reconcile.
   #
   # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
   # before any of that starts: a recreated ConfigMap makes the restarter roll the DaemonSet, a
