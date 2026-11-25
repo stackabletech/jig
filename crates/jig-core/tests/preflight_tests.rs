@@ -391,6 +391,7 @@ async fn missing(
         reactor,
     )
     .await
+    .map(|check| check.missing)
 }
 
 #[tokio::test]

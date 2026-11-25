@@ -80,6 +80,7 @@ fn context() -> RunContext {
         elapsed: Some(Duration::from_millis(190_300)),
         parallel: 1,
         facts: Some("openshift=false (detected)".to_string()),
+        operators: None,
     }
 }
 
@@ -313,6 +314,7 @@ fn a_run_stopped_before_its_first_case_has_no_table() {
         elapsed: None,
         parallel: 1,
         facts: None,
+        operators: None,
     };
 
     let document = parse(&markdown::render(&[], Some(&stopped), &context));

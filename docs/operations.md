@@ -277,6 +277,7 @@ Point CI's artifact upload at the directory, since a CI job usually deletes the 
   resources/<Kind>.<group>.yaml         every object of every kind the namespace can hold
   logs/<pod>/<container>.log
   logs/<pod>/<container>.previous.log   only for a container that has restarted
+  operators/logs/<pod>/<container>.log  the logs of the operators the run used
   problems.txt                          only when something could not be saved
 ```
 
@@ -292,7 +293,9 @@ The failure report prints it as `state` under the namespace.
 - A kind that cannot be listed, or a log that cannot be read, is named in `problems.txt` and the output, and does not stop the rest.
 - When the directory cannot be created, the output says so and the report has no `state` line, and `state_dump` is `null`.
 
-Only the test's namespace is saved. The operator's own log lives in the operator's namespace, and jig does not know which operator a case tests.
+Beside the test's namespace, the logs of the [operators the run used](#the-operators-a-run-used) are saved under `operators/`, bounded like the namespace's own logs and written after them.
+They are the operators' logs at the time this combination failed, so in a `--parallel` run they include what the operators did for other combinations.
+An operator run outside the cluster has no pod, and its log is not saved.
 
 ## The images a combination ran
 
@@ -306,8 +309,43 @@ A combination interrupted by Ctrl+C, or whose pods could not be read within the 
 It records what the namespace holds at that moment, so it misses:
 
 - pods that are gone by then, which in an upgrade case means the images before the upgrade, and also pods a step deleted and Job pods removed by `ttlSecondsAfterFinished`;
-- anything outside the namespace, such as the operators under test;
+- anything outside the namespace, such as the operators under test, which [The operators a run used](#the-operators-a-run-used) covers;
 - a container that never pulled its image, such as one in `ImagePullBackOff`, which has no `imageID`.
+
+## The operators a run used
+
+Before the first combination, jig reads which operators serve the CRDs the run applies, and which build each one runs.
+The startup block prints an `operator` line for each, and `--report-json` has them under `operators`, beside `cases`:
+
+```json
+"operators": {
+  "operators": [
+    {
+      "service": "stackable-operators/zookeeper-operator",
+      "crds": ["zookeeperclusters.zookeeper.stackable.tech", "zookeeperznodes.zookeeper.stackable.tech"],
+      "containers": [
+        {
+          "namespace": "stackable-operators",
+          "pod": "zookeeper-operator-deployment-6fc66f7f48-6lshl",
+          "container": "zookeeper-operator",
+          "image": "oci.stackable.tech/sdp/zookeeper-operator:26.7.0",
+          "image_id": "oci.stackable.tech/sdp/zookeeper-operator@sha256:51d2b4f6…",
+          "version": "26.7.0"
+        }
+      ]
+    }
+  ]
+}
+```
+
+An operator is found through the conversion webhook of a CRD the run applies: the webhook names a Service, and the running pods behind the Service's selector are the operator.
+That needs no knowledge of how an operator is named or installed.
+
+- `version` is the first `git_version` in the first 16 KiB of the container's log, which is where a Stackable operator logs its build. It is absent for a process that logs none.
+- `containers` is empty when no running pod is behind the Service, such as for an operator run from a local build with the Service routed to it. The startup line says `not running in the cluster`, and nothing records which build ran instead.
+- A CRD whose conversion strategy names no Service is listed under `without_webhook`, and the startup block names it as unknown.
+- A kind the run applies only through `helm:` or `run:` is not seen, since jig does not know what those install.
+- The read is limited to 10 seconds. When it fails or runs out, the startup block says why under `operator`, `operators` is absent from the JSON, and the run goes ahead.
 
 A completed pod still in the namespace, such as a Job's, is recorded, init containers included.
 The image name is the one the container runtime reports, which can differ from the one in the pod spec: `busybox:1.36` is recorded as `docker.io/library/busybox:1.36`, and containerd can name another tag that resolved to the same image.

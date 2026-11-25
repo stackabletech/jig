@@ -454,6 +454,25 @@ pub trait Reactor: Send + Sync {
         lines: usize,
     ) -> Result<Vec<u8>>;
 
+    /// The oldest `bytes` bytes of the current log of `container`, where a process logs how it was
+    /// built.
+    async fn log_head(
+        &self,
+        namespace: &str,
+        pod: &str,
+        container: &str,
+        bytes: usize,
+    ) -> Result<Vec<u8>>;
+
+    /// Writes the logs of the named pods in `namespace` under `dir`, laid out and bounded as
+    /// [`Reactor::dump_namespace`] lays out and bounds its logs. Returns what could not be written.
+    async fn dump_pod_logs(
+        &self,
+        namespace: &str,
+        pods: &[String],
+        dir: &Path,
+    ) -> Result<Vec<String>>;
+
     /// Fails when the API server does not answer a request every identity may make.
     ///
     /// Bounded in time, so an address that drops packets fails rather than hanging the caller.

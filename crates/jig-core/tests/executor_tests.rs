@@ -4174,6 +4174,36 @@ fn namespace_of(events: &[Event]) -> String {
 }
 
 #[tokio::test]
+async fn a_failed_scenario_saves_the_operators_logs_after_its_namespace() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("exit 1", 1, "", "boom");
+    let dir = dump_dir("operator-logs");
+    let mut opts = default_opts();
+    let mut dump = jig_core::dump::StateDump::new(dir.clone());
+    dump.operator_pods.insert(
+        "stackable-operators".to_string(),
+        vec!["zk-op-1".to_string()],
+    );
+    opts.dump = Some(dump);
+
+    let (_, events) = run_with_dump(&reactor, &failing_scenario(), &opts).await;
+
+    let expected = dir.join(namespace_of(&events));
+    let log = reactor.teardown_log();
+    assert_eq!(
+        &log[..2],
+        &[
+            format!("dump_namespace {}", expected.display()),
+            format!(
+                "dump_pod_logs stackable-operators zk-op-1 {}",
+                expected.join("operators").display()
+            ),
+        ],
+        "{log:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_failed_scenario_is_dumped_into_its_namespace_directory_before_teardown() {
     let reactor = Arc::new(MockReactor::new());
     reactor.set_command_result("exit 1", 1, "", "boom");
@@ -4267,6 +4297,7 @@ async fn a_dump_past_its_time_limit_is_cut_short_and_teardown_goes_ahead() {
     opts.dump = Some(jig_core::dump::StateDump {
         dir: dir.clone(),
         time_limit: Duration::from_millis(100),
+        operator_pods: std::collections::BTreeMap::new(),
     });
 
     let started = std::time::Instant::now();

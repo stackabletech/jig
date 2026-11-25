@@ -529,6 +529,7 @@ fn write_reports(
         // A run stopped at startup has no combination, which `from_reports` reads as all passed.
         summary.passed &= stopped.is_none();
         summary.stopped = stopped;
+        summary.operators.clone_from(&context.operators);
         let json = serde_json::to_string_pretty(&summary)?;
         match write_creating_parents(path, (json + "\n").as_bytes()) {
             Ok(()) => outln!("\n  results written to {}", path.display()),
@@ -737,6 +738,7 @@ fn print_startup_block(
     cluster: &str,
     opts: &RunOptions,
     facts: &jig_core::facts::ClusterFacts,
+    operators: &Result<jig_core::operators::RunOperators, String>,
     planned: &jig_core::plan::Plan,
     preset_line: Option<&str>,
     config: &Config,
@@ -749,6 +751,17 @@ fn print_startup_block(
         jig_core::stamp::run_selector(&opts.run_id)
     );
     outln!("cluster facts  {}", facts.summary());
+    match operators {
+        Ok(found) => {
+            for line in found.startup_lines() {
+                outln!("operator       {line}");
+            }
+        }
+        Err(error) => {
+            let line = format!("not known: {error}");
+            outln!("operator       {line}");
+        }
+    }
     if found {
         outln!(
             "directory      {} (found jig.yaml)",
@@ -781,6 +794,20 @@ fn print_startup_block(
         outln!("cleanup        {}", cleanup_description(opts.cleanup));
     }
     outln!();
+}
+
+/// The operators serving the CRDs the run applies, or why they are not known. Never fails the run:
+/// it only says which build ran.
+async fn find_operators(
+    reactor: &dyn jig_core::reactor::Reactor,
+    applied: &std::collections::BTreeSet<(String, String)>,
+) -> Result<jig_core::operators::RunOperators, String> {
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+    match tokio::time::timeout(LIMIT, jig_core::operators::find(reactor, applied)).await {
+        Ok(Ok(found)) => Ok(found),
+        Ok(Err(error)) => Err(format!("{error:#}")),
+        Err(_) => Err(format!("no answer within {}s", LIMIT.as_secs())),
+    }
 }
 
 /// Exits refusing the run when it applies a kind the cluster does not serve.
@@ -1021,7 +1048,7 @@ async fn run_command() -> anyhow::Result<()> {
 
             // One id for the whole invocation, so every combination's objects share it and
             // `-l jig.stackable.tech/run=<id>` selects the run rather than one namespace.
-            let opts = RunOptions {
+            let mut opts = RunOptions {
                 run_id: jig_core::stamp::new_run_id(),
                 assertions_enabled: !no_assertions,
                 cleanup: cleanup.into(),
@@ -1089,6 +1116,7 @@ async fn run_command() -> anyhow::Result<()> {
                                 elapsed: None,
                                 parallel,
                                 facts: None,
+                                operators: None,
                             };
                             if let Err(e) =
                                 write_reports(&report_paths, &[], &opts, Some(stopped), &context)
@@ -1104,20 +1132,7 @@ async fn run_command() -> anyhow::Result<()> {
             let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
             facts.apply_overrides(&fact_overrides.into_iter().collect())?;
 
-            print_startup_block(
-                reactor.cluster(),
-                &opts,
-                &facts,
-                &planned,
-                preset_line.as_deref(),
-                &config,
-                &test_directory,
-                found,
-            );
-
-            // Before any namespace is created, and before the name check, whose warnings about
-            // an unresolvable kind would otherwise bury this refusal.
-            let missing = jig_core::preflight::check_kinds_served(
+            let kinds = jig_core::preflight::check_kinds_served(
                 &config,
                 &filtered,
                 &overrides,
@@ -1127,7 +1142,26 @@ async fn run_command() -> anyhow::Result<()> {
                 reactor.as_ref(),
             )
             .await?;
-            refuse_unserved_kinds(&missing, style);
+            let operators = find_operators(reactor.as_ref(), &kinds.applied).await;
+            if let (Some(dump), Ok(found)) = (&mut opts.dump, &operators) {
+                dump.operator_pods = found.pods_by_namespace();
+            }
+
+            print_startup_block(
+                reactor.cluster(),
+                &opts,
+                &facts,
+                &operators,
+                &planned,
+                preset_line.as_deref(),
+                &config,
+                &test_directory,
+                found,
+            );
+
+            // Before any namespace is created, and before the name check, whose warnings about
+            // an unresolvable kind would otherwise bury this refusal.
+            refuse_unserved_kinds(&kinds.missing, style);
 
             let preflight = jig_core::preflight::check_cluster_scoped_names(
                 &config,
@@ -1413,6 +1447,7 @@ async fn run_command() -> anyhow::Result<()> {
                     elapsed: Some(run_started.elapsed()),
                     parallel,
                     facts: Some(facts.summary()),
+                    operators: operators.as_ref().ok().cloned(),
                 };
                 finish_run(
                     &reports,
@@ -1670,6 +1705,7 @@ async fn run_command() -> anyhow::Result<()> {
                     elapsed: Some(run_started.elapsed()),
                     parallel,
                     facts: Some(facts.summary()),
+                    operators: operators.as_ref().ok().cloned(),
                 };
                 finish_run(
                     &reports,

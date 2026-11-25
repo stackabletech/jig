@@ -1,0 +1,281 @@
+//! The operators a run depends on, and which build of each one is running.
+//!
+//! An operator is found through the conversion webhook of a CRD the run applies: the webhook names a
+//! Service, and the Service's selector names the pods behind it. That Service is the one link plain
+//! Kubernetes keeps from a CRD to the process that serves it, so this needs no knowledge of how an
+//! operator is named or installed. A controller that serves no conversion webhook cannot be found
+//! this way, and its CRDs are listed in `without_webhook`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{Context, Result};
+use serde::Serialize;
+use yaml_serde::Value;
+
+use crate::reactor::Reactor;
+
+/// How much of the start of a log is read for the build line. Stackable operators log it first.
+const LOG_HEAD_BYTES: usize = 16 * 1024;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct RunOperators {
+    pub operators: Vec<Operator>,
+    /// CRDs the run applies whose conversion strategy names no Service.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub without_webhook: Vec<String>,
+}
+
+/// What serves the conversion webhook of one or more CRDs the run applies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Operator {
+    /// `<namespace>/<name>` of the webhook's Service.
+    pub service: String,
+    /// The CRDs it serves the webhook for, among those the run applies.
+    pub crds: Vec<String>,
+    /// One entry per container of each running pod behind the Service. Empty when no pod is
+    /// behind it, such as for an operator run from a local build with the Service routed to it.
+    pub containers: Vec<OperatorContainer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OperatorContainer {
+    pub namespace: String,
+    pub pod: String,
+    pub container: String,
+    /// As the pod spec names it.
+    pub image: String,
+    /// What the image resolved to. `None` before the image was pulled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_id: Option<String>,
+    /// The `git_version` the process logged when it started, where it logs one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+impl RunOperators {
+    /// The `(namespace, pods)` whose logs a failed combination saves.
+    pub fn pods_by_namespace(&self) -> BTreeMap<String, Vec<String>> {
+        let mut pods: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for container in self.operators.iter().flat_map(|o| &o.containers) {
+            pods.entry(container.namespace.clone())
+                .or_default()
+                .insert(container.pod.clone());
+        }
+        pods.into_iter()
+            .map(|(namespace, pods)| (namespace, pods.into_iter().collect()))
+            .collect()
+    }
+
+    /// The `operator` lines of the startup block.
+    pub fn startup_lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for operator in &self.operators {
+            let name = operator
+                .service
+                .split_once('/')
+                .map_or(operator.service.as_str(), |(_, name)| name);
+            if operator.containers.is_empty() {
+                lines.push(format!(
+                    "{name}  not running in the cluster: no pod behind Service {}",
+                    operator.service
+                ));
+            }
+            for c in &operator.containers {
+                let digest = c
+                    .image_id
+                    .as_deref()
+                    .and_then(short_digest)
+                    .map(|digest| format!(" ({digest})"))
+                    .unwrap_or_default();
+                let version = c
+                    .version
+                    .as_ref()
+                    .map(|version| format!(", version {version}"))
+                    .unwrap_or_default();
+                lines.push(format!("{name}  {}{digest}{version}", c.image));
+            }
+        }
+        for crd in &self.without_webhook {
+            lines.push(format!("unknown for {crd}: it has no conversion webhook"));
+        }
+        lines
+    }
+}
+
+/// `sha256:` and the first 12 hex digits of an `imageID`, or `None` when it names no digest.
+pub fn short_digest(image_id: &str) -> Option<String> {
+    let (_, digest) = image_id.rsplit_once("sha256:")?;
+    Some(format!("sha256:{}", &digest[..digest.len().min(12)]))
+}
+
+/// The first `git_version` a log line carries, quoted (`built_info.git_version="26.7.0"`) or bare.
+pub fn version_from_log(log: &str) -> Option<String> {
+    let (_, rest) = log.split_once("git_version=")?;
+    let value = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next()?,
+        None => rest.split_whitespace().next()?,
+    };
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+/// Finds the operators serving the CRDs among `applied`, the `(apiVersion, kind)` pairs a run
+/// applies. Unbounded in time: the caller limits it.
+pub async fn find(
+    reactor: &dyn Reactor,
+    applied: &BTreeSet<(String, String)>,
+) -> Result<RunOperators> {
+    let wanted: BTreeSet<(&str, &str)> = applied
+        .iter()
+        .filter_map(|(api_version, kind)| {
+            let (group, _) = api_version.split_once('/')?;
+            Some((group, kind.as_str()))
+        })
+        .collect();
+    let mut found = RunOperators::default();
+    if wanted.is_empty() {
+        return Ok(found);
+    }
+
+    let crds = reactor
+        .list(
+            "",
+            "apiextensions.k8s.io/v1",
+            "CustomResourceDefinition",
+            None,
+        )
+        .await
+        .context("failed to list CustomResourceDefinitions")?;
+    let mut by_service: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for crd in &crds {
+        let spec = crd.get("spec");
+        let group = spec.and_then(|s| s.get("group")).and_then(Value::as_str);
+        let kind = spec
+            .and_then(|s| s.get("names"))
+            .and_then(|n| n.get("kind"))
+            .and_then(Value::as_str);
+        let (Some(group), Some(kind)) = (group, kind) else {
+            continue;
+        };
+        if !wanted.contains(&(group, kind)) {
+            continue;
+        }
+        let name = crd
+            .get("metadata")
+            .and_then(|m| m.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let service = spec
+            .and_then(|s| s.get("conversion"))
+            .and_then(|c| c.get("webhook"))
+            .and_then(|w| w.get("clientConfig"))
+            .and_then(|c| c.get("service"));
+        let namespace = service
+            .and_then(|s| s.get("namespace"))
+            .and_then(Value::as_str);
+        let service_name = service.and_then(|s| s.get("name")).and_then(Value::as_str);
+        match (namespace, service_name) {
+            (Some(namespace), Some(service_name)) => by_service
+                .entry((namespace.to_string(), service_name.to_string()))
+                .or_default()
+                .push(name),
+            _ => found.without_webhook.push(name),
+        }
+    }
+
+    for ((namespace, service), crds) in by_service {
+        let containers = containers_behind(reactor, &namespace, &service).await?;
+        found.operators.push(Operator {
+            service: format!("{namespace}/{service}"),
+            crds,
+            containers,
+        });
+    }
+    found.without_webhook.sort();
+    Ok(found)
+}
+
+async fn containers_behind(
+    reactor: &dyn Reactor,
+    namespace: &str,
+    service: &str,
+) -> Result<Vec<OperatorContainer>> {
+    let object = reactor
+        .get(namespace, "v1", "Service", service)
+        .await
+        .with_context(|| format!("failed to read Service {namespace}/{service}"))?;
+    // A Service without a selector routes to whatever endpoints someone created by hand, which is
+    // how a locally run operator is reached, and no pod of the cluster stands behind it.
+    let Some(selector) = object
+        .get("spec")
+        .and_then(|s| s.get("selector"))
+        .and_then(Value::as_mapping)
+        .filter(|m| !m.is_empty())
+    else {
+        return Ok(Vec::new());
+    };
+    let selector = selector
+        .iter()
+        .filter_map(|(k, v)| Some(format!("{}={}", k.as_str()?, v.as_str()?)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let pods = reactor
+        .list(namespace, "v1", "Pod", Some(&selector))
+        .await
+        .with_context(|| format!("failed to list the pods of Service {namespace}/{service}"))?;
+
+    let mut containers = Vec::new();
+    for pod in &pods {
+        let running = pod
+            .get("status")
+            .and_then(|s| s.get("phase"))
+            .and_then(Value::as_str)
+            == Some("Running");
+        if !running {
+            continue;
+        }
+        let pod_name = pod
+            .get("metadata")
+            .and_then(|m| m.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let statuses = pod
+            .get("status")
+            .and_then(|s| s.get("containerStatuses"))
+            .and_then(Value::as_sequence)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        for status in statuses {
+            let field = |name: &str| status.get(name).and_then(Value::as_str).unwrap_or_default();
+            let container = field("name");
+            let image_id = Some(field("imageID")).filter(|id| !id.is_empty());
+            let version = reactor
+                .log_head(namespace, pod_name, container, LOG_HEAD_BYTES)
+                .await
+                .ok()
+                .and_then(|log| version_from_log(&String::from_utf8_lossy(&log)));
+            containers.push(OperatorContainer {
+                namespace: namespace.to_string(),
+                pod: pod_name.to_string(),
+                container: container.to_string(),
+                image: spec_image(pod, container).unwrap_or_else(|| field("image").to_string()),
+                image_id: image_id.map(str::to_string),
+                version,
+            });
+        }
+    }
+    Ok(containers)
+}
+
+/// The image the pod spec gives `container`, which is what an operator was deployed with. The
+/// status reports whichever tag the node holds for it.
+fn spec_image(pod: &Value, container: &str) -> Option<String> {
+    pod.get("spec")?
+        .get("containers")?
+        .as_sequence()?
+        .iter()
+        .find(|c| c.get("name").and_then(Value::as_str) == Some(container))?
+        .get("image")?
+        .as_str()
+        .map(str::to_string)
+}

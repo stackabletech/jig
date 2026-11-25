@@ -213,9 +213,11 @@ impl KubeReactor {
     }
 
     /// Returns what could not be written, and every log cut short by [`dump::LOG_LIMIT_BYTES`].
+    /// `only` limits it to the pods named, otherwise every pod in the namespace.
     async fn dump_logs(
         &self,
         namespace: &str,
+        only: Option<&[String]>,
         dir: &Path,
         permits: &Arc<Semaphore>,
     ) -> Vec<String> {
@@ -233,6 +235,9 @@ impl KubeReactor {
         let mut fetches = tokio::task::JoinSet::new();
         for pod in pods {
             let name = pod.metadata.name.clone().unwrap_or_default();
+            if only.is_some_and(|only| !only.contains(&name)) {
+                continue;
+            }
             for target in dump::log_targets(&pod) {
                 let path = dir.join(dump::log_file(&name, &target));
                 let client = self.client.clone();
@@ -1043,6 +1048,37 @@ impl Reactor for KubeReactor {
             .with_context(|| format!("failed to read the log of {pod}/{container}"))
     }
 
+    async fn log_head(
+        &self,
+        namespace: &str,
+        pod: &str,
+        container: &str,
+        bytes: usize,
+    ) -> Result<Vec<u8>> {
+        // Without `tail_lines`, `limit_bytes` counts from the start of the log.
+        let params = LogParams {
+            container: Some(container.to_string()),
+            limit_bytes: i64::try_from(bytes).ok(),
+            ..LogParams::default()
+        };
+        container_log(&self.client, namespace, pod, &params)
+            .await
+            .with_context(|| format!("failed to read the log of {pod}/{container}"))
+    }
+
+    async fn dump_pod_logs(
+        &self,
+        namespace: &str,
+        pods: &[String],
+        dir: &Path,
+    ) -> Result<Vec<String>> {
+        tokio::fs::create_dir_all(dir)
+            .await
+            .with_context(|| format!("failed to create {}", dir.display()))?;
+        let permits = Arc::new(Semaphore::new(dump::CONCURRENT_REQUESTS));
+        Ok(self.dump_logs(namespace, Some(pods), dir, &permits).await)
+    }
+
     /// Cheapest and most telling first, so a dump stopped by its time limit still has them.
     async fn dump_namespace(&self, namespace: &str, dir: &Path) -> Result<Vec<String>> {
         tokio::fs::create_dir_all(dir)
@@ -1057,7 +1093,7 @@ impl Reactor for KubeReactor {
         }
         let permits = Arc::new(Semaphore::new(dump::CONCURRENT_REQUESTS));
         problems.extend(self.dump_resources(namespace, dir, &permits).await);
-        problems.extend(self.dump_logs(namespace, dir, &permits).await);
+        problems.extend(self.dump_logs(namespace, None, dir, &permits).await);
         Ok(problems)
     }
 

@@ -33,6 +33,8 @@ pub struct RunContext {
     pub parallel: usize,
     /// [`crate::facts::ClusterFacts::summary`]. `None` when the cluster never answered.
     pub facts: Option<String>,
+    /// The operators the run depends on. `None` when they could not be read.
+    pub operators: Option<crate::operators::RunOperators>,
 }
 
 /// The comment for a whole run: a count, one table row per combination with failures first, a

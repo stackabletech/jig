@@ -564,12 +564,22 @@ impl Runner {
         let path = dir.display().to_string();
         let _ = event_tx.send(Event::StateDumpStarted { path: path.clone() });
         let started = Instant::now();
-        let problems = match tokio::time::timeout(
-            dump.time_limit,
-            self.reactor.dump_namespace(namespace, &dir),
-        )
-        .await
-        {
+        // The operators' logs after the namespace, which says more about this failure.
+        let save = async {
+            let mut problems = self.reactor.dump_namespace(namespace, &dir).await?;
+            for (operator_namespace, pods) in &dump.operator_pods {
+                match self
+                    .reactor
+                    .dump_pod_logs(operator_namespace, pods, &dir.join("operators"))
+                    .await
+                {
+                    Ok(more) => problems.extend(more),
+                    Err(e) => problems.push(format!("{e:#}")),
+                }
+            }
+            anyhow::Ok(problems)
+        };
+        let problems = match tokio::time::timeout(dump.time_limit, save).await {
             Ok(Ok(problems)) => problems,
             Ok(Err(e)) => vec![format!("{e:#}")],
             Err(_) => vec![format!(

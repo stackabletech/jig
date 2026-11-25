@@ -1061,6 +1061,38 @@ impl Reactor for MockReactor {
 
     /// Creates `dir` and writes nothing into it. Recorded in the teardown log as
     /// `dump_namespace <dir>`, so a test can check it ran before the teardown.
+    /// The start of what `set_log` gave.
+    async fn log_head(
+        &self,
+        _namespace: &str,
+        pod: &str,
+        container: &str,
+        bytes: usize,
+    ) -> Result<Vec<u8>> {
+        let state = self.state();
+        let log = state
+            .logs
+            .get(&(pod.to_string(), container.to_string()))
+            .with_context(|| format!("no log for {pod}/{container}"))?;
+        Ok(log.as_bytes()[..bytes.min(log.len())].to_vec())
+    }
+
+    /// Records the call in the teardown log, beside `dump_namespace`.
+    async fn dump_pod_logs(
+        &self,
+        namespace: &str,
+        pods: &[String],
+        dir: &Path,
+    ) -> Result<Vec<String>> {
+        std::fs::create_dir_all(dir)?;
+        self.state().teardown_log.push(format!(
+            "dump_pod_logs {namespace} {} {}",
+            pods.join(","),
+            dir.display()
+        ));
+        Ok(Vec::new())
+    }
+
     async fn dump_namespace(&self, _namespace: &str, dir: &Path) -> Result<Vec<String>> {
         std::fs::create_dir_all(dir)?;
         let (delay, problems) = {

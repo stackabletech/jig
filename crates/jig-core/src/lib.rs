@@ -20,6 +20,7 @@ pub mod live;
 pub mod manifest;
 pub mod markdown;
 pub mod matrix_runner;
+pub mod operators;
 pub mod output;
 pub mod plan;
 pub mod poll;

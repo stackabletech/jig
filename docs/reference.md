@@ -1528,9 +1528,14 @@ What the run decided before it started:
 cluster        k3d-jig (https://0.0.0.0:37967/)
 run            jig.stackable.tech/run=4a4abc57
 cluster facts  openshift=false (detected)
+operator       zookeeper-operator  oci.stackable.tech/sdp/zookeeper-operator:26.7.0 (sha256:51d2b4f64be6), version 26.7.0
 directory      tests/jig (found jig.yaml)
 plan           6 cases, 13 combinations
 ```
+
+An `operator` line names what serves each CRD the run applies: the image its pod runs, the digest it resolved to, and the `git_version` it logged when it started.
+`not running in the cluster` means no pod is behind the operator's Service, which is how an operator run from a local build looks, so the line never reports a scaled-down image as the one that ran.
+How operators are found, and what is recorded in `--report-json`, is in [The operators a run used](operations.md#the-operators-a-run-used).
 
 `directory` is the test directory, marked `(found jig.yaml)` when jig searched for it rather than being given `--test-directory`.
 

@@ -1660,6 +1660,7 @@ fn every_report_names_the_teardown_that_failed_a_combination() {
         elapsed: None,
         parallel: 1,
         facts: None,
+        operators: None,
     };
     let markdown = markdown::render(&[failed_by_teardown()], None, &context);
     assert!(

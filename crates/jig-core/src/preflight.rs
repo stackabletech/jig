@@ -2,7 +2,7 @@
 //!
 //! Whether a kind exists and what its scope is are only knowable from the cluster's own discovery,
 //! so none of this can be a `jig lint` check.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use anyhow::Result;
 use yaml_serde::Value;
@@ -291,6 +291,15 @@ struct Position {
     document: usize,
 }
 
+/// What [`check_kinds_served`] found.
+#[derive(Debug, Default)]
+pub struct KindCheck {
+    pub missing: Vec<MissingKind>,
+    /// Every `(apiVersion, kind)` the run applies, served or not, for finding the operators the run
+    /// depends on.
+    pub applied: BTreeSet<(String, String)>,
+}
+
 /// Finds every kind the run is about to apply that the cluster does not serve.
 ///
 /// Walks only the combinations this run executes, under `matrix`, and skips a task whose `if:` is
@@ -308,8 +317,9 @@ pub async fn check_kinds_served(
     matrix: bool,
     facts: &ClusterFacts,
     reactor: &dyn Reactor,
-) -> Result<Vec<MissingKind>> {
+) -> Result<KindCheck> {
     let mut missing = Vec::new();
+    let mut applied_kinds = BTreeSet::new();
     let mut seen: HashSet<MissingKind> = HashSet::new();
     let mut served: HashMap<(String, String), bool> = HashMap::new();
 
@@ -386,6 +396,7 @@ pub async fn check_kinds_served(
             }
 
             for (position, api_version, kind, path) in applies {
+                applied_kinds.insert((api_version.clone(), kind.clone()));
                 if config
                     .unserved_kinds
                     .allow
@@ -429,7 +440,10 @@ pub async fn check_kinds_served(
         }
     }
 
-    Ok(missing)
+    Ok(KindCheck {
+        missing,
+        applied: applied_kinds,
+    })
 }
 
 /// The scope `crd` declares for `kind` at `api_version`, or `None` when `crd` is not a CRD that

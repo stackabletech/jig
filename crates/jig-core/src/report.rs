@@ -1167,6 +1167,10 @@ pub struct RunSummary {
     /// Set when the run stopped for a reason outside the test, after a combination failed or before
     /// the first one started.
     pub stopped: Option<StopSummary>,
+    /// The operators serving the CRDs the run applies, read once before the first combination.
+    /// Absent when they could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operators: Option<crate::operators::RunOperators>,
     pub cases: Vec<CaseSummary>,
 }
 
@@ -1273,6 +1277,7 @@ impl RunSummary {
             run_id: run_id.to_string(),
             passed,
             stopped: None,
+            operators: None,
             cases,
         }
     }

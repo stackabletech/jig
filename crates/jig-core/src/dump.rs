@@ -14,6 +14,7 @@
 //!
 //! The cluster calls are in `KubeReactor::dump_namespace`. This module holds what needs no cluster.
 use std::{
+    collections::BTreeMap,
     fmt::Write,
     path::{Path, PathBuf},
     time::Duration,
@@ -45,6 +46,8 @@ pub struct StateDump {
     /// Each scenario writes to `<dir>/<namespace>`.
     pub dir: PathBuf,
     pub time_limit: Duration,
+    /// Operator pods by namespace, whose logs go under `<dir>/<namespace>/operators`.
+    pub operator_pods: BTreeMap<String, Vec<String>>,
 }
 
 impl StateDump {
@@ -52,6 +55,7 @@ impl StateDump {
         Self {
             dir,
             time_limit: TIME_LIMIT,
+            operator_pods: BTreeMap::new(),
         }
     }
 }
