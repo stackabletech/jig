@@ -10,6 +10,10 @@ spec:
     productVersion: "{{ dimensions.spark_version.version }}"
     pullPolicy: IfNotPresent
   mode: cluster
+  # Keep the finished driver pod for a while, so check-driver-kept can see it.
+  cleanup:
+    afterSucceeded: 1m
+    afterFailed: 1h
   mainClass: org.apache.spark.examples.SparkALS
   mainApplicationFile: "local:///stackable/spark/examples/jars/spark-examples.jar"
   job:

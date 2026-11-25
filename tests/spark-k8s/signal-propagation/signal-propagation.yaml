@@ -11,6 +11,10 @@
 # post hook tells the Vector agent to shut down after the Spark process exits; without it the agent
 # runs on, the phase never leaves `Running`, and `run-failing-job` fails at its deadline.
 #
+# `cleanup` keeps no finished driver pod, so check-driver-deleted sees it go at once. **Needs a
+# spark-k8s-operator from release-26.11 on**, whose SparkApplication takes `cleanup`
+# (stackabletech/spark-k8s-operator#808).
+#
 # Not upstream's: the Vector agent is on in every run. Upstream enables it only when its CI provides
 # `VECTOR_AGGREGATOR`, so without one the post hook goes unexercised.
 dimensions:
