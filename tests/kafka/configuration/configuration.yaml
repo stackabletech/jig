@@ -22,10 +22,8 @@ consts:
     - {name: controller, cpu_min: 250m, cpu_max: 500m, memory: 2Gi, log_dirs: 1Gi, heap: 1638}
 
 dimensions:
-  # Every KRaft version. Upstream runs `kafka-latest`, which is 3.9.2, and sets no
-  # `metadataManager`, so its cluster is in ZooKeeper mode with no ZooKeeper and its controllers are
-  # never used; it asserts no readiness, so that goes unnoticed. Here the cluster is KRaft, and both
-  # versions run so a plain run covers 3.9.2, whose default would be ZooKeeper.
+  # Every KRaft version. Upstream runs only `kafka-latest`, which is 3.9.2. Both versions run here,
+  # so a plain run covers 3.9.2, whose default metadata manager would be ZooKeeper.
   - kafka_kraft_version
 
 tasks:

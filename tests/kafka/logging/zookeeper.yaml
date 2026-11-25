@@ -35,3 +35,17 @@ metadata:
 status:
   readyReplicas: 1
   replicas: 1
+---
+# The brokers mount the ZNode's discovery ConfigMap, which the ZooKeeper operator writes only once it
+# reaches the server, which can be minutes after the StatefulSet is ready. A broker started before it
+# exists never starts its `kafka` container, and its Vector agent, waiting for that container's
+# shutdown file, then holds the pod in Terminating for the 1800s grace period when the operator rolls
+# the StatefulSet.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-kafka-znode
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  ZOOKEEPER_CHROOT: {$jig/notEmpty: true}

@@ -7,6 +7,9 @@
 # This is also the only Kafka case with a Vector agent, so it owns the sidecar assertions that
 # upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
 # kafka.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+#
+# The agent config includes the `containerdebug` source, which kafka-operator generates from
+# release-26.11 on, so `check-vector-config` fails against the 26.7.0 Kafka operator.
 dimensions:
   - kafka_version
   # Upstream's `zookeeper-latest`. ZooKeeper is only where the brokers register here.
