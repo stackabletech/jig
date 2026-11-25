@@ -90,3 +90,14 @@ status:
   capacity:
     storage: {{ row.log_dirs }}
 {%- endfor %}
+---
+# The operator's own claim, beside the observations above.
+apiVersion: kafka.stackable.tech/v1alpha1
+kind: KafkaCluster
+metadata:
+  name: test-kafka
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
