@@ -112,7 +112,10 @@ impl RunOperators {
 /// `sha256:` and the first 12 hex digits of an `imageID`, or `None` when it names no digest.
 pub fn short_digest(image_id: &str) -> Option<String> {
     let (_, digest) = image_id.rsplit_once("sha256:")?;
-    Some(format!("sha256:{}", digest.chars().take(12).collect::<String>()))
+    Some(format!(
+        "sha256:{}",
+        digest.chars().take(12).collect::<String>()
+    ))
 }
 
 /// The first `git_version` a log line carries, quoted (`built_info.git_version="26.7.0"`) or bare.
