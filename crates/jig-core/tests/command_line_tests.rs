@@ -346,6 +346,7 @@ fn an_image_replaces_whatever_the_selected_version_declares(
 #[case::per_version_then_every(&[], &[("zookeeper_version", "3.9.4=b:1"), ("zookeeper_version", "a:1")], "Use one form")]
 #[case::an_empty_per_version_image(&[], &[("zookeeper_version", "3.9.4=")], "not an image reference")]
 #[case::a_third_equals_sign(&[], &[("zookeeper_version", "3.9.4=a=b")], "not an image reference")]
+#[case::last_as_the_version(&[], &[("zookeeper_version", "last=oci.example.com/zk:1")], "so name the version. Its versions: 3.9.4, 3.9.5")]
 fn malformed_flags_are_refused_before_the_run(
     #[case] adds: &[(&str, &str)],
     #[case] images: &[(&str, &str)],

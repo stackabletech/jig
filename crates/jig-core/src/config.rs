@@ -659,6 +659,13 @@ impl Config {
             {
                 let mut versions: Vec<String> = def.values.iter().filter_map(pin_string).collect();
                 versions.dedup();
+                if version == "last" {
+                    anyhow::bail!(
+                        "--image {name}=last={image}: an image belongs to one build of one \
+                         version, so name the version. Its versions: {}",
+                        versions.join(", ")
+                    );
+                }
                 anyhow::bail!(
                     "--image {name}={version}={image}: '{version}' is not a version of '{name}'. \
                      Its versions: {}. A version jig.yaml does not declare also needs \
