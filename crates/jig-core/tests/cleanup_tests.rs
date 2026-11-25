@@ -23,7 +23,12 @@ fn two_runs() -> MockReactor {
     for (run, name) in [("aaaa1111", "jig-znode-1"), ("bbbb2222", "jig-znode-2")] {
         let labels = [(MANAGED_BY, "jig"), (RUN, run)];
         reactor.add_object(&namespace(), name, &labels);
-        reactor.add_object(&secret_class(), &format!("tls-{name}"), &labels);
+        reactor.add_owned_object(
+            &secret_class(),
+            &format!("tls-{name}"),
+            &labels,
+            (&namespace(), name),
+        );
     }
     reactor.add_object(&namespace(), "kube-system", &[]);
     reactor
@@ -69,6 +74,46 @@ async fn a_kind_that_cannot_be_listed_is_reported_and_does_not_stop_the_rest() {
 
     assert_eq!(found.namespaces, ["jig-znode-1"]);
     assert_eq!(found.problems, ["failed to list Widget: 503"]);
+}
+
+/// What a run applied under `cluster_scoped.allow` carries the run's labels but is shared with
+/// every other run, and deleting an operator's CRD would delete every object of its kind.
+#[tokio::test]
+async fn a_labelled_cluster_scoped_object_no_namespace_owns_is_left_alone() {
+    let reactor = two_runs();
+    reactor.mark_cluster_scoped("CustomResourceDefinition");
+    let crd = KindRef::new("apiextensions.k8s.io/v1", "CustomResourceDefinition");
+    reactor.add_object(
+        &crd,
+        "zookeeperclusters.zookeeper.stackable.tech",
+        &[(MANAGED_BY, "jig"), (RUN, "aaaa1111")],
+    );
+
+    let found = find(&reactor, &Target::Run("aaaa1111".to_string()))
+        .await
+        .unwrap();
+    let failed = remove(
+        &reactor,
+        &found,
+        Duration::from_secs(5),
+        Duration::from_millis(5),
+        &|_| {},
+    )
+    .await;
+
+    assert_eq!(failed, 0);
+    assert_eq!(
+        found.not_owned,
+        [ResourceRef {
+            kind: crd.clone(),
+            name: "zookeeperclusters.zookeeper.stackable.tech".to_string()
+        }]
+    );
+    assert_eq!(found.objects.len(), 1);
+    assert_eq!(
+        reactor.live_objects(&crd),
+        ["zookeeperclusters.zookeeper.stackable.tech"]
+    );
 }
 
 /// A cluster-scoped object such as a SecretClass is in use by the namespace's pods until they are

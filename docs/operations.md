@@ -127,6 +127,7 @@ jig cleanup --run <id>
 ```
 
 It tears each namespace down the way a run does and then deletes the run's cluster-scoped objects, so a cluster-scoped object a test created goes too, including one whose namespace is already gone.
+It leaves what the run applied under [`cluster_scoped.allow`](#cluster_scoped), as teardown does.
 The id is in the [startup block](reference.md#the-startup-block) as `run  jig.stackable.tech/run=<id>`, on the last line of the run as `run  <id>`, in `--report-json` as the top-level `run_id`, and in `--report-junit` as a `jig.stackable.tech/run` property on every `<testsuite>`.
 A second Ctrl+C, which leaves the namespaces behind, prints the command as it exits.
 

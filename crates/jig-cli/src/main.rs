@@ -1030,8 +1030,18 @@ async fn cleanup_command(
     for problem in &found.problems {
         outln!("  {}  {}", style.yellow("not listed"), sanitize(problem));
     }
+    for object in &found.not_owned {
+        outln!(
+            "  {}  {}  (not owned by a run's namespace, as under cluster_scoped.allow)",
+            style.dim("left     "),
+            sanitize(&object.to_string())
+        );
+    }
     if found.is_empty() {
-        outln!("nothing labelled {selector} on {}", reactor.cluster());
+        outln!(
+            "nothing to remove labelled {selector} on {}",
+            reactor.cluster()
+        );
         if !found.problems.is_empty() {
             std::process::exit(1);
         }

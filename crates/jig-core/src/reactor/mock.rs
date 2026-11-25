@@ -12,9 +12,9 @@ use async_trait::async_trait;
 use yaml_serde::Value;
 
 use super::{
-    ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObjects,
-    NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, Remaining,
-    RemainingObject, ResourceRef, ResourceScope, Stdin,
+    ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObject,
+    LabelledObjects, NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind,
+    Reactor, Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
 };
 
 pub struct MockReactor {
@@ -1173,7 +1173,7 @@ impl Reactor for MockReactor {
     /// The objects added with `add_object` whose kind is `Namespace` or was marked cluster-scoped.
     async fn labelled_cluster_objects(&self, label_selector: &str) -> Result<LabelledObjects> {
         let state = self.state();
-        let mut objects: Vec<ResourceRef> = state
+        let mut objects: Vec<LabelledObject> = state
             .objects
             .iter()
             .filter(|(kind, _)| {
@@ -1183,13 +1183,21 @@ impl Reactor for MockReactor {
                 objects
                     .iter()
                     .filter(|o| mock_selector_matches(Some(label_selector), &o.labels))
-                    .map(move |o| ResourceRef {
-                        kind: kind.clone(),
-                        name: o.name.clone(),
+                    .map(move |o| LabelledObject {
+                        object: ResourceRef {
+                            kind: kind.clone(),
+                            name: o.name.clone(),
+                        },
+                        owned_by_namespace: o
+                            .owned_by
+                            .as_ref()
+                            .is_some_and(|(owner, _)| owner.kind == "Namespace"),
                     })
             })
             .collect();
-        objects.sort_by(|a, b| (&a.kind.kind, &a.name).cmp(&(&b.kind.kind, &b.name)));
+        objects.sort_by(|a, b| {
+            (&a.object.kind.kind, &a.object.name).cmp(&(&b.object.kind.kind, &b.object.name))
+        });
         Ok(LabelledObjects {
             objects,
             problems: state.cluster_list_problems.clone(),

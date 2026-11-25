@@ -36,9 +36,13 @@ impl Target {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
     pub namespaces: Vec<String>,
-    /// Cluster-scoped objects other than namespaces. Most carry an ownerReference to their run's
-    /// namespace and go with it, so these are deleted after the namespaces.
+    /// Cluster-scoped objects other than namespaces that a run owns, by their ownerReference to
+    /// its namespace. Most go with the namespace, so these are deleted after the namespaces.
     pub objects: Vec<ResourceRef>,
+    /// Cluster-scoped objects with the label and no ownerReference to a namespace: what a run
+    /// applied under `cluster_scoped.allow`, such as an operator's own CRD. Teardown leaves them,
+    /// and so does cleanup, because a later run uses them too.
+    pub not_owned: Vec<ResourceRef>,
     /// What could not be listed. Something with the label may be there too.
     pub problems: Vec<String>,
 }
@@ -66,11 +70,14 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
         problems: labelled.problems,
         ..Found::default()
     };
-    for object in labelled.objects {
+    for labelled in labelled.objects {
+        let object = labelled.object;
         if object.kind.api_version == "v1" && object.kind.kind == "Namespace" {
             found.namespaces.push(object.name);
-        } else {
+        } else if labelled.owned_by_namespace {
             found.objects.push(object);
+        } else {
+            found.not_owned.push(object);
         }
     }
     Ok(found)

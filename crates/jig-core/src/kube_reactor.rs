@@ -35,7 +35,7 @@ use crate::{
     interrupt::OnInterrupt,
     manifest::{ObjectId, object_id},
     reactor::{
-        ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef,
+        ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObject,
         LabelledObjects, NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind,
         Reactor, Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
     },
@@ -379,6 +379,10 @@ const LOG_TAIL_LIMIT_BYTES: i64 = 64 * 1024;
 
 /// How long a finished command's pipes are read once it has exited.
 const PIPE_GRACE: Duration = Duration::from_secs(1);
+
+/// How long one kind's list may take in [`Reactor::labelled_cluster_objects`]. Under
+/// [`crate::cleanup::FIND_TIME_LIMIT`], so discovery and the slowest kind both fit in it.
+const LABELLED_LIST_TIME_LIMIT: Duration = Duration::from_secs(15);
 
 #[async_trait]
 impl Reactor for KubeReactor {
@@ -996,8 +1000,12 @@ impl Reactor for KubeReactor {
         for ar in self.cluster_kinds().await? {
             let api: Api<DynamicObject> = Api::all_with(self.client.clone(), &ar);
             let params = ListParams::default().labels(label_selector);
+            // An aggregated API whose backend hangs would otherwise hold up every other kind's
+            // answer until the caller gives up on all of them.
             lists.spawn(async move {
-                let list = api.list_metadata(&params).await;
+                let list =
+                    tokio::time::timeout(LABELLED_LIST_TIME_LIMIT, api.list_metadata(&params))
+                        .await;
                 (ar, list)
             });
         }
@@ -1006,26 +1014,40 @@ impl Reactor for KubeReactor {
         while let Some(joined) = lists.join_next().await {
             let (ar, list) = joined.context("listing a kind panicked")?;
             match list {
-                Ok(list) => {
+                Ok(Ok(list)) => {
                     for object in list.items {
-                        found.objects.push(ResourceRef {
-                            kind: KindRef {
-                                api_version: ar.api_version.clone(),
-                                kind: ar.kind.clone(),
+                        let owned_by_namespace = object
+                            .metadata
+                            .owner_references
+                            .iter()
+                            .flatten()
+                            .any(|owner| owner.api_version == "v1" && owner.kind == "Namespace");
+                        found.objects.push(LabelledObject {
+                            object: ResourceRef {
+                                kind: KindRef {
+                                    api_version: ar.api_version.clone(),
+                                    kind: ar.kind.clone(),
+                                },
+                                name: object.metadata.name.unwrap_or_default(),
                             },
-                            name: object.metadata.name.unwrap_or_default(),
+                            owned_by_namespace,
                         });
                     }
                 }
-                Err(e) => found.problems.push(format!(
+                Ok(Err(e)) => found.problems.push(format!(
                     "{:#}",
                     readable(e, format!("failed to list {}", ar.kind))
                 )),
+                Err(_) => found.problems.push(format!(
+                    "failed to list {}: no answer within {}s",
+                    ar.kind,
+                    LABELLED_LIST_TIME_LIMIT.as_secs()
+                )),
             }
         }
-        found
-            .objects
-            .sort_by(|a, b| (&a.kind.kind, &a.name).cmp(&(&b.kind.kind, &b.name)));
+        found.objects.sort_by(|a, b| {
+            (&a.object.kind.kind, &a.object.name).cmp(&(&b.object.kind.kind, &b.object.name))
+        });
         found.problems.sort();
         Ok(found)
     }

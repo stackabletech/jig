@@ -169,9 +169,17 @@ pub struct Remaining {
 /// What [`Reactor::labelled_cluster_objects`] found, sorted by kind and name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LabelledObjects {
-    pub objects: Vec<ResourceRef>,
+    pub objects: Vec<LabelledObject>,
     /// What could not be listed. Something matching the selector may be there too.
     pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelledObject {
+    pub object: ResourceRef,
+    /// Whether a Namespace is among its ownerReferences, as on every cluster-scoped object a run
+    /// owns.
+    pub owned_by_namespace: bool,
 }
 
 /// The pods in a namespace, from one list, so the two views cannot disagree about a pod.
@@ -512,8 +520,8 @@ pub trait Reactor: Send + Sync {
     /// Every object of a cluster-scoped kind that matches `label_selector`, namespaces included,
     /// across every cluster-scoped kind this identity may list and delete.
     ///
-    /// A kind that cannot be listed goes into `problems` rather than failing the call, so one API
-    /// group that does not answer does not hide what the others hold.
+    /// A kind that cannot be listed, or does not answer in time, goes into `problems` rather than
+    /// failing the call, so one API group that does not answer does not hide what the others hold.
     async fn labelled_cluster_objects(&self, label_selector: &str) -> Result<LabelledObjects>;
 
     /// Writes the namespace's state under `dir`, creating it: the namespace object, every event,

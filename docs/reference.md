@@ -1405,7 +1405,8 @@ One of `--run` and `--all` is required.
 
 Each namespace goes the way a run's teardown removes it, waiting up to `--cleanup-timeout` for it to go and naming what holds it when it does not.
 The cluster-scoped objects are deleted after the namespaces and not waited for.
-Most of them carry an ownerReference to their run's namespace and are already gone by then.
+They carry an ownerReference to their run's namespace and are mostly gone by then.
+A labelled cluster-scoped object without that ownerReference is one a run applied under [`cluster_scoped.allow`](operations.md#cluster_scoped), such as an operator's CRD, which other runs use too: it is listed as `left` and not deleted.
 
 It exits `1` when anything could not be removed, or when a cluster-scoped kind could not be listed and so may still hold something of the run's.
 
