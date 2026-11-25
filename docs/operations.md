@@ -344,7 +344,7 @@ The startup block prints an `operator` line for each, and `--report-json` has th
 An operator is found through the conversion webhook of a CRD the run applies: the webhook names a Service, and the running pods behind the Service's selector are the operator.
 That needs no knowledge of how an operator is named or installed.
 
-- `version` is the first `git_version` in the first 16 KiB of the container's log, which is where a Stackable operator logs its build. It is absent for a process that logs none.
+- `version` is the first `git_version` in the first 16 KiB of the container's log, which is where a Stackable operator logs its build. It is absent for a process that logs none, and once the container's log has rotated past its start. Where one container behind the Service logs a version, the startup line leaves out the others, such as the CSI provisioner sidecar beside the listener operator; `containers` keeps them.
 - `containers` is empty when no running pod is behind the Service, such as for an operator run from a local build with the Service routed to it. The startup line says `not running in the cluster`, and nothing records which build ran instead.
 - A CRD whose conversion strategy names no Service is listed under `without_webhook`, and the startup block names it as unknown.
 - A kind the run applies only through `helm:` or `run:` is not seen, since jig does not know what those install.

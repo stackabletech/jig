@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use jig_core::{
-    operators::{self, OperatorContainer, short_digest, version_from_log},
+    operators::{self, Operator, OperatorContainer, RunOperators, short_digest, version_from_log},
     reactor::MockReactor,
 };
 use yaml_serde::Value;
@@ -152,6 +152,42 @@ async fn a_service_without_a_selector_has_no_pod_of_the_cluster_behind_it() {
     .expect("find answers");
 
     assert!(found.operators[0].containers.is_empty());
+}
+
+#[test]
+fn a_sidecar_that_logs_no_build_is_left_out_of_the_startup_line() {
+    let container = |name: &str, image: &str, version: Option<&str>| OperatorContainer {
+        namespace: "stackable-operators".to_string(),
+        pod: "listener-operator-csi-provisioner-1".to_string(),
+        container: name.to_string(),
+        image: image.to_string(),
+        image_id: None,
+        version: version.map(str::to_string),
+    };
+    let found = RunOperators {
+        operators: vec![Operator {
+            service: "stackable-operators/listener-operator".to_string(),
+            crds: vec!["listeners.listeners.stackable.tech".to_string()],
+            containers: vec![
+                container(
+                    "csi-controller-service",
+                    "oci.stackable.tech/sdp/listener-operator:26.7.0",
+                    Some("26.7.0"),
+                ),
+                container(
+                    "external-provisioner",
+                    "oci.stackable.tech/sdp/sig-storage/csi-provisioner:v5.3.0",
+                    None,
+                ),
+            ],
+        }],
+        without_webhook: Vec::new(),
+    };
+
+    assert_eq!(
+        found.startup_lines(),
+        vec!["listener-operator  oci.stackable.tech/sdp/listener-operator:26.7.0, version 26.7.0"]
+    );
 }
 
 #[tokio::test]

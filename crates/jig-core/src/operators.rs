@@ -80,7 +80,14 @@ impl RunOperators {
                     operator.service
                 ));
             }
-            for c in &operator.containers {
+            // A sidecar in the operator's pod, such as the CSI provisioner beside the listener
+            // operator, logs no build. Where one container does, that container is the operator.
+            let logs_a_build = operator.containers.iter().any(|c| c.version.is_some());
+            for c in operator
+                .containers
+                .iter()
+                .filter(|c| !logs_a_build || c.version.is_some())
+            {
                 let digest = c
                     .image_id
                     .as_deref()
