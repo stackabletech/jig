@@ -119,9 +119,9 @@ tasks:
     timeout: 10m
     steps:
       - manifests: owned-assert.yaml
-      - run: &settle >-
-          kubectl -n {{ namespace }} rollout status daemonset
-          -l app.kubernetes.io/instance=test-opa && sleep 5
+      - &settle
+        manifests: rolled-out-assert.yaml
+        remains: 5s
       - delete:
           apiVersion: rbac.authorization.k8s.io/v1
           kind: RoleBinding
@@ -135,16 +135,16 @@ tasks:
                 name: test-opa
                 controller: true
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: Service, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: apps/v1, kind: DaemonSet, metadata: *owned}
         recreated: 30s
 

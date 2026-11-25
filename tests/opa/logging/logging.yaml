@@ -10,6 +10,9 @@
 #
 # Upstream has no custom-log-config rolegroup here, so neither has the port.
 #
+# The aggregator expects `containerdebug` logs, which opa-operator ships from release-26.11 on, so
+# the aggregation check fails against 26.7.0.
+#
 # What tells the `opa_version` values apart: the `opa` container's image in opa.yaml. The rest is
 # the same claim on every version, run on each because the server and decision logs are OPA's own
 # JSON.

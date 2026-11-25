@@ -31,6 +31,8 @@ spec:
         keycloak:
           hostname: keycloak.{{ namespace }}.svc.cluster.local
           port: 8443
+          # Matches Keycloak's `--http-relative-path`.
+          rootPath: /auth
           tls:
             verification:
               server:

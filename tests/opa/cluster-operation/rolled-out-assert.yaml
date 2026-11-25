@@ -1,0 +1,13 @@
+# Every DaemonSet of test-opa has seen its latest spec and has an updated, available pod on every node
+# it is scheduled to: what `kubectl rollout status daemonset` waits for. `observedGeneration` keeps it
+# from passing before the controller has looked, when desired and available are both 0.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app.kubernetes.io/instance: test-opa
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  updatedNumberScheduled: {$jig/sameAs: status.desiredNumberScheduled}
+  numberAvailable: {$jig/sameAs: status.desiredNumberScheduled}

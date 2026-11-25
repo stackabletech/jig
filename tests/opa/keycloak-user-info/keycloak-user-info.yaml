@@ -5,6 +5,9 @@
 # rego library hands a failed lookup's error envelope to the policy as if it were user info, which
 # `check-user-info`'s unknown user catches. OPA 1.20.2 has no 26.7.0 image either.
 #
+# Keycloak serves below `/auth` and the fetcher's `rootPath` points there, so a user id or name has
+# to become one path segment below a prefix, which stackabletech/opa-operator#909 fixed.
+#
 # Keycloak is `consts.keycloak_version` from jig.yaml, where upstream pins 23.0.1. Its admin user
 # is left out: nothing logs in as it, since the fetcher authenticates as its own client in the user
 # realm.

@@ -85,6 +85,8 @@ spec:
             # Keycloak 26 deprecates `start` without an explicit database. `dev-file` is that default.
             - --db=dev-file
             - --hostname-strict=false
+            # Keycloak below a sub-path, so the user-info-fetcher's `rootPath` handling is covered.
+            - --http-relative-path=/auth
             - --https-key-store-file=/tls/keystore.p12
             - --https-key-store-password=changeit
             - --import-realm
@@ -106,7 +108,7 @@ spec:
           readinessProbe:
             httpGet:
               scheme: HTTPS
-              path: /realms/my-dataspace
+              path: /auth/realms/my-dataspace
               port: https
           resources:
             limits:
