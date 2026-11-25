@@ -3,6 +3,10 @@
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.spark_version`).
 
+consts:
+  # The `image:` of the JVM applications in `logging`, which gives their pods the `job` init container.
+  ny_tlc_report_version: "0.3.0"
+
 dimensions:
   # Upstream's `spark` dimension. A case wanting only the newest says `- spark_version: last`.
   # Keep in version order: `last` is positional, not semver.
