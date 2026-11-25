@@ -990,20 +990,28 @@ impl Reactor for KubeReactor {
             })
             .collect();
         let mut images: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let statuses = pods
-            .iter()
-            .filter_map(|pod| pod.status.as_ref())
-            .flat_map(|status| {
-                status
-                    .init_container_statuses
+        for pod in &pods {
+            let (Some(spec), Some(status)) = (&pod.spec, &pod.status) else {
+                continue;
+            };
+            let statuses = status
+                .init_container_statuses
+                .iter()
+                .flatten()
+                .chain(status.container_statuses.iter().flatten());
+            for status in statuses.filter(|status| !status.image_id.is_empty()) {
+                // Keyed by the spec's image, because the status names whichever tag the node has
+                // for the digest: a container started from `repo@sha256:…` reports `repo:tag`.
+                let image = spec
+                    .init_containers
                     .iter()
                     .flatten()
-                    .chain(status.container_statuses.iter().flatten())
-            });
-        for status in statuses {
-            if !status.image_id.is_empty() {
+                    .chain(&spec.containers)
+                    .find(|container| container.name == status.name)
+                    .and_then(|container| container.image.clone())
+                    .unwrap_or_else(|| status.image.clone());
                 images
-                    .entry(status.image.clone())
+                    .entry(image)
                     .or_default()
                     .insert(status.image_id.clone());
             }

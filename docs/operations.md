@@ -296,7 +296,8 @@ Only the test's namespace is saved. The operator's own log lives in the operator
 
 ## The images a combination ran
 
-`--report-json` has `pod_images` on each combination: every image the namespace's containers and init containers ran, as their container statuses name it, mapped to the `imageID`s it resolved to.
+`--report-json` has `pod_images` on each combination: every image the namespace's containers and init containers ran, as the pod spec names it, mapped to the `imageID`s it resolved to.
+A container started from a digest is listed under that digest reference, not under the tag its status reports, so the key matches what `--image` gave.
 More than one `imageID` for an image means the tag moved while the pods were being pulled.
 
 It is one pod list, read after the last task and before `--dump-dir` and teardown, under every `--cleanup` mode, with a 10-second limit.

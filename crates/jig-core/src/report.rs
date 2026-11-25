@@ -1225,7 +1225,7 @@ pub struct CombinationSummary {
     /// Const to the value `--set` replaced it with.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub consts: BTreeMap<String, String>,
-    /// Each image the namespace's containers ran, as their statuses name it, to the `imageID`s it
+    /// Each image the namespace's containers ran, as the pod spec names it, to the `imageID`s it
     /// resolved to. Read before teardown, so a combination interrupted or whose pods could not be
     /// read has none.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
