@@ -1,4 +1,4 @@
-# Level with stackabletech/superset-operator `tests/` at commit 06eab6c9d9 (2026-10-22), so a sync
+# Level with stackabletech/superset-operator `tests/` at commit a0d3e013e1 (2026-11-24), so a sync
 # with upstream starts from there.
 #
 # The PostgreSQL fixture sits here rather than in `smoke/`, where upstream keeps it, because every

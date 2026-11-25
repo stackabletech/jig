@@ -11,6 +11,9 @@
 # What tells the `superset_version` values apart: the `superset` container's image in superset.yaml.
 # The rest is the same claim on every version, run on each because the log files are written by the
 # image's own Python logging.
+#
+# The agent config and the aggregator include the `containerdebug` logs, which superset-operator ships
+# from release-26.11 on, so `check-vector-config` and the aggregation check fail against 26.7.0.
 dimensions:
   - superset_version
 
