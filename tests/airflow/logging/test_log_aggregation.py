@@ -29,6 +29,16 @@ def check_sent_events():
 
     assert len(transforms) > 0, "No transform components found"
 
+    # `validEvents` and `filteredInvalidEvents` exist whatever the template rendered, so without
+    # this a config with no per-container filter would pass.
+    filters = [
+        t["componentId"]
+        for t in transforms
+        if t["componentId"].startswith("filtered")
+        and t["componentId"] != "filteredInvalidEvents"
+    ]
+    assert filters, "No per-container filter found"
+
     empty = []
     for transform in transforms:
         sentEvents = transform.get("metrics", {}).get("sentEventsTotal")

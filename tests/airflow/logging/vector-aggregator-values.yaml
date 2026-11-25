@@ -5,6 +5,8 @@
 # arrives. That includes every `git-sync-0-init` container: an init container exits within seconds,
 # and losing its output is the failure stackabletech/operator-rs#1336 is about. Upstream filters only
 # the celery worker's init container; the webserver's and scheduler's are added here.
+# `filteredAutomaticLogConfigWebserverPreparedLogs` is added too: upstream mounts the prepared logs
+# but only checks that none of the invalid ones arrive, not that the valid ones do.
 ---
 role: Aggregator
 service:
