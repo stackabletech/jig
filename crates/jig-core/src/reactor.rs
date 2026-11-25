@@ -454,6 +454,14 @@ pub trait Reactor: Send + Sync {
         lines: usize,
     ) -> Result<Vec<u8>>;
 
+    /// The CustomResourceDefinition serving `kind` at `api_version`, read by name. `None` when the
+    /// cluster serves the kind some other way, or not at all.
+    async fn custom_resource_definition(
+        &self,
+        api_version: &str,
+        kind: &str,
+    ) -> Result<Option<Value>>;
+
     /// The oldest `bytes` bytes of the current log of `container`, where a process logs how it was
     /// built.
     async fn log_head(

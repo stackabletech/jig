@@ -155,6 +155,29 @@ async fn a_service_without_a_selector_has_no_pod_of_the_cluster_behind_it() {
 }
 
 #[tokio::test]
+async fn a_kind_applied_at_two_versions_is_one_crd() {
+    let reactor = MockReactor::new();
+    zookeeper_crd_and_service(&reactor, "{app: zk-op}");
+    operator_pod(&reactor, "zk-op-1", "Running");
+
+    let found = operators::find(
+        &reactor,
+        &applied(&[
+            ("zookeeper.stackable.tech/v1alpha1", "ZookeeperCluster"),
+            ("zookeeper.stackable.tech/v1beta1", "ZookeeperCluster"),
+            ("apps/v1", "Deployment"),
+        ]),
+    )
+    .await
+    .expect("find answers");
+
+    assert_eq!(
+        found.operators[0].crds,
+        vec!["zookeeperclusters.zookeeper.stackable.tech"]
+    );
+}
+
+#[tokio::test]
 async fn a_crd_without_a_conversion_webhook_is_named_as_unknown() {
     let reactor = MockReactor::new();
     reactor.set_resource(

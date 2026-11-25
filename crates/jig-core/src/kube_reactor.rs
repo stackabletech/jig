@@ -12,7 +12,10 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use k8s_openapi::api::core::v1::{Event, Namespace, Pod};
+use k8s_openapi::{
+    api::core::v1::{Event, Namespace, Pod},
+    apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition,
+};
 use kube::{
     Client, Resource,
     api::{
@@ -1046,6 +1049,31 @@ impl Reactor for KubeReactor {
         container_log(&self.client, namespace, pod, &params)
             .await
             .with_context(|| format!("failed to read the log of {pod}/{container}"))
+    }
+
+    async fn custom_resource_definition(
+        &self,
+        api_version: &str,
+        kind: &str,
+    ) -> Result<Option<Value>> {
+        if !self.serves(api_version, kind).await? {
+            return Ok(None);
+        }
+        // A CRD's name is `<plural>.<group>`, and the plural comes from the cached discovery.
+        let (ar, _) = self.discover(api_version, kind).await?;
+        let name = format!("{}.{}", ar.plural, ar.group);
+        let api: Api<CustomResourceDefinition> = Api::all(self.client.clone());
+        let Some(crd) = api
+            .get_opt(&name)
+            .await
+            .map_err(|e| readable(e, format!("failed to get CustomResourceDefinition {name}")))?
+        else {
+            return Ok(None);
+        };
+        let json = serde_json::to_value(&crd).context("failed to serialize resource to JSON")?;
+        Ok(Some(yaml_serde::from_value(
+            serde_json::from_value(json).context("JSON to YAML conversion")?,
+        )?))
     }
 
     async fn log_head(

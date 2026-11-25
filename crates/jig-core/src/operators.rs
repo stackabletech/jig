@@ -124,47 +124,36 @@ pub async fn find(
     reactor: &dyn Reactor,
     applied: &BTreeSet<(String, String)>,
 ) -> Result<RunOperators> {
-    let wanted: BTreeSet<(&str, &str)> = applied
-        .iter()
-        .filter_map(|(api_version, kind)| {
-            let (group, _) = api_version.split_once('/')?;
-            Some((group, kind.as_str()))
-        })
-        .collect();
     let mut found = RunOperators::default();
-    if wanted.is_empty() {
-        return Ok(found);
-    }
-
-    let crds = reactor
-        .list(
-            "",
-            "apiextensions.k8s.io/v1",
-            "CustomResourceDefinition",
-            None,
-        )
-        .await
-        .context("failed to list CustomResourceDefinitions")?;
     let mut by_service: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-    for crd in &crds {
-        let spec = crd.get("spec");
-        let group = spec.and_then(|s| s.get("group")).and_then(Value::as_str);
-        let kind = spec
-            .and_then(|s| s.get("names"))
-            .and_then(|n| n.get("kind"))
-            .and_then(Value::as_str);
-        let (Some(group), Some(kind)) = (group, kind) else {
+    let mut seen = BTreeSet::new();
+    // A CRD's group has a dot in it, so `v1` and `apps/v1` cannot be one. Each kind is one read of
+    // its own CRD rather than a list of every CRD, which runs to megabytes on a busy cluster.
+    for (api_version, kind) in applied {
+        let Some((group, _)) = api_version.split_once('/') else {
             continue;
         };
-        if !wanted.contains(&(group, kind)) {
+        if !group.contains('.') {
             continue;
         }
+        let Some(crd) = reactor
+            .custom_resource_definition(api_version, kind)
+            .await
+            .with_context(|| format!("failed to read the CustomResourceDefinition of {kind}"))?
+        else {
+            continue;
+        };
+        let spec = crd.get("spec");
         let name = crd
             .get("metadata")
             .and_then(|m| m.get("name"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
+        // A kind applied at two versions is one CRD.
+        if !seen.insert(name.clone()) {
+            continue;
+        }
         let service = spec
             .and_then(|s| s.get("conversion"))
             .and_then(|c| c.get("webhook"))
@@ -183,7 +172,8 @@ pub async fn find(
         }
     }
 
-    for ((namespace, service), crds) in by_service {
+    for ((namespace, service), mut crds) in by_service {
+        crds.sort();
         let containers = containers_behind(reactor, &namespace, &service).await?;
         found.operators.push(Operator {
             service: format!("{namespace}/{service}"),

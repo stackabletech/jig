@@ -1059,6 +1059,34 @@ impl Reactor for MockReactor {
         Ok(())
     }
 
+    /// The `CustomResourceDefinition` given to `set_resource` whose `spec.group` and
+    /// `spec.names.kind` match.
+    async fn custom_resource_definition(
+        &self,
+        api_version: &str,
+        kind: &str,
+    ) -> Result<Option<Value>> {
+        let Some((group, _)) = api_version.split_once('/') else {
+            return Ok(None);
+        };
+        let state = self.state();
+        Ok(state
+            .resources
+            .iter()
+            .filter(|(key, _)| key.starts_with("apiextensions.k8s.io/v1/CustomResourceDefinition/"))
+            .map(|(_, crd)| crd)
+            .find(|crd| {
+                let spec = crd.get("spec");
+                spec.and_then(|s| s.get("group")).and_then(Value::as_str) == Some(group)
+                    && spec
+                        .and_then(|s| s.get("names"))
+                        .and_then(|n| n.get("kind"))
+                        .and_then(Value::as_str)
+                        == Some(kind)
+            })
+            .cloned())
+    }
+
     /// The start of what `set_log` gave.
     async fn log_head(
         &self,

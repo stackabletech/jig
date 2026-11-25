@@ -348,6 +348,7 @@ That needs no knowledge of how an operator is named or installed.
 - `containers` is empty when no running pod is behind the Service, such as for an operator run from a local build with the Service routed to it. The startup line says `not running in the cluster`, and nothing records which build ran instead.
 - A CRD whose conversion strategy names no Service is listed under `without_webhook`, and the startup block names it as unknown.
 - A kind the run applies only through `helm:` or `run:` is not seen, since jig does not know what those install.
+- It reads the CRD of each kind the run applies by name, then per operator its Service, one pod list and the start of each container's log.
 - The read is limited to 10 seconds. When it fails or runs out, the startup block says why under `operator`, `operators` is absent from the JSON, and the run goes ahead.
 
 ## JUnit XML
