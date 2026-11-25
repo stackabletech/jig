@@ -14,8 +14,11 @@ spec:
   clusterConfig:
     dfsReplication: 1
     zookeeperConfigMapName: test-znode
+  # One minute rather than the roles' defaults, so the pods of a removed rolegroup and the namespace
+  # at teardown go within the task and cleanup deadlines (upstream #862).
   nameNodes:
     config:
+      gracefulShutdownTimeout: 1m
       logging:
         enableVectorAgent: false
     roleGroups:
@@ -23,6 +26,7 @@ spec:
         replicas: 2
   dataNodes:
     config:
+      gracefulShutdownTimeout: 1m
       logging:
         enableVectorAgent: false
     roleGroups:
@@ -32,6 +36,7 @@ spec:
         replicas: 1
   journalNodes:
     config:
+      gracefulShutdownTimeout: 1m
       logging:
         enableVectorAgent: false
     roleGroups:

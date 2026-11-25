@@ -8,6 +8,9 @@
 # This is also the only HDFS case with a Vector agent, so it owns the sidecar assertions that
 # upstream's `smoke` makes when run with an aggregator: the `vector` container's env and resources in
 # hdfs.yaml, and the rolegroup ConfigMap's `vector.yaml` in vector-config-assert.yaml.
+#
+# The agent config and the aggregator include the `containerdebug` logs, which hdfs-operator ships
+# from release-26.11 on, so `check-vector-config` and the aggregation check fail against 26.7.0.
 dimensions:
   # Every version, as upstream does. No assertion names the version: what differs between them is
   # the product's own log4j output, which the aggregator's parser either accepts or flags.
