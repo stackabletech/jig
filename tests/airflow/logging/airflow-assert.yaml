@@ -1,0 +1,15 @@
+{%- set groups = ["automatic-log-config", "custom-log-config"] %}
+{%- set roles = ["webserver", "scheduler"] %}
+{%- if dimensions.executor == "celery" %}{% set roles = ["webserver", "scheduler", "worker"] %}{% endif %}
+{%- for role in roles %}{% for group in groups %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-{{ group }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}{% endfor %}

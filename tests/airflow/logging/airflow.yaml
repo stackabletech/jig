@@ -1,0 +1,250 @@
+# Migrated from 41-install-airflow-cluster.yaml.j2.
+#
+# Two rolegroups per role: `automatic-log-config` configures logging through the CR and runs
+# git-sync, so its pods have the `git-sync-0-init` init container; `custom-log-config` brings its own
+# Python logging config from `airflow-log-config` below.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-log-config
+data:
+  log_config.py: |
+    import logging
+    import os
+    from copy import deepcopy
+    from airflow.config_templates.airflow_local_settings import DEFAULT_LOGGING_CONFIG
+
+    os.makedirs('/stackable/log/airflow', exist_ok=True)
+
+    LOGGING_CONFIG = deepcopy(DEFAULT_LOGGING_CONFIG)
+
+    REMOTE_TASK_LOG = None
+
+    LOGGING_CONFIG['formatters']['json'] = {
+        '()': 'airflow.utils.log.json_formatter.JSONFormatter',
+        'json_fields': ['asctime', 'levelname', 'message', 'name']
+    }
+
+    LOGGING_CONFIG['handlers']['file'] = {
+        'class': 'logging.FileHandler',
+        'formatter': 'json',
+        'filename': '/stackable/log/airflow/airflow.py.json',
+    }
+
+    LOGGING_CONFIG['loggers']['airflow'] = {
+        'level': logging.DEBUG,
+    }
+    LOGGING_CONFIG['loggers']['sqlalchemy.engine'] = {
+        'level': logging.DEBUG,
+    }
+
+    LOGGING_CONFIG['root'] = {
+        'level': logging.DEBUG,
+        'handlers': ['file'],
+    }
+---
+# The operator reads the aggregator address from here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-vector-aggregator-discovery
+data:
+  ADDRESS: http://airflow-vector-aggregator:6123
+---
+# Deliberately malformed events beside valid ones, mounted into the automatic webserver's vector
+# container so the agent tails them. The aggregator counts the valid ones and fails on any invalid
+# one that gets through.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+data:
+  prepared-logs.py.json:
+    $jig/fromFile: prepared-logs.py.json
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    vectorAggregatorConfigMapName: airflow-vector-aggregator-discovery
+    loadExamples: true
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+    dagsGitSync:
+      - repo: https://github.com/stackabletech/example-dags
+        gitFolder: dags
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      resources:
+        cpu:
+          min: 1000m
+          max: 2000m
+        memory:
+          limit: 3Gi
+    roleGroups:
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              airflow:
+                console: {level: INFO}
+                file: {level: INFO}
+                loggers: {ROOT: {level: INFO}}
+              git-sync:
+                console: {level: INFO}
+                file: {level: INFO}
+                loggers: {ROOT: {level: INFO}}
+              vector:
+                console: {level: INFO}
+                file: {level: INFO}
+                loggers: {ROOT: {level: INFO}}
+        podOverrides:
+          spec:
+            containers:
+              - name: vector
+                volumeMounts:
+                  - name: prepared-logs
+                    mountPath: /stackable/log/prepared-logs
+            volumes:
+              - name: prepared-logs
+                configMap:
+                  name: prepared-logs
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              airflow:
+                custom:
+                  configMap: airflow-log-config
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    config:
+      resources:
+        cpu:
+          min: 1000m
+          max: 2000m
+        memory:
+          limit: 3Gi
+    roleGroups:
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              airflow:
+                console: {level: INFO}
+                file: {level: DEBUG}
+                loggers:
+                  ROOT: {level: DEBUG}
+                  airflow: {level: DEBUG}
+                  sqlalchemy.engine: {level: DEBUG}
+              git-sync:
+                console: {level: INFO}
+                file: {level: INFO}
+                loggers: {ROOT: {level: INFO}}
+              vector:
+                console: {level: INFO}
+                file: {level: INFO}
+                loggers: {ROOT: {level: INFO}}
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              airflow:
+                custom:
+                  configMap: airflow-log-config
+{%- else %}
+  # One task pod per task and no rolegroups, so there is no custom-log-config variant to compare.
+  kubernetesExecutors:
+    config:
+      resources:
+        cpu:
+          min: 50m
+          max: 250m
+        memory:
+          limit: 512Mi
+      logging:
+        enableVectorAgent: true
+        containers:
+          base:
+            console: {level: INFO}
+            file: {level: DEBUG}
+            loggers: {ROOT: {level: DEBUG}}
+          git-sync:
+            console: {level: INFO}
+            file: {level: INFO}
+            loggers: {ROOT: {level: INFO}}
+          vector:
+            console: {level: INFO}
+            file: {level: INFO}
+            loggers: {ROOT: {level: INFO}}
+{%- endif %}
+  schedulers:
+    config:
+      resources:
+        cpu:
+          min: 1000m
+          max: 2000m
+        memory:
+          limit: 2Gi
+    roleGroups:
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              airflow:
+                console: {level: INFO}
+                file: {level: INFO}
+                loggers: {ROOT: {level: INFO}}
+              git-sync:
+                console: {level: INFO}
+                file: {level: INFO}
+                loggers: {ROOT: {level: INFO}}
+              vector:
+                console: {level: INFO}
+                file: {level: INFO}
+                loggers: {ROOT: {level: INFO}}
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              airflow:
+                custom:
+                  configMap: airflow-log-config

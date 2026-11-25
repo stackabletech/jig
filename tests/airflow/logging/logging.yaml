@@ -1,0 +1,124 @@
+# Migrated from airflow-operator tests/templates/kuttl/logging.
+#
+# Checks that every Airflow container's log output reaches a Vector aggregator, for automatic and
+# custom log configuration, on both executors. The aggregator's config filters events per pod and
+# container, and `test_log_aggregation.py` fails on any filter that counted nothing. Init containers
+# are part of that: `git-sync-0-init` exits within seconds, and a log it wrote but never shipped
+# fails the case.
+#
+# What tells the `executor` values apart: the worker filters (Celery) against the task pod filters
+# (KubernetesExecutor) in vector-aggregator-values.yaml, and the log endpoint check, which only a
+# Celery worker serves. The `airflow_version` values make the same claim on each version, run on
+# each because the log files are written by the image's own Python logging.
+#
+# Upstream also runs `metrics.py` against both rolegroups here, and that script is what triggers
+# `example_trigger_target_dag`, whose task pods the KubernetesExecutor filters count. Here the trigger
+# is a task of its own, `trigger-dag`, and the metrics are left to `smoke`.
+#
+# The agent config includes the `containerdebug` logs, which airflow-operator ships from release-26.11
+# on, so the aggregation check fails against 26.7.0. With the 26.7.0 operators, Airflow 3.3.2 also
+# has no image.
+dimensions:
+  - airflow_version
+  - executor
+
+tasks:
+
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-vector-aggregator, install-postgres, install-redis]
+    timeout: 20m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+      - manifests: airflow-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  # Upstream calls the health endpoint twice so the webserver logs more than one request. The
+  # webserver logs its startup anyway, so here it is only the wait for the scheduler and its
+  # dag-processor, which the KubernetesExecutor's task pods depend on.
+  - id: check-health
+    needs: [install-airflow, test-helper]
+    timeout: 8m
+    steps:
+      - check:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: [--component, scheduler, --component, dag_processor]
+
+  # Each Celery worker serves its task logs on 8793 for the webserver. The token it wants is
+  # internal to Airflow, so a 403 is the proof the endpoint is up.
+  - id: check-log-endpoint
+    if: dimensions.executor == "celery"
+    needs: [check-health]
+    timeout: 4m
+    steps:
+      - check: >-
+          test "$(kubectl -n {{ namespace }} exec airflow-webserver-custom-log-config-0 -c airflow --
+          curl -s -o /dev/null -w '%{http_code}' http://airflow-worker-custom-log-config-headless:8793/log)" = 403
+      - check: >-
+          test "$(kubectl -n {{ namespace }} exec airflow-webserver-automatic-log-config-0 -c airflow --
+          curl -s -o /dev/null -w '%{http_code}' http://airflow-worker-automatic-log-config-headless:8793/log)" = 403
+
+  # The example DAGs start paused, so without a run no task pod exists and the task pod filters stay
+  # at zero. A Celery worker logs on its own.
+  - id: trigger-dag
+    if: dimensions.executor == "kubernetes"
+    needs: [check-health]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", registered]
+      - run:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", trigger]
+
+  - id: check-log-aggregation
+    needs: [check-health, trigger-dag]
+    timeout: 10m
+    steps:
+      # An assertion, so it polls: a log line still has to be written, tailed, shipped and counted,
+      # and on the KubernetesExecutor the example DAG's task pods first have to run.
+      - check:
+          program: test_log_aggregation.py
+          pod: python-0

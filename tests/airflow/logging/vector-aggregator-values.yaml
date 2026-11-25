@@ -1,0 +1,261 @@
+# Rendered as a Tera template by the `helm:` step that names it, then piped to helm on stdin.
+#
+# One filter per pod and container that has to ship events. `test_log_aggregation.py` fails on any
+# `filtered*` transform that counted nothing, so a filter here is a claim that the container's log
+# arrives. That includes every `git-sync-0-init` container: an init container exits within seconds,
+# and losing its output is the failure stackabletech/operator-rs#1336 is about. Upstream filters only
+# the celery worker's init container; the webserver's and scheduler's are added here.
+---
+role: Aggregator
+service:
+  ports:
+  - name: api
+    port: 8686
+    protocol: TCP
+    targetPort: 8686
+  - name: vector
+    port: 6123
+    protocol: TCP
+    targetPort: 6000
+customConfig:
+  api:
+    address: 0.0.0.0:8686
+    enabled: true
+  sources:
+    vector:
+      address: 0.0.0.0:6000
+      type: vector
+      version: "2"
+  transforms:
+    validEvents:
+      type: filter
+      inputs: [vector]
+      condition: is_null(.errors)
+    filteredAutomaticLogConfigWebserverAirflow:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-automatic-log-config-0" &&
+        .container == "airflow"
+    filteredAutomaticLogConfigWebserverGitSync:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-automatic-log-config-0" &&
+        .container == "git-sync-0"
+    filteredAutomaticLogConfigWebserverGitSyncInit:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-automatic-log-config-0" &&
+        .container == "git-sync-0-init"
+    filteredAutomaticLogConfigWebserverContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-automatic-log-config-0" &&
+        .container == "containerdebug"
+    filteredAutomaticLogConfigWebserverVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-automatic-log-config-0" &&
+        .container == "vector"
+    filteredCustomLogConfigWebserverAirflow:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-custom-log-config-0" &&
+        .container == "airflow"
+    filteredCustomLogConfigWebserverContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-custom-log-config-0" &&
+        .container == "containerdebug"
+    filteredCustomLogConfigWebserverVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-custom-log-config-0" &&
+        .container == "vector"
+    filteredAutomaticLogConfigWebserverPreparedLogs:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-webserver-automatic-log-config-0" &&
+        .container == "prepared-logs" &&
+        .file == "prepared-logs.py.json"
+    filteredAutomaticLogConfigSchedulerAirflow:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-scheduler-automatic-log-config-0" &&
+        .container == "airflow"
+    filteredAutomaticLogConfigSchedulerGitSync:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-scheduler-automatic-log-config-0" &&
+        .container == "git-sync-0"
+    filteredAutomaticLogConfigSchedulerGitSyncInit:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-scheduler-automatic-log-config-0" &&
+        .container == "git-sync-0-init"
+    filteredAutomaticLogConfigSchedulerContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-scheduler-automatic-log-config-0" &&
+        .container == "containerdebug"
+    filteredAutomaticLogConfigSchedulerVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-scheduler-automatic-log-config-0" &&
+        .container == "vector"
+    filteredCustomLogConfigSchedulerAirflow:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-scheduler-custom-log-config-0" &&
+        .container == "airflow"
+    filteredCustomLogConfigSchedulerContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-scheduler-custom-log-config-0" &&
+        .container == "containerdebug"
+    filteredCustomLogConfigSchedulerVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-scheduler-custom-log-config-0" &&
+        .container == "vector"
+{%- if dimensions.executor == "celery" %}
+    filteredAutomaticLogConfigWorkerAirflow:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-worker-automatic-log-config-0" &&
+        .container == "airflow"
+    filteredAutomaticLogConfigWorkerGitSync:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-worker-automatic-log-config-0" &&
+        .container == "git-sync-0"
+    filteredAutomaticLogConfigWorkerGitSyncInit:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-worker-automatic-log-config-0" &&
+        .container == "git-sync-0-init"
+    filteredAutomaticLogConfigWorkerContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-worker-automatic-log-config-0" &&
+        .container == "containerdebug"
+    filteredAutomaticLogConfigWorkerVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-worker-automatic-log-config-0" &&
+        .container == "vector"
+    filteredCustomLogConfigWorkerAirflow:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-worker-custom-log-config-0" &&
+        .container == "airflow"
+    filteredCustomLogConfigWorkerContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-worker-custom-log-config-0" &&
+        .container == "containerdebug"
+    filteredCustomLogConfigWorkerVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "airflow-worker-custom-log-config-0" &&
+        .container == "vector"
+{%- else %}
+    # A KubernetesExecutor runs each task in a pod of its own, named after the DAG and task. These two
+    # come from `example_trigger_target_dag`, which `loadExamples` provides and its controller DAG
+    # triggers.
+    filteredExampleTriggerTargetDagBashTaskBase:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        starts_with(string!(.pod), "example-trigger-target-dag-bash-task-") &&
+        .container == "base"
+    filteredExampleTriggerTargetDagBashTaskGitSyncInit:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        starts_with(string!(.pod), "example-trigger-target-dag-bash-task-") &&
+        .container == "git-sync-0-init"
+    filteredExampleTriggerTargetDagBashTaskVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        starts_with(string!(.pod), "example-trigger-target-dag-bash-task-") &&
+        .container == "vector"
+    filteredExampleTriggerTargetDagRunThisBase:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        starts_with(string!(.pod), "example-trigger-target-dag-run-this-") &&
+        .container == "base"
+    filteredExampleTriggerTargetDagRunThisGitSyncInit:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        starts_with(string!(.pod), "example-trigger-target-dag-run-this-") &&
+        .container == "git-sync-0-init"
+    filteredExampleTriggerTargetDagRunThisVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        starts_with(string!(.pod), "example-trigger-target-dag-run-this-") &&
+        .container == "vector"
+{%- endif %}
+    filteredInvalidEvents:
+      type: filter
+      inputs: [vector]
+      condition: |-
+        .timestamp == from_unix_timestamp!(0) ||
+        is_null(.level) ||
+        is_null(.logger) ||
+        is_null(.message)
+  sinks:
+    test:
+      inputs: [filtered*]
+      type: blackhole
+    # Every event the agents send, so the aggregator's log shows which pod and container names
+    # arrived when a `filtered*` counter stays at zero. A failed CI run cannot be repeated with it
+    # switched on, so it stays on at the price of the log volume. `drop_newest`, so a stalled
+    # stdout cannot fail the test.
+    stdout:
+      inputs: [vector]
+      type: console
+      encoding:
+        codec: json
+      buffer:
+        when_full: drop_newest
+{%- if env.VECTOR_AGGREGATOR %}
+    # Forward everything on to an aggregator outside the run, when one is configured. `drop_newest`
+    # so back pressure from it cannot fail a test that is not about it.
+    aggregator:
+      inputs: [vector]
+      type: vector
+      routing:
+        endpoints:
+          - {{ env.VECTOR_AGGREGATOR }}
+      buffer:
+        when_full: drop_newest
+{%- endif %}
