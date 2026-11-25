@@ -1135,31 +1135,42 @@ impl RunReport {
 
 /// One line per combination that ran more than once: how many of its attempts failed. Empty
 /// without `--repeat`.
+///
+/// The combinations with a failed attempt come first, as in [`render_combinations`], so a flake
+/// among many combinations does not have to be found between the lines that passed.
 pub fn render_repeats(reports: &[RunReport], style: Style) -> String {
     let several_cases = reports.len() > 1;
+    let (failed, passed): (Vec<_>, Vec<_>) = reports
+        .iter()
+        .flat_map(|report| report.repeat_counts().into_iter().map(move |c| (report, c)))
+        .partition(|(_, count)| count.failed > 0);
+    let verdicts: Vec<String> = failed
+        .iter()
+        .chain(&passed)
+        .map(|(_, count)| format!("{} of {} failed", count.failed, count.passed + count.failed))
+        .collect();
+    let width = verdicts.iter().map(String::len).max().unwrap_or_default();
+
     let mut out = String::new();
-    for report in reports {
-        for count in report.repeat_counts() {
-            let ran = count.passed + count.failed;
-            let verdict = format!("{} of {ran} failed", count.failed);
-            let verdict = if count.failed > 0 {
-                style.red(&verdict)
-            } else {
-                style.green(&verdict)
-            };
-            let mut name = Vec::new();
-            // A case without dimensions has no label, and the line has to name something.
-            if several_cases || count.label.is_empty() {
-                name.push(report.case.clone());
-            }
-            if !count.label.is_empty() {
-                name.push(count.label.clone());
-            }
-            if count.skipped > 0 {
-                name.push(style.dim(&format!("({} skipped)", count.skipped)));
-            }
-            let _ = writeln!(out, "  {verdict}  {}", name.join(" "));
+    for ((report, count), verdict) in failed.iter().chain(&passed).zip(&verdicts) {
+        let verdict = format!("{verdict:<width$}");
+        let verdict = if count.failed > 0 {
+            style.red(&verdict)
+        } else {
+            style.green(&verdict)
+        };
+        let mut name = Vec::new();
+        // A case without dimensions has no label, and the line has to name something.
+        if several_cases || count.label.is_empty() {
+            name.push(report.case.clone());
         }
+        if !count.label.is_empty() {
+            name.push(count.label.clone());
+        }
+        if count.skipped > 0 {
+            name.push(style.dim(&format!("({} skipped)", count.skipped)));
+        }
+        let _ = writeln!(out, "  {verdict}  {}", name.join(" "));
     }
     if out.is_empty() {
         return out;

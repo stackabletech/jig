@@ -392,7 +392,7 @@ Under [`--repeat`](reference.md#measuring-a-flaky-failure) above 1, every attemp
 
 - `--report-json` gives each entry under `combinations` an `attempt`, from 1, and each case a `repeats` list with one entry per combination: its `dimensions`, `attempts` (the `--repeat` value), and how many attempts `passed`, `failed` and were `skipped`. An errored attempt or one without an outcome counts as failed. Without `--repeat`, neither field is there.
 - `--report-junit` has one `<testcase>` per attempt, all attempts of a combination sharing the combination's name, so a CI system keeps one test history for it. `<system-out>` says `attempt  2 of 10`.
-- `--report-markdown` names each row `…, attempt 2/10` and lists after the headline how many attempts of each combination failed. The headline counts attempts.
+- `--report-markdown` names each row `…, attempt 2/10` and lists after the headline how many attempts of each combination failed, those with a failed attempt first. The headline counts attempts.
 - The run's closing count is of attempts.
 
 ## Markdown for a pull request

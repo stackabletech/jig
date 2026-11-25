@@ -136,3 +136,36 @@ fn a_repeated_case_without_dimensions_is_named_after_the_case() {
     let repeats = report::render_repeats(&[report], Style::plain());
     assert_eq!(repeats, "\n  1 of 2 failed  flaky\n");
 }
+
+/// Among many combinations, the flaky ones are the lines to find.
+#[test]
+fn combinations_with_a_failed_attempt_come_first_and_the_counts_line_up() {
+    let mut report = RunReport::new("logging", Path::new("tests"), false);
+    let versions = ["3.9.3", "3.9.4", "3.9.5"];
+    let repeat = 10;
+    for attempt in 0..repeat {
+        for (position, version) in versions.iter().enumerate() {
+            let index = attempt * versions.len() + position;
+            report.plan(
+                index,
+                vec![("zookeeper_version".to_string(), version.to_string())],
+            );
+            report.set_attempt(index, attempt + 1, repeat);
+            // 3.9.4 fails once, 3.9.5 every time.
+            let passed = match *version {
+                "3.9.4" => attempt != 3,
+                "3.9.5" => false,
+                _ => true,
+            };
+            report.finish(index, passed, Duration::from_secs(1));
+        }
+    }
+
+    let repeats = report::render_repeats(&[report], Style::plain());
+    assert_eq!(
+        repeats,
+        "\n  1 of 10 failed   zookeeper_version=3.9.4\
+         \n  10 of 10 failed  zookeeper_version=3.9.5\
+         \n  0 of 10 failed   zookeeper_version=3.9.3\n"
+    );
+}

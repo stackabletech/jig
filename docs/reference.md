@@ -1277,7 +1277,7 @@ jig run --case logging --set zookeeper_version=3.9.5 --repeat 10 --parallel 3
 `--repeat <n>` runs every combination the run selects n times, each attempt in its own namespace, and reports per combination how many of its attempts failed.
 It does not change which combinations run: without `--all` or a preset it is still the one combination `--set` and the defaults resolve, run n times.
 The attempts go into one queue with `--parallel` deciding how many run at once, every combination once before any runs a second time, so a run cut short has covered as many combinations as it could.
-
+After the per-combination rows, the run prints one line per combination, those with a failed attempt first:
 After the per-combination rows, the run prints one line per combination:
 
 ```
