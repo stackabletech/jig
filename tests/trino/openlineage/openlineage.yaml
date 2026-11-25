@@ -5,8 +5,8 @@
 # event, over TLS verified against the receiver's CA and with the bearer token where the dimensions
 # ask for them.
 #
-# The TrinoCatalogs are `trino.stackable.tech/v1alpha2` and `lineage` is new in trino-operator
-# release-26.11, so the case does not run against the 26.7.0 operators.
+# The TrinoCatalogs are `trino.stackable.tech/v1alpha2` and `clusterConfig.lineage` exists from
+# trino-operator release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
   # Newest only, as upstream's `trino-latest`.
   - trino_version: last
