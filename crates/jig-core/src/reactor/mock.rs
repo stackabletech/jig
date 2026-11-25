@@ -1059,8 +1059,6 @@ impl Reactor for MockReactor {
         Ok(())
     }
 
-    /// Creates `dir` and writes nothing into it. Recorded in the teardown log as
-    /// `dump_namespace <dir>`, so a test can check it ran before the teardown.
     /// The start of what `set_log` gave.
     async fn log_head(
         &self,
@@ -1093,6 +1091,8 @@ impl Reactor for MockReactor {
         Ok(Vec::new())
     }
 
+    /// Creates `dir` and writes nothing into it. Recorded in the teardown log as
+    /// `dump_namespace <dir>`, so a test can check it ran before the teardown.
     async fn dump_namespace(&self, _namespace: &str, dir: &Path) -> Result<Vec<String>> {
         std::fs::create_dir_all(dir)?;
         let (delay, problems) = {

@@ -312,6 +312,9 @@ It records what the namespace holds at that moment, so it misses:
 - anything outside the namespace, such as the operators under test, which [The operators a run used](#the-operators-a-run-used) covers;
 - a container that never pulled its image, such as one in `ImagePullBackOff`, which has no `imageID`.
 
+A completed pod still in the namespace, such as a Job's, is recorded, init containers included.
+The image name is the one the container runtime reports, which can differ from the one in the pod spec: `busybox:1.36` is recorded as `docker.io/library/busybox:1.36`, and containerd can name another tag that resolved to the same image.
+
 ## The operators a run used
 
 Before the first combination, jig reads which operators serve the CRDs the run applies, and which build each one runs.
@@ -346,9 +349,6 @@ That needs no knowledge of how an operator is named or installed.
 - A CRD whose conversion strategy names no Service is listed under `without_webhook`, and the startup block names it as unknown.
 - A kind the run applies only through `helm:` or `run:` is not seen, since jig does not know what those install.
 - The read is limited to 10 seconds. When it fails or runs out, the startup block says why under `operator`, `operators` is absent from the JSON, and the run goes ahead.
-
-A completed pod still in the namespace, such as a Job's, is recorded, init containers included.
-The image name is the one the container runtime reports, which can differ from the one in the pod spec: `busybox:1.36` is recorded as `docker.io/library/busybox:1.36`, and containerd can name another tag that resolved to the same image.
 
 ## JUnit XML
 
