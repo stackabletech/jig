@@ -36,11 +36,13 @@ status:
   readyReplicas: 1
   replicas: 1
 ---
-# The brokers mount the ZNode's discovery ConfigMap, which the ZooKeeper operator writes only once it
-# reaches the server, which can be minutes after the StatefulSet is ready. A broker started before it
-# exists never starts its `kafka` container, and its Vector agent, waiting for that container's
-# shutdown file, then holds the pod in Terminating for the 1800s grace period when the operator rolls
-# the StatefulSet.
+# Not upstream's, which installs Kafka once the StatefulSet is ready. The `kafka` container reads
+# `ZOOKEEPER` from the ZNode's discovery ConfigMap, which the ZooKeeper operator writes only once it
+# reaches the server, which can be minutes after the StatefulSet is ready. Until then the container
+# cannot be created, and when the ConfigMap appears the operator rolls the StatefulSet. The Vector
+# agent of a pod whose `kafka` container never ran waits for a shutdown file nobody writes, and holds
+# the pod in Terminating for the 1800s grace period. That is operator-rs's Vector sidecar, a sibling
+# of stackabletech/issues#860, not something this case is about.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -48,4 +50,4 @@ metadata:
   labels:
     jig.stackable.tech/assertion: match
 data:
-  ZOOKEEPER_CHROOT: {$jig/notEmpty: true}
+  ZOOKEEPER: {$jig/notEmpty: true}
