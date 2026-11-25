@@ -285,7 +285,9 @@ Each combination writes to its own namespace's directory, so `--all --parallel` 
 The failure report prints it as `state` under the namespace.
 
 - It runs only when a task failed, and under every `--cleanup` mode, before the namespace is kept or deleted.
-  `--dump-on always` saves every combination, passed ones included, for the evidence that a run passed for the right reason, such as a sidecar's log that shows a fix working. A passed combination whose save fails stays passed, and the failure is reported like any other.
+  `--dump-on always` saves every combination, passed ones included, for the evidence that a run passed for the right reason, such as a sidecar's log that shows a fix working.
+  A passed combination whose save fails stays passed, and the failure is reported like any other.
+  Each combination gets its own copy of the operators' logs, up to 4 MiB per container, so on a large suite those copies, not the namespace's own state, decide how much disk the directory takes.
 - An interrupted run saves nothing, because a save can take a minute and Ctrl+C asked for the run to end.
 - **The directory can hold credentials.** Only Secrets are redacted: a Secret keeps its keys and loses its values, its `stringData` and every annotation except jig's own. Everything else is written as the cluster holds it, including env values in Pods and StatefulSets, ConfigMaps, custom resources, and whatever a container prints. Before uploading it anywhere others can read, make sure the tests keep credentials in Secrets and the product does not log them.
 - `managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are left out of every object.
@@ -295,7 +297,7 @@ The failure report prints it as `state` under the namespace.
 - When the directory cannot be created, the output says so and the report has no `state` line, and `state_dump` is `null`.
 
 Beside the test's namespace, the logs of the [operators the run used](#the-operators-a-run-used) are saved under `operators/`, bounded like the namespace's own logs and written after them.
-They are the operators' logs at the time this combination failed, so in a `--parallel` run they include what the operators did for other combinations.
+They are the operators' logs at the time this combination was saved, so in a `--parallel` run they include what the operators did for other combinations.
 An operator run outside the cluster has no pod, and its log is not saved.
 
 The dump holds what the API server serves, and nothing from inside a container.

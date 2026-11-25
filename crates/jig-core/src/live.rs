@@ -665,7 +665,7 @@ pub enum Phase {
     SettingUp,
     /// Walking the DAG.
     Running,
-    /// Writing a failed scenario's state for `--dump-dir`, before teardown.
+    /// Writing a scenario's state for `--dump-dir`, before teardown.
     SavingState,
     /// Ordered teardown. On a passing run this is a third of the wall clock.
     CleaningUp,

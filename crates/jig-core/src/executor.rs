@@ -148,7 +148,7 @@ pub struct RunOptions {
     pub poll_interval: Duration,
     /// Bounds the whole ordered teardown, including waiting for the namespace to actually go.
     pub cleanup_timeout: Duration,
-    /// Where a failed scenario's state is written before teardown. `None` writes nothing.
+    /// Where a scenario's state is written before teardown. `None` writes nothing.
     pub dump: Option<crate::dump::StateDump>,
 }
 
