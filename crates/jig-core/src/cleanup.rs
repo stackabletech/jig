@@ -105,8 +105,8 @@ pub enum Progress {
     Warning(String),
 }
 
-/// Tears down each namespace the way a run's teardown does, waiting up to `timeout` for each, then
-/// deletes the cluster-scoped objects without waiting for them.
+/// Tears down every namespace at once, the way a run's teardown does, waiting up to `timeout` for
+/// them, then deletes the cluster-scoped objects without waiting for them.
 ///
 /// Returns how many namespaces and objects could not be removed.
 pub async fn remove(
@@ -116,27 +116,30 @@ pub async fn remove(
     interval: Duration,
     report: &(dyn Fn(Progress) + Sync),
 ) -> usize {
-    let mut failed = 0;
-    for namespace in &found.namespaces {
+    // Concurrent, so a namespace that will not go holds up none of the others.
+    let deadline = Instant::now() + timeout;
+    let teardowns = found.namespaces.iter().map(|namespace| async move {
         let started = Instant::now();
         let warn = |message: String| report(Progress::Warning(message));
         let result = ordered_teardown(
             reactor,
             namespace,
             &[],
-            started + timeout,
+            deadline,
             interval,
             DISCOVERY_FAILURE_GRACE,
             &warn,
         )
         .await;
         match result {
-            Ok(()) => report(Progress::NamespaceGone {
-                namespace: namespace.clone(),
-                took: started.elapsed(),
-            }),
+            Ok(()) => {
+                report(Progress::NamespaceGone {
+                    namespace: namespace.clone(),
+                    took: started.elapsed(),
+                });
+                0
+            }
             Err(error) => {
-                failed += 1;
                 let remaining = error
                     .downcast_ref::<StillTerminating>()
                     .map(|stuck| stuck.remaining.clone());
@@ -145,9 +148,11 @@ pub async fn remove(
                     error: format!("{error:#}"),
                     remaining,
                 });
+                1
             }
         }
-    }
+    });
+    let mut failed: usize = futures::future::join_all(teardowns).await.into_iter().sum();
 
     for object in &found.objects {
         match reactor.delete("", object).await {

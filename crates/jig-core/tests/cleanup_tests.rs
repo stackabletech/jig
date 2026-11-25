@@ -1,4 +1,7 @@
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use jig_core::{
     cleanup::{Found, Progress, Target, find, remove},
@@ -182,6 +185,25 @@ async fn a_namespace_that_will_not_go_is_counted_and_reported_with_what_is_left(
     assert_eq!(
         seen.into_inner().unwrap(),
         [("jig-znode-1".to_string(), true)]
+    );
+}
+
+/// One namespace that will not go must not hold up the others for its whole timeout.
+#[tokio::test]
+async fn namespaces_are_torn_down_at_the_same_time() {
+    let reactor = two_runs();
+    reactor.keep_namespace_terminating();
+    let found = find(&reactor, &Target::All).await.unwrap();
+    let timeout = Duration::from_millis(400);
+
+    let started = Instant::now();
+    let failed = remove(&reactor, &found, timeout, Duration::from_millis(5), &|_| {}).await;
+
+    assert_eq!(failed, 2);
+    assert!(
+        started.elapsed() < timeout * 2,
+        "took {:?}",
+        started.elapsed()
     );
 }
 

@@ -212,7 +212,7 @@ enum Commands {
         #[arg(long)]
         dry_run: bool,
 
-        /// How long to wait for each namespace to go
+        /// How long to wait for the namespaces, which are torn down at the same time, to go
         #[arg(long, default_value = "10m", value_parser = parse_duration_arg)]
         cleanup_timeout: std::time::Duration,
 

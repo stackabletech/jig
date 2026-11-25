@@ -1397,13 +1397,13 @@ jig cleanup --all --yes                # remove it
 | `--all` | | everything labelled `app.kubernetes.io/managed-by=jig` |
 | `--yes` | off | confirms `--all` |
 | `--dry-run` | off | lists what would be removed and removes nothing |
-| `--cleanup-timeout <dur>` | `10m` | how long to wait for each namespace to go |
+| `--cleanup-timeout <dur>` | `10m` | how long to wait for the namespaces to go |
 | `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
 
 One of `--run` and `--all` is required.
 `--all` also removes the namespaces of a run still going, on a shared cluster someone else's, so without `--dry-run` it is refused unless `--yes` is given.
 
-Each namespace goes the way a run's teardown removes it, waiting up to `--cleanup-timeout` for it to go and naming what holds it when it does not.
+The namespaces are torn down at the same time, each the way a run's teardown removes it, waiting up to `--cleanup-timeout` for them to go and naming what holds one that does not.
 The cluster-scoped objects are deleted after the namespaces and not waited for.
 They carry an ownerReference to their run's namespace and are mostly gone by then.
 A labelled cluster-scoped object without that ownerReference is one a run applied under [`cluster_scoped.allow`](operations.md#cluster_scoped), such as an operator's CRD, which other runs use too: it is listed as `left` and not deleted.

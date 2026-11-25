@@ -10,6 +10,7 @@ description = "The engine behind jig: parsing, the task DAG, assertions and the 
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+futures.workspace = true
 http.workspace = true
 k8s-openapi.workspace = true
 kube.workspace = true
