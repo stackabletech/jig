@@ -173,6 +173,12 @@ enum Commands {
         #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
         dump_dir: Option<PathBuf>,
 
+        /// Which combinations --dump-dir saves: failure = only a combination in which a task
+        /// failed; always = every combination, passed ones too, for evidence that a run passed
+        /// for the right reason. Defaults to failure.
+        #[arg(help_heading = OUTPUT, long, value_enum, value_name = "WHEN", requires = "dump_dir")]
+        dump_on: Option<DumpOnArg>,
+
         /// Export OpenTelemetry spans for this run to an OTLP endpoint (e.g.
         /// http://localhost:4318). Also enabled by OTEL_EXPORTER_OTLP_ENDPOINT, in which case pass
         /// this with no value to use it.
@@ -456,6 +462,21 @@ impl From<CleanupArg> for CleanupMode {
             CleanupArg::Always => Self::Always,
             CleanupArg::OnSuccess => Self::OnSuccess,
             CleanupArg::Never => Self::Never,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum DumpOnArg {
+    Failure,
+    Always,
+}
+
+impl From<DumpOnArg> for jig_core::dump::DumpOn {
+    fn from(arg: DumpOnArg) -> Self {
+        match arg {
+            DumpOnArg::Failure => Self::Failure,
+            DumpOnArg::Always => Self::Always,
         }
     }
 }
@@ -1005,6 +1026,7 @@ async fn run_command() -> anyhow::Result<()> {
             report_junit,
             report_markdown,
             dump_dir,
+            dump_on,
             otlp,
             no_assertions,
             sets,
@@ -1054,7 +1076,10 @@ async fn run_command() -> anyhow::Result<()> {
                 cleanup: cleanup.into(),
                 fail_fast,
                 cleanup_timeout,
-                dump: dump_dir.map(jig_core::dump::StateDump::new),
+                dump: dump_dir.map(|dir| jig_core::dump::StateDump {
+                    on: dump_on.map(Into::into).unwrap_or_default(),
+                    ..jig_core::dump::StateDump::new(dir)
+                }),
                 timeout,
                 poll_interval,
                 max_timeout,

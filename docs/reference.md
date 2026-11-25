@@ -1248,6 +1248,7 @@ For a local cluster, unset it for the jig process.
 | `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view; see [JUnit XML](operations.md#junit-xml) |
 | `--report-markdown <path>` | | the results as GitHub-flavoured Markdown, to post on a pull request or an issue; see [Markdown for a pull request](operations.md#markdown-for-a-pull-request) |
 | `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](operations.md#saving-a-failed-namespace) |
+| `--dump-on <when>` | `failure` | `failure`, `always`: which combinations `--dump-dir` saves; `always` saves passed ones too, and needs `--dump-dir` |
 | `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
 | `--config <path>` | `<test-directory>/jig.yaml` | |
@@ -1679,7 +1680,7 @@ An interrupted run prints neither the list nor the counts; see [Interrupting a r
 ### In CI
 
 - A run stops on [a failure that is not the test's](operations.md#a-failure-that-is-not-the-tests), such as a cluster that does not answer, rather than failing every combination still to run.
-- `--dump-dir` saves a failed namespace's objects, events and logs for CI to upload; see [Saving a failed namespace](operations.md#saving-a-failed-namespace).
+- `--dump-dir` saves a failed namespace's objects, events and logs for CI to upload, and with `--dump-on always` a passed one's too; see [Saving a failed namespace](operations.md#saving-a-failed-namespace).
 - `--report-junit` writes the run as JUnit XML; see [JUnit XML](operations.md#junit-xml).
 - `--report-markdown` writes the run as a comment for a pull request; see [Markdown for a pull request](operations.md#markdown-for-a-pull-request).
 - `--otlp` exports the run as OpenTelemetry spans; see [Traces / OpenTelemetry](operations.md#traces--opentelemetry).

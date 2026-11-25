@@ -406,3 +406,13 @@ fn output_into_a_pipe_names_each_case() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Without a directory there is nowhere to write, and a passing run would silently save nothing.
+#[test]
+fn dump_on_without_a_dump_dir_is_refused() {
+    let output = run_without_a_cluster(&["--case", "znode", "--dump-on", "always"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+    assert!(stderr.contains("--dump-dir <PATH>"), "{stderr}");
+}

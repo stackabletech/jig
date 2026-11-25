@@ -4266,6 +4266,40 @@ async fn a_passing_scenario_is_not_dumped() {
     assert!(!dir.exists());
 }
 
+#[tokio::test]
+async fn a_passing_scenario_is_dumped_under_dump_on_always() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("true", 0, "", "");
+    let dir = dump_dir("passing-always");
+    let mut opts = default_opts();
+    opts.dump = Some(jig_core::dump::StateDump {
+        on: jig_core::dump::DumpOn::Always,
+        ..jig_core::dump::StateDump::new(dir.clone())
+    });
+    let scenario = Scenario {
+        teardown: None,
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "fine".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![run_step("true")],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    let (result, events) = run_with_dump(&reactor, &scenario, &opts).await;
+
+    assert!(result.passed);
+    assert!(has_event(&events, |e| matches!(
+        e,
+        Event::StateDumped { path: Some(_), .. }
+    )));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `--cleanup never` keeps the namespace, and the dump is still written: the cluster it is kept on
 /// usually goes with the CI job.
 #[tokio::test]
@@ -4296,6 +4330,7 @@ async fn a_dump_past_its_time_limit_is_cut_short_and_teardown_goes_ahead() {
     let mut opts = default_opts();
     opts.dump = Some(jig_core::dump::StateDump {
         dir: dir.clone(),
+        on: jig_core::dump::DumpOn::Failure,
         time_limit: Duration::from_millis(100),
         operator_pods: std::collections::BTreeMap::new(),
     });

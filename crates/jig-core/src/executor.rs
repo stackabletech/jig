@@ -336,9 +336,9 @@ impl Runner {
         // Under every cleanup mode, because a CI job deletes the cluster after the run whatever jig
         // kept. Not after an interrupt, which asked for the run to end rather than for a dump that
         // can take a minute.
-        if any_failed
-            && !crate::interrupt::is_interrupted()
+        if !crate::interrupt::is_interrupted()
             && let Some(dump) = &opts.dump
+            && (any_failed || dump.on == crate::dump::DumpOn::Always)
         {
             self.dump_state(&namespace, dump, &event_tx).await;
         }

@@ -1,4 +1,5 @@
-//! What `--dump-dir` writes for a failed scenario, before teardown deletes the namespace.
+//! What `--dump-dir` writes for a failed scenario, or for every scenario under `--dump-on always`,
+//! before teardown deletes the namespace.
 //!
 //! One directory per scenario, named after its namespace:
 //!
@@ -40,11 +41,22 @@ pub const LOG_LIMIT_BYTES: i64 = 4 * 1024 * 1024;
 /// combination of a `--parallel` run dumps at the same time.
 pub const CONCURRENT_REQUESTS: usize = 8;
 
-/// Where a failed scenario's state goes, and how long writing it may take.
+/// Which scenarios get their state written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DumpOn {
+    /// Only a scenario in which a task failed.
+    #[default]
+    Failure,
+    /// Every scenario, so a passing run leaves the evidence that it passed for the right reason.
+    Always,
+}
+
+/// Where a scenario's state goes, which scenarios write it, and how long writing it may take.
 #[derive(Debug, Clone)]
 pub struct StateDump {
     /// Each scenario writes to `<dir>/<namespace>`.
     pub dir: PathBuf,
+    pub on: DumpOn,
     pub time_limit: Duration,
     /// Operator pods by namespace, whose logs go under `<dir>/<namespace>/operators`.
     pub operator_pods: BTreeMap<String, Vec<String>>,
@@ -54,6 +66,7 @@ impl StateDump {
     pub fn new(dir: PathBuf) -> Self {
         Self {
             dir,
+            on: DumpOn::Failure,
             time_limit: TIME_LIMIT,
             operator_pods: BTreeMap::new(),
         }
