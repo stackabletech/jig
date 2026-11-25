@@ -1,4 +1,4 @@
-# Level with stackabletech/hbase-operator `tests/` at commit 5334af93d2 (2026-10-22), so a sync with
+# Level with stackabletech/hbase-operator `tests/` at commit dd9e084c09 (2026-11-24), so a sync with
 # upstream starts from there.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hbase_version`).

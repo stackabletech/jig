@@ -4,7 +4,8 @@
 # **Needs an hbase-operator newer than 26.7.0.** Every object's `app.kubernetes.io/managed-by` label
 # is `hbase.stackable.tech_hbasecluster` from stackabletech/hbase-operator#795 on, and
 # `hbase.stackable.com_hbasecluster` before, and the rendered configs carry
-# `hbase.client.bootstrap.servers` from stackabletech/hbase-operator#815 on. HBase 2.6.7 and 3.0.0
+# `hbase.client.bootstrap.servers` from stackabletech/hbase-operator#815 on, and the containerdebug
+# env is `FILE_LOG_*` from #832 on. HBase 2.6.7 and 3.0.0
 # and ZooKeeper 3.9.6 have no 26.7.0 images.
 #
 # The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
