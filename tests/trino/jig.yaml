@@ -64,6 +64,14 @@ dimensions:
   s3_use_tls:
     type: bool
 
+  # Whether the coordinator reaches the OpenLineage receiver over TLS, verified against its CA.
+  openlineage_use_tls:
+    type: bool
+
+  # Whether the coordinator sends the receiver a bearer token.
+  openlineage_use_auth:
+    type: bool
+
 # No `dev` preset and no `default_preset`: `dev` existed only to pin `openshift: "false"` so a local
 # run would not expand over a dimension that is really a property of the cluster. jig detects that
 # now, so a plain `jig run` needs no preset at all.
@@ -79,6 +87,8 @@ presets:
       use_internal_tls: "true"
       ldap_use_tls: "true"
       s3_use_tls: "true"
+      openlineage_use_tls: "true"
+      openlineage_use_auth: "true"
 
 # Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
 # opened every case in this directory with the same `kubectl patch`: jig applies what is declared
