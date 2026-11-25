@@ -168,16 +168,17 @@ enum Commands {
         #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
         report_markdown: Option<PathBuf>,
 
-        /// When a combination fails, write its namespace's objects, events and container logs to
-        /// <PATH>/<namespace>/ before teardown. Secrets are written without their values.
+        /// When a combination fails, or for every combination under --dump-on always, write its
+        /// namespace's objects, events and container logs to <PATH>/<namespace>/ before teardown.
+        /// Secrets are written without their values.
         #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
         dump_dir: Option<PathBuf>,
 
         /// Which combinations --dump-dir saves: failure = only a combination in which a task
         /// failed; always = every combination, passed ones too, for evidence that a run passed
-        /// for the right reason. Defaults to failure.
-        #[arg(help_heading = OUTPUT, long, value_enum, value_name = "WHEN", requires = "dump_dir")]
-        dump_on: Option<DumpOnArg>,
+        /// for the right reason
+        #[arg(help_heading = OUTPUT, long, value_enum, default_value = "failure", requires = "dump_dir")]
+        dump_on: DumpOnArg,
 
         /// Export OpenTelemetry spans for this run to an OTLP endpoint (e.g.
         /// http://localhost:4318). Also enabled by OTEL_EXPORTER_OTLP_ENDPOINT, in which case pass
@@ -1077,7 +1078,7 @@ async fn run_command() -> anyhow::Result<()> {
                 fail_fast,
                 cleanup_timeout,
                 dump: dump_dir.map(|dir| jig_core::dump::StateDump {
-                    on: dump_on.map(Into::into).unwrap_or_default(),
+                    on: dump_on.into(),
                     ..jig_core::dump::StateDump::new(dir)
                 }),
                 timeout,
