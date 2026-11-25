@@ -120,23 +120,24 @@ An assertion, `patch:` or `vars:` on a kind the cluster does not serve is not ca
 ## Teardown and kept namespaces
 
 A failing run leaves its namespace behind, since jig runs against throwaway clusters and a failure is when you want to look at the pods.
-Delete what one run left behind, after a failure or a run killed before its teardown finished, by its run label:
+Remove what one run left behind, after a failure, under `--cleanup never` or after a run killed before its teardown finished, with [`jig cleanup`](reference.md#jig-cleanup):
 
 ```bash
-kubectl delete ns -l jig.stackable.tech/run=<id>
+jig cleanup --run <id>
 ```
 
+It tears each namespace down the way a run does and then deletes the run's cluster-scoped objects, so a cluster-scoped object a test created goes too, including one whose namespace is already gone.
 The id is in the [startup block](reference.md#the-startup-block) as `run  jig.stackable.tech/run=<id>`, on the last line of the run as `run  <id>`, in `--report-json` as the top-level `run_id`, and in `--report-junit` as a `jig.stackable.tech/run` property on every `<testsuite>`.
-A second Ctrl+C, which leaves the namespaces behind, prints the delete command as it exits.
+A second Ctrl+C, which leaves the namespaces behind, prints the command as it exits.
 
-`kubectl delete ns -l app.kubernetes.io/managed-by=jig` deletes every namespace jig created on the cluster, including those of another run still going, so use it only on a cluster nobody else is testing on.
+`jig cleanup --all --yes` removes everything jig created on the cluster, including what another run still going uses, so use it only on a cluster nobody else is testing on, and list it first with `jig cleanup --all --dry-run`.
 With `--cleanup on-success`, a failed namespace that holds nothing is deleted anyway, and the report says `deleted: nothing was created in it` where it would say `kept`.
 Empty means jig applied nothing in the run and a listing of every namespaced kind finds nothing besides Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap, so a failure before anything was created, such as a chart repository that could not be reached, leaves nothing behind.
 Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
 `--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one whose teardown succeeds.
 A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it under [`teardown: best_effort`](reference.md#teardown), is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
-When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed — once debugged: kubectl delete ns -l jig.stackable.tech/run=<id>)`.
-It deletes the failed combinations' namespaces too, which is why the line counts them; when every kept namespace passed it says only `(2 namespaces kept — kubectl delete ns -l …)`.
+When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed — once debugged: jig cleanup --run <id>)`.
+It removes the failed combinations' namespaces too, which is why the line counts them; when every kept namespace passed it says only `(2 namespaces kept — jig cleanup --run <id>)`.
 A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
 
 Before deleting the namespace, teardown stops everything that recreates Pods: it deletes every `*.stackable.tech` object in it, then each StatefulSet, Deployment, ReplicaSet, DaemonSet and Job that has no `ownerReferences`, whatever its labels, and then force-deletes the Pods and waits for them to go.

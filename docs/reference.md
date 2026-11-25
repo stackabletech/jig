@@ -1380,6 +1380,35 @@ A table, a bool or a number is refused, and so is `last`, since a const has one 
 
 A replaced const appears as a `const` line in the [startup block](#the-startup-block), as a `# const` line at the top of `jig render`'s output, in every reproduce command of a case that declares it, and as `consts` on each of that case's combinations in `--report-json`.
 
+### `jig cleanup`
+
+Removes what earlier runs left on the cluster: their namespaces and the cluster-scoped objects jig created, found by the labels it puts on both.
+
+```bash
+jig cleanup --run 4a4abc57 --dry-run   # list what run 4a4abc57 left
+jig cleanup --run 4a4abc57             # remove it
+jig cleanup --all --dry-run            # list everything jig created on the cluster
+jig cleanup --all --yes                # remove it
+```
+
+| Flag | Default | |
+| --- | --- | --- |
+| `--run <id>` | | the run whose leftovers to remove; the id is in the [startup block](#the-startup-block) and on the last line of the run |
+| `--all` | | everything labelled `app.kubernetes.io/managed-by=jig` |
+| `--yes` | off | confirms `--all` |
+| `--dry-run` | off | lists what would be removed and removes nothing |
+| `--cleanup-timeout <dur>` | `10m` | how long to wait for each namespace to go |
+| `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
+
+One of `--run` and `--all` is required.
+`--all` also removes the namespaces of a run still going, on a shared cluster someone else's, so without `--dry-run` it is refused unless `--yes` is given.
+
+Each namespace goes the way a run's teardown removes it, waiting up to `--cleanup-timeout` for it to go and naming what holds it when it does not.
+The cluster-scoped objects are deleted after the namespaces and not waited for.
+Most of them carry an ownerReference to their run's namespace and are already gone by then.
+
+It exits `1` when anything could not be removed, or when a cluster-scoped kind could not be listed and so may still hold something of the run's.
+
 ### `jig render`
 
 ```bash

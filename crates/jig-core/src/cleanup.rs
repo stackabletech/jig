@@ -1,0 +1,158 @@
+//! `jig cleanup`: remove what earlier runs left on the cluster, found by the labels jig stamps on
+//! everything it creates.
+
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+
+use crate::{
+    reactor::{Reactor, Remaining, ResourceRef},
+    stamp,
+    teardown::{DISCOVERY_FAILURE_GRACE, StillTerminating, ordered_teardown},
+};
+
+/// How long finding what to remove may take. It lists every cluster-scoped kind the cluster
+/// serves.
+pub const FIND_TIME_LIMIT: Duration = Duration::from_secs(30);
+
+/// Which runs' leftovers to remove.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Run(String),
+    /// Everything jig created on the cluster, including what a run still going is using.
+    All,
+}
+
+impl Target {
+    pub fn selector(&self) -> String {
+        match self {
+            Self::Run(id) => stamp::run_selector(id),
+            Self::All => format!("{}={}", stamp::MANAGED_BY_KEY, stamp::MANAGED_BY_VALUE),
+        }
+    }
+}
+
+/// What carries the target's label.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Found {
+    pub namespaces: Vec<String>,
+    /// Cluster-scoped objects other than namespaces. Most carry an ownerReference to their run's
+    /// namespace and go with it, so these are deleted after the namespaces.
+    pub objects: Vec<ResourceRef>,
+    /// What could not be listed. Something with the label may be there too.
+    pub problems: Vec<String>,
+}
+
+impl Found {
+    pub fn is_empty(&self) -> bool {
+        self.namespaces.is_empty() && self.objects.is_empty()
+    }
+}
+
+pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
+    let selector = target.selector();
+    let labelled =
+        tokio::time::timeout(FIND_TIME_LIMIT, reactor.labelled_cluster_objects(&selector))
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "listing the cluster-scoped kinds took longer than {}s",
+                    FIND_TIME_LIMIT.as_secs()
+                )
+            })?
+            .with_context(|| format!("failed to find what is labelled {selector}"))?;
+
+    let mut found = Found {
+        problems: labelled.problems,
+        ..Found::default()
+    };
+    for object in labelled.objects {
+        if object.kind.api_version == "v1" && object.kind.kind == "Namespace" {
+            found.namespaces.push(object.name);
+        } else {
+            found.objects.push(object);
+        }
+    }
+    Ok(found)
+}
+
+/// One step of [`remove`], as it happens.
+#[derive(Debug)]
+pub enum Progress {
+    NamespaceGone {
+        namespace: String,
+        took: Duration,
+    },
+    NamespaceFailed {
+        namespace: String,
+        error: String,
+        /// What was still in it, when it was deleted and did not finish terminating.
+        remaining: Option<Remaining>,
+    },
+    ObjectDeleted(ResourceRef),
+    ObjectFailed {
+        object: ResourceRef,
+        error: String,
+    },
+    /// A delete that failed without stopping a namespace's teardown.
+    Warning(String),
+}
+
+/// Tears down each namespace the way a run's teardown does, waiting up to `timeout` for each, then
+/// deletes the cluster-scoped objects without waiting for them.
+///
+/// Returns how many namespaces and objects could not be removed.
+pub async fn remove(
+    reactor: &dyn Reactor,
+    found: &Found,
+    timeout: Duration,
+    interval: Duration,
+    report: &(dyn Fn(Progress) + Sync),
+) -> usize {
+    let mut failed = 0;
+    for namespace in &found.namespaces {
+        let started = Instant::now();
+        let warn = |message: String| report(Progress::Warning(message));
+        let result = ordered_teardown(
+            reactor,
+            namespace,
+            &[],
+            started + timeout,
+            interval,
+            DISCOVERY_FAILURE_GRACE,
+            &warn,
+        )
+        .await;
+        match result {
+            Ok(()) => report(Progress::NamespaceGone {
+                namespace: namespace.clone(),
+                took: started.elapsed(),
+            }),
+            Err(error) => {
+                failed += 1;
+                let remaining = error
+                    .downcast_ref::<StillTerminating>()
+                    .map(|stuck| stuck.remaining.clone());
+                report(Progress::NamespaceFailed {
+                    namespace: namespace.clone(),
+                    error: format!("{error:#}"),
+                    remaining,
+                });
+            }
+        }
+    }
+
+    for object in &found.objects {
+        match reactor.delete("", object).await {
+            Ok(()) => report(Progress::ObjectDeleted(object.clone())),
+            Err(error) => {
+                failed += 1;
+                report(Progress::ObjectFailed {
+                    object: object.clone(),
+                    error: format!("{error:#}"),
+                });
+            }
+        }
+    }
+    failed
+}

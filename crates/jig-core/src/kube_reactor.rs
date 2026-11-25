@@ -36,8 +36,8 @@ use crate::{
     manifest::{ObjectId, object_id},
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef,
-        NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor,
-        Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
+        LabelledObjects, NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind,
+        Reactor, Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
     },
 };
 
@@ -106,15 +106,7 @@ impl KubeReactor {
     /// Every kind a namespace can hold that can be listed, except Events, which are read on their
     /// own.
     async fn namespaced_kinds(&self) -> Result<Vec<ApiResource>> {
-        // Aggregated discovery is two requests where the classic walk is one per group/version,
-        // about five seconds on k3d. Servers older than 1.26 only have the walk.
-        let discovery = match Discovery::new(self.client.clone()).run_aggregated().await {
-            Ok(discovery) => discovery,
-            Err(_) => Discovery::new(self.client.clone())
-                .run()
-                .await
-                .map_err(|e| readable(e, "failed to run API discovery".to_string()))?,
-        };
+        let discovery = self.full_discovery().await?;
         let mut kinds = Vec::new();
         for group in discovery.groups() {
             for (ar, caps) in group.recommended_resources() {
@@ -127,6 +119,35 @@ impl KubeReactor {
             }
         }
         Ok(kinds)
+    }
+
+    /// Every cluster-scoped kind that can be both listed and deleted.
+    async fn cluster_kinds(&self) -> Result<Vec<ApiResource>> {
+        let discovery = self.full_discovery().await?;
+        let mut kinds = Vec::new();
+        for group in discovery.groups() {
+            for (ar, caps) in group.recommended_resources() {
+                if caps.scope == Scope::Cluster
+                    && caps.supports_operation(verbs::LIST)
+                    && caps.supports_operation(verbs::DELETE)
+                {
+                    kinds.push(ar);
+                }
+            }
+        }
+        Ok(kinds)
+    }
+
+    async fn full_discovery(&self) -> Result<Discovery> {
+        // Aggregated discovery is two requests where the classic walk is one per group/version,
+        // about five seconds on k3d. Servers older than 1.26 only have the walk.
+        match Discovery::new(self.client.clone()).run_aggregated().await {
+            Ok(discovery) => Ok(discovery),
+            Err(_) => Discovery::new(self.client.clone())
+                .run()
+                .await
+                .map_err(|e| readable(e, "failed to run API discovery".to_string())),
+        }
     }
 
     async fn dump_namespace_object(&self, namespace: &str, dir: &Path) -> Result<()> {
@@ -968,6 +989,45 @@ impl Reactor for KubeReactor {
         remaining.problems.sort();
         remaining.total = remaining.objects.len();
         Ok(remaining)
+    }
+
+    async fn labelled_cluster_objects(&self, label_selector: &str) -> Result<LabelledObjects> {
+        let mut lists = tokio::task::JoinSet::new();
+        for ar in self.cluster_kinds().await? {
+            let api: Api<DynamicObject> = Api::all_with(self.client.clone(), &ar);
+            let params = ListParams::default().labels(label_selector);
+            lists.spawn(async move {
+                let list = api.list_metadata(&params).await;
+                (ar, list)
+            });
+        }
+
+        let mut found = LabelledObjects::default();
+        while let Some(joined) = lists.join_next().await {
+            let (ar, list) = joined.context("listing a kind panicked")?;
+            match list {
+                Ok(list) => {
+                    for object in list.items {
+                        found.objects.push(ResourceRef {
+                            kind: KindRef {
+                                api_version: ar.api_version.clone(),
+                                kind: ar.kind.clone(),
+                            },
+                            name: object.metadata.name.unwrap_or_default(),
+                        });
+                    }
+                }
+                Err(e) => found.problems.push(format!(
+                    "{:#}",
+                    readable(e, format!("failed to list {}", ar.kind))
+                )),
+            }
+        }
+        found
+            .objects
+            .sort_by(|a, b| (&a.kind.kind, &a.name).cmp(&(&b.kind.kind, &b.name)));
+        found.problems.sort();
+        Ok(found)
     }
 
     /// Read straight off each pod's status rather than from events, so a problem that has stopped

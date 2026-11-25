@@ -166,6 +166,14 @@ pub struct Remaining {
     pub problems: Vec<String>,
 }
 
+/// What [`Reactor::labelled_cluster_objects`] found, sorted by kind and name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LabelledObjects {
+    pub objects: Vec<ResourceRef>,
+    /// What could not be listed. Something matching the selector may be there too.
+    pub problems: Vec<String>,
+}
+
 /// The pods in a namespace, from one list, so the two views cannot disagree about a pod.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PodStates {
@@ -500,6 +508,13 @@ pub trait Reactor: Send + Sync {
     /// API group a stuck namespace waits for is often one that fails. `total` equals the number of
     /// objects returned; the caller cuts the list.
     async fn remaining_objects(&self, namespace: &str) -> Result<Remaining>;
+
+    /// Every object of a cluster-scoped kind that matches `label_selector`, namespaces included,
+    /// across every cluster-scoped kind this identity may list and delete.
+    ///
+    /// A kind that cannot be listed goes into `problems` rather than failing the call, so one API
+    /// group that does not answer does not hide what the others hold.
+    async fn labelled_cluster_objects(&self, label_selector: &str) -> Result<LabelledObjects>;
 
     /// Writes the namespace's state under `dir`, creating it: the namespace object, every event,
     /// every object except the values in Secrets, and container logs. See [`crate::dump`].

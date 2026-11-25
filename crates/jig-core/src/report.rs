@@ -927,12 +927,11 @@ impl RunReport {
     }
 }
 
-/// The last line of a run: its id, and the one command that deletes every namespace it kept when
+/// The last line of a run: its id, and the one command that removes every namespace it kept when
 /// it kept more than one.
 ///
-/// The command also deletes the failed combinations' namespaces, so the line says how many of them
-/// it holds. The selector also matches a namespace of the run that is still terminating, which
-/// another delete leaves as it is.
+/// The command also removes the failed combinations' namespaces, so the line says how many of them
+/// it holds.
 pub fn render_run(
     run_id: &str,
     reports: &[RunReport],
@@ -948,13 +947,12 @@ pub fn render_run(
         .iter()
         .filter(|c| c.outcome != CombinationOutcome::Passed)
         .count();
-    let selector = crate::stamp::run_selector(run_id);
     let hint = match (kept.len(), failed) {
         (0 | 1, _) => String::new(),
-        (all, 0) => format!("  ({all} namespaces kept — kubectl delete ns -l {selector})"),
+        (all, 0) => format!("  ({all} namespaces kept — jig cleanup --run {run_id})"),
         (all, failed) => format!(
-            "  ({all} namespaces kept, {failed} of them failed — once debugged: kubectl delete ns \
-             -l {selector})"
+            "  ({all} namespaces kept, {failed} of them failed — once debugged: jig cleanup --run \
+             {run_id})"
         ),
     };
     format!("  {}  {run_id}{hint}\n", style.dim("run"))

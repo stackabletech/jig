@@ -143,10 +143,11 @@ jig lint --test-directory examples/demo/tests               # no cluster: check 
 jig list cases --test-directory examples/demo/tests --expanded
 ```
 
-Each combination gets its own namespace, labelled so one kept after a failure can be found and deleted:
+Each combination gets its own namespace, labelled so what a run kept after a failure can be found and removed:
 
 ```bash
-kubectl delete ns -l app.kubernetes.io/managed-by=jig
+jig cleanup --run <id>          # the id is on the last line of the run
+jig cleanup --all --dry-run     # everything jig created on the cluster
 ```
 
 ## What it does

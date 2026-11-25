@@ -12,9 +12,9 @@ use async_trait::async_trait;
 use yaml_serde::Value;
 
 use super::{
-    ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, NamespaceCondition,
-    PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, Remaining, RemainingObject,
-    ResourceRef, ResourceScope, Stdin,
+    ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObjects,
+    NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind, Reactor, Remaining,
+    RemainingObject, ResourceRef, ResourceScope, Stdin,
 };
 
 pub struct MockReactor {
@@ -98,6 +98,7 @@ struct MockState {
     /// Kinds `scope_of` reports as cluster-scoped. Everything else is namespaced, which is the common
     /// case a test does not have to set up.
     cluster_scoped_kinds: HashSet<String>,
+    cluster_list_problems: Vec<String>,
     /// Kinds `scope_of` and `serves` fail to resolve, as discovery does when it is refused.
     scope_unresolvable_kinds: HashSet<String>,
     /// Kinds the cluster does not serve: `serves` answers false and `scope_of` fails.
@@ -171,6 +172,7 @@ impl MockReactor {
                 list_keys: HashMap::default(),
                 api_groups: Vec::new(),
                 cluster_scoped_kinds: HashSet::new(),
+                cluster_list_problems: Vec::new(),
                 scope_unresolvable_kinds: HashSet::new(),
                 unserved_kinds: HashSet::new(),
                 served_after: HashMap::new(),
@@ -213,6 +215,11 @@ impl MockReactor {
     /// Make `scope_of` report `kind` as cluster-scoped.
     pub fn mark_cluster_scoped(&self, kind: &str) {
         self.state().cluster_scoped_kinds.insert(kind.to_string());
+    }
+
+    /// What `labelled_cluster_objects` reports as not listed.
+    pub fn set_cluster_list_problems(&self, problems: &[&str]) {
+        self.state().cluster_list_problems = problems.iter().map(ToString::to_string).collect();
     }
 
     /// Make `scope_of` and `serves` fail for `kind`, as discovery does when it is refused.
@@ -1160,6 +1167,32 @@ impl Reactor for MockReactor {
             total: objects.len(),
             objects,
             problems: Vec::new(),
+        })
+    }
+
+    /// The objects added with `add_object` whose kind is `Namespace` or was marked cluster-scoped.
+    async fn labelled_cluster_objects(&self, label_selector: &str) -> Result<LabelledObjects> {
+        let state = self.state();
+        let mut objects: Vec<ResourceRef> = state
+            .objects
+            .iter()
+            .filter(|(kind, _)| {
+                kind.kind == "Namespace" || state.cluster_scoped_kinds.contains(&kind.kind)
+            })
+            .flat_map(|(kind, objects)| {
+                objects
+                    .iter()
+                    .filter(|o| mock_selector_matches(Some(label_selector), &o.labels))
+                    .map(move |o| ResourceRef {
+                        kind: kind.clone(),
+                        name: o.name.clone(),
+                    })
+            })
+            .collect();
+        objects.sort_by(|a, b| (&a.kind.kind, &a.name).cmp(&(&b.kind.kind, &b.name)));
+        Ok(LabelledObjects {
+            objects,
+            problems: state.cluster_list_problems.clone(),
         })
     }
 

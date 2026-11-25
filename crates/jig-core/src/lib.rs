@@ -4,6 +4,7 @@
 //! Every Kubernetes call goes through [`reactor::Reactor`], so [`executor`] is testable against
 //! [`reactor::MockReactor`] without a cluster.
 pub mod assertion;
+pub mod cleanup;
 pub mod config;
 pub mod dag;
 pub mod dump;

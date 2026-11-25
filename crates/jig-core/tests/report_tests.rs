@@ -543,7 +543,7 @@ fn failed_at(report: &mut RunReport, index: usize, namespace: &str) {
     report.finish(index, false, Duration::from_secs(1));
 }
 
-/// One `kubectl delete ns -l` at the end replaces a command per footer, which `render_run` gives.
+/// One `jig cleanup --run` at the end replaces a command per footer, which `render_run` gives.
 #[test]
 fn several_kept_namespaces_are_named_without_a_delete_each() {
     let mut report = RunReport::new("znode", Path::new("tests"), false);
@@ -562,8 +562,8 @@ fn several_kept_namespaces_are_named_without_a_delete_each() {
     assert!(!rendered.contains("kubectl delete"), "{rendered}");
     assert_eq!(
         render_run("4a4abc57", &[report], true, Style::plain()),
-        "  run  4a4abc57  (2 namespaces kept, 2 of them failed — once debugged: kubectl delete \
-         ns -l jig.stackable.tech/run=4a4abc57)\n"
+        "  run  4a4abc57  (2 namespaces kept, 2 of them failed — once debugged: jig cleanup \
+         --run 4a4abc57)\n"
     );
 }
 
@@ -578,8 +578,7 @@ fn namespaces_kept_by_passing_combinations_are_deleted_without_a_warning() {
 
     assert_eq!(
         render_run("4a4abc57", &[report], true, Style::plain()),
-        "  run  4a4abc57  (2 namespaces kept — kubectl delete ns -l \
-         jig.stackable.tech/run=4a4abc57)\n"
+        "  run  4a4abc57  (2 namespaces kept — jig cleanup --run 4a4abc57)\n"
     );
 }
 
@@ -603,7 +602,7 @@ fn one_kept_namespace_keeps_its_own_delete() {
     );
 }
 
-/// The selector reaches every case of the run, so a namespace kept by each of two cases is two.
+/// The run id reaches every case of the run, so a namespace kept by each of two cases is two.
 #[test]
 fn the_run_counts_kept_namespaces_across_cases() {
     let mut first = RunReport::new("znode", Path::new("tests"), false);
@@ -614,8 +613,9 @@ fn the_run_counts_kept_namespaces_across_cases() {
     passed_in(&mut second, 0, "jig-smoke-1", false);
 
     assert!(
-        render_run("4a4abc57", &[first, second], true, Style::plain())
-            .contains("(2 namespaces kept, 1 of them failed — once debugged: kubectl delete ns -l jig.stackable.tech/run=4a4abc57)")
+        render_run("4a4abc57", &[first, second], true, Style::plain()).contains(
+            "(2 namespaces kept, 1 of them failed — once debugged: jig cleanup --run 4a4abc57)"
+        )
     );
 }
 

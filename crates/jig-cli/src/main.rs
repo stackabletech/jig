@@ -192,6 +192,35 @@ enum Commands {
         otlp: Option<String>,
     },
 
+    /// Remove what earlier runs left on the cluster: their namespaces and cluster-scoped objects
+    #[command(group = clap::ArgGroup::new("target").required(true).args(["run", "all"]))]
+    Cleanup {
+        /// The run whose leftovers to remove, as the startup block and a run's last line print it
+        #[arg(long, value_name = "ID")]
+        run: Option<String>,
+
+        /// Everything jig created on the cluster, including what a run still going is using. Needs
+        /// --yes unless --dry-run
+        #[arg(long)]
+        all: bool,
+
+        /// Confirm --all
+        #[arg(long)]
+        yes: bool,
+
+        /// List what would be removed, and remove nothing
+        #[arg(long)]
+        dry_run: bool,
+
+        /// How long to wait for each namespace to go
+        #[arg(long, default_value = "10m", value_parser = parse_duration_arg)]
+        cleanup_timeout: std::time::Duration,
+
+        /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
+        #[arg(long, value_enum, default_value = "auto")]
+        color: ColorArg,
+    },
+
     /// List available test cases
     List {
         #[command(subcommand)]
@@ -650,10 +679,10 @@ async fn handle_interrupt(opts: RunOptions, style: Style) {
     // running to their deadline.
     jig_core::interrupt::terminate_test_process_groups();
 
-    let selector = jig_core::stamp::run_selector(&opts.run_id);
+    let run_id = opts.run_id.clone();
     let leave = move || {
         jig_core::interrupt::terminate_process_groups();
-        outln!("leaving namespaces behind — kubectl delete ns -l {selector}");
+        outln!("leaving namespaces behind — jig cleanup --run {run_id}");
         std::process::exit(130);
     };
     let on_second_signal = leave.clone();
@@ -979,6 +1008,128 @@ fn finish_run(
     if code != 0 {
         std::process::exit(code);
     }
+    Ok(())
+}
+
+fn is_run_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 63 && id.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Exits 1 when anything could not be removed, or could not be listed and so may still be there.
+async fn cleanup_command(
+    reactor: &KubeReactor,
+    target: &jig_core::cleanup::Target,
+    dry_run: bool,
+    timeout: std::time::Duration,
+    style: Style,
+) -> anyhow::Result<()> {
+    use jig_core::{cleanup::Progress, output::sanitize};
+
+    let selector = target.selector();
+    let found = jig_core::cleanup::find(reactor, target).await?;
+    for problem in &found.problems {
+        outln!("  {}  {}", style.yellow("not listed"), sanitize(problem));
+    }
+    if found.is_empty() {
+        outln!("nothing labelled {selector} on {}", reactor.cluster());
+        if !found.problems.is_empty() {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    let counts = format!(
+        "{} namespace{} and {} cluster-scoped object{}",
+        found.namespaces.len(),
+        if found.namespaces.len() == 1 { "" } else { "s" },
+        found.objects.len(),
+        if found.objects.len() == 1 { "" } else { "s" },
+    );
+    if dry_run {
+        for namespace in &found.namespaces {
+            outln!("  {}  {namespace}", style.dim("namespace"));
+        }
+        for object in &found.objects {
+            outln!(
+                "  {}  {}",
+                style.dim("cluster  "),
+                sanitize(&object.to_string())
+            );
+        }
+        let again = match target {
+            jig_core::cleanup::Target::Run(_) => "run again without --dry-run",
+            jig_core::cleanup::Target::All => "run again with --yes instead of --dry-run",
+        };
+        outln!(
+            "would remove {counts} labelled {selector} from {}; {again}",
+            reactor.cluster()
+        );
+        if !found.problems.is_empty() {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    outln!(
+        "removing {counts} labelled {selector} from {}",
+        reactor.cluster()
+    );
+    let report = |progress: Progress| match progress {
+        Progress::NamespaceGone { namespace, took } => outln!(
+            "  {}  namespace {namespace} ({:.1}s)",
+            style.green("deleted"),
+            took.as_secs_f64()
+        ),
+        Progress::NamespaceFailed {
+            namespace,
+            error,
+            remaining,
+        } => {
+            outln!(
+                "  {}   namespace {namespace}: {}",
+                style.red("FAILED"),
+                sanitize(&error)
+            );
+            if let Some(remaining) = remaining {
+                out!(
+                    "{}",
+                    jig_core::report::remaining_lines(&remaining, "           ", style)
+                );
+            }
+        }
+        Progress::ObjectDeleted(object) => outln!(
+            "  {}  {}",
+            style.green("deleted"),
+            sanitize(&object.to_string())
+        ),
+        Progress::ObjectFailed { object, error } => outln!(
+            "  {}   {}: {}",
+            style.red("FAILED"),
+            sanitize(&object.to_string()),
+            sanitize(&error)
+        ),
+        Progress::Warning(message) => {
+            outln!("  {}  {}", style.yellow("warning"), sanitize(&message));
+        }
+    };
+    // Teardown polls at most once a second, as a run's does.
+    let failed = jig_core::cleanup::remove(
+        reactor,
+        &found,
+        timeout,
+        std::time::Duration::from_secs(1),
+        &report,
+    )
+    .await;
+    if failed > 0 {
+        outln!("{failed} could not be removed");
+        std::process::exit(1);
+    }
+    if !found.problems.is_empty() {
+        outln!("removed {counts}; kinds that could not be listed may hold more");
+        std::process::exit(1);
+    }
+    outln!("removed {counts}");
     Ok(())
 }
 
@@ -1944,6 +2095,44 @@ async fn run_command() -> anyhow::Result<()> {
                 );
             }
         },
+
+        // `--all` is the other half of the required group, so no `--run` means it.
+        Commands::Cleanup {
+            run,
+            all: _,
+            yes,
+            dry_run,
+            cleanup_timeout,
+            color,
+        } => {
+            let target = match run {
+                Some(id) => {
+                    if !is_run_id(&id) {
+                        errln!(
+                            "{id:?} is not a run id: a run id is the hex string the startup block \
+                             prints as `run  jig.stackable.tech/run=<id>`"
+                        );
+                        std::process::exit(EXIT_REFUSED);
+                    }
+                    jig_core::cleanup::Target::Run(id)
+                }
+                None => jig_core::cleanup::Target::All,
+            };
+            // `--all` reaches namespaces of runs still going and of other people's runs on a shared
+            // cluster, so it is not something to get by leaving out `--run`.
+            if target == jig_core::cleanup::Target::All && !yes && !dry_run {
+                errln!(
+                    "--all removes everything jig created on this cluster, including what a run \
+                     still going uses. See what that is with `jig cleanup --all --dry-run`, then \
+                     confirm with --yes"
+                );
+                std::process::exit(EXIT_REFUSED);
+            }
+            let style = Style::new(color.into());
+            let reactor = KubeReactor::new().await?;
+            STARTED.store(true, Ordering::SeqCst);
+            cleanup_command(&reactor, &target, dry_run, cleanup_timeout, style).await?;
+        }
 
         Commands::Lint {
             test_directory,
