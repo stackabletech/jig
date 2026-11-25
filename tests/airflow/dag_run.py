@@ -20,26 +20,20 @@ WORKER_LOG_SERVER = "http://airflow-worker-default-headless:8793/log"
 
 expected_version, executor, message, mode = sys.argv[1:5]
 RUN_ID = message
-airflow3 = not expected_version.startswith("2.")
-api = f"{BASE}/api/v2" if airflow3 else f"{BASE}/api/v1"
+api = f"{BASE}/api/v2"
 expected_line = f"Here is the message: {message}"
 
 
 def login(password):
-    """Airflow 3 issues a JWT; Airflow 2's API takes basic auth on every request."""
-    if airflow3:
-        response = requests.post(
-            f"{BASE}/auth/token",
-            json={**CREDENTIALS, "password": password},
-            timeout=30,
-        )
-        if response.status_code != 201:
-            return response, None
-        token = response.json()["access_token"]
-        return response, {"headers": {"Authorization": f"Bearer {token}"}}
-    auth = {"auth": (CREDENTIALS["username"], password)}
-    response = requests.get(f"{api}/dags", timeout=30, **auth)
-    return response, auth if response.status_code == 200 else None
+    response = requests.post(
+        f"{BASE}/auth/token",
+        json={**CREDENTIALS, "password": password},
+        timeout=30,
+    )
+    if response.status_code != 201:
+        return response, None
+    token = response.json()["access_token"]
+    return response, {"headers": {"Authorization": f"Bearer {token}"}}
 
 
 response, auth = login(CREDENTIALS["password"])
@@ -60,9 +54,8 @@ def trigger():
         f"{api}/dags/{DAG_ID}", json={"is_paused": False}, timeout=30, **auth
     ).raise_for_status()
     body = {"dag_run_id": RUN_ID, "conf": {"message": message}}
-    # Airflow 3 rejects a body without `logical_date`; null means "now".
-    if airflow3:
-        body["logical_date"] = None
+    # A body without `logical_date` is rejected; null means "now".
+    body["logical_date"] = None
     response = requests.post(f"{api}/dags/{DAG_ID}/dagRuns", json=body, timeout=30, **auth)
     assert response.status_code in (200, 409), (
         f"Triggering {DAG_ID} got HTTP {response.status_code}: {response.text}"
@@ -71,8 +64,7 @@ def trigger():
 
 
 def check():
-    # Airflow 2 answers a refused request with 403.
-    refused = 401 if airflow3 else 403
+    refused = 401
     wrong, _ = login("not-the-password")
     assert wrong.status_code == refused, f"A wrong password got HTTP {wrong.status_code}, expected {refused}"
     anonymous = requests.get(f"{api}/dags", timeout=30)

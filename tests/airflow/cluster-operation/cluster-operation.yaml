@@ -6,6 +6,9 @@
 # scheduler must not migrate the database again. Then deletes every object the operator applied and
 # requires each back, which is how a kind the operator applies but does not watch shows up.
 #
+# **Needs a commons-operator newer than 26.7.0**, which does not install the OpenLineageConnection CRD
+# that `lineage-crd-assert.yaml` requires.
+#
 # Not upstream's: a DAG run has to succeed on a Celery worker after the restart. Upstream stops at
 # `readyReplicas` and the `Available` condition, which an Airflow whose workers cannot reach the
 # broker, or whose scheduler cannot reach the metadata database, satisfies as well.
@@ -93,7 +96,7 @@ tasks:
       - check:
           program: "{{ test_dir }}/health.py"
           pod: python-0
-          args: ["{{ dimensions.airflow_version.version }}", --component, scheduler]
+          args: [--component, scheduler]
       - run:
           program: kill_scheduler.sh
           pod: airflow-scheduler-default-0
@@ -119,7 +122,6 @@ tasks:
           program: "{{ test_dir }}/health.py"
           pod: python-0
           args:
-            - "{{ dimensions.airflow_version.version }}"
             - --component
             - scheduler
             - --component
@@ -186,9 +188,8 @@ tasks:
   #
   # A reconcile re-applies every object, so one still running, or still due, when an object is
   # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
-  # from a quiet operator: the StatefulSets rolled out, then a pause longer than one reconcile. That
-  # wait is shell, because jig cannot assert "rolled out", which compares a StatefulSet's fields with
-  # each other.
+  # from a quiet operator: the StatefulSets rolled out, and still rolled out after longer than one
+  # reconcile.
   #
   # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
   # before any of that starts: a recreated ConfigMap makes the restarter roll the StatefulSet, a
@@ -205,9 +206,9 @@ tasks:
     steps:
       - manifests: lineage-crd-assert.yaml
       - manifests: owned-assert.yaml
-      - run: &settle >-
-          kubectl -n {{ namespace }} rollout status statefulset
-          -l app.kubernetes.io/instance=airflow && sleep 5
+      - &settle
+        manifests: rolled-out-assert.yaml
+        remains: 5s
       - delete:
           apiVersion: policy/v1
           kind: PodDisruptionBudget
@@ -221,22 +222,22 @@ tasks:
                 name: airflow
                 controller: true
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: Service, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
         recreated: 30s
-      - run: *settle
+      - *settle
       - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
         recreated: 30s
       # Readiness only. A DAG run fails here: the workers reach the execution API through the

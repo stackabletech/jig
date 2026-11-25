@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # Migrated from upstream's `commons/health.py`. One attempt per call; the step retries it.
 #
-# Usage: health.py <airflow version> [--component NAME]... [--heartbeat-after TIME]
+# Usage: health.py [--component NAME]... [--heartbeat-after TIME]
 #
 # Without `--component`, every component a cluster with all roles runs has to be healthy.
 # `--heartbeat-after` takes an RFC 3339 time and requires each component's latest heartbeat to be
@@ -13,19 +13,12 @@ from datetime import datetime
 import requests
 
 parser = argparse.ArgumentParser()
-parser.add_argument("airflow_version")
 parser.add_argument("--component", action="append")
 parser.add_argument("--heartbeat-after", type=datetime.fromisoformat)
 opts = parser.parse_args()
 
-components = opts.component or ["metadatabase", "scheduler", "triggerer"]
-if opts.airflow_version.startswith("2."):
-    url = "http://airflow-webserver:8080/api/v1/health"
-else:
-    url = "http://airflow-webserver:8080/api/v2/monitor/health"
-    # Only Airflow 3 reports the DAG processor, which runs as a process of its own there.
-    if not opts.component:
-        components.append("dag_processor")
+components = opts.component or ["metadatabase", "scheduler", "triggerer", "dag_processor"]
+url = "http://airflow-webserver:8080/api/v2/monitor/health"
 
 health = requests.get(url, timeout=10).json()
 states = {name: health[name]["status"] for name in components}

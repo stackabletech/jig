@@ -1,13 +1,9 @@
 #!/usr/bin/env python
 # Migrated from upstream's `commons/metrics.py`, without its own DAG run: it reads the metrics of the
 # run `dag_run.py` already finished, so retrying it triggers nothing.
-#
-# Usage: metrics.py <airflow version>
 import sys
 
 import requests
-
-airflow_version = sys.argv[1]
 
 
 def metric_value(role, name):
@@ -22,8 +18,6 @@ expected = [
     ("scheduler", "airflow_scheduler_heartbeat"),
     ("scheduler", "airflow_dagrun_duration_success_example_trigger_target_dag_count"),
 ]
-if airflow_version.startswith("2."):
-    expected.append(("webserver", "airflow_task_instance_created_BashOperator"))
 
 for role, name in expected:
     value = metric_value(role, name)

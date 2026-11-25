@@ -1,3 +1,5 @@
 /dump/
 /target/
 /.worktrees/
+__pycache__/
+*.pyc

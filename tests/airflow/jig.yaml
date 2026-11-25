@@ -1,4 +1,4 @@
-# Level with stackabletech/airflow-operator `tests/` at commit 6970720744 (2026-10-22), so a sync
+# Level with stackabletech/airflow-operator `tests/` at commit b08032c459 (2026-11-24), so a sync
 # with upstream starts from there.
 #
 # The PostgreSQL and Redis fixtures, the credentials and the helper pod sit here rather than in
@@ -17,7 +17,7 @@ dimensions:
   # Keep in version order: `last` is positional, not semver.
   airflow_version:
     type: image
-    values: ["2.9.3", "3.0.6", "3.2.2", "3.3.2"]
+    values: ["3.0.6", "3.2.2", "3.3.2"]
     default: "3.3.2"
 
   # Which executor runs the tasks: Celery workers fed from Redis, or a pod per task.

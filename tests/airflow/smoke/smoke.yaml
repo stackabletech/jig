@@ -64,7 +64,6 @@ tasks:
       - check:
           program: "{{ test_dir }}/health.py"
           pod: python-0
-          args: ["{{ dimensions.airflow_version.version }}"]
 
   # The namespace is the run's message, so a value left over from another run cannot match.
   - id: check-dag-run
@@ -93,4 +92,3 @@ tasks:
       - check:
           program: "{{ test_dir }}/metrics.py"
           pod: python-0
-          args: ["{{ dimensions.airflow_version.version }}"]
