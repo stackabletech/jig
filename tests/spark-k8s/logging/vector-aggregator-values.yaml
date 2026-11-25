@@ -5,6 +5,8 @@
 # and executor pods: `job` copies the application from the `image:` and `requirements` runs pip. They
 # exit within seconds, so a log they wrote and never shipped leaves their filter empty, and
 # `test_log_aggregation.py` names it.
+# `filteredSparkHistoryAutomaticLogConfigPreparedLogs` is added: upstream mounts the prepared logs
+# but only checks that none of the invalid ones arrive, not that the valid ones do.
 ---
 role: Aggregator
 service:
@@ -56,6 +58,14 @@ customConfig:
       condition: >-
         .pod == "spark-history-node-automatic-log-config-0" &&
         .container == "vector"
+    filteredSparkHistoryAutomaticLogConfigPreparedLogs:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "spark-history-node-automatic-log-config-0" &&
+        .container == "prepared-logs" &&
+        .file == "prepared-logs.log4j2.xml"
     filteredSparkHistoryCustomLogConfigContainerdebug:
       type: filter
       inputs:
