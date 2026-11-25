@@ -1,4 +1,4 @@
-# Level with stackabletech/trino-operator `tests/` at commit 38cb06fd14 (2026-10-29), so a sync with
+# Level with stackabletech/trino-operator `tests/` at commit 167024d4ac (2026-11-24), so a sync with
 # upstream starts from there.
 #
 # Two upstream directories are not cases here. `commons` holds scripts the cases copy in; smoke keeps
@@ -70,8 +70,15 @@ dimensions:
 
 presets:
   nightly:
+    # Upstream's nightly pins every TLS and authentication dimension to its last value, which is
+    # the secured one (`true`, and `use-tls` plus `use-authentication` together, which is
+    # `tls_auth` here).
     set:
       trino_version: last
+      client_security: last
+      use_internal_tls: "true"
+      ldap_use_tls: "true"
+      s3_use_tls: "true"
 
 # Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
 # opened every case in this directory with the same `kubectl patch`: jig applies what is declared

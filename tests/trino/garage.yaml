@@ -30,6 +30,10 @@ data:
     api_bind_addr = "[::]:3903"
   # Mounted over /etc/nginx/nginx.conf, hence the whole file.
   nginx.conf: |
+    # OpenShift runs the container as an arbitrary UID, which may not write to /run. This file
+    # replaces the one in the image, so the pid file location has to be set here.
+    pid /tmp/nginx.pid;
+
     events {}
     http {
       server {
@@ -141,6 +145,10 @@ spec:
               subPath: nginx.conf
             - name: tls
               mountPath: /stackable/tls
+            # nginx creates its temp dirs here on startup even with proxy buffering off, and the image
+            # owns /var/cache/nginx by its own UID, not the arbitrary one OpenShift assigns.
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
           resources:
             requests:
               cpu: 100m
@@ -168,6 +176,8 @@ spec:
           configMap:
             name: garage
         - name: data
+          emptyDir: {}
+        - name: nginx-cache
           emptyDir: {}
         # `service=garage` puts the Service's FQDN into the certificate, and only that name, which
         # is why the S3Connection's host is the FQDN.

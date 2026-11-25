@@ -3,7 +3,8 @@
 # The claim: with `clusterConfig.clientProtocol.spooling` set, Trino hands a large result to the
 # client as segments in the S3 location rather than inline, and the client can read them.
 #
-# With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
+# The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
+# release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
   # Newest only, as upstream's `trino-latest`. Upstream notes the spooling protocol works reliably
   # from Trino 476 on, which every value in jig.yaml meets, and nothing here tells versions apart.

@@ -39,7 +39,7 @@ spec:
 ---
 # The query reads `tpch.sf100.customer`, generated on the fly, so the result is large without any
 # data to load.
-apiVersion: trino.stackable.tech/v1alpha1
+apiVersion: trino.stackable.tech/v1alpha2
 kind: TrinoCatalog
 metadata:
   name: tpch

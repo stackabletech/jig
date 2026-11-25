@@ -3,10 +3,8 @@
 # The claim: a `deltaLake` TrinoCatalog backed by the Hive metastore and S3 can adopt an existing
 # Delta Lake table, read it, and delete rows from it, over S3 with and without TLS.
 #
-# With the 26.7.0 operators, run
-# `--add hive_version=4.2.0 --set trino_version=481,hive_version=4.2.0,s3_use_tls=true`:
-# Trino 483 and Hive 4.2.1 have no 26.7.0 images, and an operator without
-# stackabletech/trino-operator#928, 26.7.0 included, refuses plain-HTTP S3 for Trino 469 and later.
+# The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
+# release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
   # Upstream runs 477 alone, for a Trino bug its test definition says needs
   # `parquet.use-column-index=false` (trinodb/trino#28885), while its catalog says the Stackable

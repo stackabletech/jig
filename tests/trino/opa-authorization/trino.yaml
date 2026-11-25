@@ -20,7 +20,7 @@ stringData:
 ---
 # `lakehouse` is tpch under another name, so the policies can treat two catalogs with the same data
 # differently.
-apiVersion: trino.stackable.tech/v1alpha1
+apiVersion: trino.stackable.tech/v1alpha2
 kind: TrinoCatalog
 metadata:
   name: lakehouse
@@ -30,7 +30,7 @@ spec:
   connector:
     tpch: {}
 ---
-apiVersion: trino.stackable.tech/v1alpha1
+apiVersion: trino.stackable.tech/v1alpha2
 kind: TrinoCatalog
 metadata:
   name: tpch
@@ -40,7 +40,7 @@ spec:
   connector:
     tpch: {}
 ---
-apiVersion: trino.stackable.tech/v1alpha1
+apiVersion: trino.stackable.tech/v1alpha2
 kind: TrinoCatalog
 metadata:
   name: tpcds
@@ -50,7 +50,7 @@ spec:
   connector:
     tpcds: {}
 ---
-apiVersion: trino.stackable.tech/v1alpha1
+apiVersion: trino.stackable.tech/v1alpha2
 kind: TrinoCatalog
 metadata:
   name: iceberg
@@ -59,8 +59,9 @@ metadata:
 spec:
   connector:
     iceberg:
-      metastore:
-        configMap: hive
+      catalog:
+        hiveMetastore:
+          configMap: hive
       s3:
         reference: garage
 ---

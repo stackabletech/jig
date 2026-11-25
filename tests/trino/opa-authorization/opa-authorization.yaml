@@ -11,9 +11,8 @@
 # and `banned-group`, which no Keycloak user belongs to, so no decision checked here depends on
 # Keycloak. The port leaves out Keycloak, the fetcher and the `extra_groups` line.
 #
-# With the 26.7.0 operators, run `--add hive_version=4.2.0 --set
-# trino_version=481,hive_version=4.2.0,opa_version=1.16.2`: Trino 483, Hive 4.2.1 and OPA 1.20.2 have
-# no 26.7.0 images.
+# The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
+# release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
   - trino_version
   # Newest only, as upstream's `hive-latest`.

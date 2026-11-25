@@ -6,6 +6,10 @@
 #
 # Fixture versions are consts rather than dimensions, except Hive, because Hive is in the data path.
 # See jig.yaml.
+#
+# The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
+# release-26.11 on, so the case does not run against the 26.7.0 operators.
+# One TrinoCatalog stays at `v1alpha1` on purpose, so the conversion webhook is exercised too.
 dimensions:
   - trino_version
   - hive_version

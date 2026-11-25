@@ -4,7 +4,8 @@
 # The claim: with `clusterConfig.faultTolerantExecution.task`, Trino runs queries under the TASK
 # retry policy and spools the data exchanged between stages to the S3 location.
 #
-# With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
+# The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
+# release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
   # Every version, as upstream.
   - trino_version
