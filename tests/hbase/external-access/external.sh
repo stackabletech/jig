@@ -83,12 +83,13 @@ RUBY
 
   rest)
     # Writes a row through the REST server, then reads it and the round trip's row `a` back.
+    # `-q` skips the image's .curlrc, whose `retry` repeats a refused connection for 20 minutes.
     url="http://$2/external"
     row=rest-${2##*:}
-    curl --fail --silent --show-error --max-time 30 -X PUT -H 'Content-Type: application/octet-stream' \
+    curl -q --fail --silent --show-error --max-time 30 -X PUT -H 'Content-Type: application/octet-stream' \
       --data-binary "value-$row" "$url/$row/cf:q"
     for expected in "$row:value-$row" "a:value-a"; do
-      got=$(curl --fail --silent --show-error --max-time 30 -H 'Accept: application/octet-stream' "$url/${expected%%:*}/cf:q")
+      got=$(curl -q --fail --silent --show-error --max-time 30 -H 'Accept: application/octet-stream' "$url/${expected%%:*}/cf:q")
       if [ "$got" != "${expected#*:}" ]; then
         echo "row ${expected%%:*} through $2: '$got', expected '${expected#*:}'" >&2
         exit 1
