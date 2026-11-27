@@ -5,6 +5,10 @@
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+  # Fixtures of `opa-kraft`. A released KDC tag, where upstream takes the moving
+  # `-stackable0.0.0-dev` one. OPA as upstream's `opa-latest`.
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  opa_version: "1.20.2"
 
 dimensions:
   # The ZooKeeper-mode brokers only. Kafka 4 removed ZooKeeper, so a ZooKeeper case must never see
@@ -44,6 +48,10 @@ dimensions:
   client_security:
     values: ["none", "tls", "tls_auth"]
     default: "none"
+
+  # Whether the brokers and controllers reach OPA over TLS. Only `opa-kraft` uses it.
+  use_opa_tls:
+    type: bool
 
   # How the topic agent authenticates to Kafka under `clusterConfig.managementAccess`: no client
   # certificate, a certificate from a SecretClass, or one the user provides in a Secret. Only
