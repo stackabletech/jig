@@ -1,0 +1,75 @@
+# Migrated from 40-install-airflow-cluster.yaml.j2.
+#
+# Every role that writes or reads a task log gets the connection to MinIO and the remote logging
+# settings: the scheduler, the webserver, which reads the logs back, and whichever executor runs the
+# tasks.
+{%- set env = {
+  "AIRFLOW_CONN_MINIO_CONN": "aws://minioAccessKey:minioSecretKey@/?endpoint_url=http%3A%2F%2Ftest-minio%3A9000",
+  "AIRFLOW__LOGGING__REMOTE_LOGGING": "True",
+  "AIRFLOW__LOGGING__REMOTE_BASE_LOG_FOLDER": "s3://my-bucket/",
+  "AIRFLOW__LOGGING__REMOTE_LOG_CONN_ID": "minio_conn",
+} %}
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    loadExamples: true
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    roleGroups:
+      default:
+        replicas: 1
+        envOverrides:
+{%- for name, value in env %}
+          {{ name }}: "{{ value }}"
+{%- endfor %}
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    roleGroups:
+      default:
+        replicas: 2
+        envOverrides:
+{%- for name, value in env %}
+          {{ name }}: "{{ value }}"
+{%- endfor %}
+{%- else %}
+  kubernetesExecutors:
+    envOverrides:
+{%- for name, value in env %}
+      {{ name }}: "{{ value }}"
+{%- endfor %}
+{%- endif %}
+  schedulers:
+    roleGroups:
+      default:
+        replicas: 1
+        envOverrides:
+{%- for name, value in env %}
+          {{ name }}: "{{ value }}"
+{%- endfor %}

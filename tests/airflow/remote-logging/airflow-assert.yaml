@@ -1,0 +1,44 @@
+# Migrated from 40-assert.yaml.j2, defaults for the grace periods and the PodDisruptionBudgets
+# included.
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- if dimensions.executor == "celery" %}
+{%- set roles = [["webserver", 1, 120], ["worker", 2, 300], ["scheduler", 1, 120]] %}
+{%- else %}
+{%- set roles = [["webserver", 1, 120], ["scheduler", 1, 120]] %}
+{%- endif %}
+{%- for role in roles %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role[0] }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: {{ role[2] }}
+status:
+  readyReplicas: {{ role[1] }}
+  replicas: {{ role[1] }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-{{ role[0] }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: {{ role[1] }}
+  currentHealthy: {{ role[1] }}
+  disruptionsAllowed: 1
+{%- endfor %}

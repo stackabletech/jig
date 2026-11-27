@@ -1,0 +1,11 @@
+# Migrated from 00-range-limit.yaml.j2, which applies it to the Celery combination only, as here.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: limit-request-ratio
+spec:
+  limits:
+    - type: "Container"
+      maxLimitRequestRatio:
+        cpu: 5
+        memory: 1
