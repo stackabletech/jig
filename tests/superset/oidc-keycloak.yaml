@@ -1,5 +1,5 @@
-# Two Keycloak instances, each with its own realm, user and client, from the case's `keycloaks`
-# table. Upstream renders one file twice through `envsubst`.
+# One Keycloak instance per row of the case's `keycloaks` table, each with its own realm, user and
+# client. Upstream renders one file once per instance through `envsubst`.
 #
 # Both serve a certificate from the `tls` SecretClass, whose CA Superset and the test helper trust.
 apiVersion: v1

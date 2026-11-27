@@ -1,0 +1,159 @@
+# Migrated from superset-operator tests/templates/kuttl/upgrade.
+#
+# Needs a superset-operator from release-26.7 on, the first to ship both 4.1.4 and 6.1.0.
+#
+# A product version upgrade under one operator, not an SDP release upgrade, so it belongs here rather
+# than in tests/upgrade.
+#
+# The claim: changing `productVersion` from 4.1.4 to 6.1.0 replaces the pod with the new version,
+# which migrates the metadata database. Under `authentication: none`, a database, dataset, chart,
+# dashboard, saved query, role and user seeded before the upgrade read back after it, a query through
+# the dataset returns rows, and the seeded user logs in. Under `oidc`, a Keycloak user logged in
+# before the upgrade logs in again after it, as the user Superset registered then.
+#
+# Not upstream's:
+# - The login under `oidc` also refuses a wrong password and requires the names, the Public role
+#   and a 403 on the database list, as `oidc` does, with whose login script it shares.
+# - The pod's image and Ready condition and the StatefulSet's rollout. Upstream asserts the version
+#   label alone, with the `0.0.0-dev` operator's version in it.
+# - Keycloak 26.8.1, as in the other suites, where upstream pins 23.0.4.
+#
+# Left out:
+# - Keycloak's `KEYCLOAK_ADMIN` login: nothing logs in to Keycloak's admin console.
+# - Upstream's `custom: null` in the upgrade patch, which removes a custom image the old version
+#   never has: `upgrade_from` is a const, which `--image` cannot reach.
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
+#   set and nothing in the case reads.
+consts:
+  # The version the cluster starts on. The one it upgrades to is the `superset_version` dimension's
+  # newest. Upstream has `superset-old` and `superset-new` dimensions for this; a case can select
+  # only `last` from a dimension, so the old side is a const.
+  upgrade_from: "4.1.4"
+  keycloaks:
+    - {name: keycloak1, realm: test1, username: jane.doe, first_name: Jane, last_name: Doe,
+       email: jane.doe@stackable.tech, password: T8mn72D9,
+       client_id: superset1, client_secret: R1bxHUD569vHeQdw}
+
+dimensions:
+  - superset_version: last
+  - authentication
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../limit-range.yaml
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-keycloak
+    needs: [setup]
+    if: dimensions.authentication == "oidc"
+    timeout: 8m
+    steps:
+      - manifests: ../oidc-keycloak.yaml
+
+  - id: install-superset
+    needs: [install-postgres, install-keycloak]
+    timeout: 10m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: superset.yaml
+
+  - id: test-helper
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: ../oidc-test-helper.yaml
+
+  # A program only because jig cannot send an HTTP request from inside the cluster and match the
+  # status and body it gets back.
+  - id: seed
+    needs: [install-superset, test-helper]
+    if: dimensions.authentication == "none"
+    timeout: 5m
+    steps:
+      - check:
+          program: upgrade_test.py
+          pod: python-0
+          args: [seed]
+
+  - id: login
+    needs: [install-superset, test-helper]
+    if: dimensions.authentication == "oidc"
+    timeout: 5m
+    steps:
+      - &login
+        check:
+          program: "{{ test_dir }}/oidc_login.py"
+          pod: python-0
+          args:
+            - https://{{ consts.keycloaks[0].name }}.{{ namespace }}.svc.cluster.local:8443
+            - "{{ consts.keycloaks[0].realm }}"
+            - "{{ consts.keycloaks[0].client_id }}"
+            - "{{ consts.keycloaks[0].username }}"
+            - "{{ consts.keycloaks[0].password }}"
+            - "{{ consts.keycloaks[0].first_name }}"
+            - "{{ consts.keycloaks[0].last_name }}"
+            - "{{ consts.keycloaks[0].email }}"
+
+  # Two patches, because templating cannot leave a key out: an empty `custom:` would be sent as an
+  # empty image. A task skipped by its `if:` does not skip `upgrade-superset`.
+  - id: set-version
+    needs: [seed, login]
+    if: not dimensions.superset_version.custom_image
+    steps:
+      - patch:
+          apiVersion: superset.stackable.tech/v1alpha1
+          kind: SupersetCluster
+          metadata:
+            name: superset
+          spec:
+            image:
+              productVersion: "{{ dimensions.superset_version.version }}"
+
+  - id: set-version-and-custom-image
+    needs: [seed, login]
+    if: dimensions.superset_version.custom_image
+    steps:
+      - patch:
+          apiVersion: superset.stackable.tech/v1alpha1
+          kind: SupersetCluster
+          metadata:
+            name: superset
+          spec:
+            image:
+              productVersion: "{{ dimensions.superset_version.version }}"
+              custom: "{{ dimensions.superset_version.custom_image }}"
+
+  - id: upgrade-superset
+    needs: [set-version, set-version-and-custom-image]
+    timeout: 10m
+    steps:
+      - manifests: upgraded-assert.yaml
+
+  - id: verify
+    needs: [upgrade-superset]
+    if: dimensions.authentication == "none"
+    timeout: 5m
+    steps:
+      - check:
+          program: upgrade_test.py
+          pod: python-0
+          args: [verify]
+
+  - id: login-after-upgrade
+    needs: [upgrade-superset]
+    if: dimensions.authentication == "oidc"
+    timeout: 5m
+    steps:
+      - *login

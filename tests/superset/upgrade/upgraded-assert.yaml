@@ -1,0 +1,34 @@
+# The pod has to run the new image and be ready, which it is only once `superset db upgrade`,
+# `superset init` and gunicorn have succeeded on the new version. Upstream asserts the whole
+# `app.kubernetes.io/version` label, which ends in the operator's version, `0.0.0-dev` there, so only
+# its product part is asserted here.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: superset-node-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/version: {$jig/regex: '{{ dimensions.superset_version.version }}-.+'}
+spec:
+  containers:
+    - name: superset
+{%- if dimensions.superset_version.custom_image %}
+      image: "{{ dimensions.superset_version.custom_image }}"
+{%- else %}
+      image:
+        $jig/regex: '.*/superset:{{ dimensions.superset_version.version }}-stackable.*'
+{%- endif %}
+status:
+  conditions[type=Ready]:
+    status: "True"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: superset-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: {$jig/sameAs: spec.replicas}
+  currentRevision: {$jig/sameAs: status.updateRevision}

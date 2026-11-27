@@ -1,0 +1,73 @@
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+spec:
+  image:
+    productVersion: "{{ consts.upgrade_from }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+{%- if dimensions.authentication == "oidc" %}
+    authentication:
+{%- for kc in consts.keycloaks %}
+      - authenticationClass: {{ kc.name }}-{{ namespace }}
+        oidc:
+          clientCredentialsSecret: superset-{{ kc.name }}-client
+{%- endfor %}
+{%- endif %}
+    credentialsSecret: superset-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: superset-postgresql
+        database: superset
+        credentialsSecretName: superset-postgresql-credentials
+  nodes:
+{%- if dimensions.authentication == "none" %}
+    configOverrides:
+      superset_config.py:
+        # The security API, so upgrade_test.py can seed a role and a user. Superset before 6.0.0
+        # does not enable it by default. The `oidc` side logs in through Keycloak and needs none.
+        FAB_ADD_SECURITY_API: "True"
+{%- endif %}
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: superset-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+# The version the upgrade starts from, so a run that never ran it cannot pass.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: superset-node-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  containers:
+    - name: superset
+      image:
+        $jig/regex: '.*/superset:{{ consts.upgrade_from }}-stackable.*'
+status:
+  conditions[type=Ready]:
+    status: "True"

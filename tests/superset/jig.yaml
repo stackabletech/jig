@@ -33,6 +33,12 @@ dimensions:
     values: ["no-tls", "insecure-tls", "server-verification-tls"]
     default: "no-tls"
 
+  # How `upgrade` logs in: `none` seeds content through the API and requires it back after the
+  # upgrade, `oidc` logs a Keycloak user in before and after it.
+  authentication:
+    values: ["none", "oidc"]
+    default: "none"
+
 presets:
   nightly:
     set:
