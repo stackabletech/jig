@@ -1,0 +1,60 @@
+# Migrated from superset-operator tests/templates/kuttl/external-access.
+#
+# Needs a superset-operator from release-26.7 on; nothing here is newer.
+#
+# The claim: a SupersetCluster whose role names a ListenerClass of its own is exposed the way that
+# class says, and Superset answers on the address the Listener publishes.
+#
+# Not upstream's: the Listener's class, the annotation only this case's class sets, and the login
+# through the published address. Upstream stops at the Service's type, which the stock
+# `external-unstable` class would give as well.
+dimensions:
+  # Newest only, where upstream runs every version: exposure is the operator's and the listener
+  # operator's doing, and no assertion here could tell one Superset version from another.
+  - superset_version: last
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../limit-range.yaml
+      - manifests: listener-class.yaml
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-superset
+    needs: [install-postgres]
+    timeout: 10m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: superset.yaml
+
+  - id: test-helper
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: login-through-listener
+    needs: [install-superset, test-helper]
+    timeout: 5m
+    vars:
+      address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: superset-node, field: "status.ingressAddresses[0].address"}
+      port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: superset-node, field: "status.ingressAddresses[0].ports.http"}
+    steps:
+      # From a pod, since a node address is only reachable from inside the cluster's network.
+      # A program only because jig cannot send an HTTP request from inside the cluster and match the
+      # status and body it gets back.
+      - check:
+          program: login.py
+          pod: python-0
+          args: ["http://{{ vars.address }}:{{ vars.port }}"]
