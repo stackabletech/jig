@@ -6,7 +6,7 @@
 # Not upstream's: the Listener's class, the annotation only this case's class sets, and a metastore
 # client creating and reading a table through the address the Listener publishes. Upstream stops at
 # the Services' type, ClusterIP, which the stock `cluster-internal` class the operator falls back to
-# gives as well (20-assert.yaml:33-37), so it passes with an operator that ignores `listenerClass`.
+# gives as well (20-assert.yaml:32), so it passes with an operator that ignores `listenerClass`.
 #
 # What tells each dimension's values apart:
 # - hive_version: the client runs against that version's metastore. No check reads the version back.
