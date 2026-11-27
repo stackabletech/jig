@@ -1,0 +1,49 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  test.rego: |
+    package test
+
+    import data.stackable.opa.userinfo.v1 as userinfo
+
+    currentUserInfoByUsername := userinfo.userInfoByUsername(input.username)
+    currentUserInfoById := userinfo.userInfoById(input.id)
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+spec:
+  image:
+    productVersion: "{{ dimensions.opa_version.version }}"
+{%- if dimensions.opa_version.custom_image %}
+    custom: "{{ dimensions.opa_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    userInfo:
+      backend:
+        experimentalXfscAas:
+          hostname: aas.{{ namespace }}.svc.cluster.local
+          port: 5000
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default: {}
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

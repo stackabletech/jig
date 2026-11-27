@@ -1,0 +1,69 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aas
+data:
+  aas.py:
+    $jig/fromFile: aas.py
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: aas
+  template:
+    metadata:
+      labels:
+        app: aas
+    spec:
+      containers:
+        - name: aas
+          image: {{ consts.testing_tools_image }}
+          command: ["python", "/aas/aas.py"]
+          ports:
+            - name: http
+              containerPort: 5000
+          readinessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          volumeMounts:
+            - name: aas
+              mountPath: /aas
+      volumes:
+        - name: aas
+          configMap:
+            name: aas
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aas
+spec:
+  selector:
+    app: aas
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aas
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

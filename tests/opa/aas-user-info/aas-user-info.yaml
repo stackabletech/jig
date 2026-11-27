@@ -1,0 +1,64 @@
+# Ported from opa-operator tests/templates/kuttl/aas-user-info: OPA's user-info-fetcher reading a
+# subject's claims from an XFSC AAS Claims Information Point, which aas.py stands in for.
+#
+# The stand-in runs on the testing-tools image rather than upstream's `python:3.9`, since it needs
+# only the standard library.
+#
+# Not upstream's: the whole user info is compared, so an id other than the one asked for, or a
+# username the AAS cannot have, fails. Upstream checks only that `id` and `username` are present
+# (test-regorule.py:17-18). A lookup by username, which the AAS backend cannot serve, has to be
+# refused as unsupported.
+#
+# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+#
+# With the 26.7.0 operators, run `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image.
+dimensions:
+  # Newest only, as upstream's `opa-latest` does for this case: the lookup is the fetcher's, and no
+  # assertion here could tell one OPA version from another.
+  - opa_version: last
+
+tasks:
+  - id: install-aas
+    timeout: 5m
+    steps:
+      - manifests: limit-range.yaml
+      - manifests: aas.yaml
+
+  # Waits for the AAS, so a failure in `check-user-info` is not a stand-in that never came up.
+  - id: install-opa
+    needs: [install-aas]
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  # A program because jig cannot send a request to a Service inside the cluster.
+  - id: check-user-info
+    needs: [install-opa, test-runner]
+    timeout: 3m
+    vars:
+      opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
+    steps:
+      - check:
+          program: user_info.py
+          pod: test-runner-0
+          args: ["{{ vars.opa }}"]
+
+  # The policy sees no user info for a lookup the backend cannot serve and for one that failed, such
+  # as the AAS being unreachable, alike. The fetcher tells them apart by status, 501 against 500, so
+  # ask it directly. It listens on localhost only. Shell because `program:` needs a pod name, and a
+  # DaemonSet's pod has a generated one.
+  - id: check-by-username-refused
+    needs: [check-user-info]
+    timeout: 3m
+    steps:
+      - check: |
+          status=$(kubectl exec -n {{ namespace }} --container user-info-fetcher daemonset/test-opa-server-default -- \
+            curl --silent --output /dev/stderr --write-out '%{http_code}' \
+              --header 'Content-Type: application/json' --data '{"username": "alice"}' http://127.0.0.1:9476/user)
+          echo "HTTP $status"
+          test "$status" = 501
