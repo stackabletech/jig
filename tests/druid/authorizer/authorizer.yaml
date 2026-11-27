@@ -1,0 +1,90 @@
+# Ported from druid-operator tests/templates/kuttl/authorizer: Druid's basic authenticator with users
+# in the metadata database, and OPA deciding every request by the user's name.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`. OPA is `consts.opa_version`, where upstream
+# runs 1.16.2.
+#
+# Upstream's authcheck.py ignores whether creating the users worked (lines 10-25), switches
+# certificate verification off, and stops at the first unexpected status without saying which
+# user, process or status it was (63-80). Here each user is its own task, every response is checked,
+# and a failure names all three. Upstream's README.md and the `checks` pod's 05-assert are not ported.
+#
+# The three checks fail for different reasons: `check-anonymous` if authentication is off,
+# `check-alice` if OPA refuses a user its policy allows or is unreachable, `check-eve` if a user the
+# policy does not name gets in. A 403 for eve is only a refusal by OPA because she is authenticated
+# (not 401) and alice, asked the same way just before, was let in.
+#
+# Upstream expands over `hadoop`, whose HDFS holds a deep storage nothing here writes to, so no
+# check could tell its values apart; it is pinned to `last` like ZooKeeper (upstream's
+# `zookeeper-latest`). druid_version runs the whole case.
+dimensions:
+  - druid_version
+  - zookeeper_version: last
+  - hadoop_version: last
+
+tasks:
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-opa
+    timeout: 5m
+    steps:
+      - manifests: opa.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-druid
+    needs: [install-opa, install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: create-users
+    needs: [install-druid, checks]
+    timeout: 3m
+    steps:
+      - run:
+          program: authcheck.py
+          pod: checks-0
+          args: [users, "{{ namespace }}"]
+
+  - id: check-anonymous
+    needs: [create-users]
+    timeout: 2m
+    steps:
+      - run:
+          program: authcheck.py
+          pod: checks-0
+          args: [anonymous, "{{ namespace }}"]
+
+  # Polls, because each process learns of a new user from the coordinator at its own pace.
+  - id: check-alice
+    needs: [create-users]
+    timeout: 3m
+    steps:
+      - check:
+          program: authcheck.py
+          pod: checks-0
+          args: [alice, "{{ namespace }}"]
+
+  # One attempt after alice passed everywhere, so a process that knows alice knows eve, and a 401
+  # here is a failure rather than a user database still being synced.
+  - id: check-eve
+    needs: [check-alice]
+    timeout: 2m
+    steps:
+      - run:
+          program: authcheck.py
+          pod: checks-0
+          args: [eve, "{{ namespace }}"]

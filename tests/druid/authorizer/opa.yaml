@@ -1,0 +1,54 @@
+# The policy grants alice, the admin and Druid's internal client, by identity alone, so any request
+# from eve is refused whatever it asks for.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-rego
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  test.rego: |
+    package druid
+
+    default allow := false
+
+    allow if {
+      input.authenticationResult.identity == "alice"
+    }
+
+    allow if {
+      input.authenticationResult.identity == "admin"
+    }
+
+    allow if {
+      input.authenticationResult.identity == "druid_system"
+    }
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+spec:
+  image:
+    productVersion: "{{ consts.opa_version }}"
+    pullPolicy: IfNotPresent
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default: {}
+---
+# What `kubectl rollout status daemonset` waits for, as upstream's assert runs it.
+# `observedGeneration` keeps this from passing before the controller has seen the DaemonSet.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  updatedNumberScheduled: {$jig/sameAs: status.desiredNumberScheduled}
+  numberAvailable: {$jig/sameAs: status.desiredNumberScheduled}
