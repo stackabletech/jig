@@ -9,8 +9,8 @@
 # read and write fails, so the client Job is what distinguishes the two values. The executor
 # assertion also checks the TLS init container and mounts by name.
 #
-# Needs a spark-k8s-operator from release-26.11 on: SparkConnectServer's `connectors` and the owned
-# objects coming back after deletion (the `.owns()` watches) are newer than 26.7.0.
+# Needs a spark-k8s-operator from release-26.11 on: the owned objects coming back after deletion
+# (the `.owns()` watches) and Spark 4.1.3 are newer than 26.7.0.
 #
 # Left out of upstream:
 # - 30-assert.yaml execs curl inside the server pod for the driver and executor metrics. 40-assert.yaml
