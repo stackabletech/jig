@@ -1,0 +1,17 @@
+# Both providers reach the config, though only the first can be used: the operator names each
+# `keycloak`, and Flask-AppBuilder looks a provider up by name.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-webserver-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  webserver_config.py:
+    $jig/lines:
+      - AUTH_TYPE = AUTH_OAUTH
+      - AUTH_USER_REGISTRATION_ROLE = "Admin"
+{%- for kc in consts.keycloaks %}
+      - "    'api_base_url': 'https://{{ kc.name }}.{{ namespace }}.svc.cluster.local:8443/realms/{{ kc.realm }}/protocol/',"
+      - "    'server_metadata_url': 'https://{{ kc.name }}.{{ namespace }}.svc.cluster.local:8443/realms/{{ kc.realm }}/.well-known/openid-configuration',"
+{%- endfor %}

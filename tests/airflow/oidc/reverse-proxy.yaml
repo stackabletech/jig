@@ -1,0 +1,133 @@
+# A TLS-terminating proxy in front of the webserver, which `trustedProxies` lets the webserver
+# believe about the scheme and host the client used.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-reverse-proxy-config
+data:
+  nginx.conf: |
+    events {}
+    http {
+      server {
+        listen 8443 ssl;
+        server_name _;
+
+        ssl_certificate /stackable/tls/tls.crt;
+        ssl_certificate_key /stackable/tls/tls.key;
+
+        location / {
+          proxy_pass http://airflow-webserver:8080;
+          proxy_set_header Host $host:8443;
+          proxy_set_header X-Forwarded-Proto https;
+          proxy_set_header X-Forwarded-For $remote_addr;
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: airflow-reverse-proxy
+{%- if facts.cluster.openshift %}
+---
+kind: Role
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: airflow-reverse-proxy-use-scc
+rules:
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+kind: RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: airflow-reverse-proxy-use-scc
+subjects:
+  - kind: ServiceAccount
+    name: airflow-reverse-proxy
+roleRef:
+  kind: Role
+  name: airflow-reverse-proxy-use-scc
+  apiGroup: rbac.authorization.k8s.io
+{%- endif %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-reverse-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: airflow-reverse-proxy
+  template:
+    metadata:
+      labels:
+        app: airflow-reverse-proxy
+    spec:
+      serviceAccountName: airflow-reverse-proxy
+      # The certificate volume is readable by its group only, and nginx-unprivileged's user gets in
+      # through this group.
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:{{ consts.nginx_version }}
+          ports:
+            - containerPort: 8443
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+            - name: tls
+              mountPath: /stackable/tls
+              readOnly: true
+            - name: cache
+              mountPath: /var/cache/nginx
+            - name: run
+              mountPath: /var/run
+      volumes:
+        - name: config
+          configMap:
+            name: airflow-reverse-proxy-config
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: service=airflow-reverse-proxy
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+        - name: cache
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-reverse-proxy
+spec:
+  selector:
+    app: airflow-reverse-proxy
+  ports:
+    - port: 8443
+      targetPort: 8443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-reverse-proxy
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

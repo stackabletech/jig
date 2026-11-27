@@ -1,0 +1,71 @@
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+{%- for kc in consts.keycloaks %}
+      - authenticationClass: {{ kc.name }}-{{ namespace }}
+        oidc:
+          clientCredentialsSecret: airflow-{{ kc.name }}-client
+        userRegistrationRole: Admin
+{%- endfor %}
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+      # Upstream's comment: the cluster's Pod CIDR would be the tighter value, and differs per
+      # cluster and CNI with no portable way to look it up from a test.
+      trustedProxies:
+        - "*"
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+  kubernetesExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+  schedulers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- for role in ["webserver", "scheduler"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}

@@ -1,0 +1,97 @@
+# Migrated from airflow-operator tests/templates/kuttl/oidc.
+#
+# Needs an airflow-operator from release-26.11 on: `trustedProxies` is not in 26.7's AirflowCluster.
+#
+# The claim: Airflow with two OIDC AuthenticationClasses sends a user to Keycloak, takes them back
+# once Keycloak accepts their password, and registers them with the names Keycloak holds and
+# `userRegistrationRole`. Behind a TLS-terminating proxy that `trustedProxies` names, the same login
+# works and the session cookie is marked Secure. A wrong password leaves the user logged out.
+#
+# Not upstream's:
+# - The wrong password, the role, and the DAG list read with the login's cookie. Upstream checks the
+#   redirects, the names and the cookie's Secure flag.
+# - config-assert.yaml, which shows the second provider reaches the config. It cannot be logged in
+#   through: the operator names both providers `keycloak`, and Flask-AppBuilder finds the first.
+#   Upstream says as much in a comment, and checks nothing about keycloak2 at all.
+# - Keycloak 26.8.1, as in the other suites, where upstream pins 23.0.4, and nginx-unprivileged
+#   pinned to a version, where upstream takes `alpine`.
+#
+# Left out:
+# - Keycloak's `KEYCLOAK_ADMIN` login: nothing logs in to Keycloak's admin console.
+# - The test helper's NAMESPACE variable, which upstream's login.py reads; the namespace is an
+#   argument here.
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
+#   set and nothing in the case reads, and the executor pod cleanup, which the Vector agent being
+#   off makes unnecessary.
+consts:
+  nginx_version: "1.30.6-alpine"
+  keycloaks:
+    - {name: keycloak1, realm: test1, username: jane.doe, first_name: Jane, last_name: Doe,
+       email: jane.doe@stackable.tech, password: T8mn72D9,
+       client_id: airflow1, client_secret: R1bxHUD569vHeQdw}
+    - {name: keycloak2, realm: test2, username: richard.roe, first_name: Richard, last_name: Roe,
+       email: richard.roe@stackable.tech, password: NvfpU518,
+       client_id: airflow2, client_secret: scWzh0D4v0GN8NrN}
+
+dimensions:
+  # Newest only, as upstream: the OAuth login is Flask-AppBuilder code shipped with each version.
+  - airflow_version: last
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-keycloak
+    timeout: 8m
+    steps:
+      - manifests: keycloak.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-keycloak]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+
+  - id: install-reverse-proxy
+    needs: [install-airflow]
+    timeout: 5m
+    steps:
+      - manifests: reverse-proxy.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: check-config
+    needs: [install-airflow]
+    timeout: 1m
+    steps:
+      - manifests: config-assert.yaml
+
+  - id: login
+    needs: [install-reverse-proxy, test-helper]
+    timeout: 5m
+    steps:
+      # A program only because jig cannot follow a login form across two servers.
+      - check:
+          program: login.py
+          pod: python-0
+          args:
+            - "{{ namespace }}"
+            - https://{{ consts.keycloaks[0].name }}.{{ namespace }}.svc.cluster.local:8443
+            - "{{ consts.keycloaks[0].realm }}"
+            - "{{ consts.keycloaks[0].client_id }}"
+            - "{{ consts.keycloaks[0].username }}"
+            - "{{ consts.keycloaks[0].password }}"
+            - "{{ consts.keycloaks[0].first_name }}"
+            - "{{ consts.keycloaks[0].last_name }}"
+            - "{{ consts.keycloaks[0].email }}"
