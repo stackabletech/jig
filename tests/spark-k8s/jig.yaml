@@ -11,6 +11,10 @@ consts:
   # Upstream's `iceberg-latest` and `hive-iceberg` dimensions, one value each.
   iceberg_version: "1.11.0"
   hive_iceberg_version: "4.0.0"
+  # The HDFS that `custom-log-directory` keeps its event log in, and the ZooKeeper under it.
+  # Upstream's `hdfs-latest` and `zookeeper-latest` dimensions, one value each.
+  hadoop_version: "3.5.0"
+  zookeeper_version: "3.9.6"
 
 dimensions:
   # Upstream's `spark` dimension. A case wanting only the newest says `- spark_version: last`.
