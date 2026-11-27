@@ -1,0 +1,48 @@
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: derby-druid
+spec:
+  image:
+    productVersion: "{{ dimensions.druid_version.version }}"
+{%- if dimensions.druid_version.custom_image %}
+    custom: "{{ dimensions.druid_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    deepStorage:
+      hdfs:
+        configMapName: druid-hdfs
+        directory: /druid
+    metadataDatabase:
+      derby: {}
+    zookeeperConfigMapName: druid-znode
+{%- for role in ["brokers", "coordinators", "historicals", "middleManagers", "routers"] %}
+  {{ role }}:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+{%- if role == "middleManagers" %}
+      # The middle manager forks a peon per ingestion task, inside the same container.
+      resources:
+        cpu:
+          min: 400m
+          max: 800m
+        memory:
+          limit: 4Gi
+{%- endif %}
+    roleGroups:
+      default:
+        replicas: 1
+{%- endfor %}
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: derby-druid
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

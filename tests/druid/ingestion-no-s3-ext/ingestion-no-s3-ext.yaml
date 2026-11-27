@@ -1,0 +1,84 @@
+# Ported from druid-operator tests/templates/kuttl/ingestion-no-s3-ext: a batch ingestion into a
+# cluster with HDFS deep storage and no S3 anywhere, queried back.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`.
+#
+# Upstream runs the same ingestion and the same checks as `ingestion-s3-ext` (06-assert.yaml:5 in
+# both), so neither case says anything about the S3 extension. Here the overlord also has to refuse
+# a task reading from S3, because without an S3 connection the operator leaves
+# `druid-s3-extensions` out of the load list and Druid does not know the `s3` input source.
+# `ingestion-s3-ext` runs that task against a real bucket. Upstream's ingestioncheck.py asserts the
+# overlord's task count grew by one (line 91), which is not ported, as in `hdfs-deep-storage`.
+#
+# What tells the `hadoop_version` values apart: nothing names the version; `check-query` needs the
+# segment written to and read from that HDFS.
+dimensions:
+  - druid_version: last
+  - zookeeper_version: last
+  - hadoop_version
+
+tasks:
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-druid
+    needs: [install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-health
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [health, derby-druid, "{{ namespace }}"]
+
+  - id: ingest
+    needs: [check-health]
+    timeout: 8m
+    steps:
+      - run:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [ingest, derby-druid, "{{ namespace }}"]
+
+  - id: check-query
+    needs: [ingest]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [count, derby-druid, "{{ namespace }}", "39244"]
+
+  # Refused when the overlord reads the spec, before any task exists, so no bucket is needed. A
+  # `run:`, because the refusal does not change by asking again.
+  - id: check-no-s3
+    needs: [check-health]
+    timeout: 1m
+    steps:
+      - run:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args:
+            - refused
+            - derby-druid
+            - "{{ namespace }}"
+            - s3://druid/ingest/wikiticker-2015-09-12-sampled.json.gz
+            - "Could not resolve type id 's3'"

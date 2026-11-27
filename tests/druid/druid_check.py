@@ -7,7 +7,8 @@ step does the retrying.
 
     druid_check.py health      <cluster> <namespace>
     druid_check.py servers     <cluster> <namespace>
-    druid_check.py ingest      <cluster> <namespace>
+    druid_check.py ingest      <cluster> <namespace> [<s3 uri>]
+    druid_check.py refused     <cluster> <namespace> <s3 uri> <reason>
     druid_check.py count       <cluster> <namespace> <rows>
     druid_check.py load-spec   <cluster> <namespace> <key>=<regex>...
 """
@@ -137,14 +138,26 @@ def servers(cluster, namespace):
         fail(f"sys.servers has {found}, expected {expected}")
 
 
-def ingest(cluster, namespace):
-    """Submits the ingestion task and waits for its outcome. Not idempotent, so a `run:` step."""
-    response = requests.post(
+def spec(uri):
+    """The ingestion spec, reading `uri` through Druid's `s3` input source when one is given."""
+    if uri is None:
+        return INGESTION_SPEC
+    io_config = dict(INGESTION_SPEC["spec"]["ioConfig"], inputSource={"type": "s3", "uris": [uri]})
+    return {**INGESTION_SPEC, "spec": dict(INGESTION_SPEC["spec"], ioConfig=io_config)}
+
+
+def submit(cluster, namespace, uri):
+    return requests.post(
         url(cluster, namespace, "coordinator", "/druid/indexer/v1/task"),
-        json=INGESTION_SPEC,
+        json=spec(uri),
         verify=CA,
         timeout=30,
     )
+
+
+def ingest(cluster, namespace, uri=None):
+    """Submits the ingestion task and waits for its outcome. Not idempotent, so a `run:` step."""
+    response = submit(cluster, namespace, uri)
     if response.status_code != 200:
         fail(f"submitting the task: HTTP {response.status_code}: {response.text[:500]}")
     task = response.json()["task"]
@@ -170,6 +183,16 @@ def ingest(cluster, namespace):
             print(message)
             fail(f"task {task} failed: {message.splitlines()[0] if message else None}")
         time.sleep(5)
+
+
+def refused(cluster, namespace, uri, reason):
+    """The overlord refuses the task outright, with `reason` in its answer."""
+    response = submit(cluster, namespace, uri)
+    print(f"HTTP {response.status_code}: {response.text[:500]}")
+    if response.status_code == 200:
+        fail(f"the task was accepted as {response.json()['task']}, expected a refusal")
+    if reason not in response.text:
+        fail(f"HTTP {response.status_code} does not say {reason!r}: {response.text[:500]}")
 
 
 def count(cluster, namespace, rows):
@@ -208,7 +231,9 @@ if __name__ == "__main__":
     elif command == "servers":
         servers(cluster, namespace)
     elif command == "ingest":
-        ingest(cluster, namespace)
+        ingest(cluster, namespace, *rest)
+    elif command == "refused":
+        refused(cluster, namespace, *rest)
     elif command == "count":
         count(cluster, namespace, *rest)
     elif command == "load-spec":
