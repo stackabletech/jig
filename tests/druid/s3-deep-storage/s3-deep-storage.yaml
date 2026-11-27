@@ -20,12 +20,12 @@ dimensions:
 tasks:
   - id: setup
     steps:
-      - manifests: setup.yaml
+      - manifests: ../s3-credentials.yaml
 
   - id: install-garage
     timeout: 5m
     steps:
-      - manifests: garage.yaml
+      - manifests: ../garage.yaml
 
   - id: install-zookeeper
     timeout: 10m

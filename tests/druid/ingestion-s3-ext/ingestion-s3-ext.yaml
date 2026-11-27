@@ -1,0 +1,100 @@
+# Ported from druid-operator tests/templates/kuttl/ingestion-s3-ext: a batch ingestion read from an
+# S3 bucket through the DruidCluster's ingestion S3Connection, queried back.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`.
+#
+# Upstream points the S3Connection at a public host with placeholder credentials
+# (03-install-druid.yaml.j2:29,97-98) and then ingests the same local file as
+# `ingestion-no-s3-ext`, so nothing reads from S3: the case passes with an operator that ignores
+# `ingestion.s3connection` entirely. Here the file is put into Garage and the task reads it through
+# Druid's `s3` input source, which needs `druid-s3-extensions` loaded and the connection's endpoint,
+# credentials, region and CA in Druid's configuration. `ingestion-no-s3-ext` has the same task
+# refused. Upstream's task-count assert (ingestioncheck.py:91) is not ported, as in
+# `hdfs-deep-storage`.
+#
+# Garage is the store of `s3-deep-storage`; see there for why not upstream's MinIO.
+#
+# What tells the `hadoop_version` values apart: nothing names the version; `check-query` needs the
+# segment written to and read from that HDFS.
+dimensions:
+  - druid_version: last
+  - zookeeper_version: last
+  - hadoop_version
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../s3-credentials.yaml
+
+  - id: install-garage
+    timeout: 5m
+    steps:
+      - manifests: ../garage.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-druid
+    needs: [setup, install-garage, install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-health
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [health, derby-druid, "{{ namespace }}"]
+
+  # The quickstart file every Druid image ships, copied into the bucket over Garage's loopback.
+  - id: upload
+    needs: [install-druid]
+    timeout: 2m
+    steps:
+      - run: >-
+          kubectl -n {{ namespace }} exec derby-druid-middlemanager-default-0 -c druid --
+          cat /stackable/druid/quickstart/tutorial/wikiticker-2015-09-12-sampled.json.gz
+          | kubectl -n {{ namespace }} exec -i deploy/garage -c s3-client --
+          sh -c 'cat > /tmp/wikiticker.json.gz && curl --fail --silent --show-error
+          --aws-sigv4 "aws:amz:region-1:s3"
+          --user "GK31c0ffee31c0ffee31c0ffee:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+          --upload-file /tmp/wikiticker.json.gz
+          http://127.0.0.1:3900/druid/ingest/wikiticker-2015-09-12-sampled.json.gz'
+
+  - id: ingest
+    needs: [check-health, upload]
+    timeout: 8m
+    steps:
+      - run:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args:
+            - ingest
+            - derby-druid
+            - "{{ namespace }}"
+            - s3://druid/ingest/wikiticker-2015-09-12-sampled.json.gz
+
+  - id: check-query
+    needs: [ingest]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [count, derby-druid, "{{ namespace }}", "39244"]

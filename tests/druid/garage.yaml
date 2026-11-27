@@ -22,8 +22,8 @@ data:
     rpc_public_addr = "127.0.0.1:3901"
 
     [s3_api]
-    # Garage rejects a request signed for any other region, so this has to match the S3Connection
-    # in setup.yaml and the SigV4 signatures in s3-deep-storage.yaml.
+    # Garage rejects a request signed for any other region, so this has to match every
+    # S3Connection's region and every `--aws-sigv4` a case sends.
     s3_region = "region-1"
     api_bind_addr = "[::]:3900"
 
@@ -103,7 +103,7 @@ spec:
             - name: GARAGE_DEFAULT_BUCKET
               value: druid
             # Garage requires the GK<24 hex> key id format and a 64 hex char secret. The same pair
-            # is in the `garage-credentials` Secret in setup.yaml.
+            # is in the `garage-credentials` Secret in s3-credentials.yaml.
             - name: GARAGE_DEFAULT_ACCESS_KEY
               value: GK31c0ffee31c0ffee31c0ffee
             - name: GARAGE_DEFAULT_SECRET_KEY
