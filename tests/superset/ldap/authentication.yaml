@@ -1,0 +1,59 @@
+# One AuthenticationClass per run, named after the namespace because it is cluster-scoped. Upstream
+# names it after the `ldap_authentication` value and renders the other two away.
+#
+# `insecure-tls` spells out every `ldapFieldNames` entry and `server-verification-tls` only `uid`, as
+# upstream does, so the defaults are covered by `no-tls` and half of the other.
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: superset-ldap-{{ namespace }}
+spec:
+  provider:
+    ldap:
+      hostname: openldap.{{ namespace }}.svc.cluster.local
+      searchBase: ou=users,dc=example,dc=org
+      bindCredentials:
+        secretClass: superset-ldap-bind-{{ namespace }}
+{%- if dimensions.ldap_authentication == "no-tls" %}
+      port: 1389
+{%- elif dimensions.ldap_authentication == "insecure-tls" %}
+      port: 1636
+      ldapFieldNames:
+        uid: uid
+        group: memberof
+        givenName: givenName
+        surname: sn
+        email: mail
+      tls:
+        verification:
+          none: {}
+{%- else %}
+      port: 1636
+      ldapFieldNames:
+        uid: uid
+      tls:
+        verification:
+          server:
+            caCert:
+              secretClass: openldap-tls-{{ namespace }}
+{%- endif %}
+---
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: superset-ldap-bind-{{ namespace }}
+spec:
+  backend:
+    k8sSearch:
+      searchNamespace:
+        pod: {}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ldap-bind-credentials
+  labels:
+    secrets.stackable.tech/class: superset-ldap-bind-{{ namespace }}
+stringData:
+  user: cn=admin,dc=example,dc=org
+  password: admin

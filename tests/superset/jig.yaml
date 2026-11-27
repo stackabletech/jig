@@ -20,6 +20,12 @@ dimensions:
     values: ["4.1.4", "6.1.0"]
     default: "6.1.0"
 
+  # How Superset reaches the LDAP server: plain LDAP, LDAPS without verifying the server, or LDAPS
+  # verified against the server's CA.
+  ldap_authentication:
+    values: ["no-tls", "insecure-tls", "server-verification-tls"]
+    default: "no-tls"
+
 presets:
   nightly:
     set:

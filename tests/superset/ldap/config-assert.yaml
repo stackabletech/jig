@@ -1,0 +1,26 @@
+# What tells the `ldap_authentication` values apart: the login succeeds over each, so this is where
+# the protocol and the certificate check Superset was told to use show.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: superset-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  superset_config.py:
+    $jig/lines:
+      - AUTH_TYPE = AUTH_LDAP
+      - AUTH_USER_REGISTRATION_ROLE = "Admin"
+      - AUTH_LDAP_SEARCH = "ou=users,dc=example,dc=org"
+{%- if dimensions.ldap_authentication == "no-tls" %}
+      - AUTH_LDAP_SERVER = "ldap://openldap.{{ namespace }}.svc.cluster.local:1389"
+      - AUTH_LDAP_TLS_DEMAND = False
+{%- elif dimensions.ldap_authentication == "insecure-tls" %}
+      - AUTH_LDAP_SERVER = "ldaps://openldap.{{ namespace }}.svc.cluster.local:1636"
+      - AUTH_LDAP_TLS_DEMAND = True
+      - AUTH_LDAP_ALLOW_SELF_SIGNED = True
+{%- else %}
+      - AUTH_LDAP_SERVER = "ldaps://openldap.{{ namespace }}.svc.cluster.local:1636"
+      - AUTH_LDAP_TLS_DEMAND = True
+      - AUTH_LDAP_TLS_CACERTFILE = "/stackable/secrets/openldap-tls-{{ namespace }}/ca.crt"
+{%- endif %}
