@@ -1,4 +1,4 @@
-# Upstream's, with the Bitnami images moved to `bitnamilegacy`, where they still exist.
+# Upstream's 10_helm-bitnami-minio-values.yaml.j2.
 global:
   security:
     allowInsecureImages: true # needed from chart 14.9.0 when overriding images
