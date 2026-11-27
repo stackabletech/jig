@@ -33,5 +33,10 @@ def main(base_url: str):
     assert response.json() is True, f"default decision: {response.text}"
     print(f"default decision: {response.text.strip()}")
 
+    # Undefined for any other input, which an unconditional rule would answer `true` to.
+    response = requests.post(base_url, json={"greeting": "bye"}, timeout=10)
+    assert response.status_code == 404, f"default decision for bye: HTTP {response.status_code}: {response.text}"
+    print("default decision for bye: HTTP 404")
+
 if __name__ == "__main__":
     main(*sys.argv[1:])
