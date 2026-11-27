@@ -1,0 +1,35 @@
+# Migrated from 30-assert.yaml.j2.
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- for role in ["webserver", "scheduler"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}
+{%- if dimensions.executor == "celery" %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-worker-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 2
+  replicas: 2
+{%- endif %}

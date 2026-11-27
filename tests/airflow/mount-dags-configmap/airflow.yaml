@@ -1,0 +1,115 @@
+# Migrated from 30-install-airflow-cluster.yaml.j2.
+#
+# `loadExamples` is off, so the only `example_trigger_target_dag` there is comes from the ConfigMap.
+# Its tasks match the example's, which is what lets `dag_run.py` run it.
+#
+# As upstream, there are no dagProcessors and no triggerers. Without the dagProcessors role the
+# scheduler's container also runs `airflow dag-processor`, so the scheduler's `DAGS_FOLDER` is the one
+# the DAG is parsed from.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-cm-dag
+data:
+  example_trigger_target_dag.py: |
+    import pendulum
+    from airflow import DAG
+    from airflow.decorators import task
+    from airflow.operators.bash import BashOperator
+
+    @task(task_id="run_this")
+    def run_this_func(dag_run=None):
+        print(f"Remotely received value of {dag_run.conf.get('message')} for key=message")
+
+    with DAG(
+        dag_id="example_trigger_target_dag",
+        start_date=pendulum.datetime(2021, 1, 1, tz="UTC"),
+        catchup=False,
+        schedule=None,
+        tags=['example'],
+    ) as dag:
+        run_this = run_this_func()
+
+        bash_task = BashOperator(
+            task_id="bash_task",
+            bash_command='echo "Here is the message: $message"',
+            env={'message': '{% raw %}{{ dag_run.conf.get("message") }}{% endraw %}'},
+        )
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+    volumes:
+      - name: test-cm-dag
+        configMap:
+          name: test-cm-dag
+    volumeMounts:
+      - name: test-cm-dag
+        mountPath: /dags/example_trigger_target_dag.py
+        subPath: example_trigger_target_dag.py
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+        replicas: 1
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+        replicas: 2
+{%- else %}
+  kubernetesExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    envOverrides:
+      AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+{%- endif %}
+  schedulers:
+    config:
+      gracefulShutdownTimeout: 10s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+        replicas: 1

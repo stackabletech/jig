@@ -1,0 +1,91 @@
+# Migrated from airflow-operator tests/templates/kuttl/mount-dags-configmap.
+#
+# Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release.
+#
+# The claim: a DAG file mounted from a ConfigMap through `clusterConfig.volumes` and `volumeMounts`
+# is parsed from the mounted path and runs to success. Upstream sees the success only as the
+# scheduler's `dagrun_duration_success` metric for the DAG's ID; here the run the case starts has to
+# succeed, a task has to return the run's message, and the DAG has to come from the mounted file.
+# On the KubernetesExecutor the run succeeding also shows the executor's pod template carries the
+# mount, because a task pod without it finds no DAG file.
+#
+# Left out:
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
+#   set and nothing in the case reads.
+# - The executor pod cleanup: with the Vector agent off, KubernetesExecutor deletes its task pods
+#   itself.
+# - The log endpoint check from the webserver pod; dag_run.py makes it from the test helper.
+dimensions:
+  - airflow_version: last
+  - executor
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+      - manifests: airflow-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-health
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: [--component, scheduler, --component, dag_processor]
+
+  # The namespace is the run's message, so a value left over from another run cannot match.
+  - id: check-dag-run
+    needs: [check-health]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [example_trigger_target_dag, parsed-from, /dags/example_trigger_target_dag.py]
+      - run:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", trigger]
+      - check:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", check]
+
+  - id: check-metrics
+    needs: [check-dag-run]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/metrics.py"
+          pod: python-0
