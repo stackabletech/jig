@@ -164,7 +164,11 @@ def ingest(cluster, namespace):
         if status["statusCode"] == "SUCCESS":
             return
         if status["statusCode"] == "FAILED":
-            fail(f"task {task} failed: {status.get('errorMsg')}")
+            # The message is a Java stack trace; its first line names the cause, and the last line
+            # on stderr is what a failed step reports.
+            message = status.get("errorMsg") or ""
+            print(message)
+            fail(f"task {task} failed: {message.splitlines()[0] if message else None}")
         time.sleep(5)
 
 

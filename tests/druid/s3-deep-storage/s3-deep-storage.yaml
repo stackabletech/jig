@@ -1,0 +1,98 @@
+# Ported from druid-operator tests/templates/kuttl/s3-deep-storage: a batch ingestion whose segments
+# go to an S3 bucket over TLS, queried back.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`.
+#
+# The store is Garage behind nginx, as in the Trino suite, rather than upstream's Bitnami MinIO with a
+# certificate checked into the repo: TLS comes from the `tls` SecretClass Druid verifies against,
+# and Garage refuses a request signed for another region, so the S3Connection's region is exercised.
+# Druid needs `druid.storage.disableAcl` against Garage (druid.yaml).
+# Upstream's `s3-credentials-class` SecretClass and the label on `minio-credentials`
+# (00-s3-secret.yaml.j2:7,19) are read by nothing and are not ported.
+#
+# Upstream checks only the row count (12-assert.yaml), which an operator ignoring `baseKey` passes.
+# Here each segment's `loadSpec` has to name the bucket and a key under `baseKey`, and Garage has to
+# list the `index.zip` there.
+dimensions:
+  - druid_version: last
+  - zookeeper_version: last
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+
+  - id: install-garage
+    timeout: 5m
+    steps:
+      - manifests: garage.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-druid
+    needs: [setup, install-garage, install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-health
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [health, druid-s3-deep-storage, "{{ namespace }}"]
+
+  - id: ingest
+    needs: [check-health]
+    timeout: 8m
+    steps:
+      - run:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [ingest, druid-s3-deep-storage, "{{ namespace }}"]
+
+  # A historical serves a batch-ingested segment only after loading it from deep storage, so the
+  # count proves the round trip through the bucket.
+  - id: check-query
+    needs: [ingest]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [count, druid-s3-deep-storage, "{{ namespace }}", "39244"]
+
+  # Where Druid says each segment is, under `baseKey`, and that the bucket has it there.
+  - id: check-deep-storage
+    needs: [check-query]
+    timeout: 2m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args:
+            - load-spec
+            - druid-s3-deep-storage
+            - "{{ namespace }}"
+            - type=s3_zip
+            - bucket=druid
+            - key=deep-storage/wikipedia-2015-09-12/.+/index\.zip
+      # Garage's own listing, over loopback. The SigV4 region has to match `s3_region` in
+      # garage.yaml.
+      - check: >-
+          kubectl -n {{ namespace }} exec deploy/garage -c s3-client --
+          curl --fail --silent --show-error
+          --aws-sigv4 "aws:amz:region-1:s3"
+          --user "GK31c0ffee31c0ffee31c0ffee:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+          "http://127.0.0.1:3900/druid?list-type=2&prefix=deep-storage/wikipedia-2015-09-12/"
+          | grep --only-matching '<Key>[^<]*index\.zip</Key>'
