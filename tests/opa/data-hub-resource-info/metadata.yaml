@@ -1,0 +1,56 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: create-metadata
+data:
+  create_metadata.py:
+    $jig/fromFile: create_metadata.py
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: create-metadata
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: create-metadata
+          image: {{ consts.testing_tools_image }}
+          command: ["python", "/scripts/create_metadata.py"]
+          env:
+            # Every URN holds the namespace, through the ingestion's `platform_instance`.
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: DATAHUB_GMS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-rif-credentials
+                  key: token
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+      volumes:
+        - name: scripts
+          configMap:
+            name: create-metadata
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: create-metadata
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  succeeded: 1

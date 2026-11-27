@@ -1,0 +1,72 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  test.rego: |
+    package test
+
+    import data.stackable.opa.resourceinfo.v1 as resourceinfo
+
+    # One rule per resource type of the library, so resource_info.py can ask each as
+    # `data.test.<rule>` with the coordinates as input. The DataHub fabric is not a parameter: it is
+    # the backend's `env`.
+    database := resourceinfo.databaseResourceInfo(input.system, input.instance, input.database)
+    schema := resourceinfo.schemaResourceInfo(input.system, input.instance, input.database, input.schema)
+    table := resourceinfo.tableResourceInfo(input.system, input.instance, input.database, input.schema, input.table)
+    stream := resourceinfo.streamResourceInfo(input.system, input.instance, input.queue)
+    dashboard := resourceinfo.dashboardResourceInfo(input.system, input.instance, input.id)
+    chart := resourceinfo.chartResourceInfo(input.system, input.instance, input.id)
+
+    rawIdentifier := resourceinfo.rawIdentifierResourceInfo(input.identifier)
+---
+# GMS refuses a token it did not sign, which is what `test-opa-bad-token` is given.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: datahub-bad-credentials
+stringData:
+  token: not-a-datahub-token
+{%- for cluster in [{"name": "test-opa", "secret": "datahub-rif-credentials"}, {"name": "test-opa-bad-token", "secret": "datahub-bad-credentials"}] %}
+---
+apiVersion: opa.stackable.tech/v1alpha2
+kind: OpaCluster
+metadata:
+  name: {{ cluster.name }}
+spec:
+  image:
+    productVersion: "{{ dimensions.opa_version.version }}"
+{%- if dimensions.opa_version.custom_image %}
+    custom: "{{ dimensions.opa_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    resourceInfo:
+      backend:
+        dataHub:
+          hostname: datahub-datahub-gms.{{ namespace }}.svc.cluster.local
+          port: 8080
+          credentialsSecretName: {{ cluster.secret }}
+          env: PROD
+      cache:
+        entryTimeToLive: 60s
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default: {}
+---
+apiVersion: opa.stackable.tech/v1alpha2
+kind: OpaCluster
+metadata:
+  name: {{ cluster.name }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- endfor %}

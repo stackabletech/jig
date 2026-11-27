@@ -1,0 +1,56 @@
+# What the DataHub charts read: the MySQL root password, and the signing key and system client
+# secret of metadata service authentication. The names and keys are the charts' defaults.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mysql-secrets
+stringData:
+  mysql-root-password: datahub
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: datahub-auth-secrets
+stringData:
+  token_service_signing_key: "WnEdIeTG/VVCLQqGwC/BAkqyY0k+H8NEAtWGejrBI94="
+  system_client_secret: "changemeplease"
+{%- if facts.cluster.openshift %}
+---
+# OpenSearch and DataHub run as 1000, the Bitnami charts as 1001, and three init containers as root,
+# all outside the range OpenShift assigns to the namespace. The charts create their ServiceAccounts
+# themselves, so the binding names accounts that do not exist yet, and has to precede the charts:
+# `datahub-system-update` is a pre-install hook and starts at once.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: use-privileged-scc
+rules:
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: use-privileged-scc
+subjects:
+  # OpenSearch and the case's own Jobs.
+  - kind: ServiceAccount
+    name: default
+  - kind: ServiceAccount
+    name: prerequisites-kafka
+  - kind: ServiceAccount
+    name: prerequisites-mysql
+  # datahub-frontend and datahub-gms.
+  - kind: ServiceAccount
+    name: datahub-app-sa
+  # datahub-system-update and datahub-system-update-nonblk.
+  - kind: ServiceAccount
+    name: datahub-operator-sa
+roleRef:
+  kind: Role
+  name: use-privileged-scc
+  apiGroup: rbac.authorization.k8s.io
+{%- endif %}

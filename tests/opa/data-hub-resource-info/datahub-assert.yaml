@@ -1,0 +1,14 @@
+# GMS goes ready only after `datahub-system-update` has built the schema and the indices.
+{%- for name in ["datahub-datahub-gms", "datahub-datahub-frontend"] %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ name }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  updatedReplicas: {$jig/sameAs: spec.replicas}
+  availableReplicas: {$jig/sameAs: spec.replicas}
+{%- endfor %}

@@ -1,0 +1,170 @@
+# Ported from opa-operator tests/templates/kuttl/data-hub-resource-info: OPA's resource-info-fetcher
+# reading tags, domains, data products and owners of Trino, Kafka and Superset resources from a
+# DataHub that requires a token on every request.
+#
+# Needs opa-operator 26.11.0 or later, where the resource-info-fetcher arrived.
+#
+# DataHub ingests Trino's `tpch.sf1`, two Kafka topics and one Superset chart and dashboard, and
+# create_metadata.py, upstream's script, attaches different metadata to each. resource_info.py asks
+# OPA for each resource by its coordinates and by the raw URN.
+#
+# Not upstream's:
+# - The records are compared with `inCatalog`, and a table Trino has but DataHub does not,
+#   `tpch.tiny.nation`, has to answer `inCatalog: false`. Upstream drops the field
+#   (40_test-regorule.py:87-101), so its unannotated topic `page-views` (:144) passes for a URN
+#   DataHub never heard of, since the fetcher answers both with an empty record.
+# - `test-opa-bad-token` gets a token GMS did not sign, and its fetcher has to answer that GMS
+#   refused it. Upstream asserts only that the right token works, which a GMS without authentication
+#   passes too.
+# - The ingestion Jobs read the `tls` SecretClass's CA as PEM, instead of extracting it from the
+#   PKCS12 store in an init container running as root.
+# - The Trino, Kafka and Superset versions, and the charts', are consts here, not one-value
+#   dimensions, since nothing tells versions apart.
+#
+# The PAT the fetcher and the ingestion use is minted at run time, so it becomes a Secret through
+# shell.
+#
+# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+consts:
+  trino_version: "483"
+  kafka_version: "4.2.1"
+  superset_version: "6.1.0"
+  datahub_chart_version: "1.0.3"
+  datahub_prerequisites_chart_version: "0.3.0"
+  # The DataHub release the chart above installs.
+  datahub_ingestion_image: acryldata/datahub-ingestion:v1.6.0
+  postgres_chart_version: "12.5.6"
+
+dimensions:
+  # Newest only, as upstream's `opa-latest` does for this case.
+  - opa_version: last
+
+tasks:
+  - id: install-datahub-prerequisites
+    timeout: 15m
+    steps:
+      - manifests: prerequisites.yaml
+      # The release name is the one the datahub chart's defaults point at.
+      - helm:
+          release: prerequisites
+          chart: datahub-prerequisites
+          repo: https://helm.datahubproject.io
+          version: "{{ consts.datahub_prerequisites_chart_version }}"
+          values: prerequisites-values.yaml
+      - manifests: prerequisites-assert.yaml
+
+  # The chart runs its bootstrap Jobs, `datahub-system-update` among them, as hooks, so the step
+  # returns once they have run. Helm gives each hook 5 minutes.
+  - id: install-datahub
+    needs: [install-datahub-prerequisites]
+    timeout: 20m
+    steps:
+      - helm:
+          release: datahub
+          chart: datahub
+          repo: https://helm.datahubproject.io
+          version: "{{ consts.datahub_chart_version }}"
+          values: datahub-values.yaml
+      - manifests: datahub-assert.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  # Logs in to the frontend as the bootstrap user and mints a Personal Access Token, which the
+  # fetcher and the ingestion Jobs read from `datahub-rif-credentials`. Retried because GMS
+  # bootstraps the policies allowing it after the frontend reports available.
+  - id: mint-token
+    needs: [install-datahub, test-runner]
+    timeout: 10m
+    steps:
+      - check: |
+          token=$(kubectl exec -i -n {{ namespace }} test-runner-0 -- python - < mint_pat.py)
+          kubectl create secret generic datahub-rif-credentials -n {{ namespace }} --from-literal=token="$token" \
+            --dry-run=client --output yaml | kubectl apply -f -
+
+  - id: install-opa
+    needs: [mint-token]
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+
+  - id: install-trino
+    timeout: 15m
+    steps:
+      - manifests: trino.yaml
+
+  - id: install-kafka
+    timeout: 15m
+    steps:
+      - manifests: kafka.yaml
+      - manifests: kafka-topics.yaml
+
+  - id: install-superset
+    timeout: 15m
+    steps:
+      - helm:
+          release: postgresql-superset
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: postgres-values.yaml
+      - manifests: postgres-assert.yaml
+      - manifests: superset.yaml
+      - manifests: superset-seed.yaml
+
+  - id: ingest-trino
+    needs: [install-trino, mint-token]
+    timeout: 15m
+    steps:
+      - manifests: ingest-trino.yaml
+
+  - id: ingest-kafka
+    needs: [install-kafka, mint-token]
+    timeout: 10m
+    steps:
+      - manifests: ingest-kafka.yaml
+
+  - id: ingest-superset
+    needs: [install-superset, mint-token]
+    timeout: 10m
+    steps:
+      - manifests: ingest-superset.yaml
+
+  # Waits until the data products' membership is indexed, which happens after the write.
+  - id: create-metadata
+    needs: [ingest-trino, ingest-kafka, ingest-superset]
+    timeout: 10m
+    steps:
+      - manifests: metadata.yaml
+
+  # A program because jig cannot send a request to a Service inside the cluster.
+  - id: check-resource-info
+    needs: [install-opa, create-metadata]
+    timeout: 5m
+    vars:
+      opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
+    steps:
+      - check:
+          program: resource_info.py
+          pod: test-runner-0
+          args: ["{{ vars.opa }}", "{{ namespace }}"]
+
+  # After `check-resource-info`, so the same lookup is known to work with the right token. Through
+  # OPA a refused token and an unreachable GMS are both undefined, so ask the fetcher, which listens
+  # on localhost only. Shell because `program:` needs a pod name, and a DaemonSet's pod has a
+  # generated one.
+  - id: check-bad-token-refused
+    needs: [check-resource-info]
+    timeout: 3m
+    steps:
+      - check: |
+          response=$(kubectl exec -n {{ namespace }} --container resource-info-fetcher daemonset/test-opa-bad-token-server-default -- \
+            curl --silent --get --write-out '\n%{http_code}' http://127.0.0.1:9477/metadata/table \
+              --data-urlencode system=trino --data-urlencode 'instance={{ namespace }}/my-trino' \
+              --data-urlencode database=tpch --data-urlencode schema=sf1 --data-urlencode table=customer)
+          echo "$response"
+          status=${response##*$'\n'}
+          test "$status" = 500 || { echo "expected HTTP 500, got $status" >&2; exit 1; }
+          grep --quiet '401' <<< "$response" || { echo "GMS did not refuse with 401" >&2; exit 1; }

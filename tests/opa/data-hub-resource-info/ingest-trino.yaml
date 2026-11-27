@@ -1,0 +1,108 @@
+# Trino's catalog `tpch`, schema `sf1` only, into DataHub. `env: PROD` has to match the OpaCluster's
+# backend `env`, and the SQL sources put it in the container key's `instance` too.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingest-trino
+data:
+  recipe.yaml: |
+    source:
+      type: trino
+      config:
+        # A name in the server certificate. DataHub expands ${...} from the container's env.
+        host_port: ${TRINO_HOST}:8443
+        database: tpch
+        username: datahub
+        password: datahubdatahub
+        env: PROD
+        platform_instance: ${POD_NAMESPACE}/my-trino
+        schema_pattern:
+          allow: ["^sf1$"]
+        include_views: true
+        include_tables: true
+        profiling:
+          enabled: false
+        options:
+          connect_args:
+            http_scheme: https
+    sink:
+      type: datahub-rest
+      config:
+        server: http://datahub-datahub-gms:8080
+        token: ${DATAHUB_GMS_TOKEN}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ingest-trino
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      # The CA in PEM, which DataHub's clients read; the files are readable through the fsGroup.
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: ingest
+          image: {{ consts.datahub_ingestion_image }}
+          command: ["datahub", "ingest", "-c", "/recipe/recipe.yaml"]
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: DATAHUB_GMS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: datahub-rif-credentials
+                  key: token
+            - name: DATAHUB_TELEMETRY_ENABLED
+              value: "false"
+            - name: TRINO_HOST
+              value: my-trino-coordinator.$(POD_NAMESPACE).svc.cluster.local
+            - name: SSL_CERT_FILE
+              value: /stackable/tls/ca.crt
+            - name: REQUESTS_CA_BUNDLE
+              value: /stackable/tls/ca.crt
+          volumeMounts:
+            - name: recipe
+              mountPath: /recipe
+            - name: tls
+              mountPath: /stackable/tls
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: recipe
+          configMap:
+            name: ingest-trino
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/format: tls-pem
+                  secrets.stackable.tech/scope: pod
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ingest-trino
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  succeeded: 1

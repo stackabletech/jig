@@ -1,0 +1,14 @@
+# Each has its latest spec and every replica ready: what `kubectl rollout status` waits for.
+{%- for name in ["opensearch-cluster-master", "prerequisites-mysql", "prerequisites-kafka-controller"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ name }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: {$jig/sameAs: spec.replicas}
+  currentRevision: {$jig/sameAs: status.updateRevision}
+{%- endfor %}

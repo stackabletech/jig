@@ -1,0 +1,76 @@
+# The topics the Kafka ingestion reads, since a new KafkaCluster has none. The broker listener is TLS
+# without authentication, so the Job trusts the `tls` SecretClass's CA. fsGroup 1000 is the image's
+# user, which has to read the store.
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: kafka-topics
+          image: oci.stackable.tech/sdp/kafka:{{ consts.kafka_version }}-stackable0.0.0-dev
+          command:
+            - /bin/bash
+            - -euo
+            - pipefail
+            - -c
+            - |
+              cat > /tmp/client.properties <<EOF
+              security.protocol=SSL
+              ssl.truststore.location=/stackable/tls/truststore.p12
+              ssl.truststore.type=PKCS12
+              ssl.truststore.password=
+              ssl.endpoint.identification.algorithm=
+              EOF
+              for topic in orders page-views; do
+                /stackable/kafka/bin/kafka-topics.sh --bootstrap-server "$KAFKA" --command-config /tmp/client.properties \
+                  --create --if-not-exists --partitions 1 --replication-factor 1 --topic "$topic"
+              done
+          env:
+            - name: KAFKA
+              valueFrom:
+                configMapKeyRef:
+                  name: test-kafka
+                  key: KAFKA
+          volumeMounts:
+            - name: tls
+              mountPath: /stackable/tls
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/format: tls-pkcs12
+                  secrets.stackable.tech/scope: pod
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  succeeded: 1

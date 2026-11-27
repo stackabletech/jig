@@ -1,0 +1,51 @@
+# The `datahub` chart. Its connection defaults name a `prerequisites` release, so only what this case
+# needs is set.
+global:
+  # OpenSearch is the graph store too, so no Neo4j.
+  graph_service_impl: elasticsearch
+  datahub:
+    # Every GMS request has to carry a token: what the resource-info-fetcher is given in
+    # `datahub-rif-credentials`, and what `test-opa-bad-token` is refused without.
+    metadata_service_authentication:
+      enabled: true
+      systemClientSecret:
+        secretRef: datahub-auth-secrets
+        secretKey: system_client_secret
+      tokenService:
+        signingKey:
+          secretRef: datahub-auth-secrets
+          secretKey: token_service_signing_key
+
+acryl-datahub-actions:
+  enabled: false
+datahub-ingestion-cron:
+  enabled: false
+
+datahub-gms:
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  extraEnvs:
+    - name: DATAHUB_TELEMETRY_ENABLED
+      value: "false"
+
+datahub-frontend:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  extraEnvs:
+    - name: DATAHUB_TELEMETRY_ENABLED
+      value: "false"
+
+datahubSystemUpdate:
+  extraEnvs:
+    - name: DATAHUB_TELEMETRY_ENABLED
+      value: "false"

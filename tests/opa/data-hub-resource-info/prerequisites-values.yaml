@@ -1,0 +1,44 @@
+# The `datahub-prerequisites` chart, one replica of everything. The chart's defaults already pick
+# OpenSearch (Apache-2.0) as search and graph store over Elasticsearch, and leave Neo4j out.
+opensearch:
+  singleNode: true
+  replicas: 1
+  opensearchJavaOpts: "-Xms512m -Xmx512m"
+  extraEnvs:
+    # The disk watermarks are relative, so on a large but fairly full disk OpenSearch blocks index
+    # creation with gigabytes free, and `datahub-system-update` fails with
+    # `FORBIDDEN/10/cluster create-index blocked`.
+    - name: cluster.routing.allocation.disk.threshold_enabled
+      value: "false"
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+mysql:
+  auth:
+    # Read from prerequisites.yaml's Secret, which the datahub chart reads too.
+    existingSecret: mysql-secrets
+    database: datahub
+  primary:
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+
+kafka:
+  controller:
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 250m
+        memory: 1Gi
+      limits:
+        cpu: "1"
+        memory: 1Gi
