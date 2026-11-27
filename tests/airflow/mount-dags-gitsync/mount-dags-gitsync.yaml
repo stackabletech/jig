@@ -106,7 +106,8 @@ tasks:
             | select(.env | any_c(.name == "GITSYNC_SSH_KEY_FILE" and .value == "/stackable/gitssh-0/key"))
             | .name]' '["git-sync-0-init"]'
           {%- else %}
-          expect "the token" '[(.spec.initContainers[], .spec.containers[])
+          expect "the user and the token" '[(.spec.initContainers[], .spec.containers[])
+            | select(.env | any_c(.name == "GITSYNC_USERNAME" and .valueFrom.secretKeyRef.name == "airflow-git-credentials"))
             | select(.env | any_c(.name == "GITSYNC_PASSWORD" and .valueFrom.secretKeyRef.name == "airflow-git-credentials"))
             | .name]' '["git-sync-0-init"]'
           {%- endif %}

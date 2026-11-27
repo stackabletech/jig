@@ -2,8 +2,8 @@
 # with grep in its StatefulSet.
 #
 # The cluster-wide volume and the worker's environment override reach both git-sync containers as
-# well as Airflow's, git-sync gets the credentials of the `git_access` value, and `branch` and
-# `wait` arrive as git-sync's `--ref` and `--period`.
+# well as Airflow's, both git-sync containers get the credentials of the `git_access` value, and
+# `branch` and `wait` arrive as git-sync's `--ref` and `--period`.
 {%- if dimensions.git_access == "ssh" %}
 {%- set repo = "ssh://git@github.com/stackable-airflow/dags.git" %}
 {%- else %}
@@ -50,6 +50,23 @@ spec:
       env:
         - name: AIRFLOW_TEST_VAR
           value: test
+{%- if dimensions.git_access == "ssh" %}
+        - name: GITSYNC_SSH_KEY_FILE
+          value: /stackable/gitssh-0/key
+        - name: GITSYNC_SSH_KNOWN_HOSTS_FILE
+          value: /stackable/gitssh-0/knownHosts
+{%- else %}
+        - name: GITSYNC_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: airflow-git-credentials
+              key: user
+        - name: GITSYNC_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: airflow-git-credentials
+              key: password
+{%- endif %}
       volumeMounts:
         - name: test-cm-gitsync
           mountPath: /tmp/test.txt
