@@ -1,0 +1,89 @@
+# Ported from druid-operator tests/templates/kuttl/hdfs-deep-storage: a batch ingestion whose
+# segments go to HDFS, queried back.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`.
+#
+# Upstream checks the row count and that `hdfs dfs -ls /druid` lists the datasource's directory
+# (07-assert.yaml:5), which an empty directory from a failed push passes too. Here the segment's
+# `loadSpec`, where the historical loaded it from, has to name HDFS and the configured directory,
+# and the `index.zip` it names has to be in HDFS. Upstream's separate `checks` assert and copy steps
+# are part of `program:`. Its ingestioncheck.py also asserts the overlord's task count grew by one
+# (line 83), which says nothing about deep storage and is not ported.
+#
+# What tells the `hadoop_version` values apart: nothing names the version; `check-query` and
+# `check-deep-storage` need the segment written to and read from that HDFS.
+dimensions:
+  - druid_version: last
+  - zookeeper_version: last
+  - hadoop_version
+
+tasks:
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-druid
+    needs: [install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-health
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [health, derby-druid, "{{ namespace }}"]
+
+  # Submits once and waits for the task's outcome, which the program prints as it goes.
+  - id: ingest
+    needs: [check-health]
+    timeout: 8m
+    steps:
+      - run:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [ingest, derby-druid, "{{ namespace }}"]
+
+  # A historical serves a batch-ingested segment only after loading it from deep storage, so the
+  # count proves the round trip through HDFS.
+  - id: check-query
+    needs: [ingest]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [count, derby-druid, "{{ namespace }}", "39244"]
+
+  # Where Druid says each segment is, and that HDFS has it there.
+  - id: check-deep-storage
+    needs: [check-query]
+    timeout: 2m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args:
+            - load-spec
+            - derby-druid
+            - "{{ namespace }}"
+            - type=hdfs
+            - path=hdfs://druid-hdfs/druid/wikipedia-2015-09-12/[^/]+/[^/]+/[0-9]+_index\.zip
+      - check: >-
+          kubectl exec -n {{ namespace }} druid-hdfs-namenode-default-0 -c namenode --
+          bin/hdfs dfs -ls -R /druid/wikipedia-2015-09-12 | grep '_index\.zip$'
