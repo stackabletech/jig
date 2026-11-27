@@ -1,0 +1,80 @@
+# Migrated from 20-install-opa.yaml.j2 and 31-opa-rules.yaml.
+#
+# Named `test-opa` rather than `opa`, as upstream, so a default of `opa` in place of the configured
+# ConfigMap would find nothing.
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+spec:
+  image:
+    productVersion: "{{ consts.opa_version }}"
+    pullPolicy: IfNotPresent
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+        # Every decision in the OPA log, for reading a failed run.
+        containers:
+          opa:
+            loggers:
+              decision:
+                level: INFO
+    roleGroups:
+      default: {}
+---
+# Upstream's `kubectl wait --for=condition=available`.
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+# The admin `airflow` and jane.doe may do everything, john.doe nothing. jane.doe has Airflow's role
+# Public and john.doe its role Admin, so every answer either gets is the policy's, not the role's.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-rules
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  airflow.rego: |
+    package airflow
+
+    default is_authorized_configuration := false
+    default is_authorized_connection := false
+    default is_authorized_dag := false
+    default is_authorized_pool := false
+    default is_authorized_variable := false
+    default is_authorized_view := false
+    default is_authorized_custom_view := false
+    default is_authorized_backfill := false
+    default is_authorized_asset := false
+    default is_authorized_asset_alias := false
+
+    is_authorized_configuration if input.user.name == "airflow"
+    is_authorized_connection   if input.user.name == "airflow"
+    is_authorized_dag          if input.user.name == "airflow"
+    is_authorized_pool         if input.user.name == "airflow"
+    is_authorized_variable     if input.user.name == "airflow"
+    is_authorized_view         if input.user.name == "airflow"
+    is_authorized_custom_view  if input.user.name == "airflow"
+    is_authorized_backfill     if input.user.name == "airflow"
+    is_authorized_asset        if input.user.name == "airflow"
+    is_authorized_asset_alias  if input.user.name == "airflow"
+
+    is_authorized_configuration if input.user.name == "jane.doe"
+    is_authorized_connection   if input.user.name == "jane.doe"
+    is_authorized_dag          if input.user.name == "jane.doe"
+    is_authorized_pool         if input.user.name == "jane.doe"
+    is_authorized_variable     if input.user.name == "jane.doe"
+    is_authorized_view         if input.user.name == "jane.doe"
+    is_authorized_custom_view  if input.user.name == "jane.doe"
+    is_authorized_backfill     if input.user.name == "jane.doe"
+    is_authorized_asset        if input.user.name == "jane.doe"
+    is_authorized_asset_alias  if input.user.name == "jane.doe"

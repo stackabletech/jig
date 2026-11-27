@@ -1,0 +1,73 @@
+# Migrated from airflow-operator tests/templates/kuttl/opa-interop.
+#
+# Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release. With the 26.7.0
+# operators, run `--set airflow_version=3.0.6,opa_version=1.16.2`.
+#
+# The claim: with `authorization.opa`, Airflow's DAG listing is filtered by the policy as well as a
+# request for one DAG is decided by it, whatever Airflow role the user has. A user with the role
+# Public whom the policy allows every DAG is listed all of them, and a user with the role Admin whom
+# the policy allows none is refused the listing and each DAG.
+#
+# Not upstream's:
+# - jane.doe's listing has to equal the admin's in its total and its first page, where upstream
+#   requires only that it contains one DAG.
+# - john.doe's refusal has to be a 403 with Airflow's body. Upstream accepts any status but 200, and
+#   a listing answered with anything but 200, so an Airflow failing the request for any reason passes
+#   (40_check-listing_3.py:101 and :114).
+# - The checks run from the test helper rather than inside the webserver, through its Service.
+#
+# Left out:
+# - 41-check-listing.yaml, which runs 41_check-listing_3.py, a byte-for-byte copy of the script
+#   40-assert.yaml already ran.
+# - Upstream's PostgreSQL chart 12.5.6 from the Bitnami repository with its resource limits. The suite's
+#   PostgreSQL fixture serves every other case and nothing here depends on the chart version.
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
+#   set and nothing in the case reads.
+dimensions:
+  - airflow_version: last
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-opa
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-opa]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-listing
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    steps:
+      # As upstream. Airflow 3.0.6's `/auth/fab/v1/users` takes no API token, only a browser session.
+      - run: |
+          kubectl -n {{ namespace }} exec airflow-webserver-default-0 -c airflow -- airflow users create \
+            --username jane.doe --firstname Jane --lastname Doe --email jane.doe@stackable.tech \
+            --password T8mn72D9 --role Public
+          kubectl -n {{ namespace }} exec airflow-webserver-default-0 -c airflow -- airflow users create \
+            --username john.doe --firstname John --lastname Doe --email john.doe@stackable.tech \
+            --password T8mn72D9 --role Admin
+      # A program only because jig cannot send an HTTP request from inside the cluster and match the
+      # status and body it gets back.
+      - check:
+          program: check_listing.py
+          pod: python-0
