@@ -38,6 +38,12 @@ dimensions:
     values: ["cluster-internal", "external-unstable"]
     default: "cluster-internal"
 
+  # The Omid TSO server and example clients of `omid`.
+  omid_version:
+    type: image
+    values: ["1.1.3"]
+    default: "1.1.3"
+
   # The realm of the KDC `kerberos` runs. `PROD.MYCORP` is one that differs from the cluster domain.
   kerberos_realm:
     values: ["CLUSTER.LOCAL", "PROD.MYCORP"]
