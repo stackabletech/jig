@@ -1,0 +1,148 @@
+# Migrated from 20-install-airflow-cluster.yaml.j2.
+#
+# `openlineage_test_dag` is mounted into every role from a ConfigMap. Its task declares an inlet and
+# an outlet, which upstream's does not, so its events carry datasets `check_lineage.py` can match.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-cm-dag
+data:
+  openlineage_test_dag.py: |
+    import pendulum
+    from airflow import DAG
+    from airflow.operators.bash import BashOperator
+    from airflow.sdk import Asset
+
+    with DAG(
+        dag_id="openlineage_test_dag",
+        start_date=pendulum.datetime(2021, 1, 1, tz="UTC"),
+        catchup=False,
+        schedule=None,
+        tags=["openlineage"],
+    ) as dag:
+        BashOperator(
+            task_id="emit_lineage",
+            bash_command="echo 'emitting openlineage events'",
+            inlets=[Asset("s3://lineage-in/input.csv")],
+            outlets=[Asset("s3://lineage-out/output.csv")],
+        )
+---
+apiVersion: airflow.stackable.tech/v1alpha2
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+    lineage:
+      connection:
+        reference: openlineage-receiver-connection
+      # Not the default `default`, so an event under it shows the setting arrived.
+      namespace: "{{ namespace }}"
+    volumes:
+      - name: test-cm-dag
+        configMap:
+          name: test-cm-dag
+    volumeMounts:
+      - name: test-cm-dag
+        mountPath: /dags/openlineage_test_dag.py
+        subPath: openlineage_test_dag.py
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+        replicas: 1
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+        replicas: 1
+{%- else %}
+  kubernetesExecutors:
+    envOverrides:
+      AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+    config:
+      logging:
+        enableVectorAgent: false
+{%- endif %}
+  schedulers:
+    config:
+      gracefulShutdownTimeout: 10s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+        replicas: 1
+  dagProcessors:
+    config:
+      gracefulShutdownTimeout: 10s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW__CORE__DAGS_FOLDER: "/dags"
+        replicas: 1
+---
+apiVersion: airflow.stackable.tech/v1alpha2
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- if dimensions.executor == "celery" %}
+{%- set roles = ["webserver", "worker", "scheduler", "dagprocessor"] %}
+{%- else %}
+{%- set roles = ["webserver", "scheduler", "dagprocessor"] %}
+{%- endif %}
+{%- for role in roles %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}

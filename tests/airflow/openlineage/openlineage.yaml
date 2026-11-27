@@ -1,0 +1,142 @@
+# Migrated from airflow-operator tests/templates/kuttl/openlineage.
+#
+# Needs the 26.11 operators: `clusterConfig.lineage` and the OpenLineageConnection are new in 26.11,
+# and Airflow 3.3.2 has no image in an earlier release.
+#
+# The claim: with `clusterConfig.lineage` referencing an OpenLineageConnection, a DAG run reaches the
+# receiver as a COMPLETE event of the task, sent from wherever the executor ran it, with the task's
+# datasets, and a COMPLETE event of the DAG run, sent from the scheduler, under the configured
+# lineage namespace. Over TLS Airflow verifies the receiver against the CA of the connection's
+# SecretClass, and with credentials it sends their token.
+#
+# Upstream passes once the receiver's whole log contains the DAG's ID and the word COMPLETE
+# (check_lineage.py:62). The scheduler's COMPLETE event of the DAG run satisfies both, so upstream
+# passes with workers or task pods that send no lineage at all, which is the executor dimension's
+# whole point. Here each event is matched by its job, its run and its fields. Upstream also triggers
+# the DAG again on every retry of its script, and its health check passes on any answer from the
+# webserver, since it names no component.
+#
+# Not upstream's:
+# - The task declares an inlet and an outlet, so its event carries datasets. Upstream's has none.
+# - `lineage.namespace` is set, so the namespace on the events shows the setting arrived. Upstream
+#   leaves the default `default`, which is also the OpenLineage client's own.
+# - `check-transport` asks Airflow's OpenLineage client where it sends, whether it verifies the
+#   server and how it authenticates. Events arriving over TLS do not show that the client verified
+#   anything, because `verify: false` delivers them too.
+#
+# What tells the dimension values apart: `executor` by where the task's event was sent from, which
+# `check_lineage.py` requires separately from the scheduler's; `openlineage_use_tls` and
+# `openlineage_use_auth` by `check-transport`, and by the receiver, which serves only TLS and keeps
+# nothing sent without the token when they are on.
+#
+# Left out:
+# - Upstream's Role, RoleBinding and ServiceAccount for the receiver, which grant only OpenShift's
+#   privileged SCC, for the receiver's fixed user. receiver.yaml sets the user only off OpenShift.
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
+#   set and nothing in the case reads, and the executor pod cleanup: with the Vector agent off,
+#   KubernetesExecutor deletes its task pods itself.
+dimensions:
+  - airflow_version: last
+  - executor
+  - openlineage_use_tls
+  - openlineage_use_auth
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-receiver
+    timeout: 5m
+    steps:
+      - manifests: receiver.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis, install-receiver]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-health
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: [--component, scheduler, --component, dag_processor]
+
+  # KubernetesExecutor's task pods are gone by the time this runs. Their environment comes from the
+  # same place, and their events are `check-lineage`'s.
+  - id: check-transport
+    needs: [install-airflow]
+    timeout: 3m
+    steps:
+      - check:
+          program: ol_transport.py
+          pod: airflow-scheduler-default-0
+          container: airflow
+          args:
+            - "{% if dimensions.openlineage_use_tls %}https{% else %}http{% endif %}://openlineage-receiver.{{ namespace }}.svc.cluster.local:5000"
+            - "{% if dimensions.openlineage_use_auth %}openlineage-test-token{% else %}none{% endif %}"
+
+  - id: check-worker-transport
+    needs: [install-airflow]
+    if: dimensions.executor == "celery"
+    timeout: 3m
+    steps:
+      - check:
+          program: ol_transport.py
+          pod: airflow-worker-default-0
+          container: airflow
+          args:
+            - "{% if dimensions.openlineage_use_tls %}https{% else %}http{% endif %}://openlineage-receiver.{{ namespace }}.svc.cluster.local:5000"
+            - "{% if dimensions.openlineage_use_auth %}openlineage-test-token{% else %}none{% endif %}"
+
+  # The namespace is the run's ID, so an event left over from another run cannot match.
+  - id: check-lineage
+    needs: [check-health]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [openlineage_test_dag, parsed-from, /dags/openlineage_test_dag.py]
+      - run:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [openlineage_test_dag, trigger, "{{ namespace }}"]
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [openlineage_test_dag, succeeded, "{{ namespace }}"]
+      - check:
+          program: check_lineage.py
+          pod: python-0
+          args:
+            - "{% if dimensions.openlineage_use_tls %}https{% else %}http{% endif %}://openlineage-receiver:5000"
+            - "{{ namespace }}"

@@ -42,6 +42,14 @@ dimensions:
     values: ["https", "ssh"]
     default: "https"
 
+  # Whether Airflow reaches the OpenLineage receiver over TLS, verified against the receiver's CA.
+  openlineage_use_tls:
+    type: bool
+
+  # Whether Airflow sends the OpenLineage receiver a bearer token.
+  openlineage_use_auth:
+    type: bool
+
 presets:
   nightly:
     set:
