@@ -20,6 +20,14 @@ consts:
   zookeeper_version: "3.9.6"
   # The HBase that `hbase-connector` writes to. Upstream's `hbase` dimension, one value.
   hbase_version: "2.6.7"
+  # The KDC of `spark-connect-kerberos`, in krb5-kdc.yaml and kerberos-secretclass.yaml. A released
+  # tag, where upstream takes the moving `-stackable0.0.0-dev` one. Upstream's `krb5` and
+  # `kerberos-realm` dimensions, one value each.
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  kerberos_realm: CLUSTER.LOCAL
+  # The keytab of `stackable-secret-operator@CLUSTER.LOCAL`; kerberos-secretclass.yaml says how to
+  # make one.
+  secret_operator_keytab: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB
 
 dimensions:
   # Upstream's `spark` dimension. A case wanting only the newest says `- spark_version: last`.
