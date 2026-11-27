@@ -7,9 +7,9 @@
 # Upstream reads all of it from rendered objects: ConfigMaps, the Job's template, the first pod
 # matching the application's label and the history server's StatefulSet (06-assert.yaml,
 # 10-assert.yaml, 11-assert.yaml). Here `check_overrides.py` runs as the driver and has a task on
-# the executor report the environment, the ServiceAccount of its token and the cgroup limits each
-# process got, and `check_history.py` reads the history server JVM's environment, the property files
-# on its command line and its cgroup limits.
+# the executor report the environment and the ServiceAccount of its token, the driver also its
+# security property, and `check_history.py` reads the history server JVM's environment, the property
+# files on its command line and its cgroup limits. The spark-submit pod is asserted as it ran.
 #
 # Upstream assertions that pass with the product broken:
 # - 11-assert.yaml:13-15 reads the environment of whichever pod labelled with the application
@@ -28,6 +28,7 @@
 #   `smoke`'s claim. The history server keeps its log directory in /tmp instead.
 # - The executor's security property: `config-overrides` reads it.
 # - spark-history-log-config: upstream creates it and nothing references it.
+# - The history rolegroup's `cleaner: true`, which is no override: `smoke` asserts it.
 # - 00-serviceaccount.yaml.j2: a ServiceAccount and Role nothing runs as.
 dimensions:
   - spark_version
