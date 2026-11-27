@@ -1,0 +1,13 @@
+# git-sync clones in an init container, so a refused clone ends that container with an error before
+# Airflow starts. Why it was refused is `check-wrong-cert`'s claim.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-wrong-cert-dagprocessor-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  initContainerStatuses[name=git-sync-0-init]:
+    lastState:
+      terminated:
+        reason: Error

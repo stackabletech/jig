@@ -1,0 +1,153 @@
+# Migrated from 20-nginx-proxy.yaml. An HTTPS proxy in front of github.com whose certificate only the
+# CA of `git-ca-{{ namespace }}` verifies, so git-sync can reach the private DAG repository only by
+# trusting that CA.
+#
+# Upstream generates the CA and the proxy's certificate with openssl in a Job and hands the CA to
+# Airflow through a `k8sSearch` SecretClass. Here secret-operator's autoTls generates both, which
+# needs no Job and no RBAC for one. The airflow-operator only names the SecretClass in a
+# secret-operator volume and reads `ca.crt` from it, so the backend that fills it is not part of
+# the claim.
+#
+# The SecretClasses are cluster-scoped, so their names carry the namespace.
+---
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: git-ca-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        autoGenerate: true
+        secret:
+          name: git-ca
+          namespace: "{{ namespace }}"
+---
+# A CA that signed nothing the proxy serves.
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: git-wrong-ca-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        autoGenerate: true
+        secret:
+          name: git-wrong-ca
+          namespace: "{{ namespace }}"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: git-proxy-config
+data:
+  nginx.conf: |
+    events {}
+    http {
+      server {
+        listen 8443 ssl;
+        server_name _;
+
+        ssl_certificate /etc/nginx/tls/tls.crt;
+        ssl_certificate_key /etc/nginx/tls/tls.key;
+
+        client_max_body_size 0;
+        proxy_buffering off;
+        proxy_request_buffering off;
+
+        location / {
+          proxy_pass https://github.com;
+          proxy_set_header Host github.com;
+          proxy_ssl_server_name on;
+          proxy_ssl_name github.com;
+          proxy_ssl_verify on;
+          proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+          proxy_ssl_verify_depth 5;
+          proxy_http_version 1.1;
+          proxy_set_header Connection "";
+          proxy_pass_request_headers on;
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: git-proxy
+  template:
+    metadata:
+      labels:
+        app: git-proxy
+    spec:
+{%- if not facts.cluster.openshift %}
+      # Makes the key secret-operator writes readable by nginx's group. On OpenShift the SCC assigns
+      # an fsGroup from the project's range instead.
+      securityContext:
+        fsGroup: 101
+{%- endif %}
+      containers:
+        - name: nginx
+          image: docker.io/nginxinc/nginx-unprivileged:1.27.4-alpine
+          ports:
+            - containerPort: 8443
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+            - name: tls
+              mountPath: /etc/nginx/tls
+              readOnly: true
+            - name: cache
+              mountPath: /var/cache/nginx
+            - name: run
+              mountPath: /var/run
+      volumes:
+        - name: config
+          configMap:
+            name: git-proxy-config
+        # The `service` scope puts git-proxy.<namespace>.svc.cluster.local, the host in the
+        # AirflowCluster's repository URL, into the certificate.
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: git-ca-{{ namespace }}
+                  secrets.stackable.tech/scope: service=git-proxy
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+        - name: cache
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git-proxy
+spec:
+  selector:
+    app: git-proxy
+  ports:
+    - port: 443
+      targetPort: 8443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git-proxy
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

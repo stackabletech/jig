@@ -2,7 +2,8 @@
 # with upstream starts from there.
 #
 # The PostgreSQL and Redis fixtures, the credentials and the helper pod sit here rather than in
-# `smoke/`, because nearly every upstream case uses them.
+# `smoke/`, because nearly every upstream case uses them. So do the credentials of the private DAG
+# repository, which three cases clone.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.airflow_version`).
 

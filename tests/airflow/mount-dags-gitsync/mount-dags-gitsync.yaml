@@ -55,7 +55,7 @@ tasks:
     timeout: 15m
     steps:
       - manifests: ../credentials.yaml
-      - manifests: git-credentials.yaml
+      - manifests: ../git-credentials.yaml
       - manifests: airflow.yaml
       - manifests: airflow-assert.yaml
 
