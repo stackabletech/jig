@@ -1,0 +1,94 @@
+# Migrated from superset-operator tests/templates/kuttl/celery-worker.
+#
+# Needs a superset-operator from release-26.7 on, the first with the `workers` and `beat` roles.
+#
+# The claim: with a Redis broker and results backend, the operator runs Celery workers and a beat
+# next to the webserver, and an async SQL Lab query is run by a worker and read back from Redis.
+#
+# Not upstream's:
+# - async_query.py requires the 202 and the `pending` state an async query starts in, the admin user
+#   among the result rows, and the worker's log line for the task. Upstream prints the rows and checks
+#   only that Redis holds a `superset_results` and a `celery-task-meta-` key, which it still does.
+# - The database is looked up by name and the query runs against the id Superset returned. Upstream
+#   assumes id 1.
+#
+# Left out:
+# - `WTF_CSRF_ENABLED = False`: async_query.py sends Superset's CSRF token, as any client of a default
+#   Superset has to.
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is set
+#   and nothing in the case reads.
+#
+# What would still pass:
+# - A beat that schedules nothing. The operator's `CeleryConfig` has no `beat_schedule`, so this one
+#   does not, and nothing here can tell.
+# - A hung worker or beat. Both liveness probes are one shell command line passed as a single exec
+#   argument, which the runtime cannot start, so kubelet reports them errored ("unknown state") on
+#   every run and never restarts a pod.
+dimensions:
+  # Every version, as upstream: the Celery app and the SQL Lab tasks ship inside each Superset image.
+  - superset_version
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../limit-range.yaml
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "17.11.3"
+          values: redis-values.yaml
+      - manifests: redis-assert.yaml
+
+  - id: install-superset
+    needs: [install-postgres, install-redis]
+    timeout: 10m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: superset.yaml
+      - manifests: superset-assert.yaml
+
+  - id: test-helper
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: async-query
+    needs: [install-superset, test-helper]
+    timeout: 5m
+    steps:
+      # A program only because jig cannot send an HTTP request from inside the cluster and match the
+      # status and body it gets back.
+      - check:
+          program: async_query.py
+          pod: python-0
+      - check: |
+          kubectl -n {{ namespace }} logs deployment/superset-worker-default -c superset \
+            | grep --extended-regexp 'Task sql_lab.get_sql_results\[[0-9a-f-]+\] succeeded'
+      # Upstream's check, and still the only one that reads Redis itself.
+      - check: |
+          keys=$(kubectl -n {{ namespace }} exec superset-redis-master-0 -- redis-cli --pass superset --no-auth-warning KEYS '*')
+          for prefix in superset_results celery-task-meta-; do
+            if ! grep --quiet "^$prefix" <<< "$keys"; then
+              echo "Redis holds no key starting with $prefix: $keys" >&2
+              exit 1
+            fi
+          done

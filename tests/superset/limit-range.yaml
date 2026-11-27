@@ -1,3 +1,5 @@
+# Every container has to request the memory it is limited to and at least a fifth of its CPU
+# limit, so a pod with defaults outside that ratio is refused by admission.
 apiVersion: v1
 kind: LimitRange
 metadata:

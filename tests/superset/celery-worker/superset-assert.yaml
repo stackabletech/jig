@@ -1,0 +1,124 @@
+# Migrated from 40-assert.yaml and 40-errors.yaml.
+#
+# Upstream's `generation: 1` on the StatefulSet and both Deployments is not ported: the restarter
+# rewrites a pod template once a mounted Secret or ConfigMap settles, so the pinned counter passes or
+# fails by timing, and `jig lint` warns about it.
+---
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: superset-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+    restarter.stackable.tech/enabled: "true"
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: 120
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- for role in ["worker", "beat"] %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: superset-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+    restarter.stackable.tech/enabled: "true"
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: 120
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: superset-{{ role }}-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/component: {{ role }}
+    prometheus.io/scrape: "true"
+spec:
+  clusterIP: None
+  ports:
+    - name: metrics
+      port: 9102
+      protocol: TCP
+  selector:
+    app.kubernetes.io/component: {{ role }}
+    app.kubernetes.io/instance: superset
+    app.kubernetes.io/role-group: default
+---
+# A Deployment has no `serviceName` and the role serves no HTTP, so it gets no headless Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: superset-{{ role }}-default-headless
+  labels:
+    jig.stackable.tech/assertion: absent
+{%- endfor %}
+{%- for role in ["node", "worker", "beat"] %}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: superset-{{ role }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: 1
+  currentHealthy: 1
+  disruptionsAllowed: 1
+{%- endfor %}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: superset-node-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/component: node
+spec:
+  clusterIP: None
+  ports:
+    - name: http
+      port: 8088
+      protocol: TCP
+  selector:
+    app.kubernetes.io/component: node
+    app.kubernetes.io/instance: superset
+    app.kubernetes.io/role-group: default
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: superset-node-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/component: node
+    prometheus.io/scrape: "true"
+spec:
+  clusterIP: None
+  ports:
+    - name: metrics
+      port: 9102
+      protocol: TCP
+  selector:
+    app.kubernetes.io/component: node
+    app.kubernetes.io/instance: superset
+    app.kubernetes.io/role-group: default
