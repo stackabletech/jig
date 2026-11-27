@@ -1,0 +1,67 @@
+# The ZooKeeper Druid discovers its processes through, and HDFS keeps its failover lock in, each in
+# its own znode.
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: druid-zk
+spec:
+  image:
+    productVersion: "{{ dimensions.zookeeper_version.version }}"
+{%- if dimensions.zookeeper_version.custom_image %}
+    custom: "{{ dimensions.zookeeper_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  servers:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: druid-znode
+spec:
+  clusterRef:
+    name: druid-zk
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: hdfs-znode
+spec:
+  clusterRef:
+    name: druid-zk
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: druid-zk-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+# Written by the ZooKeeper operator once the znode exists; Druid's and HDFS's pods mount them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: druid-znode
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  ZOOKEEPER_CHROOT: {$jig/regex: '/znode-[0-9a-f-]+'}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hdfs-znode
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  ZOOKEEPER_CHROOT: {$jig/regex: '/znode-[0-9a-f-]+'}

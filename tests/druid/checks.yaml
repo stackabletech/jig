@@ -1,0 +1,63 @@
+# The pod every Druid request is made from. It mounts a certificate of the `tls` SecretClass, the one
+# Druid's processes take theirs from by default, so a check verifies Druid's certificates against
+# that CA instead of switching verification off as upstream's scripts do.
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: checks
+  labels:
+    app: checks
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checks
+  template:
+    metadata:
+      labels:
+        app: checks
+    spec:
+      # The secret operator writes the certificate readable by this group only.
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: checks
+          image: {{ consts.testing_tools_image }}
+          command: ["sleep", "infinity"]
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 128Mi
+              cpu: 500m
+          volumeMounts:
+            - name: tls
+              mountPath: /stackable/tls
+      terminationGracePeriodSeconds: 1
+      volumes:
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: pod
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: checks
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

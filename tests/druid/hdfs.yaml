@@ -1,0 +1,38 @@
+# The deep storage of every case with `hdfs:` deep storage. One datanode, so `dfsReplication: 1`.
+---
+apiVersion: hdfs.stackable.tech/v1alpha1
+kind: HdfsCluster
+metadata:
+  name: druid-hdfs
+spec:
+  image:
+    productVersion: "{{ dimensions.hadoop_version.version }}"
+{%- if dimensions.hadoop_version.custom_image %}
+    custom: "{{ dimensions.hadoop_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    dfsReplication: 1
+    zookeeperConfigMapName: hdfs-znode
+{%- for role in [["nameNodes", 2], ["dataNodes", 1], ["journalNodes", 1]] %}
+  {{ role[0] }}:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: {{ role[1] }}
+{%- endfor %}
+{%- for statefulset in [["druid-hdfs-namenode-default", 2], ["druid-hdfs-journalnode-default", 1], ["druid-hdfs-datanode-default", 1]] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ statefulset[0] }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: {{ statefulset[1] }}
+  replicas: {{ statefulset[1] }}
+{%- endfor %}

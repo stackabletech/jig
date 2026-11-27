@@ -1,0 +1,42 @@
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+spec:
+  image:
+    productVersion: "{{ dimensions.druid_version.version }}"
+{%- if dimensions.druid_version.custom_image %}
+    custom: "{{ dimensions.druid_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    deepStorage:
+      hdfs:
+        configMapName: druid-hdfs
+        directory: /druid
+    metadataDatabase:
+      postgresql:
+        host: druid-postgresql
+        database: druid
+        credentialsSecretName: druid-postgres-credentials
+    zookeeperConfigMapName: druid-znode
+{%- for role in ["brokers", "coordinators", "historicals", "middleManagers", "routers"] %}
+  {{ role }}:
+    config:
+      # The pods' terminationGracePeriodSeconds, so teardown does not wait for Druid's default.
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+{%- endfor %}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: druid-postgres-credentials
+type: Opaque
+stringData:
+  username: druid
+  password: druid

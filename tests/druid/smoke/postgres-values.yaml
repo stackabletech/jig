@@ -1,0 +1,38 @@
+# helm values, rendered by jig as a Tera template before being piped to helm.
+#
+# The `bitnamilegacy/*` repositories are required: bitnami pruned the old `bitnami/postgresql` tags,
+# so the chart's own defaults 404.
+---
+global:
+  security:
+    allowInsecureImages: true # needed starting with Chart version 16.3.0 if modifying images
+image:
+  repository: bitnamilegacy/postgresql
+volumePermissions:
+  enabled: false
+  image:
+    repository: bitnamilegacy/os-shell
+  securityContext:
+    runAsUser: auto
+metrics:
+  image:
+    repository: bitnamilegacy/postgres-exporter
+primary:
+  extendedConfiguration: |
+    password_encryption=md5
+  podSecurityContext:
+    enabled: {{ not facts.cluster.openshift }}
+  containerSecurityContext:
+    enabled: false
+  # The LimitRange in limit-range.yaml wants the memory limit equal to the request.
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "512m"
+    limits:
+      memory: "128Mi"
+      cpu: "1"
+auth:
+  username: druid
+  password: druid
+  database: druid

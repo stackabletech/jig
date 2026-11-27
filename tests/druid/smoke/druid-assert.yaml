@@ -1,0 +1,268 @@
+# What the operator derives from the DruidCluster, as upstream's 52-assert.yaml.j2 asserts it, plus
+# what a broken value would not show anywhere else in the case: the image of the version under test,
+# the resources, the metadata database credentials, and the Prometheus annotations.
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- set roles = [
+    {"role": "broker", "port": 8282, "cpu_min": "300m", "cpu_max": "1200m", "memory": "1500Mi", "listener": true},
+    {"role": "coordinator", "port": 8281, "cpu_min": "100m", "cpu_max": "400m", "memory": "768Mi", "listener": true},
+    {"role": "historical", "port": 8283, "cpu_min": "300m", "cpu_max": "1200m", "memory": "1500Mi", "listener": false},
+    {"role": "middlemanager", "port": 8291, "cpu_min": "300m", "cpu_max": "1200m", "memory": "1500Mi", "listener": false},
+    {"role": "router", "port": 9088, "cpu_min": "300m", "cpu_max": "1200m", "memory": "512Mi", "listener": true},
+] %}
+{%- for r in roles %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: druid-{{ r.role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/component: {{ r.role }}
+    app.kubernetes.io/instance: druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+    app.kubernetes.io/name: druid
+    app.kubernetes.io/role-group: default
+    restarter.stackable.tech/enabled: "true"
+    stackable.tech/vendor: Stackable
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: druid
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      $jig/exact: true
+      app.kubernetes.io/component: {{ r.role }}
+      app.kubernetes.io/instance: druid
+      app.kubernetes.io/name: druid
+      app.kubernetes.io/role-group: default
+  serviceName: druid-{{ r.role }}-default-headless
+  template:
+    spec:
+      serviceAccountName: druid-serviceaccount
+      # `gracefulShutdownTimeout: 1s`.
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: druid
+          # The image of the version under test, which is what tells the `druid_version` values
+          # apart.
+{%- if dimensions.druid_version.custom_image %}
+          image: "{{ dimensions.druid_version.custom_image }}"
+{%- else %}
+          image: {$jig/regex: '.*/druid:{{ dimensions.druid_version.version }}-stackable.*'}
+{%- endif %}
+          ports:
+            - containerPort: {{ r.port }}
+              name: https
+              protocol: TCP
+            - containerPort: 9090
+              name: metrics
+              protocol: TCP
+          resources:
+            requests:
+              cpu: {{ r.cpu_min }}
+              memory: {{ r.memory }}
+            limits:
+              cpu: {{ r.cpu_max }}
+              memory: {{ r.memory }}
+          # runtime.properties reads the credentials from these, so a wrong key fails the
+          # coordinator's start rather than any assertion about the Secret.
+          env:
+            - name: METADATA_DATABASE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: druid-postgres-credentials
+                  key: username
+            - name: METADATA_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: druid-postgres-credentials
+                  key: password
+      volumes:
+        # Druid's server certificate, which check-health verifies against the `tls` CA.
+        - name: tls-mount
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+        - name: hdfs
+          configMap:
+            name: druid-hdfs
+{%- if r.role == "historical" %}
+        - name: segment-cache
+          emptyDir:
+            sizeLimit: 1G
+{%- endif %}
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: druid-{{ r.role }}-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/component: {{ r.role }}
+    app.kubernetes.io/instance: druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+    app.kubernetes.io/name: druid
+    app.kubernetes.io/role-group: default
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: https
+      port: {{ r.port }}
+      protocol: TCP
+      targetPort: {{ r.port }}
+  selector:
+    $jig/exact: true
+    app.kubernetes.io/component: {{ r.role }}
+    app.kubernetes.io/instance: druid
+    app.kubernetes.io/name: druid
+    app.kubernetes.io/role-group: default
+---
+# What a Prometheus scrape config reads. Nothing else in the case would notice these being wrong.
+apiVersion: v1
+kind: Service
+metadata:
+  name: druid-{{ r.role }}-default-metrics
+  annotations:
+    prometheus.io/path: /metrics
+    prometheus.io/port: "9090"
+    prometheus.io/scheme: http
+    prometheus.io/scrape: "true"
+  labels:
+    jig.stackable.tech/assertion: match
+    prometheus.io/scrape: "true"
+spec:
+  clusterIP: None
+  ports:
+    - name: metrics
+      port: 9090
+      protocol: TCP
+      targetPort: 9090
+  selector:
+    $jig/exact: true
+    app.kubernetes.io/component: {{ r.role }}
+    app.kubernetes.io/instance: druid
+    app.kubernetes.io/name: druid
+    app.kubernetes.io/role-group: default
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: druid-{{ r.role }}
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      $jig/exact: true
+      app.kubernetes.io/component: {{ r.role }}
+      app.kubernetes.io/instance: druid
+      app.kubernetes.io/name: druid
+status:
+  expectedPods: 1
+  currentHealthy: 1
+{%- if r.listener %}
+---
+# The address clients use. Owned by the DruidCluster; the Service listener-operator makes from it is
+# owned by the Listener, and only its port is asserted.
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: druid-{{ r.role }}
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: druid
+spec:
+  className: cluster-internal
+  ports:
+    - name: https
+      port: {{ r.port }}
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: druid-{{ r.role }}
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  type: ClusterIP
+  ports:
+    - name: https
+      port: {{ r.port }}
+      protocol: TCP
+      targetPort: {{ r.port }}
+{%- endif %}
+{%- endfor %}
+---
+# Both values are generated per install, so only that they were.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: druid-shared-internal-secret
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: druid
+type: Opaque
+data:
+  $jig/exact: true
+  INTERNAL_INITIAL_CLIENT_PASSWORD: {$jig/notEmpty: true}
+  OIDC_COOKIE_PASSPHRASE: {$jig/notEmpty: true}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: druid-serviceaccount
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+    app.kubernetes.io/name: druid
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: druid
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: druid-rolebinding
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+    app.kubernetes.io/name: druid
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: druid-clusterrole
+subjects:
+  - kind: ServiceAccount
+    name: druid-serviceaccount

@@ -1,0 +1,134 @@
+# Ported from druid-operator tests/templates/kuttl/smoke: one process per Druid role, with a
+# PostgreSQL metadata database, HDFS deep storage and ZooKeeper discovery.
+#
+# **Needs druid-operator 26.11.0 or newer**: the managed-by label is
+# `druid.stackable.tech_druidcluster`, the containerdebug env is `FILE_LOG_*` (#894), and the
+# rendered config is 26.11.0's. ZooKeeper 3.9.6 has no 26.7.0 image, so with zookeeper-operator
+# 26.7.0 run it with `--image zookeeper_version=3.9.6=oci.stackable.tech/sdp/zookeeper:3.9.6-stackable26.11.0`.
+#
+# Upstream only checks that each process answers `/status/health`, with certificate verification
+# off, and snapshots the objects; nothing it does reads or writes data. Added here: the processes
+# find each other (`sys.servers`), a batch ingestion is queryable through the router, and its
+# segment is recorded in PostgreSQL. Every request verifies Druid's certificate.
+#
+# Dropped: upstream's `VECTOR_AGGREGATOR` branches, which the `logging` case covers; the role
+# StatefulSets' Vector container and `vector.yaml` are asserted there.
+#
+# What tells each dimension's values apart:
+# - druid_version: the image in druid-assert.yaml, and the whole case running on it.
+# - zookeeper_version: nothing names it; `check-servers` needs every process registered in it.
+# - hadoop_version: nothing names it; `check-query` needs the segment pushed to HDFS and loaded
+#   from it. Upstream's smoke never writes to HDFS, so there the dimension tests nothing.
+dimensions:
+  - druid_version
+  - zookeeper_version
+  - hadoop_version
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../limit-range.yaml
+
+  - id: install-postgres
+    needs: [setup]
+    timeout: 8m
+    steps:
+      - helm:
+          release: druid-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "12.5.6"
+          values: postgres-values.yaml
+      - manifests: postgres-assert.yaml
+
+  - id: install-zookeeper
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-druid
+    needs: [install-postgres, install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+      - manifests: druid-assert.yaml
+
+  # The rolegroup ConfigMaps name the znode, which the ZooKeeper operator generates per install.
+  - id: check-config
+    needs: [install-druid]
+    timeout: 2m
+    vars:
+      chroot: {apiVersion: v1, kind: ConfigMap, name: druid-znode, field: data.ZOOKEEPER_CHROOT}
+    steps:
+      - manifests: config-assert.yaml
+
+  - id: check-containerdebug
+    needs: [install-druid]
+    timeout: 2m
+    steps:
+      # A file inside a running container, which no assertion can reach.
+      - check: |
+          for role in broker coordinator historical middlemanager router; do
+            kubectl exec -n {{ namespace }} --container druid druid-$role-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+          done
+
+  - id: checks
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-health
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [health, druid, "{{ namespace }}"]
+
+  - id: check-servers
+    needs: [check-health]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [servers, druid, "{{ namespace }}"]
+
+  - id: ingest
+    needs: [check-servers]
+    timeout: 8m
+    steps:
+      - run:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [ingest, druid, "{{ namespace }}"]
+
+  # A historical serves a batch-ingested segment only after loading it from deep storage.
+  - id: check-query
+    needs: [ingest]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [count, druid, "{{ namespace }}", "39244"]
+
+  # The segment's record is in the configured metadata database, not a fallback.
+  - id: check-metadata-database
+    needs: [ingest]
+    timeout: 1m
+    steps:
+      - check: >-
+          kubectl exec -n {{ namespace }} druid-postgresql-0 --
+          env PGPASSWORD=druid psql -U druid -d druid -tAc
+          "SELECT count(*) FROM druid_segments WHERE datasource = 'wikipedia-2015-09-12' AND used"
+          | grep --line-regexp 1
