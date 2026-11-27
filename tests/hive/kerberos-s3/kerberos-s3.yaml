@@ -3,15 +3,16 @@
 #
 # The claims: a client with a ticket creates a database and two tables, one in the metastore's local
 # warehouse and one in the `hive` bucket, and reads them back; the metastore makes the bucket's table
-# directory in MinIO; and a client without a ticket is refused.
+# directory in MinIO.
 #
 # Needs Hive 4.2.1, which SDP 26.11 is the first release to ship.
 #
 # Not upstream's:
 # - The table directory is looked for in MinIO itself. Upstream stops at the metastore's answer.
 # - The location each table is read back with has to be the one it was created with.
-# - A client skipping the SASL handshake has to be refused. Nothing upstream fails if the metastore
-#   ignores `authentication`, as long as it still speaks SASL.
+#
+# Not checked: that a client without a ticket is refused. test_metastore_kerberos.py says why it
+# cannot fail while the client with a ticket passes.
 #
 # Nothing writes rows: that needs a query engine, and the metastore is the thing under test.
 #

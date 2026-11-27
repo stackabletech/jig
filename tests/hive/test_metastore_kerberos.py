@@ -2,13 +2,17 @@
 # Usage: test_metastore_kerberos.py <namespace> <table> <storage location>
 #
 # Creates a database and two tables through a Kerberized metastore as `access-hive`, one in the
-# warehouse and the one named at the storage location given, and reads both back. Then requires a client
-# that skips the SASL handshake to be refused.
+# warehouse and the one named at the storage location given, and reads both back.
+#
+# Whether a client without a ticket is refused is not checked. The metastore serves one transport
+# on its port: if it completes this client's GSSAPI handshake it cannot answer plain Thrift, and if
+# it answers plain Thrift this client fails first.
 #
 # Prints each table's location as the metastore stored it, on a line starting `location`, for the
 # step that checks the directory in the storage itself.
 import subprocess
 import sys
+from urllib.parse import urlparse
 
 from hive_metastore_client import HiveMetastoreClient
 from hive_metastore_client.builders import (
@@ -79,27 +83,16 @@ def check_table(client, table_name, location):
     stored = client.get_table_req(
         GetTableRequest(dbName=DATABASE, tblName=table_name)
     ).table
+    actual = stored.sd.location.rstrip("/")
+    expected = location.rstrip("/")
     # The metastore qualifies a location without a scheme with the default file system's.
-    if not stored.sd.location.rstrip("/").endswith(location.rstrip("/").split(":", 1)[-1]):
+    if urlparse(expected).scheme:
+        matches = actual == expected
+    else:
+        matches = bool(urlparse(actual).scheme) and urlparse(actual).path == expected
+    if not matches:
         sys.exit(f"Table {table_name} is stored at {stored.sd.location}, expected {location}")
     print(f"location {table_name} {stored.sd.location}")
-
-
-def check_unauthenticated_refused(host):
-    plain = HiveMetastoreClient(host, PORT)
-    try:
-        plain.open()
-        databases = plain.get_all_databases()
-    except TTransport.TTransportException as e:
-        # A SASL server reads the plain Thrift call as a malformed handshake and closes the
-        # connection. NOT_OPEN would be a metastore that cannot be reached at all.
-        if e.type == TTransport.TTransportException.NOT_OPEN:
-            sys.exit(f"The metastore could not be reached without Kerberos, so the refusal shows nothing: {e}")
-        print(f"A client without Kerberos is refused: {e}")
-        return
-    finally:
-        plain.close()
-    sys.exit(f"A client without Kerberos was answered: {databases}")
 
 
 def main(namespace, storage_table, storage_location):
@@ -125,8 +118,6 @@ def main(namespace, storage_table, storage_location):
             f"/stackable/warehouse/location_{DATABASE}_one_column_table",
         )
         check_table(client, storage_table, storage_location)
-
-    check_unauthenticated_refused(host)
 
 
 if __name__ == "__main__":

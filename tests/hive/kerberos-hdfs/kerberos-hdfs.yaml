@@ -3,7 +3,7 @@
 #
 # The claims: a client with a ticket creates a database and two tables and reads them back; the
 # metastore makes each table's directory in HDFS as `access-hive`, whom it impersonates, since its
-# own `hive` principal has no permission there; and a client without a ticket is refused.
+# own `hive` principal has no permission there.
 #
 # Needs Hadoop 3.5.0 and ZooKeeper 3.9.6, which SDP 26.11 is the first release to ship together with
 # Hive 4.2.1.
@@ -12,8 +12,9 @@
 # - The directories are looked at in HDFS and have to belong to `access-hive`. Upstream stops at the
 #   metastore's answer, which shows the directory was made, not by whom.
 # - The location each table is read back with has to be the one it was created with.
-# - A client skipping the SASL handshake has to be refused. Nothing upstream fails if the metastore
-#   ignores `authentication`, as long as it still speaks SASL.
+#
+# Not checked: that a client without a ticket is refused. test_metastore_kerberos.py says why it
+# cannot fail while the client with a ticket passes.
 #
 # Nothing writes rows: that needs a query engine, and the metastore is the thing under test.
 #
