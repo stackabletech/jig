@@ -1,0 +1,22 @@
+{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: derby-druid
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

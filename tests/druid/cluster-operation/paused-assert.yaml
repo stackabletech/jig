@@ -1,0 +1,21 @@
+# Held while reconciliation is paused: `stopped: false` is not acted on.
+{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  replicas: 0
+status:
+  replicas: 0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: derby-druid-{{ role }}-default-0
+  labels:
+    jig.stackable.tech/assertion: absent
+{%- endfor %}

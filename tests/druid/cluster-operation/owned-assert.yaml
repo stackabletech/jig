@@ -1,0 +1,452 @@
+# Every object the delete-owned-resources sweep is expected to delete, each carrying the labels it
+# selects by and the DruidCluster as controller owner. Asserted before the sweep, because a `delete:`
+# step only fails when it matches nothing: an object that lost its labels or its owner would leave
+# the sweep quietly, as long as another object of its kind still matched.
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-broker-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-coordinator-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-historical-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-middlemanager-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-router-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-broker-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-broker-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-coordinator-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-coordinator-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-historical-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-historical-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-middlemanager-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-middlemanager-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-router-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-router-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid-broker-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid-coordinator-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid-historical-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid-middlemanager-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid-router-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: derby-druid-broker
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: derby-druid-coordinator
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: derby-druid-router
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: derby-druid-broker
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: derby-druid-coordinator
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: derby-druid-historical
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: derby-druid-middlemanager
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: derby-druid-router
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: derby-druid-serviceaccount
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: derby-druid-rolebinding
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: derby-druid-shared-internal-secret
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+  ownerReferences:
+    - apiVersion: druid.stackable.tech/v1alpha1
+      controller: true
+      kind: DruidCluster
+      name: derby-druid

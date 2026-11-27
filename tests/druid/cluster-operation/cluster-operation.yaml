@@ -1,0 +1,162 @@
+# Ported from druid-operator tests/templates/kuttl/cluster-operation: running -> stopped -> paused
+# -> running, then everything the operator owns deleted and put back.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`; 26.11.0 also watches every kind it
+# applies, which `delete-owned-resources` depends on.
+#
+# Upstream's pause step asserts zero replicas (50-assert.yaml:13-14), which the stop already left,
+# so it holds before the operator has seen the pause, and it passes with an operator that ignores
+# `reconciliationPaused`; the `ReconciliationPaused` condition next to it (50-assert.yaml:6) only
+# says the operator saw the flag. Here the condition comes first and the StatefulSets then have to
+# stay at zero, with no pod, for 30s. Stopping has to remove the pods and restarting has to give a
+# Druid that answers, not only StatefulSets with ready replicas (40-assert.yaml, 60-assert.yaml).
+#
+# Upstream's shell sweep (70-delete-owned-resources.yaml) becomes `delete:` steps with `recreated:`,
+# a kind at a time, as in tests/zookeeper/cluster-operation; owned-assert.yaml names the 32 objects
+# instead of its floor of 15. Upstream re-declares the whole DruidCluster for each transition; here
+# each one is a `patch:`.
+#
+# `hadoop_version` is pinned to `last`: nothing here writes to the deep storage.
+dimensions:
+  - druid_version: last
+  - zookeeper_version: last
+  - hadoop_version: last
+
+tasks:
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-druid
+    needs: [install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+      - manifests: running-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-health
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [health, derby-druid, "{{ namespace }}"]
+
+  - id: stop-druid
+    needs: [check-health]
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: druid.stackable.tech/v1alpha1
+          kind: DruidCluster
+          metadata:
+            name: derby-druid
+          spec:
+            clusterOperation:
+              stopped: true
+              reconciliationPaused: false
+      - manifests: stopped-assert.yaml
+
+  - id: pause-druid
+    needs: [stop-druid]
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: druid.stackable.tech/v1alpha1
+          kind: DruidCluster
+          metadata:
+            name: derby-druid
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: true
+      # The operator has read the patch. Without this, the hold below could pass in full before
+      # the operator looked at all.
+      - manifests: paused-condition-assert.yaml
+      # Zero replicas is already true from the stop, so only the window makes it a claim.
+      - manifests: paused-assert.yaml
+        remains: 30s
+
+  - id: restart-druid
+    needs: [pause-druid]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: druid.stackable.tech/v1alpha1
+          kind: DruidCluster
+          metadata:
+            name: derby-druid
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: false
+      - manifests: running-assert.yaml
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [health, derby-druid, "{{ namespace }}"]
+
+  # Deletes, a kind at a time, every object of the kinds below that carries the operator's labels
+  # and has the DruidCluster as controller owner, and each has to come back within 30s with a new
+  # UID and that owner. The owner leaves out the Services listener-operator makes for the Listeners.
+  #
+  # Each deletion starts from a quiet operator, every StatefulSet rolled out for 5s, because a
+  # reconcile already due recreates an object whether or not the operator watches its kind. The
+  # shared internal Secret goes first, as upstream's: every later reconcile re-applies it. The kinds
+  # whose recreation sets off further reconciles go last, as in tests/zookeeper/cluster-operation.
+  - id: delete-owned-resources
+    needs: [restart-druid]
+    timeout: 15m
+    steps:
+      - manifests: owned-assert.yaml
+      - &settle
+        manifests: rolled-out-assert.yaml
+        remains: 5s
+      - delete:
+          apiVersion: v1
+          kind: Secret
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: derby-druid
+              app.kubernetes.io/managed-by: druid.stackable.tech_druidcluster
+            ownerReferences:
+              - apiVersion: druid.stackable.tech/v1alpha1
+                kind: DruidCluster
+                name: derby-druid
+                controller: true
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: policy/v1, kind: PodDisruptionBudget, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
+        recreated: 30s
+      - manifests: running-assert.yaml
