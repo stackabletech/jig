@@ -8,7 +8,7 @@
 # `loadSpec`, where the historical loaded it from, has to name HDFS and the configured directory,
 # and the `index.zip` it names has to be in HDFS. Upstream's separate `checks` assert and copy steps
 # are part of `program:`. Its ingestioncheck.py also asserts the overlord's task count grew by one
-# (line 83), which says nothing about deep storage and is not ported.
+# (line 91), which says nothing about deep storage and is not ported.
 #
 # What tells the `hadoop_version` values apart: nothing names the version; `check-query` and
 # `check-deep-storage` need the segment written to and read from that HDFS.
