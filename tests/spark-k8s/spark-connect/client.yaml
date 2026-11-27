@@ -2,7 +2,8 @@
 #
 # The client script generates 1000 rows, writes them to `ingest-bucket`, reads them back and asserts
 # the count, writes statistics to `stats-bucket`, and writes and reads an Iceberg table through the
-# Hive metastore. It exits non-zero on any failure, so the Job succeeding is the claim.
+# Hive metastore. It exits non-zero on any failure, so the Job succeeding is the claim. A failing
+# client restarts until the task's deadline, as upstream's does; only then does the report show it.
 #
 # The client image's Spark version has to match the server's, so it takes the dimension's version.
 apiVersion: v1
@@ -44,7 +45,18 @@ data:
         data.append((int_field, text_field, date_field))
       return pd.DataFrame(data, columns=["int_field", "text_field", "date_field"])
 
+    # A failure report shows the last lines of the log, and a PySpark error ends in hundreds of JVM
+    # stack frames. Repeat the error and its causes after them.
+    def summarize(kind, value, tb):
+      sys.__excepthook__(kind, value, tb)
+      lines = str(value).splitlines()
+      print(f"client failed: {kind.__name__}: {lines[0] if lines else ''}", file=sys.stderr)
+      for line in lines:
+        if line.startswith("Caused by:"):
+          print(line, file=sys.stderr)
+
     if __name__ == "__main__":
+      sys.excepthook = summarize
       remote: str = sys.argv[1]
 
       print(f"Connecting to Spark Connect server at {remote}")
