@@ -2,10 +2,12 @@
 # Usage: tls_client.sh <bootstrap> <check>
 #   round-trip               with the client certificate, a record is written and read back
 #   refused-without-cert     a TLS client without a certificate is refused
-#   refused-untrusted-cert   a certificate the client-auth CA did not sign is refused
+#   refused-untrusted-cert   a certificate from a CA named like the client-auth CA is refused
 #   refused-wrong-host       a broker reached by IP address fails the client's hostname check
 #
-# A refusal has to be the TLS handshake's. Upstream's checks pass on any failure, and its wrong-host
+# A refusal has to be the one the check names: the brokers' alert for a client certificate, the
+# client's hostname check for the IP address. Any other TLS failure, such as a client that does not
+# trust the brokers, fails the check. Upstream's checks pass on any failure, and its wrong-host
 # check connects to a port nothing listens on, which fails whether or not the hostname is verified.
 set -euo pipefail
 
@@ -31,17 +33,19 @@ CONFIG
   fi
 }
 
-# Passes when the command fails in the TLS handshake.
+# Usage: refused <pattern> <command>...
+# Passes when the command fails and its output matches the extended regular expression.
 refused() {
-  local out
+  local pattern=$1 out
+  shift
   if out=$("$@" 2>&1); then
     echo "$out" | tail -5
-    echo "accepted, expected a failed TLS handshake" >&2
+    echo "accepted, expected a TLS handshake failing with: $pattern" >&2
     exit 1
   fi
-  if ! grep --quiet --ignore-case -e "SSL handshake failed" -e "SslAuthenticationException" <<<"$out"; then
-    echo "$out" | tail -10
-    echo "failed, but not in the TLS handshake" >&2
+  if ! grep --quiet --extended-regexp -- "$pattern" <<<"$out"; then
+    echo "$out" | grep --extended-regexp -e "Caused by" -e "Received fatal alert" -e "Error" | sort -u | tail -10
+    echo "failed, but not with: $pattern" >&2
     exit 1
   fi
 }
@@ -61,21 +65,37 @@ case $check in
     # factor of 3 the single-replica role groups cannot meet.
     read_back=$("$bin/kafka-console-consumer.sh" --bootstrap-server "$bootstrap" \
       --consumer.config "$dir/client.properties" --topic "$topic" --partition 0 --offset earliest \
-      --max-messages 1000 --timeout-ms 20000 2>/dev/null || true)
+      --max-messages 1000 --timeout-ms 20000 2>&1 || true)
     if ! grep --quiet --line-regexp --fixed-strings -- "$record" <<<"$read_back"; then
+      echo "$read_back" | tail -20 >&2
       echo "record $record not read back" >&2
       exit 1
     fi
     ;;
   refused-without-cert)
     config "" > "$dir/client.properties"
-    refused "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$dir/client.properties" --list
+    # `bad_certificate` is what TLS 1.2 sends instead.
+    refused "Received fatal alert: (certificate_required|bad_certificate)" \
+      "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$dir/client.properties" --list
     ;;
   refused-untrusted-cert)
-    keytool -genkeypair -alias client -keyalg RSA -keysize 2048 -dname "CN=untrusted" -validity 2 \
-      -storetype PKCS12 -keystore "$dir/untrusted.p12" -storepass changeit -keypass changeit >/dev/null 2>&1
-    config "$dir/untrusted.p12" changeit > "$dir/client.properties"
-    refused "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$dir/client.properties" --list
+    # The client only sends a certificate whose issuer is named in the brokers' certificate request,
+    # so a self-signed one is never sent and the brokers refuse a missing certificate instead. Every
+    # SecretClass CA has the same name, so a CA with that name is also what a certificate from
+    # another SecretClass looks like.
+    ca_name=$(keytool -list -v -keystore "$tls/truststore.p12" -storepass "" 2>/dev/null | sed -n 's/^Owner: //p' | head -1)
+    [[ -n $ca_name ]] || { echo "no CA in $tls/truststore.p12" >&2; exit 1; }
+    keystore=$dir/untrusted.p12
+    keytool_quiet() { keytool "$@" -keystore "$keystore" -storepass changeit 2>/dev/null; }
+    keytool_quiet -genkeypair -alias ca -keyalg RSA -keysize 2048 -dname "$ca_name" -ext bc:c -validity 2 -storetype PKCS12 >/dev/null
+    keytool_quiet -genkeypair -alias client -keyalg RSA -keysize 2048 -dname "CN=untrusted" -validity 2 >/dev/null
+    keytool_quiet -certreq -alias client | keytool_quiet -gencert -alias ca -validity 2 -rfc > "$dir/chain.crt"
+    keytool_quiet -exportcert -alias ca -rfc >> "$dir/chain.crt"
+    keytool_quiet -importcert -alias client -file "$dir/chain.crt" -noprompt >/dev/null
+    keytool_quiet -delete -alias ca
+    config "$keystore" changeit > "$dir/client.properties"
+    refused "Received fatal alert: (certificate_unknown|bad_certificate|unknown_ca)" \
+      "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$dir/client.properties" --list
     ;;
   refused-wrong-host)
     config "$tls/keystore.p12" > "$dir/client.properties"
@@ -83,7 +103,8 @@ case $check in
     port=${first_host##*:}
     ip=$(getent ahostsv4 "$host" | awk 'NR == 1 { print $1 }')
     [[ -n $ip ]] || { echo "cannot resolve $host" >&2; exit 1; }
-    refused "$bin/kafka-topics.sh" --bootstrap-server "$ip:$port" --command-config "$dir/client.properties" --list
+    refused "No subject alternative names matching IP address" \
+      "$bin/kafka-topics.sh" --bootstrap-server "$ip:$port" --command-config "$dir/client.properties" --list
     ;;
   *)
     echo "unknown check: $check" >&2

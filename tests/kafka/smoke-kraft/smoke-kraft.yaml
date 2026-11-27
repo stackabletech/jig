@@ -19,7 +19,7 @@
 #   did not sign and a broker reached by IP address are refused in the TLS handshake.
 # - Stopping the cluster stops every role group.
 #
-# Not upstream's: each client claim is its own check, a refusal has to be the handshake's, and the
+# Not upstream's: each client claim is its own check, a refusal has to be the one it names, and the
 # round trip writes and reads a record where upstream only creates and lists a topic. Upstream's
 # heap check is an assertion on the StatefulSet's env here. Upstream's `generation: 1` on each
 # StatefulSet is not ported: it passes whenever it is read before a second write, so it cannot tell

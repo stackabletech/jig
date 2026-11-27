@@ -64,10 +64,10 @@ case $check in
     # A new group per call, so the record is found from the beginning whatever ran before.
     received=$("$bin/kafka-console-consumer.sh" --bootstrap-server "$bootstrap" \
       --consumer.config "$config" --group "opa-kraft-$RANDOM" --topic "$topic" \
-      --from-beginning --max-messages 1000 --timeout-ms 30000 2>/dev/null || true)
+      --from-beginning --max-messages 1000 --timeout-ms 30000 2>&1 || true)
     if ! grep --quiet --line-regexp --fixed-strings -- "$record" <<<"$received"; then
       echo "record $record not read back; got:" >&2
-      echo "$received" | tail -5 >&2
+      echo "$received" | tail -20 >&2
       exit 1
     fi
     ;;
