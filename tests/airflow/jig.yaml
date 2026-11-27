@@ -35,6 +35,12 @@ dimensions:
     values: ["no-tls", "insecure-tls", "server-verification-tls"]
     default: "no-tls"
 
+  # How git-sync authenticates to the private DAG repository: a token over HTTPS, or a deploy key
+  # over SSH. Upstream's `access`.
+  git_access:
+    values: ["https", "ssh"]
+    default: "https"
+
 presets:
   nightly:
     set:

@@ -1,0 +1,10 @@
+# The DAG names its SparkApplication after the time it was parsed, so the assertion covers every
+# one in the namespace and requires exactly one.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
+status:
+  phase: Succeeded

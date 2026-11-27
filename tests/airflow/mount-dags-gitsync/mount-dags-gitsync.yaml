@@ -1,0 +1,140 @@
+# Migrated from airflow-operator tests/templates/kuttl/mount-dags-gitsync.
+#
+# Needs the 26.11 operators, the spark-k8s-operator among them: Airflow 3.3.2 has no image in an
+# earlier release, and the repository's SparkApplication asks for Spark 4.2.0, which 26.11 brings.
+#
+# The claim: git-sync clones the private repository stackable-airflow/dags with the credentials of
+# the `git_access` value, Airflow parses `sparkapp_dag` from the clone, and a run of it submits a
+# SparkApplication that succeeds. Upstream triggers the run and checks two metrics with a function
+# whose result it ignores, so it passes with a DAG that never ran. Upstream's ClusterRoleBinding,
+# which lets every ServiceAccount on the cluster create SparkApplications, is a Role here.
+#
+# What tells the `executor` values apart: worker-assert.yaml for Celery, `check-task-pod-template`
+# for the KubernetesExecutor, whose task pods also need git-sync to find the DAG at all. The Celery
+# combinations set `branch` and `wait`, as upstream does, and worker-assert.yaml sees them arrive.
+# The `git_access` values differ in which credentials git-sync is given, which both of those check,
+# and the clone fails without them, since the repository is private.
+#
+# Left out:
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
+#   set and nothing in the case reads.
+# - The executor pod cleanup: with the Vector agent off, KubernetesExecutor deletes its task pods
+#   itself.
+# - The log endpoint check from the webserver pod, which the smoke and mount-dags-configmap cases
+#   make through dag_run.py.
+dimensions:
+  - airflow_version: last
+  - executor
+  - git_access
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: git-credentials.yaml
+      - manifests: airflow.yaml
+      - manifests: airflow-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-health
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: [--component, scheduler, --component, dag_processor, --component, triggerer]
+
+  - id: check-worker
+    needs: [install-airflow]
+    if: dimensions.executor == "celery"
+    timeout: 1m
+    steps:
+      - manifests: worker-assert.yaml
+
+  # A shell check because `$jig/yaml` matches the containers, their `env` and their `volumeMounts` by
+  # position. The template has no git-sync sidecar: a task pod clones once, in its init container.
+  - id: check-task-pod-template
+    needs: [install-airflow]
+    if: dimensions.executor == "kubernetes"
+    timeout: 1m
+    steps:
+      - check: |
+          template=$(kubectl -n {{ namespace }} get configmap airflow-executor-pod-template \
+            -o jsonpath='{.data.airflow_executor_pod_template\.yaml}')
+          expect() {
+            actual=$(yq -o=json -I=0 "$2" <<< "$template")
+            if [ "$actual" != "$3" ]; then
+              echo "The task pod template's containers with $1 are $actual, expected $3" >&2
+              exit 1
+            fi
+          }
+          expect "AIRFLOW_TEST_VAR and test-cm-gitsync" '[(.spec.initContainers[], .spec.containers[])
+            | select(.env | any_c(.name == "AIRFLOW_TEST_VAR" and .value == "test"))
+            | select(.volumeMounts | any_c(.name == "test-cm-gitsync" and .mountPath == "/tmp/test.txt"))
+            | .name]' '["git-sync-0-init","base"]'
+          {%- if dimensions.git_access == "ssh" %}
+          expect "the SSH key" '[(.spec.initContainers[], .spec.containers[])
+            | select(.env | any_c(.name == "GITSYNC_SSH_KEY_FILE" and .value == "/stackable/gitssh-0/key"))
+            | .name]' '["git-sync-0-init"]'
+          {%- else %}
+          expect "the token" '[(.spec.initContainers[], .spec.containers[])
+            | select(.env | any_c(.name == "GITSYNC_PASSWORD" and .valueFrom.secretKeyRef.name == "airflow-git-credentials"))
+            | .name]' '["git-sync-0-init"]'
+          {%- endif %}
+
+  # The namespace is the run's ID, so a run left over from another combination cannot match.
+  - id: check-dag-run
+    needs: [check-health]
+    timeout: 15m
+    steps:
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [sparkapp_dag, parsed-from, /stackable/app/git-0/current/mount-dags-gitsync/dags_airflow3/pyspark_pi.py]
+      - run:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [sparkapp_dag, trigger, "{{ namespace }}"]
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [sparkapp_dag, succeeded, "{{ namespace }}"]
+      - manifests: sparkapplication-assert.yaml
+
+  - id: check-metrics
+    needs: [check-dag-run]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/metrics.py"
+          pod: python-0
+          args: [sparkapp_dag]

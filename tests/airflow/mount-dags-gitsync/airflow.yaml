@@ -1,0 +1,161 @@
+# Migrated from 30-install-airflow-cluster.yaml.j2.
+#
+# The repository is private, so a DAG from it shows the credentials of the `git_access` value
+# reached git-sync. Its `sparkapp_dag` submits a SparkApplication through the Kubernetes connection
+# `kubernetes_in_cluster`, which `AIRFLOW_CONN_KUBERNETES_IN_CLUSTER` defines for every role that
+# parses or runs it.
+#
+# `test-cm-gitsync` and `AIRFLOW_TEST_VAR` are there for the assertions: a cluster-wide volume and
+# an executor environment variable have to reach the git-sync containers as well as Airflow's.
+{%- set connection = "kubernetes://?__extra__=%7B%22extra__kubernetes__in_cluster%22%3A+true%2C+%22extra__kubernetes__kube_config%22%3A+%22%22%2C+%22extra__kubernetes__kube_config_path%22%3A+%22%22%2C+%22extra__kubernetes__namespace%22%3A+%22%22%7D" %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-cm-gitsync
+data:
+  test.txt: |
+    some test text here
+---
+apiVersion: airflow.stackable.tech/v1alpha2
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+    dagsGitSync:
+{%- if dimensions.git_access == "ssh" %}
+      - repo: ssh://git@github.com/stackable-airflow/dags.git
+        credentials:
+          sshPrivateKeySecretName: git-sync-ssh
+{%- else %}
+      - repo: https://github.com/stackable-airflow/dags
+        credentials:
+          basicAuthSecretName: airflow-git-credentials
+{%- endif %}
+{%- if dimensions.executor == "celery" %}
+        # Not the defaults, so the assertions can see them arrive.
+        branch: main
+        wait: 5s
+{%- endif %}
+        gitFolder: mount-dags-gitsync/dags_airflow3
+    volumeMounts:
+      - name: test-cm-gitsync
+        mountPath: /tmp/test.txt
+    volumes:
+      - name: test-cm-gitsync
+        configMap:
+          name: test-cm-gitsync
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: "{{ connection }}"
+        replicas: 1
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: "{{ connection }}"
+          AIRFLOW_TEST_VAR: "test"
+        replicas: 1
+{%- else %}
+  kubernetesExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    envOverrides:
+      AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: "{{ connection }}"
+      AIRFLOW_TEST_VAR: "test"
+{%- endif %}
+  schedulers:
+    config:
+      gracefulShutdownTimeout: 10s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: "{{ connection }}"
+        replicas: 1
+  dagProcessors:
+    config:
+      gracefulShutdownTimeout: 10s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: "{{ connection }}"
+        replicas: 1
+  triggerers:
+    config:
+      gracefulShutdownTimeout: 10s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: "{{ connection }}"
+        replicas: 1
+---
+# Upstream grants every ServiceAccount on the cluster this through a ClusterRoleBinding. Airflow's
+# tasks are the only callers, and they run as the operator's `airflow-serviceaccount`.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow-spark
+rules:
+  - apiGroups:
+      - spark.stackable.tech
+    resources:
+      - sparkapplications
+    verbs:
+      - create
+      - get
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-spark
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: airflow-spark
+subjects:
+  - kind: ServiceAccount
+    name: airflow-serviceaccount
+    namespace: "{{ namespace }}"
