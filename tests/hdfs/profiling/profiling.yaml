@@ -1,0 +1,50 @@
+# Ported from hdfs-operator tests/templates/kuttl/profiling: every role serves async-profiler's
+# `/prof` endpoint, and the flame graph it names can be fetched.
+#
+# Needs ZooKeeper 3.9.6, which SDP 26.11 is the first release to ship. With older operators, run
+# `--set zookeeper_version=3.9.5`.
+#
+# Not upstream's: the flame graph has to hold samples, among them the `/jmx` requests sent while
+# the profiler ran. Upstream asks only for a 200 (run-profiler.py:51), and the flame graph of an idle
+# namenode profiled for one second held no sample on k3d, so upstream passes with a profiler that
+# records nothing.
+#
+# Upstream's ZookeeperZnode is left out. The namenodes take the ZooKeeper's own discovery
+# ConfigMap, as in the other cases here; a znode is not part of what profiling needs. So are
+# upstream's ServiceAccount and Role for the test runner, which grant only OpenShift's privileged
+# SCC to a pod that needs no privileges.
+#
+# What tells each dimension's values apart:
+# - hadoop_version: nothing reads the version back. Each version's profiler runs in that version's
+#   image, which is what the case is about.
+dimensions:
+  - hadoop_version
+  - zookeeper_version: last
+
+tasks:
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: hdfs.yaml
+
+  - id: test-runner
+    needs: [install-hdfs]
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  # A program because jig cannot send an HTTP request from inside the cluster. One step per role,
+  # so a role that cannot be profiled does not hide the others' result.
+  - id: run-profiler
+    needs: [test-runner]
+    timeout: 5m
+    steps:
+      - check: {program: run_profiler.py, pod: test-runner-0, args: [namenode, "9870"]}
+      - check: {program: run_profiler.py, pod: test-runner-0, args: [datanode, "9864"]}
+      - check: {program: run_profiler.py, pod: test-runner-0, args: [journalnode, "8480"]}
