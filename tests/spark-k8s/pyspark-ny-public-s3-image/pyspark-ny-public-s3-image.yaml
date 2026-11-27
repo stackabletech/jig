@@ -11,7 +11,7 @@
 # policy, not a bucket on the internet. `deps.requirements` installs `tabulate` from PyPI, so the
 # driver needs access to it.
 #
-# Upstream asserts `Succeeded` and nothing else (10-assert.yaml:9). The report is printed and never
+# Upstream asserts `Succeeded` and nothing else (10-assert.yaml:12). The report is printed and never
 # read, so a script that computed the wrong figures, or a CSV read as empty, passes. Here the
 # report is written back to the bucket and compared with one computed from the CSV without Spark.
 #

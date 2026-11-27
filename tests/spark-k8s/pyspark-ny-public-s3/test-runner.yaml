@@ -1,4 +1,4 @@
-# A pod with Python and requests, for check_report.py.
+# A pod with Python and requests, for check_ny_tlc_report.py.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

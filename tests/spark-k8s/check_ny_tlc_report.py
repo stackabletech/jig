@@ -30,7 +30,9 @@ assert len(parts) == 1, f"Expected one CSV part under {prefix}/, found {keys}"
 rows = csv.DictReader(io.StringIO(get(parts[0])))
 columns = ["day_of_week", "total_passengers", "avg_trip_distance", "avg_amount"]
 assert sorted(rows.fieldnames or []) == sorted(columns), f"The report has the columns {rows.fieldnames}, expected {columns}"
-report = {int(row["day_of_week"]): row for row in rows}
+report_rows = list(rows)
+report = {int(row["day_of_week"]): row for row in report_rows}
+assert len(report) == len(report_rows), f"The report repeats a day: {report_rows}"
 
 days = {}
 for row in csv.DictReader(io.StringIO(get(input_key))):
