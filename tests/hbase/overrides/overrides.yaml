@@ -1,0 +1,51 @@
+# Ported from hbase-operator tests/templates/kuttl/overrides.
+#
+# **Needs an hbase-operator from 26.11 on** for HBase 3.0.0, which has no 26.7.0 image, and a
+# ZooKeeper image of 3.9.6, which 26.7.0 lacks. With the 26.7.0 zookeeper-operator, run
+# `--set zookeeper_version=3.9.5`.
+#
+# The claim: `envOverrides` on a role and on a rolegroup both reach the rolegroup's pods, and the
+# rolegroup's value wins where both set the same variable. Despite the name, upstream's case covers
+# no other override: `configOverrides` and `podOverrides` are left to other cases.
+#
+# Nothing here asks HBase anything, because nothing in HBase reads these variables. Kubernetes puts
+# a container's env into its process, so the pod spec is the whole claim.
+#
+# Not upstream's:
+# - The env is read from the container named `hbase`. Upstream reads `containers[0]`, whichever
+#   that is.
+# - `hdfsConfigMapName` is the HdfsCluster's discovery ConfigMap `test-hdfs`. Upstream names the
+#   namenode rolegroup's `test-hdfs-namenode-default`, an object internal to the hdfs-operator that
+#   happens to carry the same two files; nothing in the case is about which ConfigMap it is.
+#
+# What tells each dimension's values apart: nothing, and there is only one of each.
+dimensions:
+  # Newest only, as upstream's `hbase-latest`, `hdfs-latest` and `zookeeper-latest`: the operator
+  # merges env the same way for every version.
+  - hbase_version: last
+  - hadoop_version: last
+  - zookeeper_version: last
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../limit-range.yaml
+
+  - id: install-zookeeper
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-hbase
+    needs: [install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: hbase.yaml
+      - manifests: env-assert.yaml

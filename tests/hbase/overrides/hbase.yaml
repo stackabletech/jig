@@ -1,0 +1,61 @@
+apiVersion: hbase.stackable.tech/v1alpha1
+kind: HbaseCluster
+metadata:
+  name: test-hbase
+spec:
+  image:
+    productVersion: "{{ dimensions.hbase_version.version }}"
+{%- if dimensions.hbase_version.custom_image %}
+    custom: "{{ dimensions.hbase_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    hdfsConfigMapName: test-hdfs
+    zookeeperConfigMapName: test-znode
+  masters:
+    envOverrides:
+      TEST_VAR_FROM_MASTER: MASTER
+      TEST_VAR: MASTER
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+        envOverrides:
+          TEST_VAR_FROM_MRG: MASTER
+          TEST_VAR: MASTER_RG
+  regionServers:
+    envOverrides:
+      TEST_VAR_FROM_RS: REGIONSERVER
+      TEST_VAR: REGIONSERVER
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      resources-from-role:
+        replicas: 1
+        envOverrides:
+          TEST_VAR_FROM_RFR: REGIONSERVER
+          TEST_VAR: REGIONSERVER_RFR
+      resources-from-role-group:
+        replicas: 1
+        envOverrides:
+          TEST_VAR_FROM_RFRG: REGIONSERVER
+          TEST_VAR: REGIONSERVER_RFRG
+  restServers:
+    envOverrides:
+      TEST_VAR_FROM_REST: RESTSERVER
+      TEST_VAR: RESTSERVER
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+        envOverrides:
+          TEST_VAR_FROM_REST_RG: RESTSERVER
+          TEST_VAR: RESTSERVER_RG
