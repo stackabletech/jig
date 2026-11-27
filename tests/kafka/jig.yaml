@@ -45,6 +45,13 @@ dimensions:
     values: ["none", "tls", "tls_auth"]
     default: "none"
 
+  # How the topic agent authenticates to Kafka under `clusterConfig.managementAccess`: no client
+  # certificate, a certificate from a SecretClass, or one the user provides in a Secret. Only
+  # `management-access` uses it.
+  management_access_authentication:
+    values: ["anonymous", "secret-class", "secret"]
+    default: "anonymous"
+
 presets:
   # Every dimension at `last`, as upstream's nightly. Upstream lists `use-client-tls` as false, true,
   # so its `last` is TLS; a bool's `last` here is false, hence the `set:`.

@@ -88,13 +88,13 @@ tasks:
     timeout: 5m
     steps:
       - run:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [set-config, orders, segment.ms=86400000]
       # `check:`: a broker serves the describe from its copy of the metadata, which lags the alter.
       - check:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [has-config, orders, segment.ms]
@@ -108,12 +108,12 @@ tasks:
               max.message.bytes: null
       - manifests: orders-reset-assert.yaml
       - check:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [lacks-config, orders, segment.ms]
       - check:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [lacks-config, orders, max.message.bytes]
@@ -150,7 +150,7 @@ tasks:
       # `run:`, not `check:`: the conditions above say the agent has looked at the KafkaTopic, so
       # the topic would be there by now.
       - run:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [unlisted, throttled]
@@ -160,13 +160,13 @@ tasks:
     timeout: 5m
     steps:
       - run:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [create, legacy, cleanup.policy=compact]
       - manifests: legacy.yaml
       - check:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [lacks-config, legacy, cleanup.policy]
@@ -191,7 +191,7 @@ tasks:
       # retention while it lasted. That matches on the first poll otherwise.
       - manifests: orders-paused-assert.yaml
       - check:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [has-config, orders, retention.ms=7200000]
@@ -206,7 +206,7 @@ tasks:
               reconciliationPaused: false
       - manifests: orders-resumed-assert.yaml
       - check:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [has-config, orders, retention.ms=10800000]
@@ -238,7 +238,7 @@ tasks:
       - manifests: orders-copy-gone.yaml
       # orders-copy had `deletionPolicy: Delete`, but no finalizer, so the topic stays.
       - run: &orders-listed
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [listed, orders]
@@ -272,7 +272,7 @@ tasks:
       - run: *orders-listed
       # `check:`: Kafka deletes a topic asynchronously, after the agent asked for it.
       - check:
-          program: topic.sh
+          program: "{{ test_dir }}/topic.sh"
           pod: test-kafka-broker-default-0
           container: kafka
           args: [unlisted, legacy]

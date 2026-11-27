@@ -1,0 +1,48 @@
+# Migrated from kafka-operator tests/templates/kuttl/management-access.
+#
+# **Needs a kafka-operator from release-26.11 on**, which has `clusterConfig.managementAccess` and the
+# KafkaTopic CRD. Kafka 4.3.1 has no 26.7.0 image either.
+#
+# The claim: with management access enabled, the operator deploys a topic agent that authenticates
+# to the brokers the way `managementAccess.authentication` says, and the agent manages topics.
+#
+# What tells each `management_access_authentication` value apart:
+# - `anonymous`: the agent connects with server TLS only (`KAFKA_CLIENT_SECURITY: tls`).
+# - `secret-class`: the brokers require client certificates, and the agent's comes from the
+#   SecretClass's ephemeral volume. An agent without it never syncs the topic.
+# - `secret`: as `secret-class`, with a certificate the user signed with their own CA, mounted from
+#   the Secret. The SecretClass reads that CA, so the brokers trust the user's certificate.
+# agent-assert.yaml checks the wiring per value, and the KafkaTopic syncing checks that it works.
+#
+# Not upstream's: the partitions are asked of Kafka, not only read from the status the agent writes.
+# Upstream's `kafka-cli.sh` is never used there and is not ported.
+#
+# kafka_kraft_version varies the brokers the agent talks to. Nothing reads the version back.
+dimensions:
+  - kafka_kraft_version
+  - management_access_authentication
+
+tasks:
+  - id: agent-credential
+    if: dimensions.management_access_authentication == "secret"
+    timeout: 1m
+    steps:
+      - run: ./create-agent-credential.sh {{ namespace }}
+
+  - id: install-kafka
+    needs: [agent-credential]
+    timeout: 10m
+    steps:
+      - manifests: kafka.yaml
+      - manifests: agent-assert.yaml
+
+  - id: create-topic
+    needs: [install-kafka]
+    timeout: 5m
+    steps:
+      - manifests: orders.yaml
+      - check:
+          program: "{{ test_dir }}/topic.sh"
+          pod: test-kafka-broker-default-0
+          container: kafka
+          args: [partitions, orders, "3"]

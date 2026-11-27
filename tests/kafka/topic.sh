@@ -3,6 +3,7 @@
 #   create <topic> <key=value>      create a topic outside of KafkaTopics, with one config
 #   set-config <topic> <key=value>  set a topic config the way an administrator would
 #   listed|unlisted <topic>         the topic is, or is not, in Kafka
+#   partitions <topic> <n>          the topic has exactly n partitions
 #   has-config|lacks-config <topic> <key>[=<value>]
 #                                   the topic has, or does not have, a topic-level config for the key,
 #                                   or for the key with exactly that value
@@ -53,6 +54,10 @@ case $command in
       echo "topic $topic is still in Kafka" >&2
       exit 1
     fi
+    ;;
+  partitions)
+    description=$(kafka kafka-topics.sh --describe --topic "$topic")
+    grep --extended-regexp -- "PartitionCount:\s*$3\b" <<<"$description"
     ;;
   has-config)
     configs=$(describe_configs)
