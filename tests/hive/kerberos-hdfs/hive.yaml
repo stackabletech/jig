@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: hive-credentials
+type: Opaque
+stringData:
+  username: hive
+  password: hive
+---
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: hive
+spec:
+  image:
+{%- if dimensions.hive_version.custom_image %}
+    custom: "{{ dimensions.hive_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.hive_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    metadataDatabase:
+      postgresql:
+        host: postgresql
+        database: hive
+        credentialsSecretName: hive-credentials
+    hdfs:
+      configMap: hdfs
+    authentication:
+      kerberos:
+        secretClass: kerberos-{{ namespace }}
+  metastore:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1

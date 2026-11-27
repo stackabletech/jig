@@ -1,0 +1,35 @@
+# What upstream's 60-assert checks of a Kerberized metastore in both `kerberos-hdfs` and `kerberos-s3`:
+# the operator's default resources and grace period, a ready pod, and its PodDisruptionBudget.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hive-metastore-default
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      containers:
+        - name: hive
+          resources:
+            limits:
+              cpu: "1"
+              memory: 768Mi
+            requests:
+              cpu: 250m
+              memory: 768Mi
+      terminationGracePeriodSeconds: 300
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hive-metastore
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: 1
+  currentHealthy: 1
+  disruptionsAllowed: 1

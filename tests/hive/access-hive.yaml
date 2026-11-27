@@ -1,0 +1,58 @@
+# The metastore's client in `kerberos-hdfs` and `kerberos-s3`: a Hive Thrift client with a keytab for
+# `access-hive/access-hive.<namespace>.svc.cluster.local`. Upstream runs it as a Job, once; a pod that
+# stays lets a failed check be rerun and read.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: access-hive
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: access-hive
+  template:
+    metadata:
+      labels:
+        app: access-hive
+    spec:
+      containers:
+        - name: access-hive
+          image: {{ consts.testing_tools_image }}
+          command: [sleep, infinity]
+          env:
+            - name: KRB5_CONFIG
+              value: /stackable/kerberos/krb5.conf
+          volumeMounts:
+            - name: kerberos
+              mountPath: /stackable/kerberos
+          resources:
+            requests: {memory: "128Mi", cpu: "100m"}
+            limits: {memory: "128Mi", cpu: "1"}
+      volumes:
+        - name: kerberos
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: kerberos-{{ namespace }}
+                  secrets.stackable.tech/scope: service=access-hive
+                  secrets.stackable.tech/kerberos.service.names: access-hive
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+      securityContext:
+        fsGroup: 1000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: access-hive
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

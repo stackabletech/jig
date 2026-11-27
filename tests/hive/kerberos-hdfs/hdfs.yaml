@@ -1,0 +1,48 @@
+apiVersion: hdfs.stackable.tech/v1alpha1
+kind: HdfsCluster
+metadata:
+  name: hdfs
+spec:
+  image:
+    productVersion: "{{ consts.hadoop_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    dfsReplication: 1
+    authentication:
+      tlsSecretClass: tls
+      kerberos:
+        secretClass: kerberos-{{ namespace }}
+    zookeeperConfigMapName: hdfs-znode
+  nameNodes:
+    roleGroups:
+      default:
+        replicas: 2
+    configOverrides: &configOverrides
+      core-site.xml:
+        # `hive` has no group and so no permission anywhere in HDFS, but may act as any user from
+        # anywhere. `testuser` is the superuser that prepares the directories, `access-hive` owns them.
+        hadoop.user.group.static.mapping.overrides: "dr.who=;nn=;nm=;jn=;testuser=supergroup;hive=hive;access-hive=;"
+        hadoop.proxyuser.hive.users: "*"
+        hadoop.proxyuser.hive.hosts: "*"
+  dataNodes:
+    roleGroups:
+      default:
+        replicas: 1
+    configOverrides: *configOverrides
+  journalNodes:
+    roleGroups:
+      default:
+        replicas: 1
+    configOverrides: *configOverrides
+{%- for statefulset in [["hdfs-namenode-default", 2], ["hdfs-journalnode-default", 1], ["hdfs-datanode-default", 1]] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ statefulset[0] }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: {{ statefulset[1] }}
+  replicas: {{ statefulset[1] }}
+{%- endfor %}

@@ -1,8 +1,8 @@
 # Level with stackabletech/hive-operator `tests/` at commit 41201038aa (2026-11-24), so a sync with
 # upstream starts from there.
 #
-# `test_metastore.py`, `test-metastore.yaml` and the PostgreSQL fixture sit here rather than in
-# `smoke/`, where upstream keeps them, because other cases use them too.
+# `test_metastore.py`, `test-metastore.yaml`, the PostgreSQL and MinIO fixtures and the KDC sit here
+# rather than in a case directory, where upstream keeps them, because more than one case uses each.
 #
 # Hive's equivalent of tests/test-definition.yaml. Third operator ported, after ZooKeeper and Trino.
 #
@@ -15,6 +15,15 @@ consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools/hive:0.3.0-stackable0.0.0-dev
   postgres_chart_version: "12.5.6"
   opa_version: "1.20.2"
+  # The KDC of `kerberos-hdfs` and `kerberos-s3`. Upstream's `krb5`, `kerberos-realm` and
+  # `kerberos-backend` dimensions have one value each. A released tag, where upstream takes the
+  # moving `-stackable0.0.0-dev` one.
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  # A realm other than the cluster domain.
+  kerberos_realm: PROD.MYCORP
+  # The keytab of `stackable-secret-operator@PROD.MYCORP`; kerberos-secretclass.yaml says how to make
+  # one.
+  secret_operator_keytab: BQIAAABbAAEAC1BST0QuTVlDT1JQABlzdGFja2FibGUtc2VjcmV0LW9wZXJhdG9yAAAAAWQZa0EBABQAIC/EnFNejq/K5lX6tX+B3/tkI13TCzkPB7d2ggCIEzE8AAAAAQ==
 
 dimensions:
   # Upstream carries `hive` (four versions), `hive-latest`, `hive-old` and `hive-new` because beku
