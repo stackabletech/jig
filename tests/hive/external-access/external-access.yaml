@@ -1,0 +1,45 @@
+# Ported from hive-operator tests/templates/kuttl/external-access: a metastore whose role names a
+# ListenerClass of its own is exposed the way that class says.
+#
+# Needs Hive 4.2.1, which SDP 26.11 is the first release to ship.
+#
+# Not upstream's: the Listener's class, the annotation only this case's class sets, and a metastore
+# client creating and reading a table through the address the Listener publishes. Upstream stops at
+# the Services' type, ClusterIP, which the stock `cluster-internal` class the operator falls back to
+# gives as well (20-assert.yaml:33-37), so it passes with an operator that ignores `listenerClass`.
+#
+# What tells each dimension's values apart:
+# - hive_version: the client runs against that version's metastore. No check reads the version back.
+dimensions:
+  - hive_version
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../limit-range.yaml
+      - manifests: listener-class.yaml
+
+  - id: install-hive
+    needs: [setup]
+    timeout: 10m
+    steps:
+      - manifests: hive.yaml
+
+  - id: test-metastore
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: ../test-metastore.yaml
+
+  # A program because jig cannot speak Thrift. `--local-only`, since the metastore has no S3.
+  - id: check-through-listener
+    needs: [install-hive, test-metastore]
+    timeout: 5m
+    vars:
+      address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: hive-metastore, field: "status.ingressAddresses[0].address"}
+      port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: hive-metastore, field: "status.ingressAddresses[0].ports.hive"}
+    steps:
+      - check:
+          program: ../test_metastore.py
+          pod: test-metastore-0
+          args: ["-d", "test_metastore", "-m", "{{ vars.address }}", "-p", "{{ vars.port }}", "--local-only"]

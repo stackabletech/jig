@@ -1,0 +1,97 @@
+# Upstream also creates a `hive-credentials` Secret, which nothing reads with Derby, and ships a
+# PostgreSQL values file it never installs; both are left out.
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: hive
+spec:
+  image:
+{%- if dimensions.hive_version.custom_image %}
+    custom: "{{ dimensions.hive_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.hive_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    metadataDatabase:
+      derby: {}
+  metastore:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleConfig:
+      listenerClass: test-cluster-internal-{{ namespace }}
+    roleGroups:
+      default:
+        replicas: 1
+---
+# Upstream's `kubectl wait --for=condition=available`.
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: hive
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hive-metastore-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hive-metastore
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: 1
+  currentHealthy: 1
+  disruptionsAllowed: 1
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: hive-metastore
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  className: test-cluster-internal-{{ namespace }}
+---
+# The annotation is the part only this case's ListenerClass puts there.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-metastore
+  annotations:
+    example.com/listener-class: test-cluster-internal
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  type: ClusterIP
+---
+# Upstream's other two Services, both of the operator's own making and not the Listener's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-metastore-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-metastore-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  type: ClusterIP
