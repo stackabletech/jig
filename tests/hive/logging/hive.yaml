@@ -1,0 +1,121 @@
+# Migrated from 03-create-configmap-with-prepared-logs.yaml and 04-install-hive.yaml.j2.
+#
+# Deliberately malformed events beside valid ones, mounted into the automatic rolegroup's vector
+# container so the agent tails them. The aggregator counts the valid ones and fails on any invalid
+# one that gets through.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+data:
+  prepared-logs.log4j2.xml:
+    $jig/fromFile: prepared-logs.log4j2.xml
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hive-log-config
+data:
+  metastore-log4j2.properties: |
+    appenders = FILE, CONSOLE
+
+    appender.CONSOLE.type = Console
+    appender.CONSOLE.name = CONSOLE
+    appender.CONSOLE.target = SYSTEM_ERR
+    appender.CONSOLE.layout.type = PatternLayout
+    appender.CONSOLE.layout.pattern = %d{ISO8601} %5p [%t] %c{2}: %m%n
+    appender.CONSOLE.filter.threshold.type = ThresholdFilter
+    appender.CONSOLE.filter.threshold.level = INFO
+
+    appender.FILE.type = RollingFile
+    appender.FILE.name = FILE
+    appender.FILE.fileName= /stackable/log/hive/hive.log4j2.xml
+    appender.FILE.filePattern= /stackable/log/hive/hive.log4j2.xml.%i
+    appender.FILE.layout.type = XMLLayout
+    appender.FILE.policies.type = Policies
+    appender.FILE.policies.size.type = SizeBasedTriggeringPolicy
+    appender.FILE.policies.size.size = 5MB
+    appender.FILE.strategy.type = DefaultRolloverStrategy
+    appender.FILE.strategy.max = 1
+    appender.FILE.filter.threshold.type = ThresholdFilter
+    appender.FILE.filter.threshold.level = INFO
+
+    rootLogger.level=INFO
+    rootLogger.appenderRefs = CONSOLE, FILE
+    rootLogger.appenderRef.CONSOLE.ref = CONSOLE
+    rootLogger.appenderRef.FILE.ref = FILE
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: hive-credentials
+type: Opaque
+stringData:
+  username: hive
+  password: hive
+---
+# Last, so the ConfigMaps and the Secret it reads exist when the operator first writes the
+# StatefulSets (upstream #793).
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: test-hive
+spec:
+  image:
+{%- if dimensions.hive_version.custom_image %}
+    custom: "{{ dimensions.hive_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.hive_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    metadataDatabase:
+      postgresql:
+        host: postgresql
+        database: hive
+        credentialsSecretName: hive-credentials
+    vectorAggregatorConfigMapName: hive-vector-aggregator-discovery
+  metastore:
+    roleGroups:
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              hive:
+                # Upstream: at DEBUG, the aggregator receives invalid log events. Kept at INFO.
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              vector:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+        podOverrides:
+          spec:
+            containers:
+              - name: vector
+                volumeMounts:
+                  - name: prepared-logs
+                    mountPath: /stackable/log/prepared-logs
+            volumes:
+              - name: prepared-logs
+                configMap:
+                  name: prepared-logs
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              hive:
+                custom:
+                  configMap: hive-log-config

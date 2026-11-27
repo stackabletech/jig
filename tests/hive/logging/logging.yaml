@@ -1,0 +1,68 @@
+# Migrated from hive-operator tests/templates/kuttl/logging.
+#
+# Checks that every container of two metastore rolegroups ships its log output to a Vector
+# aggregator, one rolegroup with automatic and one with custom log configuration. The aggregator's
+# config filters events per pod and container, and `test_log_aggregation.py` fails on any filter
+# that counted nothing, naming all of them at once, and on any malformed event that got through.
+#
+# Each `hive_version` value runs the same claim, because the log files are written by that image's
+# log4j2.
+#
+# Needs hive-operator from release-26.11 on: the agent config includes the `containerdebug` logs
+# (stackabletech/hive-operator#790), so against 26.7.0 the containerdebug filters stay empty. Hive
+# 4.2.1 has no 26.7.0 image either.
+#
+# Left out of upstream:
+# - `00-install-vector-aggregator-discovery-configmap.yaml.j2` and the aggregator's forwarding sink
+#   only exist when Stackable's CI sets `VECTOR_AGGREGATOR`. Nothing here sets it.
+# - The `hive-test-runner` StatefulSet with `stdin`/`tty` and a `kubectl cp` of the script: jig's
+#   `program:` runs the script in a pod without copying it.
+dimensions:
+  - hive_version
+
+tasks:
+
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - manifests: vector-aggregator.yaml
+      - helm:
+          release: hive-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-hive
+    needs: [install-vector-aggregator, install-postgres]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+      - manifests: hive-assert.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: test-runner.yaml
+
+  - id: check-log-aggregation
+    needs: [install-hive, test-runner]
+    timeout: 10m
+    steps:
+      # An assertion, so it polls: a log line still has to be written, tailed, shipped and counted.
+      - check:
+          program: test_log_aggregation.py
+          pod: test-runner-0

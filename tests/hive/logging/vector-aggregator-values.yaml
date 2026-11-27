@@ -1,0 +1,109 @@
+# Upstream's hive-vector-aggregator-values.yaml.j2 without the optional forwarding to
+# `VECTOR_AGGREGATOR`, which only Stackable's CI sets.
+#
+# One filter per pod and container.
+# `filteredAutomaticLogConfigMetastorePreparedLogs` is added: upstream mounts the prepared logs but
+# only checks that none of the invalid ones arrive, not that the valid ones do.
+---
+role: Aggregator
+service:
+  ports:
+  - name: api
+    port: 8686
+    protocol: TCP
+    targetPort: 8686
+  - name: vector
+    port: 6123
+    protocol: TCP
+    targetPort: 6000
+customConfig:
+  api:
+    address: 0.0.0.0:8686
+    enabled: true
+  sources:
+    vector:
+      address: 0.0.0.0:6000
+      type: vector
+      version: "2"
+  transforms:
+    validEvents:
+      type: filter
+      inputs:
+        - vector
+      condition: is_null(.errors)
+    filteredAutomaticLogConfigMetastoreHive:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "test-hive-metastore-automatic-log-config-0" &&
+        .container == "hive"
+    filteredAutomaticLogConfigMetastoreContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "test-hive-metastore-automatic-log-config-0" &&
+        .container == "containerdebug"
+    filteredAutomaticLogConfigMetastoreVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "test-hive-metastore-automatic-log-config-0" &&
+        .container == "vector"
+    filteredAutomaticLogConfigMetastorePreparedLogs:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "test-hive-metastore-automatic-log-config-0" &&
+        .container == "prepared-logs" &&
+        .file == "prepared-logs.log4j2.xml"
+    filteredCustomLogConfigMetastoreHive:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "test-hive-metastore-custom-log-config-0" &&
+        .container == "hive"
+    filteredCustomLogConfigMetastoreContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "test-hive-metastore-custom-log-config-0" &&
+        .container == "containerdebug"
+    filteredCustomLogConfigMetastoreVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "test-hive-metastore-custom-log-config-0" &&
+        .container == "vector"
+    filteredInvalidEvents:
+      type: filter
+      inputs:
+        - vector
+      condition: |-
+        .timestamp == from_unix_timestamp!(0) ||
+        is_null(.level) ||
+        is_null(.logger) ||
+        is_null(.message)
+  sinks:
+    test:
+      inputs:
+        - filtered*
+      type: blackhole
+    # Shows all events received from the agents, so a filter that stays empty can be compared with
+    # the pod and container names that did arrive. Kept on: a CI failure cannot be reproduced by
+    # turning it on afterwards.
+    stdout:
+      inputs:
+        - vector
+      type: console
+      encoding:
+        codec: json
+      buffer:
+        # A stalling stdout must not create back pressure the test would fail on.
+        when_full: drop_newest
