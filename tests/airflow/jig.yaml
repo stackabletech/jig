@@ -11,8 +11,9 @@ consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
   postgres_chart_version: "16.4.2"
   redis_chart_version: "17.11.3"
-  # Upstream pins Keycloak 23.0.4.
+  # Upstream pins Keycloak 23.0.4, and keeps OPA in an `opa-latest` dimension with a single value.
   keycloak_version: "26.8.1"
+  opa_version: "1.20.2"
 
 dimensions:
   # Upstream carries `airflow` and `airflow-latest` because beku cannot express "newest only" per
