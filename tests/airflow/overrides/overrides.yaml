@@ -1,0 +1,78 @@
+# Migrated from airflow-operator tests/templates/kuttl/overrides.
+#
+# Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release.
+#
+# The claim: `envOverrides`, `config.resources` and `podOverrides` at role and rolegroup level reach
+# the running webserver and Celery worker pods, the rolegroup's winning, and reach the
+# KubernetesExecutor's task pod template, where an environment override replaces a variable the
+# operator sets rather than adding a second one. Upstream checks the environment only, on the
+# StatefulSets, and the resources only for the task pod template's CPU limit.
+#
+# What tells the `executor` values apart: the worker pods for Celery, the task pod template for the
+# KubernetesExecutor. Nothing here runs a DAG, so a task pod is never started; the template is what
+# Airflow starts one from.
+#
+# Left out:
+# - Upstream's `credentialsSecretName: test-override` environment override on the webserver and the
+#   scheduler, and the Secret `test-override`. It sets an environment variable named after a CRD
+#   field, which overrides nothing, and `ROLE_VAR` already checks a role-level variable.
+# - `exposeConfig: false`, the default, which nothing reads.
+# - The executor pod cleanup: nothing here starts a task pod.
+dimensions:
+  - airflow_version: last
+  - executor
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+      - manifests: available-assert.yaml
+
+  - id: check-overrides
+    needs: [install-airflow]
+    timeout: 2m
+    steps:
+      - manifests: overrides-assert.yaml
+
+  # A shell check because `$jig/yaml` matches the `env` list by position. The operator sets
+  # AIRFLOW__METRICS__STATSD_ON to "True" on every role, so the override has to replace it.
+  - id: check-task-pod-env
+    needs: [install-airflow]
+    if: dimensions.executor == "kubernetes"
+    timeout: 1m
+    steps:
+      - check: |
+          env=$(kubectl -n {{ namespace }} get configmap airflow-executor-pod-template \
+            -o jsonpath='{.data.airflow_executor_pod_template\.yaml}' \
+            | yq -o=json -I=0 '[.spec.containers[] | select(.name == "base") | .env[]
+                | select(.name == "AIRFLOW__METRICS__STATSD_ON" or .name == "ROLE_VAR")] | sort_by(.name)')
+          expected='[{"name":"AIRFLOW__METRICS__STATSD_ON","value":"False"},{"name":"ROLE_VAR","value":"role-value"}]'
+          if [ "$env" != "$expected" ]; then
+            echo "The task pod template's base container has $env, expected $expected" >&2
+            exit 1
+          fi

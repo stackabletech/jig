@@ -1,0 +1,85 @@
+# Migrated from 11-assert.yaml and 21-assert.yaml, read from the running pods rather than the
+# StatefulSets, and with the resources, which upstream sets on the webserver and the Celery workers
+# and never checks.
+#
+# CPU, from first applied to last: `config` sets the request (`min`) and the limit (`max`), the
+# rolegroup's `min` replacing the role's, then the role's `podOverrides`, then the rolegroup's. So
+# the request is the role's pod override (350m beats 410m) and the limit the rolegroup's. Memory
+# comes from the role's `config` alone, as request and limit. The API server stores the webserver's
+# 2000m as "2".
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-webserver-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  containers:
+    - name: airflow
+      env:
+        - name: COMMON_VAR
+          value: group-value
+        - name: GROUP_VAR
+          value: group-value
+        - name: ROLE_VAR
+          value: role-value
+      resources:
+        requests:
+          cpu: 350m
+          memory: 2Gi
+        limits:
+          cpu: "2"
+          memory: 2Gi
+{%- if dimensions.executor == "celery" %}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "2"
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/role-group: default
+spec:
+  containers:
+    - name: airflow
+      env:
+        - name: COMMON_VAR
+          value: group-value
+        - name: GROUP_VAR
+          value: group-value
+        - name: ROLE_VAR
+          value: role-value
+      resources:
+        requests:
+          cpu: 350m
+          memory: 3Gi
+        limits:
+          cpu: 810m
+          memory: 3Gi
+{%- else %}
+---
+# The task pods' template has one container. Its `env` is asserted in the scenario, since a list
+# inside `$jig/yaml` is matched by position and the variable's position is not the claim.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-executor-pod-template
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  airflow_executor_pod_template.yaml:
+    $jig/yaml:
+      spec:
+        containers:
+          - name: base
+            resources:
+              requests:
+                cpu: 400m
+                memory: 2Gi
+              limits:
+                cpu: 750m
+                memory: 2Gi
+{%- endif %}

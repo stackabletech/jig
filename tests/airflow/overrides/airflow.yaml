@@ -1,0 +1,147 @@
+# Migrated from 10-install-airflow.yaml.j2 and 20-install-airflow2.yaml.j2.
+#
+# Upstream runs two clusters, `airflow-celery` and `airflow-kubernetes`, in one namespace on one
+# metadata database, and installs Redis for neither, because its Redis step reads an `executor`
+# dimension the case does not have. Here the `executor` dimension picks one cluster per namespace.
+# The webserver carries both of upstream's webserver overrides, the environment from the first
+# cluster and the resources from the second.
+#
+# Each override is set at role and rolegroup level wherever the roles have rolegroups, so the
+# assertions can tell which level won:
+# - `COMMON_VAR` at both, the rolegroup's has to win; `ROLE_VAR` and `GROUP_VAR` at one each.
+# - CPU in `config.resources` at both, then in `podOverrides` at both, which have to win over
+#   `config` and the rolegroup's over the role's.
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    loadExamples: true
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    envOverrides:
+      COMMON_VAR: role-value
+      ROLE_VAR: role-value
+    config:
+      resources:
+        cpu:
+          min: 400m
+          max: 800m
+        memory:
+          limit: 2Gi
+    podOverrides:
+      spec:
+        containers:
+          - name: airflow
+            resources:
+              limits:
+                cpu: 750m
+              requests:
+                cpu: 350m
+    roleGroups:
+      default:
+        replicas: 1
+        envOverrides:
+          COMMON_VAR: group-value
+          GROUP_VAR: group-value
+        config:
+          resources:
+            cpu:
+              min: 410m
+        podOverrides:
+          spec:
+            containers:
+              - name: airflow
+                resources:
+                  limits:
+                    cpu: 2000m
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    envOverrides:
+      COMMON_VAR: role-value
+      ROLE_VAR: role-value
+    config:
+      resources:
+        cpu:
+          min: 400m
+          max: 800m
+        memory:
+          limit: 3Gi
+    podOverrides:
+      spec:
+        containers:
+          - name: airflow
+            resources:
+              limits:
+                cpu: 750m
+              requests:
+                cpu: 350m
+    roleGroups:
+      default:
+        replicas: 2
+        envOverrides:
+          COMMON_VAR: group-value
+          GROUP_VAR: group-value
+        config:
+          resources:
+            cpu:
+              min: 410m
+        podOverrides:
+          spec:
+            containers:
+              - name: airflow
+                resources:
+                  limits:
+                    cpu: 810m
+{%- else %}
+  # No rolegroups, so one level of each.
+  kubernetesExecutors:
+    envOverrides:
+      ROLE_VAR: role-value
+      # The operator sets this too, to "True".
+      AIRFLOW__METRICS__STATSD_ON: "False"
+    config:
+      resources:
+        cpu:
+          min: 400m
+          max: 800m
+        memory:
+          limit: 2Gi
+    podOverrides:
+      spec:
+        containers:
+          - name: base
+            resources:
+              limits:
+                cpu: 750m
+{%- endif %}
+  schedulers:
+    roleGroups:
+      default:
+        replicas: 1
