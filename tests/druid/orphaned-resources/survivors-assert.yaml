@@ -1,0 +1,54 @@
+# What the operator makes per role or per cluster, still the object that was there before the
+# rolegroups were replaced.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid
+  uid: "{{ vars.discovery }}"
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: derby-druid-shared-internal-secret
+  uid: "{{ vars.secret }}"
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: derby-druid-serviceaccount
+  uid: "{{ vars.service_account }}"
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: derby-druid-rolebinding
+  uid: "{{ vars.role_binding }}"
+  labels:
+    jig.stackable.tech/assertion: match
+{%- for role in ["broker", "coordinator", "router"] %}
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: derby-druid-{{ role }}
+  uid: "{{ vars['listener_' ~ role] }}"
+  labels:
+    jig.stackable.tech/assertion: match
+{%- endfor %}
+{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: derby-druid-{{ role }}
+  uid: "{{ vars['pdb_' ~ role] }}"
+  labels:
+    jig.stackable.tech/assertion: match
+{%- endfor %}

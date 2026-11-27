@@ -1,0 +1,92 @@
+# Ported from druid-operator tests/templates/kuttl/orphaned-resources: every role's `default`
+# rolegroup is replaced by `newrg`, and what the operator made for `default` has to go.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`.
+#
+# Upstream checks only that the five `default` StatefulSets are gone (04-errors.yaml), so an
+# operator leaving their ConfigMaps and Services behind passes, and so does one deleting and
+# recreating the role's objects along with them. Here every per-rolegroup object of `default` has to
+# be gone, every role-level object has to be the one that was there before (same UID), and Druid
+# itself has to see exactly one process per role, all in `newrg`.
+#
+# `hadoop_version` is pinned to `last`: nothing here writes to the deep storage.
+dimensions:
+  - druid_version: last
+  - zookeeper_version: last
+  - hadoop_version: last
+
+tasks:
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-druid
+    needs: [install-hdfs]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+      - manifests: default-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-servers
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [servers, derby-druid, "{{ namespace }}"]
+
+  # The UIDs are read before the patch, so a role-level object deleted and recreated along with
+  # the orphans fails `survivors-assert.yaml`.
+  - id: replace-rolegroups
+    needs: [check-servers]
+    timeout: 10m
+    vars:
+      discovery: {apiVersion: v1, kind: ConfigMap, name: derby-druid, field: metadata.uid}
+      secret: {apiVersion: v1, kind: Secret, name: derby-druid-shared-internal-secret, field: metadata.uid}
+      service_account: {apiVersion: v1, kind: ServiceAccount, name: derby-druid-serviceaccount, field: metadata.uid}
+      role_binding: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, name: derby-druid-rolebinding, field: metadata.uid}
+      listener_broker: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: derby-druid-broker, field: metadata.uid}
+      listener_coordinator: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: derby-druid-coordinator, field: metadata.uid}
+      listener_router: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: derby-druid-router, field: metadata.uid}
+      pdb_broker: {apiVersion: policy/v1, kind: PodDisruptionBudget, name: derby-druid-broker, field: metadata.uid}
+      pdb_coordinator: {apiVersion: policy/v1, kind: PodDisruptionBudget, name: derby-druid-coordinator, field: metadata.uid}
+      pdb_historical: {apiVersion: policy/v1, kind: PodDisruptionBudget, name: derby-druid-historical, field: metadata.uid}
+      pdb_middlemanager: {apiVersion: policy/v1, kind: PodDisruptionBudget, name: derby-druid-middlemanager, field: metadata.uid}
+      pdb_router: {apiVersion: policy/v1, kind: PodDisruptionBudget, name: derby-druid-router, field: metadata.uid}
+    steps:
+      - patch:
+          apiVersion: druid.stackable.tech/v1alpha1
+          kind: DruidCluster
+          metadata:
+            name: derby-druid
+          spec:
+            brokers: {roleGroups: {default: null, newrg: {replicas: 1}}}
+            coordinators: {roleGroups: {default: null, newrg: {replicas: 1}}}
+            historicals: {roleGroups: {default: null, newrg: {replicas: 1}}}
+            middleManagers: {roleGroups: {default: null, newrg: {replicas: 1}}}
+            routers: {roleGroups: {default: null, newrg: {replicas: 1}}}
+      - manifests: newrg-assert.yaml
+      - manifests: orphans-absent.yaml
+      - manifests: survivors-assert.yaml
+
+  - id: check-servers-newrg
+    needs: [replace-rolegroups]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [servers, derby-druid/newrg, "{{ namespace }}"]

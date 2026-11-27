@@ -1,0 +1,12 @@
+{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-{{ role }}-newrg
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}

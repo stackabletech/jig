@@ -1,0 +1,38 @@
+# Everything the operator makes per rolegroup, and the pod it ran.
+{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: derby-druid-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-{{ role }}-default-headless
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: derby-druid-{{ role }}-default-metrics
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: derby-druid-{{ role }}-default-0
+  labels:
+    jig.stackable.tech/assertion: absent
+{%- endfor %}

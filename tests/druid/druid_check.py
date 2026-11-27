@@ -3,7 +3,8 @@
 
 Every request verifies Druid's certificate against the CA of the `tls` SecretClass, which
 checks.yaml mounts. Each subcommand asks once and exits non-zero with the reason, so a `check:`
-step does the retrying.
+step does the retrying. `<cluster>` is the DruidCluster's name, or `<name>/<rolegroup>` to reach
+every role through a rolegroup other than `default`.
 
     druid_check.py health      <cluster> <namespace>
     druid_check.py servers     <cluster> <namespace>
@@ -85,7 +86,8 @@ INGESTION_SPEC = {
 
 
 def url(cluster, namespace, role, path):
-    host = f"{cluster}-{role}-default-headless.{namespace}.svc.cluster.local"
+    name, _, rolegroup = cluster.partition("/")
+    host = f"{name}-{role}-{rolegroup or 'default'}-headless.{namespace}.svc.cluster.local"
     return f"https://{host}:{PORTS[role]}{path}"
 
 
@@ -128,15 +130,21 @@ def servers(cluster, namespace):
         "overlord": 1,
         "router": 1,
     }
-    rows = sql(
-        cluster,
-        namespace,
-        "SELECT server_type, COUNT(*) AS n FROM sys.servers GROUP BY server_type",
-    )
-    found = {row["server_type"]: row["n"] for row in rows}
-    print(f"sys.servers: {found}")
+    rows = sql(cluster, namespace, "SELECT server_type, host FROM sys.servers")
+    found = {}
+    for row in rows:
+        print(f"sys.servers: {row['server_type']} on {row['host']}")
+        found[row["server_type"]] = found.get(row["server_type"], 0) + 1
     if found != expected:
         fail(f"sys.servers has {found}, expected {expected}")
+    # Only the rolegroup's own pods, none left over from another.
+    _, _, rolegroup = cluster.partition("/")
+    for row in rows:
+        if f"-{rolegroup or 'default'}-0." not in row["host"]:
+            fail(
+                f"sys.servers has a {row['server_type']} on {row['host']}, "
+                f"outside rolegroup {rolegroup or 'default'}"
+            )
 
 
 def spec(uri):
