@@ -1,0 +1,80 @@
+# Ported from druid-operator tests/templates/kuttl/logging: the log output of every Druid role
+# reaches a Vector aggregator in the expected shape, for automatic and custom log configuration.
+#
+# **Needs druid-operator 26.11.0 or newer**: the agent config is Vector 0.58's, and the
+# `containerdebug` logs are collected (#894).
+#
+# This is the only Druid case with a Vector agent, so it owns what upstream's `smoke` asserts when
+# run with an aggregator: the `vector` container in druid.yaml and the rolegroup ConfigMap's
+# `vector.yaml` in vector-config-assert.yaml.
+#
+# Where upstream passes with the product broken:
+# - its aggregator filters for the `druid` container (01_druid-vector-aggregator-values.yaml.j2:28-34
+#   and the nine like it) do not name the file, so an event from the container's stdout counts
+#   while the log4j2 file goes unread. Here they require `druid.log4j2.xml`.
+# - `filteredInvalidEvents` at zero (test_log_aggregation.py:32-35) passes just as well when the
+#   agent never reads the prepared events. Here `filteredPreparedLogsLog4j2` has to count one.
+# - both rolegroups produce events, so an operator ignoring `custom.configMap` passes. Here the
+#   custom rolegroups' `log-config` volume has to be the test's ConfigMap.
+#
+# Upstream expands over `hadoop`, whose HDFS holds a deep storage nothing here writes to, so no
+# check could tell its values apart; it is pinned to `last`. druid_version runs the whole case.
+dimensions:
+  - druid_version
+  - zookeeper_version: last
+  - hadoop_version: last
+
+tasks:
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - helm:
+          release: druid-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: log-config
+    steps:
+      - manifests: log-config.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-druid
+    needs: [install-vector-aggregator, log-config, install-hdfs]
+    timeout: 15m
+    steps:
+      - manifests: druid.yaml
+
+  - id: check-vector-config
+    needs: [install-druid]
+    timeout: 1m
+    steps:
+      - manifests: vector-config-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-log-aggregation
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      # Polls: a log line still has to be written, tailed, shipped and counted after the pods are
+      # ready.
+      - check:
+          program: test_log_aggregation.py
+          pod: checks-0
