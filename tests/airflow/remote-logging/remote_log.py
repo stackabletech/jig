@@ -28,12 +28,14 @@ response = requests.get(
     timeout=30,
 )
 assert response.status_code == 200, f"Reading bash_task's log got HTTP {response.status_code}: {response.text}"
-events = [entry.get("event", "") for entry in response.json()["content"] if isinstance(entry, dict)]
+entries = [entry for entry in response.json()["content"] if isinstance(entry, dict)]
+events = [entry.get("event", "") for entry in entries]
 
-# Airflow 3.2 on lists where it read the log between these two lines.
 start = events.index("::group::Log message source details") if "::group::Log message source details" in events else None
 assert start is not None, f"bash_task's log names no source: {events}"
-sources = events[start + 1 : events.index("::endgroup::", start)]
+# Before 3.2 Airflow lists where it read the log on the group's opening line, from 3.2 on the lines
+# up to its end.
+sources = entries[start].get("sources") or events[start + 1 : events.index("::endgroup::", start)]
 assert sources == [expected_source], f"bash_task's log was read from {sources}, expected only {expected_source}"
 assert any(expected_line in event for event in events), f"bash_task's log has no line {expected_line!r}: {events}"
 print(f"bash_task's log was read from {expected_source} and has {expected_line!r}")
