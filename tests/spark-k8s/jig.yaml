@@ -5,7 +5,8 @@
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # The `image:` of the JVM applications in `logging`, which gives their pods the `job` init container.
+  # The `image:` of the JVM applications in `logging`, which gives their pods the `job` init container,
+  # and of `pyspark-ny-public-s3-image`, which runs its script. Upstream's `ny-tlc-report` dimension.
   ny_tlc_report_version: "0.3.0"
   # `spark-connect` and `iceberg` load the Iceberg runtime from Maven, and `spark-connect` keeps its
   # catalog in a Hive metastore.
