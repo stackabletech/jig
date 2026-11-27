@@ -1,0 +1,108 @@
+# Ported from opa-operator tests/templates/kuttl/workload-kind: the servers switched from the
+# `DaemonSet` default to a `Deployment` and back, and a PodDisruptionBudget asked for on a DaemonSet
+# refused.
+#
+# Needs opa-operator 26.11.0 or later, where `workloadKind` and the PodDisruptionBudget arrived.
+#
+# Not upstream's: after each switch one user is allowed and one denied, at the URL the discovery
+# ConfigMap gives a client, which goes through the role Service. Upstream asserts the Pod labels the
+# Service selects on and says that is the point, but never sends a request through it. The Pods
+# themselves are asserted too, so a decision cannot come from a Pod of the kind just replaced.
+#
+# Upstream's refused budget asserts that the DaemonSet exists and the budget does not, both of which
+# already held before the refused change, so they passed on the first poll. Here they have to hold
+# for 30s.
+#
+# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+dimensions:
+  # Newest only, as upstream's `opa-latest` does for this case: the Pod template is the same for both
+  # workload kinds, so no OPA version behaves differently here.
+  - opa_version: last
+
+tasks:
+  - id: install-opa
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+      - manifests: daemonset-assert.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  - id: check-daemonset
+    needs: [install-opa, test-runner]
+    timeout: 3m
+    vars:
+      opa: &discovery {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
+    steps:
+      - &decide
+        check:
+          program: ../opa.py
+          pod: test-runner-0
+          args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]
+
+  - id: switch-to-deployment
+    needs: [check-daemonset]
+    timeout: 5m
+    vars:
+      opa: *discovery
+    steps:
+      - patch:
+          apiVersion: opa.stackable.tech/v1alpha2
+          kind: OpaCluster
+          metadata:
+            name: test-opa
+          spec:
+            servers:
+              roleConfig:
+                workloadKind: Deployment
+      - manifests: deployment-assert.yaml
+      - *decide
+
+  # Every object the Deployment added has to go again, the PodDisruptionBudget included.
+  - id: switch-back-to-daemonset
+    needs: [switch-to-deployment]
+    timeout: 5m
+    vars:
+      opa: *discovery
+    steps:
+      - patch:
+          apiVersion: opa.stackable.tech/v1alpha2
+          kind: OpaCluster
+          metadata:
+            name: test-opa
+          spec:
+            servers:
+              roleConfig:
+                workloadKind: DaemonSet
+      - manifests: daemonset-assert.yaml
+      - *decide
+
+  # DaemonSets have no scale subresource, so the disruption controller could never evaluate such a
+  # budget and would refuse every eviction. The operator refuses the spec before applying anything,
+  # and says so only in an event.
+  - id: refuse-budget-on-daemonset
+    needs: [switch-back-to-daemonset]
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: opa.stackable.tech/v1alpha2
+          kind: OpaCluster
+          metadata:
+            name: test-opa
+          spec:
+            servers:
+              roleConfig:
+                podDisruptionBudget:
+                  enabled: true
+      # Shell because an Event has a generated name, and jig can only assert every Event of a kind,
+      # not that one of them matches.
+      - check: |
+          kubectl get events -n {{ namespace }} \
+            --field-selector involvedObject.kind=OpaCluster,involvedObject.name=test-opa,reason=ValidateCluster \
+            -o jsonpath='{.items[*].message}' \
+            | grep 'enables a PodDisruptionBudget, but its workloadKind is DaemonSet'
+      - manifests: daemonset-assert.yaml
+        remains: 30s

@@ -1,0 +1,92 @@
+# The servers as a Deployment.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  # A Deployment takes the rolegroup's `replicas`, which the DaemonSet ignored.
+  replicas: 2
+  selector:
+    matchLabels:
+      $jig/exact: true
+      app.kubernetes.io/component: server
+      app.kubernetes.io/instance: test-opa
+      app.kubernetes.io/name: opa
+      app.kubernetes.io/role-group: default
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: server
+        app.kubernetes.io/instance: test-opa
+        app.kubernetes.io/name: opa
+        app.kubernetes.io/role-group: default
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  updatedReplicas: 2
+  readyReplicas: 2
+  availableReplicas: 2
+---
+# `Local` would strand a product on a node without an OPA Pod, which a Deployment does not rule out.
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-opa-server
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  internalTrafficPolicy: Cluster
+  selector:
+    $jig/exact: true
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/name: opa
+---
+# Named after the role, not the rolegroup. `status` is populated only once the disruption controller
+# has matched the selector against running Pods, so it shows the selector reaches them.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: test-opa-server
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      $jig/exact: true
+      app.kubernetes.io/component: server
+      app.kubernetes.io/instance: test-opa
+      app.kubernetes.io/name: opa
+status:
+  currentHealthy: 2
+  desiredHealthy: 1
+  expectedPods: 2
+  disruptionsAllowed: 1
+---
+# Same name and the same role labels as the Deployment, so left behind, its Pods would sit behind the
+# role Service as well.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+# Exactly the two replicas, both the Deployment's, so no DaemonSet Pod is left for the role Service to
+# reach.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "2"
+    app.kubernetes.io/instance: test-opa
+  ownerReferences:
+    - kind: ReplicaSet
+      controller: true
+status:
+  conditions[type=Ready]:
+    status: "True"

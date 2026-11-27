@@ -1,0 +1,78 @@
+# The servers as a DaemonSet: before any switch, and again after switching back.
+---
+# Rolled out, which is what `kubectl rollout status daemonset` waits for. `observedGeneration` keeps
+# it from passing before the controller has looked, when desired and available are both 0.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  # The labels deployment-assert.yaml asserts on the Deployment. The role Service below selects on
+  # the role's labels and is not rewritten by a switch, so it reaches the Pods of either kind only
+  # while both carry them.
+  selector:
+    matchLabels:
+      $jig/exact: true
+      app.kubernetes.io/component: server
+      app.kubernetes.io/instance: test-opa
+      app.kubernetes.io/name: opa
+      app.kubernetes.io/role-group: default
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: server
+        app.kubernetes.io/instance: test-opa
+        app.kubernetes.io/name: opa
+        app.kubernetes.io/role-group: default
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  updatedNumberScheduled: {$jig/sameAs: status.desiredNumberScheduled}
+  numberAvailable: {$jig/sameAs: status.desiredNumberScheduled}
+---
+# Node-local routing, which is safe only because a DaemonSet covers every node.
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-opa-server
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  internalTrafficPolicy: Local
+  selector:
+    $jig/exact: true
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: test-opa
+    app.kubernetes.io/name: opa
+---
+# `kubectl drain` skips a DaemonSet's Pods, so a budget would protect nothing and block evictions.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: test-opa-server
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: absent
+---
+# Every server Pod belongs to the DaemonSet, so none of a Deployment's is left for the role Service to
+# reach. No count: a DaemonSet has one Pod per node.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app.kubernetes.io/instance: test-opa
+  ownerReferences:
+    - kind: DaemonSet
+      name: test-opa-server-default
+      controller: true
+status:
+  conditions[type=Ready]:
+    status: "True"
