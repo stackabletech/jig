@@ -1,0 +1,69 @@
+{
+  "realm" : "my-dataspace",
+  "enabled" : true,
+  "groups" : [ {
+    "name" : "Admin",
+    "path" : "/Admin"
+  }, {
+    "name" : "Test",
+    "path" : "/Test"
+  } ],
+  "users" : [ {
+    "username" : "service-account-user-info-fetcher",
+    "enabled" : true,
+    "totp" : false,
+    "emailVerified" : false,
+    "serviceAccountClientId" : "user-info-fetcher",
+    "credentials" : [ ],
+    "disableableCredentialTypes" : [ ],
+    "requiredActions" : [ ],
+    "realmRoles" : [ "default-roles-my-dataspace" ],
+    "clientRoles" : {
+      "realm-management" : [
+        "view-users"
+      ]
+    },
+    "notBefore" : 0,
+    "groups" : [ ]
+  }, {
+    "username" : "admin",
+    "enabled" : true,
+    "emailVerified" : true,
+    "firstName" : "admin",
+    "lastName" : "admin",
+    "email" : "admin@example.com",
+    "realmRoles" : [ ],
+    "groups" : [ "/Admin", "/Test" ]
+  }, {
+    "username" : "tester",
+    "enabled" : true,
+    "emailVerified" : true,
+    "firstName" : "Test",
+    "lastName" : "User",
+    "email" : "tester@example.com",
+    "realmRoles" : [ ],
+    "groups" : [ "/Test" ]
+  } ],
+  "clients" : [ {
+    "clientId" : "${USER_INFO_FETCHER_CLIENT_ID}",
+    "surrogateAuthRequired" : false,
+    "enabled" : true,
+    "alwaysDisplayInConsole" : false,
+    "clientAuthenticatorType" : "client-secret",
+    "secret" : "${USER_INFO_FETCHER_CLIENT_SECRET}",
+    "redirectUris" : [ "/*" ],
+    "webOrigins" : [ "/*" ],
+    "notBefore" : 0,
+    "bearerOnly" : false,
+    "serviceAccountsEnabled" : true,
+    "publicClient" : false,
+    "frontchannelLogout" : true,
+    "protocol" : "openid-connect",
+    "attributes" : {
+      "oidc.ciba.grant.enabled" : "true",
+      "oauth2.device.authorization.grant.enabled" : "false"
+    },
+    "authenticationFlowBindingOverrides" : { },
+    "fullScopeAllowed" : true
+  } ]
+}

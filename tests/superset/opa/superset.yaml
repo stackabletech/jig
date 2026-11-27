@@ -1,0 +1,68 @@
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+spec:
+  image:
+{%- if dimensions.superset_version.custom_image %}
+    custom: "{{ dimensions.superset_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.superset_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authorization:
+      roleMappingFromOpa:
+        configMapName: opa
+        package: superset
+    credentialsSecret: superset-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: superset-postgresql
+        database: superset
+        credentialsSecretName: superset-postgresql-credentials
+  nodes:
+    configOverrides:
+      superset_config.py:
+        # The security API, so check_roles.py can create a role and a user.
+        FAB_ADD_SECURITY_API: "True"
+        SILENCE_FAB: "False"
+    config:
+      logging:
+        enableVectorAgent: false
+        # The role mapping's own logging, for reading a failed run.
+        containers:
+          superset:
+            console:
+              level: DEBUG
+            file:
+              level: DEBUG
+            loggers:
+              ROOT:
+                level: DEBUG
+              flask_appbuilder.security:
+                level: DEBUG
+              opa_authorizer:
+                level: DEBUG
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: superset.stackable.tech/v1alpha1
+kind: SupersetCluster
+metadata:
+  name: superset
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: superset-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

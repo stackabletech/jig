@@ -1,0 +1,62 @@
+# Superset's role mapping: a user's roles are their Keycloak groups, without the leading `/`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opa-superset-uif-rego
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  roles.rego: |
+    package superset
+
+    user_roles := roles if {
+      group_paths := data.stackable.opa.userinfo.v1.userInfoByUsername(input.username).groups
+      roles := [ trim(group,"/") | group := group_paths[_] ]
+    }
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: opa
+spec:
+  image:
+    productVersion: "{{ consts.opa_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    userInfo:
+      backend:
+        keycloak:
+          hostname: keycloak.{{ namespace }}.svc.cluster.local
+          port: 8443
+          tls:
+            verification:
+              server:
+                caCert:
+                  secretClass: keycloak-tls-{{ namespace }}
+          clientCredentialsSecret: user-info-fetcher-client-credentials
+          adminRealm: my-dataspace
+          userRealm: my-dataspace
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+        # Every decision in the OPA log, for reading a failed run.
+        containers:
+          opa:
+            loggers:
+              decision:
+                level: INFO
+    roleGroups:
+      default: {}
+---
+# Upstream's `kubectl rollout status`.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: opa-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  updatedNumberScheduled: {$jig/sameAs: status.desiredNumberScheduled}
+  numberAvailable: {$jig/sameAs: status.desiredNumberScheduled}
