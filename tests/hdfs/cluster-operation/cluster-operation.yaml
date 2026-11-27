@@ -26,7 +26,7 @@ tasks:
   - id: install-zookeeper
     timeout: 10m
     steps:
-      - manifests: zookeeper.yaml
+      - manifests: ../zookeeper.yaml
 
   - id: install-hdfs
     needs: [install-zookeeper]

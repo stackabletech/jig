@@ -2,12 +2,20 @@
 # upstream starts from there.
 #
 # `webhdfs.py` and `test-runner.yaml` sit here rather than in `smoke/` because `cluster-operation`
-# uses them too.
+# uses them too. `zookeeper.yaml`, the KDC, its SecretClass and the Kerberos client sit here because
+# more than one case uses each.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hadoop_version`).
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+  # The KDC of `kerberos` and `topology-provider`. A released tag, where upstream takes the moving
+  # `-stackable0.0.0-dev` one.
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  # The keytab of `stackable-secret-operator@<realm>`; kerberos-secretclass.yaml says how to make one.
+  secret_operator_keytabs:
+    CLUSTER.LOCAL: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB
+    PROD.MYCORP: BQIAAABbAAEAC1BST0QuTVlDT1JQABlzdGFja2FibGUtc2VjcmV0LW9wZXJhdG9yAAAAAWQZa0EBABQAIC/EnFNejq/K5lX6tX+B3/tkI13TCzkPB7d2ggCIEzE8AAAAAQ==
 
 dimensions:
   # One dimension, not upstream's `hadoop` plus `hadoop-latest`; a case wanting only the newest says
