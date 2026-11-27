@@ -38,13 +38,20 @@ dimensions:
     values: ["cluster-internal", "external-unstable"]
     default: "cluster-internal"
 
+  # The realm of the KDC `kerberos` runs. `PROD.MYCORP` is one that differs from the cluster domain.
+  kerberos_realm:
+    values: ["CLUSTER.LOCAL", "PROD.MYCORP"]
+    default: "CLUSTER.LOCAL"
+
 presets:
-  # As upstream's nightly: the newest HBase, HDFS and ZooKeeper, and every ListenerClass.
+  # As upstream's nightly: the newest HBase, HDFS and ZooKeeper, the realm that differs from the
+  # cluster domain, and every ListenerClass.
   nightly:
     set:
       hbase_version: last
       hadoop_version: last
       zookeeper_version: last
+      kerberos_realm: last
   # Mirrors upstream's smoke-latest: one case, everything pinned to last.
   smoke_latest:
     cases:
