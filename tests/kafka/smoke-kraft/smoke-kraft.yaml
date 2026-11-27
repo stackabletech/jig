@@ -1,0 +1,122 @@
+# Migrated from kafka-operator tests/templates/kuttl/smoke-kraft, which bundles smoke, logging and
+# client authentication for KRaft clusters into one case.
+#
+# **Needs a kafka-operator from release-26.11 on**: the agent config has the `containerdebug` source,
+# and Kafka 4.3.1 has no 26.7.0 image.
+#
+# A separate case, not a value of `smoke`: `smoke` and `logging` run ZooKeeper-mode brokers, and a
+# KRaft value would still expand `zookeeper_version` for nothing. What this case shares with them is
+# the shape of a few checks, not its setup.
+#
+# The claims:
+# - Brokers and controllers in several role groups come up once, without restarts, behind the
+#   Services the operator promises, and the brokers find the controllers through one Service.
+# - env and config overrides reach the brokers, the role group winning over the role.
+# - The discovery ConfigMap lists every broker role group on the TLS client port.
+# - Every broker and controller container ships its log to the aggregator, for automatic and
+#   custom log configuration.
+# - A client certificate from the AuthenticationClass gets through, and a missing one, one the CA
+#   did not sign and a broker reached by IP address are refused in the TLS handshake.
+# - Stopping the cluster stops every role group.
+#
+# Not upstream's: each client claim is its own check, a refusal has to be the handshake's, and the
+# round trip writes and reads a record where upstream only creates and lists a topic. Upstream's
+# heap check is an assertion on the StatefulSet's env here. Upstream's `generation: 1` on each
+# StatefulSet is not ported: it passes whenever it is read before a second write, so it cannot tell
+# an operator that rewrites the StatefulSet from one that does not.
+#
+# kafka_kraft_version varies the brokers, the controllers and the client; the log configuration
+# follows it (log4j for 3, log4j2 for 4), and both custom-log-config role groups have to ship events
+# through it. Nothing else reads the version back.
+dimensions:
+  - kafka_kraft_version
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: limit-range.yaml
+      - manifests: fixtures.yaml
+
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - helm:
+          release: kafka-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: install-kafka
+    needs: [setup, install-vector-aggregator]
+    timeout: 10m
+    steps:
+      - manifests: kafka.yaml
+      - manifests: kafka-assert.yaml
+
+  - id: check-containerdebug
+    needs: [install-kafka]
+    timeout: 2m
+    steps:
+      # A file inside a running container, which no assertion can reach.
+      - check: |
+          kubectl exec -n {{ namespace }} --container kafka test-kafka-broker-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  - id: test-helper
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: check-metrics
+    needs: [install-kafka, test-helper]
+    timeout: 2m
+    steps:
+      - check: {program: metrics.py, pod: test-helper-0}
+
+  - id: check-log-aggregation
+    needs: [install-kafka, test-helper]
+    timeout: 5m
+    steps:
+      # Polls: a log line still has to be written, tailed, shipped and counted after the pods are ready.
+      - check: {program: test_log_aggregation.py, pod: test-helper-0}
+
+  - id: tls-client
+    needs: [install-kafka]
+    timeout: 5m
+    vars:
+      kafka_image:
+        apiVersion: apps/v1
+        kind: StatefulSet
+        name: test-kafka-broker-default
+        field: spec.template.spec.containers[name=kafka].image
+    steps:
+      - manifests: tls-client.yaml
+
+  - id: check-client-authentication
+    needs: [tls-client]
+    timeout: 5m
+    vars:
+      bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
+    steps:
+      - check: {program: tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", round-trip]}
+      - check: {program: tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-without-cert]}
+      - check: {program: tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-untrusted-cert]}
+      - check: {program: tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-wrong-host]}
+
+  # Last, so every check above ran against a live cluster.
+  - id: stop-kafka
+    needs: [check-containerdebug, check-metrics, check-log-aggregation, check-client-authentication]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            clusterOperation:
+              stopped: true
+      - manifests: stopped-assert.yaml

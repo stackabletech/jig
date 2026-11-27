@@ -59,11 +59,11 @@ presets:
     set:
       use_client_tls: "true"
     others: last
-  # Mirrors upstream's smoke-latest, which runs with client TLS and client authentication. Upstream
-  # also selects `smoke-kraft`, which has no port here.
+  # Mirrors upstream's smoke-latest, which runs with client TLS and client authentication.
   smoke_latest:
     cases:
       - smoke
+      - smoke-kraft
     set:
       use_client_tls: "true"
     others: last

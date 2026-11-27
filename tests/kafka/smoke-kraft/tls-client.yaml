@@ -1,0 +1,60 @@
+# A client with a certificate from the client-auth SecretClass. With a TLS AuthenticationClass the
+# brokers' CLIENT listener serves a certificate from that SecretClass too, so its truststore trusts
+# the brokers. The image is read from the broker StatefulSet, so `--image` reaches the client too.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: tls-client
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tls-client
+  template:
+    metadata:
+      labels:
+        app: tls-client
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: {{ vars.kafka_image }}
+          command: [sleep, infinity]
+          env:
+            - name: KAFKA_HEAP_OPTS
+              value: -Xmx256m
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: client-tls
+              mountPath: /stackable/client-tls
+      volumes:
+        - name: client-tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: client-auth-{{ namespace }}
+                  secrets.stackable.tech/format: tls-pkcs12
+                  secrets.stackable.tech/scope: pod
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes: [ReadWriteOnce]
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: tls-client
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
