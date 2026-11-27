@@ -455,3 +455,39 @@ fn a_completed_native_sidecar_is_listed() {
         ["Pod/spark-driver (vector) Completed: restarted 3 times"]
     );
 }
+
+fn completed_at(name: &str, finished_at: &str) -> serde_json::Value {
+    let mut status = completed_status(name);
+    status["state"]["terminated"]["finishedAt"] = finished_at.into();
+    status
+}
+
+/// Deleting a pod stops every container, so an exit 0 after the delete request is the shutdown a
+/// test asked for. One from before the request is still a crash.
+#[test]
+fn a_container_that_exits_0_because_its_pod_is_deleted_is_not_listed() {
+    let pod: k8s_openapi::api::core::v1::Pod = serde_json::from_value(serde_json::json!({
+        "metadata": {
+            "name": "zookeeper-server-default-0",
+            "deletionTimestamp": "2026-11-27T10:00:30Z",
+            "deletionGracePeriodSeconds": 30,
+        },
+        "spec": {
+            "restartPolicy": "Always",
+            "initContainers": [{"name": "vector", "restartPolicy": "Always"}],
+            "containers": [],
+        },
+        "status": {
+            "phase": "Running",
+            "initContainerStatuses": [completed_at("vector", "2026-11-27T10:00:01Z")],
+            "containerStatuses": [completed_at("zookeeper", "2026-11-27T09:59:50Z")],
+        },
+    }))
+    .expect("the fixture must be a valid Pod");
+
+    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+    assert_eq!(
+        troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["Pod/zookeeper-server-default-0 (zookeeper) Completed: restarted 3 times"]
+    );
+}

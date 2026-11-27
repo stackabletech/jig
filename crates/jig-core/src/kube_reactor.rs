@@ -1258,6 +1258,14 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
     // `Completed` skipped below, and that is no reason to fall back to the never-scheduled entry.
     let observed = status.init_container_statuses.iter().flatten().count()
         + status.container_statuses.iter().flatten().count();
+    // Deleting a pod stops every container, and one that exits 0 on SIGTERM reads `Completed`
+    // until the pod is gone. `deletionTimestamp` is the delete request plus the grace period, in
+    // seconds like `finishedAt`.
+    let delete_requested = pod
+        .metadata
+        .deletion_timestamp
+        .as_ref()
+        .map(|at| at.0.as_second() - pod.metadata.deletion_grace_period_seconds.unwrap_or(0));
     // Whether a main container is started again after it exits 0, which makes its `Completed` a
     // crash. A wrapper script that waits for the server and then exits 0 reports every crash of
     // the server that way.
@@ -1288,10 +1296,17 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
                 .flatten()
                 .map(|container| (container, restarts_completed)),
         );
-    for (container, restarts_completed) in containers {
+    for (container, restarted) in containers {
         let state = container.state.as_ref();
         let waiting = state.and_then(|state| state.waiting.as_ref());
         let terminated = state.and_then(|state| state.terminated.as_ref());
+        // An exit from before the delete request is still the crash it was.
+        let stopped_by_delete = delete_requested.is_some_and(|requested| {
+            terminated
+                .and_then(|terminated| terminated.finished_at.as_ref())
+                .is_none_or(|finished| finished.0.as_second() >= requested)
+        });
+        let restarts_completed = restarted && !stopped_by_delete;
         let running = state.is_some_and(|state| state.running.is_some());
         let last_terminated = container
             .last_state
