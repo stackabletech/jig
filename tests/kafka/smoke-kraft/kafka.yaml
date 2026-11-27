@@ -17,6 +17,9 @@ spec:
       serverSecretClass: tls
     vectorAggregatorConfigMapName: kafka-vector-aggregator-discovery
   controllers:
+    envOverrides:
+      COMMON_VAR: role-value
+      ROLE_VAR: role-value
     config:
       logging:
         enableVectorAgent: true
@@ -44,6 +47,17 @@ spec:
                 loggers:
                   ROOT:
                     level: INFO
+        podOverrides:
+          spec:
+            containers:
+              - name: vector
+                volumeMounts:
+                  - name: prepared-logs
+                    mountPath: /stackable/log/prepared-logs
+            volumes:
+              - name: prepared-logs
+                configMap:
+                  name: prepared-logs
       custom-log-config:
         replicas: 1
         config:

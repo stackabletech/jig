@@ -229,6 +229,23 @@ spec:
           - name: ROLE_VAR
             value: role-value
 ---
+# The controllers' envOverrides reach their container too.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-kafka-controller-automatic-log-config
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      containers[name=kafka]:
+        env:
+          - name: COMMON_VAR
+            value: role-value
+          - name: ROLE_VAR
+            value: role-value
+---
 # configOverrides: the role group wins over the role, and keys only one of them sets are kept.
 apiVersion: v1
 kind: ConfigMap

@@ -105,8 +105,8 @@ customConfig:
       condition: >-
         .pod == "test-kafka-controller-custom-log-config-0" &&
         .container == "containerdebug"
-    # Not upstream's. Without these two, nothing shows the prepared events arrived, and
-    # `filteredInvalidEvents` stays at zero just as well when the agent never read them. Each file
+    # Not upstream's. Without these, nothing shows the prepared events arrived, and
+    # `filteredInvalidEvents` stays at zero just as well when an agent never read them. Each file
     # holds valid events beside the malformed ones, so each parser has to pass at least one through.
     filteredPreparedLogsLog4j:
       type: filter
@@ -120,6 +120,20 @@ customConfig:
       inputs: [validEvents]
       condition: >-
         .pod == "test-kafka-broker-automatic-log-config-0" &&
+        .container == "prepared-logs" &&
+        .file == "prepared-logs.log4j2.xml"
+    filteredPreparedLogsControllerLog4j:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-kafka-controller-automatic-log-config-0" &&
+        .container == "prepared-logs" &&
+        .file == "prepared-logs.log4j.xml"
+    filteredPreparedLogsControllerLog4j2:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-kafka-controller-automatic-log-config-0" &&
         .container == "prepared-logs" &&
         .file == "prepared-logs.log4j2.xml"
     filteredInvalidEvents:

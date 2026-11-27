@@ -9,9 +9,10 @@
 # the shape of a few checks, not its setup.
 #
 # The claims:
-# - Brokers and controllers in several role groups come up once, without restarts, behind the
-#   Services the operator promises, and the brokers find the controllers through one Service.
-# - env and config overrides reach the brokers, the role group winning over the role.
+# - Brokers and controllers in several role groups come up behind the Services the operator
+#   promises, and the brokers find the controllers through one Service.
+# - env and config overrides reach the brokers, the role group winning over the role, and env
+#   overrides reach the controllers.
 # - The discovery ConfigMap lists every broker role group on the TLS client port.
 # - Every broker and controller container ships its log to the aggregator, for automatic and
 #   custom log configuration.
@@ -22,8 +23,8 @@
 # Not upstream's: each client claim is its own check, a refusal has to be the one it names, and the
 # round trip writes and reads a record where upstream only creates and lists a topic. Upstream's
 # heap check is an assertion on the StatefulSet's env here. Upstream's `generation: 1` on each
-# StatefulSet is not ported: it passes whenever it is read before a second write, so it cannot tell
-# an operator that rewrites the StatefulSet from one that does not.
+# StatefulSet is not ported: the restarter rewrites the template once a mounted Secret or ConfigMap
+# settles, so the pinned counter passes or fails by timing, and `jig lint` warns about it.
 #
 # kafka_kraft_version varies the brokers, the controllers and the client; the log configuration
 # follows it (log4j for 3, log4j2 for 4), and both custom-log-config role groups have to ship events
