@@ -10,6 +10,7 @@ step does the retrying.
     druid_check.py ingest      <cluster> <namespace> [<s3 uri>]
     druid_check.py refused     <cluster> <namespace> <s3 uri> <reason>
     druid_check.py count       <cluster> <namespace> <rows>
+    druid_check.py jvm         <cluster> <namespace> <role> <key>=<value>...
     druid_check.py load-spec   <cluster> <namespace> <key>=<regex>...
 """
 
@@ -202,6 +203,35 @@ def count(cluster, namespace, rows):
         fail(f"{DATASOURCE} has {result}, expected {rows} rows")
 
 
+def jvm(cluster, namespace, role, claims):
+    """What one process reports about itself: `heap` and `direct` are its JVM's maximum heap and
+    direct memory in MiB, any other key a runtime property it loaded."""
+    status = get(cluster, namespace, role, "/status")
+    properties = get(cluster, namespace, role, "/status/properties")
+    memory = {
+        "heap": status["memory"]["maxMemory"] / 1024 / 1024,
+        "direct": status["memory"]["directMemory"] / 1024 / 1024,
+    }
+    print(f"{role}: heap {memory['heap']} MiB, direct memory {memory['direct']} MiB")
+    for claim in claims:
+        key, expected = claim.split("=", 1)
+        if key in memory:
+            actual, matches = memory[key], memory[key] == float(expected)
+        else:
+            actual = properties.get(key)
+            matches = actual == expected
+        print(f"{role}: {key} = {actual!r}")
+        if not matches:
+            fail(f"{role}: {key} is {actual!r}, expected {expected!r}")
+
+
+def get(cluster, namespace, role, path):
+    response = requests.get(url(cluster, namespace, role, path), verify=CA, timeout=30)
+    if response.status_code != 200:
+        fail(f"{role} GET {path}: HTTP {response.status_code}: {response.text[:500]}")
+    return response.json()
+
+
 def load_spec(cluster, namespace, claims):
     """Each segment the cluster serves has a loadSpec, where its historical loaded it from,
     matching `claims`."""
@@ -236,6 +266,8 @@ if __name__ == "__main__":
         refused(cluster, namespace, *rest)
     elif command == "count":
         count(cluster, namespace, *rest)
+    elif command == "jvm":
+        jvm(cluster, namespace, rest[0], rest[1:])
     elif command == "load-spec":
         load_spec(cluster, namespace, rest)
     else:

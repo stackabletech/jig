@@ -1,0 +1,125 @@
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid-resources
+spec:
+  image:
+    productVersion: "{{ dimensions.druid_version.version }}"
+{%- if dimensions.druid_version.custom_image %}
+    custom: "{{ dimensions.druid_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    deepStorage:
+      s3:
+        bucket:
+          inline:
+            bucketName: druid
+            connection:
+              inline:
+                # The FQDN, the only name the `tls` SecretClass puts into Garage's certificate.
+                host: garage.{{ namespace }}.svc.cluster.local
+                port: 9000
+                region:
+                  name: region-1
+                accessStyle: Path
+                credentials:
+                  secretClass: s3-{{ namespace }}
+                tls:
+                  verification:
+                    server:
+                      caCert:
+                        secretClass: tls
+    metadataDatabase:
+      derby: {}
+    zookeeperConfigMapName: druid-znode
+  brokers:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+      resources:
+        cpu:
+          min: 100m
+          max: "1"
+        memory:
+          limit: 1Gi
+    roleGroups:
+      default:
+        replicas: 1
+  coordinators:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+      resources:
+        cpu:
+          min: 100m
+          max: "1"
+        memory:
+          limit: 1Gi
+    roleGroups:
+      default:
+        replicas: 1
+  # CPU left at the operator's default for historicals.
+  historicals:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+      resources:
+        memory:
+          limit: 4Gi
+        storage:
+          segmentCache:
+            freePercentage: 3
+            emptyDir:
+              capacity: 2G
+    roleGroups:
+      default:
+        replicas: 1
+  middleManagers:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+      resources:
+        cpu:
+          min: 100m
+          max: "1"
+        memory:
+          limit: 1Gi
+    roleGroups:
+      default:
+        replicas: 1
+  # CPU from a podOverride, which has to win over the role's default.
+  routers:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+      resources:
+        memory:
+          limit: 1Gi
+    roleGroups:
+      default:
+        replicas: 1
+        podOverrides:
+          spec:
+            containers:
+              - name: druid
+                resources:
+                  requests:
+                    cpu: 100m
+                  limits:
+                    cpu: 1200m
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid-resources
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

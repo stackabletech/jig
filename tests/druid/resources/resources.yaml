@@ -1,0 +1,120 @@
+# Ported from druid-operator tests/templates/kuttl/resources: CPU and memory set per role, by
+# default, by `config.resources` and by a podOverride, and what Druid derives from them.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`.
+#
+# Upstream asserts the StatefulSets' pod templates (30-assert.yaml.j2) and greps the rolegroup
+# ConfigMaps for `-Xmx` and the historical's processing properties (40-assert.yaml:6-13), so a pod
+# template the kubelet never ran, or a JVM started without those options, passes. Here the limits are
+# read from the running pods and from each container's cgroup, the heap from each JVM, and the
+# historical's processing and segment cache settings from what the process loaded. Druid refuses
+# to start a historical whose processing buffers do not fit the direct memory, so the historical
+# being healthy is part of the claim about `buffer.sizeBytes`.
+#
+# Upstream's S3 deep storage is a MinIO nothing writes to, without credentials; here it is the
+# Garage of `s3-deep-storage`. Its Secrets for MinIO users and TLS (00-s3-secret.yaml.j2) belong to
+# that MinIO and are not ported.
+consts:
+  # `cgroup_cpu` is cpu.max for the CPU limit, quota and period in microseconds. `heap` is the
+  # operator's split of the memory limit, in MiB, as the JVM reports it: the historical's
+  # `-Xmx2847m` (upstream's 40-assert.yaml:8) is a heap of 2848 MiB once the JVM has aligned it.
+  roles:
+    - {role: broker, cpu_request: 100m, cpu_limit: "1", cgroup_cpu: "100000 100000", memory: 1Gi, cgroup_memory: "1073741824", heap: "324"}
+    - {role: coordinator, cpu_request: 100m, cpu_limit: "1", cgroup_cpu: "100000 100000", memory: 1Gi, cgroup_memory: "1073741824", heap: "724"}
+    - {role: historical, cpu_request: 300m, cpu_limit: 1200m, cgroup_cpu: "120000 100000", memory: 4Gi, cgroup_memory: "4294967296", heap: "2848"}
+    - {role: middlemanager, cpu_request: 100m, cpu_limit: "1", cgroup_cpu: "100000 100000", memory: 1Gi, cgroup_memory: "1073741824", heap: "724"}
+    - {role: router, cpu_request: 100m, cpu_limit: 1200m, cgroup_cpu: "120000 100000", memory: 1Gi, cgroup_memory: "1073741824", heap: "596"}
+
+dimensions:
+  - druid_version: last
+  - zookeeper_version: last
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../s3-credentials.yaml
+
+  - id: install-garage
+    timeout: 5m
+    steps:
+      - manifests: ../garage.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-druid
+    needs: [setup, install-garage, install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+
+  - id: check-pods
+    needs: [install-druid]
+    timeout: 2m
+    steps:
+      - manifests: pods-assert.yaml
+
+  # What the kernel enforces, which is what a pod spec only asks for.
+  - id: check-cgroups
+    needs: [install-druid]
+    timeout: 2m
+    steps:
+      - check: |
+          {% for row in consts.roles %}
+          kubectl -n {{ namespace }} exec druid-resources-{{ row.role }}-default-0 -c druid -- cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max \
+            | diff <(printf '%s\n' {{ row.cgroup_memory }} "{{ row.cgroup_cpu }}") - \
+            || { echo "{{ row.role }}: memory.max and cpu.max are not {{ row.cgroup_memory }} and {{ row.cgroup_cpu }}" >&2; exit 1; }
+          {% endfor %}
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-health
+    needs: [install-druid, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [health, druid-resources, "{{ namespace }}"]
+
+  - id: check-heap
+    needs: [check-health]
+    timeout: 2m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [jvm, druid-resources, "{{ namespace }}", broker, "heap={{ consts.roles[0].heap }}"]
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [jvm, druid-resources, "{{ namespace }}", coordinator, "heap={{ consts.roles[1].heap }}"]
+      # 4Gi less 300Mi for the OS is 3796Mi, a quarter of that is direct memory for four buffers,
+      # one processing thread for 1200m, two merge buffers at the minimum, and one more.
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args:
+            - jvm
+            - druid-resources
+            - "{{ namespace }}"
+            - historical
+            - "heap={{ consts.roles[2].heap }}"
+            - direct=949
+            - druid.processing.numThreads=1
+            - druid.processing.numMergeBuffers=2
+            - druid.processing.buffer.sizeBytes=242944Ki
+            - 'druid.segmentCache.locations=[{"path":"/stackable/var/druid/segment-cache","maxSize":"2G","freeSpacePercent":"3"}]'
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [jvm, druid-resources, "{{ namespace }}", middlemanager, "heap={{ consts.roles[3].heap }}"]
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [jvm, druid-resources, "{{ namespace }}", router, "heap={{ consts.roles[4].heap }}"]

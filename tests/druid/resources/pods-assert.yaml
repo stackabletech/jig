@@ -1,0 +1,29 @@
+{%- for row in consts.roles %}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: druid-resources-{{ row.role }}-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  containers[name=druid]:
+    resources:
+      $jig/exact: true
+      requests:
+        $jig/exact: true
+        cpu: "{{ row.cpu_request }}"
+        memory: {{ row.memory }}
+      limits:
+        $jig/exact: true
+        cpu: "{{ row.cpu_limit }}"
+        memory: {{ row.memory }}
+{%- if row.role == "historical" %}
+  volumes[name=segment-cache]:
+    emptyDir:
+      sizeLimit: 2G
+{%- endif %}
+status:
+  conditions[type=Ready]:
+    status: "True"
+{%- endfor %}
