@@ -7,6 +7,11 @@
 #
 # The image tag comes from the operator, which suffixes it with its own version, so it is read off
 # the Job rather than written down.
+#
+# A gap: `$jig/exact` does not reach into lists, and the Job's `containers`, `env`, `volumeMounts`
+# and `volumes` are matched by key, so an element the operator adds to one of them passes here.
+# Upstream's diff of the whole `.spec.template.spec` fails on it. The ConfigMaps' values are whole
+# strings and have no such hole.
 {%- set tag = vars.image | split(pat=":") | last %}
 apiVersion: v1
 kind: ConfigMap
@@ -369,10 +374,10 @@ data:
   spark-defaults.conf: |
     spark.driver.cores=3
     spark.driver.defaultJavaOptions=-Djava.security.properties\=/stackable/spark/conf/security.properties\ -Dlog4j.configurationFile\=/stackable/log_config/log4j2.properties\ -Dmy.custom.jvm.arg\=customValue
-    spark.driver.extraClassPath=/stackable/spark/extra-jars/*\:/stackable/spark/connect/spark-connect-4.2.0.jar
+    spark.driver.extraClassPath=/stackable/spark/extra-jars/*\:/stackable/spark/connect/spark-connect-{{ dimensions.spark_version.version }}.jar
     spark.driver.host=spark-connect-server-headless
     spark.executor.defaultJavaOptions=-Djava.security.properties\=/stackable/spark/conf/security.properties\ -Dlog4j.configurationFile\=/stackable/log_config/log4j2.properties
-    spark.executor.extraClassPath=/stackable/spark/extra-jars/*\:/stackable/spark/connect/spark-connect-4.2.0.jar
+    spark.executor.extraClassPath=/stackable/spark/extra-jars/*\:/stackable/spark/connect/spark-connect-{{ dimensions.spark_version.version }}.jar
     spark.executor.instances=3
     spark.executor.memory=1024M
     spark.executor.memoryOverhead=1m
