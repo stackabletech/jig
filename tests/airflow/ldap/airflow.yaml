@@ -1,0 +1,92 @@
+# Every user the directory lets in is registered as an Admin, so the DAG run can be started with the
+# directory user's token.
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    loadExamples: true
+    credentialsSecretName: airflow-admin-credentials
+    authentication:
+      - authenticationClass: airflow-ldap-{{ namespace }}
+        userRegistrationRole: Admin
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+{%- else %}
+  kubernetesExecutors:
+    config:
+      logging:
+        enableVectorAgent: false
+{%- endif %}
+  schedulers:
+    config:
+      # Upstream's: a scheduler stopping during a DAG run is killed only after this, and its
+      # restarts made the metrics check time out.
+      gracefulShutdownTimeout: 30s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- for role in ["webserver", "scheduler", "worker"] %}
+{%- if role != "worker" or dimensions.executor == "celery" %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endif %}
+{%- endfor %}

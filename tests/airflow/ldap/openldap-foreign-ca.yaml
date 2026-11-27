@@ -1,0 +1,21 @@
+# The directory restarted with a certificate from the `tls` SecretClass, whose CA Airflow was not
+# given. The same LDIF seeds it again at start.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openldap
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      volumes[name=tls]:
+        ephemeral:
+          volumeClaimTemplate:
+            metadata:
+              annotations:
+                secrets.stackable.tech/class: tls
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: {$jig/sameAs: spec.replicas}
+  currentRevision: {$jig/sameAs: status.updateRevision}

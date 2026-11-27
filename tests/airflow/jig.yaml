@@ -26,6 +26,12 @@ dimensions:
     values: ["celery", "kubernetes"]
     default: "celery"
 
+  # How Airflow reaches the LDAP server: plain LDAP, LDAPS without verifying the server, or LDAPS
+  # verified against the server's CA.
+  ldap_authentication:
+    values: ["no-tls", "insecure-tls", "server-verification-tls"]
+    default: "no-tls"
+
 presets:
   nightly:
     set:

@@ -1,0 +1,182 @@
+# Migrated from airflow-operator tests/templates/kuttl/ldap.
+#
+# Needs an airflow-operator from release-26.7 on, by the AirflowCluster it reads. With the 26.7.0
+# operators, run `--set airflow_version=3.0.6`: Airflow 3.3.2 has no 26.7.0 image.
+#
+# The claim: Airflow behind an LDAP AuthenticationClass lets the directory's user in with the right
+# password, registers them with `userRegistrationRole` and the names the directory holds, refuses a
+# wrong password and a user only Airflow's database knows, and runs a DAG that user starts. Over
+# plain LDAP, LDAPS without verification, and LDAPS verified against the server's CA.
+#
+# Not upstream's:
+# - Every login. Upstream never logs in over LDAP: its metrics check takes a token as the database
+#   admin `airflow`, which `/auth/token` hands out under LDAP too (see below).
+# - The fixture's bind over LDAPS. Upstream's runs only a shell assignment and binds nothing.
+# - config-assert.yaml, which tells the `ldap_authentication` values apart.
+# - refuse-foreign-ca: under `server-verification-tls` the directory restarts with a certificate from
+#   another CA, and the login has to fail on the certificate. A successful login alone would also
+#   pass with verification switched off.
+# - The DAG run, as the directory's user, has to succeed and return its message; upstream accepts a
+#   run still queued.
+#
+# Airflow's own doing, not checked: `/auth/token` tries the directory and then Airflow's database,
+# so the admin from `credentialsSecretName` gets an API token under LDAP, where the login form
+# refuses them (FabAuthManager.create_token in the FAB provider).
+#
+# The `executor` values make no claim about LDAP; they are upstream's, and each runs the DAG.
+#
+# Left out:
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
+#   set and nothing in the case reads.
+# - The executor pod cleanup: with the Vector agent off, KubernetesExecutor deletes its task pods
+#   itself.
+# - The log endpoint check from the webserver pod; dag_run.py makes it from the test helper.
+dimensions:
+  # Newest only, as upstream: the LDAP login is Flask-AppBuilder code shipped with each version.
+  - airflow_version: last
+  - ldap_authentication
+  - executor
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-openldap
+    timeout: 5m
+    steps:
+      - manifests: openldap.yaml
+      # The fixture, before Airflow depends on it: the seeded user binds over both ports.
+      - check:
+          program: check_bind.sh
+          pod: openldap-0
+          args: ["{{ namespace }}", integrationtest]
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis, install-openldap]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: authentication.yaml
+      - manifests: airflow.yaml
+
+  - id: check-config
+    needs: [install-airflow]
+    timeout: 1m
+    steps:
+      - manifests: config-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-health
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: [--component, scheduler, --component, dag_processor]
+
+  - id: login
+    needs: [check-health]
+    timeout: 5m
+    steps:
+      # A program only because jig cannot submit a login form and match the page it lands on.
+      - check:
+          program: login.py
+          pod: python-0
+
+  # The namespace is the run's message, so a value left over from another run cannot match.
+  - id: check-dag-run
+    needs: [login]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", registered, integrationtest, integrationtest]
+      - run:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", trigger, integrationtest, integrationtest]
+      - check:
+          program: "{{ test_dir }}/dag_run.py"
+          pod: python-0
+          args: ["{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}", "{{ namespace }}", check, integrationtest, integrationtest]
+
+  - id: check-metrics
+    needs: [check-dag-run]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/metrics.py"
+          pod: python-0
+
+  # Last, because it takes the directory away from Airflow. The bind check shows the restarted
+  # directory answers over LDAPS, so the refusal is not an unreachable server, and the webserver's
+  # log has to name the certificate.
+  - id: refuse-foreign-ca
+    needs: [check-metrics, check-config]
+    if: dimensions.ldap_authentication == "server-verification-tls"
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: openldap
+          spec:
+            template:
+              spec:
+                volumes:
+                  - name: ldifs
+                    configMap:
+                      name: openldap-ldifs
+                  - name: tls
+                    ephemeral:
+                      volumeClaimTemplate:
+                        metadata:
+                          annotations:
+                            secrets.stackable.tech/class: tls
+                            secrets.stackable.tech/scope: pod
+                        spec:
+                          storageClassName: secrets.stackable.tech
+                          accessModes:
+                            - ReadWriteOnce
+                          resources:
+                            requests:
+                              storage: "1"
+      - manifests: openldap-foreign-ca.yaml
+      - check:
+          program: check_bind.sh
+          pod: openldap-0
+          args: ["{{ namespace }}", integrationtest]
+      - check:
+          program: login_refused.py
+          pod: python-0
+      - check: |
+          if ! kubectl -n {{ namespace }} logs airflow-webserver-default-0 -c airflow | grep --fixed-strings 'certificate verify failed'; then
+            echo "The webserver's log names no failed certificate verification for the refused login" >&2
+            exit 1
+          fi

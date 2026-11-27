@@ -4,7 +4,9 @@
 # of output to XCom, so the XCom value shows that the conf reached a task through the executor and
 # that the task's result reached the metadata database.
 #
-# Usage: dag_run.py <airflow version> <executor> <message> registered|trigger|check
+# Usage: dag_run.py <airflow version> <executor> <message> registered|trigger|check [<user> <password>]
+#
+# The user defaults to the admin from `credentials.yaml`.
 #
 # `registered` and `check` make one attempt each and are meant to be retried. `trigger` starts the
 # run with the message as its ID, so a second trigger is refused with 409 instead of starting
@@ -15,10 +17,10 @@ import requests
 
 BASE = "http://airflow-webserver:8080"
 DAG_ID = "example_trigger_target_dag"
-CREDENTIALS = {"username": "airflow", "password": "airflow"}
 WORKER_LOG_SERVER = "http://airflow-worker-default-headless:8793/log"
 
 expected_version, executor, message, mode = sys.argv[1:5]
+username, password = sys.argv[5:7] or ["airflow", "airflow"]
 RUN_ID = message
 api = f"{BASE}/api/v2"
 expected_line = f"Here is the message: {message}"
@@ -27,7 +29,7 @@ expected_line = f"Here is the message: {message}"
 def login(password):
     response = requests.post(
         f"{BASE}/auth/token",
-        json={**CREDENTIALS, "password": password},
+        json={"username": username, "password": password},
         timeout=30,
     )
     if response.status_code != 201:
@@ -36,7 +38,7 @@ def login(password):
     return response, {"headers": {"Authorization": f"Bearer {token}"}}
 
 
-response, auth = login(CREDENTIALS["password"])
+response, auth = login(password)
 assert auth, f"Login failed with HTTP {response.status_code}: {response.text}"
 
 
