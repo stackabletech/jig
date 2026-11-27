@@ -416,3 +416,16 @@ fn dump_on_without_a_dump_dir_is_refused() {
     assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
     assert!(stderr.contains("--dump-dir <PATH>"), "{stderr}");
 }
+
+/// Every attempt is a whole combination on the cluster, so a mistyped count is refused before
+/// hundreds of thousands of them are planned.
+#[test]
+fn a_repeat_count_out_of_range_is_refused() {
+    for count in ["0", "101"] {
+        let output = run_without_a_cluster(&["--case", "znode", "--repeat", count]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        assert_eq!(output.status.code(), Some(2), "--repeat {count}: {stderr}");
+        assert!(stderr.contains("--repeat"), "{stderr}");
+    }
+}

@@ -733,10 +733,17 @@ fn parse_parallel(s: &str) -> Result<usize, String> {
     }
 }
 
+/// Every attempt is a whole combination on the cluster, and the plan lists each one, so a mistyped
+/// count must not queue hundreds of thousands of them.
+const MAX_REPEAT: usize = 100;
+
 /// Zero would run nothing and report a pass.
 fn parse_repeat(s: &str) -> Result<usize, String> {
     match s.parse::<usize>() {
         Ok(0) => Err("must be at least 1".to_string()),
+        Ok(repeat) if repeat > MAX_REPEAT => Err(format!(
+            "must be at most {MAX_REPEAT}: every attempt runs a whole combination on the cluster"
+        )),
         Ok(repeat) => Ok(repeat),
         Err(e) => Err(e.to_string()),
     }

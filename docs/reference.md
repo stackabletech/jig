@@ -1236,7 +1236,7 @@ For a local cluster, unset it for the jig process.
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
 | `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
 | `--fail-fast` | off | stop on the first failure |
-| `--repeat <n>` | `1` | run each selected combination n times, each in its own namespace, at least 1; see [Measuring a flaky failure](#measuring-a-flaky-failure) |
+| `--repeat <n>` | `1` | run each selected combination n times, each in its own namespace, from 1 to 100; see [Measuring a flaky failure](#measuring-a-flaky-failure) |
 | `--timeout <dur>` | `5m` | default task deadline |
 | `--poll-interval <dur>` | `5s` | how often an assertion is re-checked |
 | `--max-timeout <dur>` | | cap *every* task deadline, including one a case declares; for checking that something fails at all |
@@ -1278,7 +1278,6 @@ jig run --case logging --set zookeeper_version=3.9.5 --repeat 10 --parallel 3
 It does not change which combinations run: without `--all` or a preset it is still the one combination `--set` and the defaults resolve, run n times.
 The attempts go into one queue with `--parallel` deciding how many run at once, every combination once before any runs a second time, so a run cut short has covered as many combinations as it could.
 After the per-combination rows, the run prints one line per combination, those with a failed attempt first:
-After the per-combination rows, the run prints one line per combination:
 
 ```
   3 of 10 failed  zookeeper_version=3.9.5
