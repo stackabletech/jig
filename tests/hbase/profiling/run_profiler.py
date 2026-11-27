@@ -43,6 +43,9 @@ refresh = started.headers.get("Refresh", "")
 match = re.fullmatch(r"(\d+);(/prof-output-hbase/async-prof-pid-\d+-wall-\d+\.collapsed)", refresh)
 if not match:
     fail(f"{started.url}: Refresh header '{refresh}', expected '<seconds>;/prof-output-hbase/async-prof-pid-<pid>-wall-<n>.collapsed'")
+# The servlet's Refresh is the duration it profiles for, so this is the `duration` parameter taken.
+if int(match.group(1)) != DURATION_IN_SEC:
+    fail(f"{started.url}: Refresh header '{refresh}', expected the {DURATION_IN_SEC}s asked for")
 time.sleep(int(match.group(1)))
 
 # ProfileOutputServlet answers 200 with a Refresh header until the file is there, and for a file
