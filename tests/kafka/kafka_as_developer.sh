@@ -5,9 +5,11 @@
 #   denied-delete <topic>    the authorizer refuses to delete the topic
 #   round-trip <topic>       a record produced is read back through a consumer group
 #   denied-produce <topic>   the authorizer refuses a record for the topic
+#   refused-plain <topic>    the brokers refuse SASL PLAIN, as a listener offering only GSSAPI does
 #
-# Runs as the Kerberos principal `developer/access-kafka.<namespace>.svc.cluster.local`, which the
-# policy in opa.yaml grants CREATE, DESCRIBE, READ and WRITE on `test-topic` and nothing else.
+# Runs as the Kerberos principal `developer/access-kafka.<namespace>.svc.cluster.local@$KERBEROS_REALM`
+# from kerberos-client.yaml. The OPA cases' policies grant it CREATE, DESCRIBE, READ and WRITE on
+# `test-topic` and nothing else.
 # A refusal has to be the authorizer's: any other failure, a ticket the KDC never issued included,
 # fails the check.
 set -euo pipefail
@@ -24,7 +26,7 @@ sasl.mechanism=GSSAPI
 sasl.kerberos.service.name=kafka
 ssl.truststore.type=PEM
 ssl.truststore.location=/stackable/tls-ca/ca.crt
-sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true storeKey=true keyTab="/stackable/kerberos/keytab" principal="developer/access-kafka.$namespace.svc.cluster.local@CLUSTER.LOCAL";
+sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true storeKey=true keyTab="/stackable/kerberos/keytab" principal="developer/access-kafka.$namespace.svc.cluster.local@$KERBEROS_REALM";
 CONFIG
 
 bin=/stackable/kafka/bin
@@ -58,12 +60,12 @@ case $check in
       --delete --topic "$topic"
     ;;
   round-trip)
-    record="opa-kraft-$RANDOM-$RANDOM"
+    record="developer-$RANDOM-$RANDOM"
     echo "$record" | "$bin/kafka-console-producer.sh" --bootstrap-server "$bootstrap" \
       --producer.config "$config" --topic "$topic"
     # A new group per call, so the record is found from the beginning whatever ran before.
     received=$("$bin/kafka-console-consumer.sh" --bootstrap-server "$bootstrap" \
-      --consumer.config "$config" --group "opa-kraft-$RANDOM" --topic "$topic" \
+      --consumer.config "$config" --group "developer-$RANDOM" --topic "$topic" \
       --from-beginning --max-messages 1000 --timeout-ms 30000 2>&1 || true)
     if ! grep --quiet --line-regexp --fixed-strings -- "$record" <<<"$received"; then
       echo "record $record not read back; got:" >&2
@@ -78,6 +80,25 @@ case $check in
     if ! grep --quiet --ignore-case "authorization failed" <<<"$out"; then
       echo "$out" | tail -10
       echo "no authorization error for a record to $topic" >&2
+      exit 1
+    fi
+    ;;
+  refused-plain)
+    plain=/tmp/plain.properties
+    cat > "$plain" <<CONFIG
+security.protocol=SASL_SSL
+sasl.mechanism=PLAIN
+ssl.truststore.type=PEM
+ssl.truststore.location=/stackable/tls-ca/ca.crt
+sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="developer" password="developer";
+default.api.timeout.ms=20000
+request.timeout.ms=10000
+CONFIG
+    out=$("$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$plain" \
+      --describe --topic "$topic" 2>&1) && { echo "$out" | tail -5; echo "accepted SASL PLAIN" >&2; exit 1; }
+    if ! grep --quiet "Client SASL mechanism 'PLAIN' not enabled in the server, enabled mechanisms are \[GSSAPI\]" <<<"$out"; then
+      echo "$out" | grep -e "Caused by" -e "Error" | sort -u | tail -10
+      echo "failed, but not because the brokers offer only GSSAPI" >&2
       exit 1
     fi
     ;;

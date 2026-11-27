@@ -1,3 +1,5 @@
+{#- A case that does not vary the realm runs with upstream's fixed `CLUSTER.LOCAL`. #}
+{%- set realm = dimensions.kerberos_realm | default(value="CLUSTER.LOCAL") %}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -44,16 +46,16 @@ data:
     renew_lifetime = 7d
     forwardable = true
     rdns = false
-    default_realm = CLUSTER.LOCAL
+    default_realm = {{ realm }}
     spake_preauth_groups = edwards25519
     [realms]
-    CLUSTER.LOCAL = {
+    {{ realm }} = {
      acl_file = /stackable/config/kadm5.acl
      disable_encrypted_timestamp = false
     }
     [domain_realm]
-    .cluster.local = CLUSTER.LOCAL
-    cluster.local = CLUSTER.LOCAL
+    .cluster.local = {{ realm }}
+    cluster.local = {{ realm }}
   kadm5.acl: |
     root/admin *e
     stackable-secret-operator *e

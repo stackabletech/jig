@@ -5,9 +5,14 @@
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # Fixtures of `opa-kraft`. A released KDC tag, where upstream takes the moving
-  # `-stackable0.0.0-dev` one. OPA as upstream's `opa-latest`.
+  # The KDC of the Kerberos cases. A released tag, where upstream takes the moving
+  # `-stackable0.0.0-dev` one.
   krb5_image_tag: 1.21.1-stackable26.7.0
+  # The keytab of `stackable-secret-operator@<realm>`; kerberos-secretclass.yaml says how to make one.
+  secret_operator_keytabs:
+    CLUSTER.LOCAL: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB
+    PROD.MYCORP: BQIAAABbAAEAC1BST0QuTVlDT1JQABlzdGFja2FibGUtc2VjcmV0LW9wZXJhdG9yAAAAAWQZa0EBABQAIC/EnFNejq/K5lX6tX+B3/tkI13TCzkPB7d2ggCIEzE8AAAAAQ==
+  # OPA as upstream's `opa-latest`.
   opa_version: "1.20.2"
 
 dimensions:
@@ -49,7 +54,15 @@ dimensions:
     values: ["none", "tls", "tls_auth"]
     default: "none"
 
-  # Whether the brokers and controllers reach OPA over TLS. Only `opa-kraft` uses it.
+  # The realm of the KDC the Kerberos cases run. `PROD.MYCORP` is one that differs from the cluster
+  # domain. A case that does not name the dimension gets upstream's fixed `CLUSTER.LOCAL`. Upstream's
+  # `kerberos-backend` is not a dimension: its one value is `mit`, and `activeDirectory` needs a
+  # domain controller set up by hand.
+  kerberos_realm:
+    values: ["CLUSTER.LOCAL", "PROD.MYCORP"]
+    default: "CLUSTER.LOCAL"
+
+  # Whether the brokers and controllers reach OPA over TLS.
   use_opa_tls:
     type: bool
 

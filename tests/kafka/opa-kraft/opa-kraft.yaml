@@ -31,8 +31,8 @@ tasks:
   - id: install-kdc
     timeout: 5m
     steps:
-      - manifests: krb5-kdc.yaml
-      - manifests: kerberos-secretclass.yaml
+      - manifests: ../krb5-kdc.yaml
+      - manifests: ../kerberos-secretclass.yaml
 
   - id: install-opa
     timeout: 5m
@@ -61,7 +61,7 @@ tasks:
         name: test-kafka-broker-default
         field: spec.template.spec.containers[name=kafka].image
     steps:
-      - manifests: kafka-client.yaml
+      - manifests: ../kerberos-client.yaml
 
   - id: check-access
     needs: [kafka-client]
@@ -72,11 +72,11 @@ tasks:
     # something once an allowed request got through. The refusals are `run:`, since a policy decision
     # does not change on retry, and a wrongly allowed request fails at once with that message.
     steps: &access-checks
-      - check: {program: kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", created, test-topic]}
-      - run: {program: kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-create, disallowed-topic]}
-      - run: {program: kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-delete, test-topic]}
-      - check: {program: kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
-      - run: {program: kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-produce, disallowed-topic]}
+      - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", created, test-topic]}
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-create, disallowed-topic]}
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-delete, test-topic]}
+      - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-produce, disallowed-topic]}
 
   # A new controller starts while the others still run with the old quorum configuration, so they
   # have to accept it without a restart.

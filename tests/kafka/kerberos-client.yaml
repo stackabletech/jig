@@ -1,5 +1,6 @@
-# One long-lived client with the keytab of `developer`, in place of upstream's Job that runs every
-# check in one script. Its image is read from the broker StatefulSet, so `--image` reaches it too.
+# One long-lived client with the keytab of `developer`, in place of the Job upstream's Kerberos cases
+# run every check from in one script. Its image is read from the broker StatefulSet, so `--image`
+# reaches it too.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -27,6 +28,10 @@ spec:
               value: -Djava.security.krb5.conf=/stackable/kerberos/krb5.conf
             - name: KAFKA_HEAP_OPTS
               value: -Xmx256m
+            # The realm the client logs in to, where the keytab's realm would follow whatever
+            # secret-operator wrote.
+            - name: KERBEROS_REALM
+              value: {{ dimensions.kerberos_realm | default(value="CLUSTER.LOCAL") }}
           resources:
             requests:
               cpu: 200m
