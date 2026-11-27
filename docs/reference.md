@@ -1668,7 +1668,7 @@ Each of the two reads below waits at most 10 seconds, so an API server that stop
   A pod the scheduler could not place has no container statuses, so its line carries the scheduler's verdict instead, such as `Unschedulable: 0/4 nodes are available: 3 Insufficient cpu…`, cut to 200 characters.
   A container that is running again after a crash and is not ready is listed as well, as `Running: not ready, restarted 4 times (last: Error, exit code 1)`, because a crash loop spends part of every round running and a deadline can fall there.
   One that is ready again is left out, however often it restarted.
-  A container that exited 0 shows as `Completed` and is left out, unless it is a main container of a pod with `restartPolicy: Always`, which starts it again, so the exit was a crash.
+  A container that exited 0 shows as `Completed` and is left out, unless it is started again, which makes the exit a crash: a main container of a pod with `restartPolicy: Always`, or a native sidecar (an init container with `restartPolicy: Always`) in any pod.
   A container that has stopped gets the last 10 lines of the log that says why under its line: the previous instance's while it waits in `CrashLoopBackOff` or runs again, its own once it has exited.
   Lines of `bash -x` trace, those starting with `+ `, are left out of the 10 unless the log has nothing else, because a wrapper script traces its own exit after the product has said why it stopped.
   Init containers included, for at most three containers per failure, crash loops first, each line sanitized and cut to 160 characters.

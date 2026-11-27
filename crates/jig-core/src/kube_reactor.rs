@@ -1266,11 +1266,21 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
         .as_ref()
         .and_then(|spec| spec.restart_policy.as_deref())
         .is_none_or(|policy| policy == "Always");
+    // A native sidecar, an init container with `restartPolicy: Always`, is started again whatever
+    // the pod's own policy says, so its `Completed` is a crash as well.
+    let sidecar = |name: &str| {
+        pod.spec.as_ref().is_some_and(|spec| {
+            spec.init_containers
+                .iter()
+                .flatten()
+                .any(|init| init.name == name && init.restart_policy.as_deref() == Some("Always"))
+        })
+    };
     let containers = status
         .init_container_statuses
         .iter()
         .flatten()
-        .map(|container| (container, false))
+        .map(|container| (container, sidecar(&container.name)))
         .chain(
             status
                 .container_statuses

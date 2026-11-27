@@ -418,3 +418,40 @@ fn a_completed_container_is_listed_only_when_it_will_be_started_again() {
     let finished = jig_core::kube_reactor::pod_troubles(&finished);
     assert!(finished.is_empty(), "{finished:?}");
 }
+
+fn completed_status(name: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": name, "image": "vector", "imageID": "", "ready": false,
+        "restartCount": 3,
+        "state": {"terminated": {"exitCode": 0, "reason": "Completed"}},
+        "lastState": {"terminated": {"exitCode": 0, "reason": "Completed"}},
+    })
+}
+
+/// A native sidecar is started again after it exits, whatever the pod's own restart policy, so
+/// its `Completed` is a crash. An ordinary init container in the same pod finished normally.
+#[test]
+fn a_completed_native_sidecar_is_listed() {
+    let pod: k8s_openapi::api::core::v1::Pod = serde_json::from_value(serde_json::json!({
+        "metadata": {"name": "spark-driver"},
+        "spec": {
+            "restartPolicy": "Never",
+            "initContainers": [
+                {"name": "prepare"},
+                {"name": "vector", "restartPolicy": "Always"},
+            ],
+            "containers": [],
+        },
+        "status": {
+            "phase": "Pending",
+            "initContainerStatuses": [completed_status("prepare"), completed_status("vector")],
+        },
+    }))
+    .expect("the fixture must be a valid Pod");
+
+    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+    assert_eq!(
+        troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["Pod/spark-driver (vector) Completed: restarted 3 times"]
+    );
+}
