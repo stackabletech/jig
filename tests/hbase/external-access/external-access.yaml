@@ -11,7 +11,7 @@
 #
 # Not upstream's:
 # - Everything after the Services. Upstream stops at the Services being NodePorts
-#   (20-assert.yaml.j2:63-96), so a cluster announcing its pod IPs, which no client outside the
+#   (20-assert.yaml.j2:56-96), so a cluster announcing its pod IPs, which no client outside the
 #   cluster can reach, passes.
 # - The classes carry an annotation, asserted on each Service, so a rolegroup's class falling back
 #   to its role's passes no more: both of upstream's classes are NodePorts, and every Service it
