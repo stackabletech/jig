@@ -1,0 +1,17 @@
+# `spark.executor.instances: "3"` and `spark.executor.memoryOverhead: 1m` from the executor's
+# configOverrides: three executors, each with 1024Mi of executor memory and 1Mi overhead.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "3"
+    app.kubernetes.io/instance: spark-connect
+    app.kubernetes.io/component: executor
+spec:
+  containers[name=spark]:
+    resources:
+      limits:
+        memory: 1025Mi
+status:
+  phase: Running

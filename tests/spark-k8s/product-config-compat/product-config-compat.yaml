@@ -1,0 +1,58 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/product-config-compat.
+#
+# The claim: for a getting-started SparkApplication, a SparkHistoryServer and a SparkConnectServer,
+# the operator renders the same ConfigMaps and submit Job as the baseline taken when product-config
+# was removed (stackabletech/spark-k8s-operator#692), and the Connect server's overrides reach the
+# running application.
+#
+# Upstream compares the rendered objects with JSON fixtures and nothing else: 11-assert.yaml only
+# asserts that the three objects exist, so it passes with pyspark-pi failing and the Connect server
+# never starting. Its comment on `spark.ui.prometheus.enabled` (10-deploy-spark-app.yaml.j2:113)
+# says an override survives the merge, which only spark-defaults.conf shows. The fixtures hold the
+# image tag `4.2.0-stackable0.0.0-dev`, also at the 26.11.0 tag, so against a released operator the
+# case fails on the tag alone. Here the tag is read off the Job.
+#
+# Not upstream's:
+# - pyspark-pi has to succeed and the history server to be ready.
+# - `check_connect.py` asks the running Connect application for the four overridden properties,
+#   whether the Prometheus executor endpoint is off, and the JVM for the added argument.
+# - executors-assert.yaml counts the three executors `spark.executor.instances` asks for, with
+#   the memory `spark.executor.memoryOverhead` adds.
+#
+# Upstream's `spark-regression` dimension has one value, the newest Spark, which is what the
+# baseline holds.
+#
+# Needs a spark-k8s-operator from release-26.11 on.
+#
+# Left out of upstream: 00-serviceaccount.yaml.j2, a ServiceAccount and Role nothing runs as.
+dimensions:
+  - spark_version: last
+
+tasks:
+  - id: deploy
+    timeout: 10m
+    steps:
+      - manifests: stacklets.yaml
+      - manifests: pi-assert.yaml
+      - manifests: pi-succeeded-assert.yaml
+        timeout: 30s
+
+  - id: compare-baseline
+    needs: [deploy]
+    timeout: 1m
+    vars:
+      image: {apiVersion: batch/v1, kind: Job, name: pyspark-pi, field: "spec.template.spec.containers[0].image"}
+      uid: {apiVersion: spark.stackable.tech/v1alpha1, kind: SparkApplication, name: pyspark-pi, field: metadata.uid}
+    steps:
+      - manifests: baseline-assert.yaml
+
+  - id: check-connect
+    needs: [deploy]
+    timeout: 5m
+    steps:
+      - manifests: executors-assert.yaml
+      # Retried, because the server answers on its UI port only once the application has started.
+      - check:
+          program: check_connect.py
+          pod: spark-connect-server-0
+          container: spark

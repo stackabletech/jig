@@ -1,0 +1,455 @@
+# Migrated from 12-assert.yaml and the files in fixtures/.
+#
+# The baseline of what the operator renders for these three objects, upstream's fixtures with the
+# image tag, the namespace and the SparkApplication's UID filled in. Every mapping is exact, so a
+# key added or dropped is a difference too. To accept an intended change, take the value the
+# failure's diff shows.
+#
+# The image tag comes from the operator, which suffixes it with its own version, so it is read off
+# the Job rather than written down.
+{%- set tag = vars.image | split(pat=":") | last %}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pyspark-pi-driver-pod-template
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  $jig/exact: true
+  log4j2.properties: |-
+    appenders = FILE, CONSOLE
+
+    appender.CONSOLE.type = Console
+    appender.CONSOLE.name = CONSOLE
+    appender.CONSOLE.target = SYSTEM_ERR
+    appender.CONSOLE.layout.type = PatternLayout
+    appender.CONSOLE.layout.pattern = %d{ISO8601} %p [%t] %c - %m%n
+    appender.CONSOLE.filter.threshold.type = ThresholdFilter
+    appender.CONSOLE.filter.threshold.level = INFO
+
+    appender.FILE.type = RollingFile
+    appender.FILE.name = FILE
+    appender.FILE.fileName = /stackable/log/spark/spark.log4j2.xml
+    appender.FILE.filePattern = /stackable/log/spark/spark.log4j2.xml.%i
+    appender.FILE.layout.type = XMLLayout
+    appender.FILE.policies.type = Policies
+    appender.FILE.policies.size.type = SizeBasedTriggeringPolicy
+    appender.FILE.policies.size.size = 5MB
+    appender.FILE.strategy.type = DefaultRolloverStrategy
+    appender.FILE.strategy.max = 1
+    appender.FILE.filter.threshold.type = ThresholdFilter
+    appender.FILE.filter.threshold.level = INFO
+
+
+    rootLogger.level=INFO
+    rootLogger.appenderRefs = CONSOLE, FILE
+    rootLogger.appenderRef.CONSOLE.ref = CONSOLE
+    rootLogger.appenderRef.FILE.ref = FILE
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
+  spark-env.sh: ''
+  template.yaml: |
+    metadata:
+      labels:
+        app.kubernetes.io/component: spark
+        app.kubernetes.io/instance: pyspark-pi
+        app.kubernetes.io/managed-by: spark.stackable.tech_sparkapplication
+        app.kubernetes.io/name: spark-k8s
+        app.kubernetes.io/version: {{ tag }}
+        prometheus.io/scrape: 'true'
+        stackable.tech/vendor: Stackable
+      name: spark
+      ownerReferences:
+      - apiVersion: spark.stackable.tech/v1alpha1
+        kind: SparkApplication
+        name: pyspark-pi
+        uid: {{ vars.uid }}
+    spec:
+      affinity: {}
+      containers:
+      - env:
+        - name: FILE_LOG_DIRECTORY
+          value: /stackable/log/containerdebug
+        - name: FILE_LOG_MAX_FILES
+          value: '2'
+        - name: FILE_LOG_ROTATION_PERIOD
+          value: hourly
+        - name: _STACKABLE_PRE_HOOK
+          value: mkdir --parents "$FILE_LOG_DIRECTORY" || true; containerdebug --output=/stackable/log/containerdebug-state.json --loop & . /stackable/spark/conf/spark-env.sh; export SPARK_ENV_LOADED=1
+        image: oci.stackable.tech/sdp/spark-k8s:{{ tag }}
+        imagePullPolicy: IfNotPresent
+        name: spark
+        resources:
+          limits:
+            cpu: '2'
+            memory: 1Gi
+          requests:
+            cpu: '1'
+            memory: 1Gi
+        volumeMounts:
+        - mountPath: /stackable/spark/conf
+          name: config
+        - mountPath: /stackable/log_config
+          name: log-config
+        - mountPath: /stackable/log
+          name: log
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: pyspark-pi
+      volumes:
+      - emptyDir:
+          sizeLimit: 39Mi
+        name: log
+      - configMap:
+          name: pyspark-pi-driver-pod-template
+        name: log-config
+      - configMap:
+          name: pyspark-pi-driver-pod-template
+        name: config
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pyspark-pi-executor-pod-template
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  $jig/exact: true
+  log4j2.properties: |-
+    appenders = FILE, CONSOLE
+
+    appender.CONSOLE.type = Console
+    appender.CONSOLE.name = CONSOLE
+    appender.CONSOLE.target = SYSTEM_ERR
+    appender.CONSOLE.layout.type = PatternLayout
+    appender.CONSOLE.layout.pattern = %d{ISO8601} %p [%t] %c - %m%n
+    appender.CONSOLE.filter.threshold.type = ThresholdFilter
+    appender.CONSOLE.filter.threshold.level = INFO
+
+    appender.FILE.type = RollingFile
+    appender.FILE.name = FILE
+    appender.FILE.fileName = /stackable/log/spark/spark.log4j2.xml
+    appender.FILE.filePattern = /stackable/log/spark/spark.log4j2.xml.%i
+    appender.FILE.layout.type = XMLLayout
+    appender.FILE.policies.type = Policies
+    appender.FILE.policies.size.type = SizeBasedTriggeringPolicy
+    appender.FILE.policies.size.size = 5MB
+    appender.FILE.strategy.type = DefaultRolloverStrategy
+    appender.FILE.strategy.max = 1
+    appender.FILE.filter.threshold.type = ThresholdFilter
+    appender.FILE.filter.threshold.level = INFO
+
+
+    rootLogger.level=INFO
+    rootLogger.appenderRefs = CONSOLE, FILE
+    rootLogger.appenderRef.CONSOLE.ref = CONSOLE
+    rootLogger.appenderRef.FILE.ref = FILE
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
+  spark-env.sh: ''
+  template.yaml: |
+    metadata:
+      labels:
+        app.kubernetes.io/component: spark
+        app.kubernetes.io/instance: pyspark-pi
+        app.kubernetes.io/managed-by: spark.stackable.tech_sparkapplication
+        app.kubernetes.io/name: spark-k8s
+        app.kubernetes.io/version: {{ tag }}
+        stackable.tech/vendor: Stackable
+      name: spark
+    spec:
+      affinity: {}
+      containers:
+      - env:
+        - name: FILE_LOG_DIRECTORY
+          value: /stackable/log/containerdebug
+        - name: FILE_LOG_MAX_FILES
+          value: '2'
+        - name: FILE_LOG_ROTATION_PERIOD
+          value: hourly
+        - name: _STACKABLE_PRE_HOOK
+          value: mkdir --parents "$FILE_LOG_DIRECTORY" || true; containerdebug --output=/stackable/log/containerdebug-state.json --loop & . /stackable/spark/conf/spark-env.sh; export SPARK_ENV_LOADED=1
+        image: oci.stackable.tech/sdp/spark-k8s:{{ tag }}
+        imagePullPolicy: IfNotPresent
+        name: spark
+        resources:
+          limits:
+            cpu: '2'
+            memory: 1Gi
+          requests:
+            cpu: '1'
+            memory: 1Gi
+        volumeMounts:
+        - mountPath: /stackable/spark/conf
+          name: config
+        - mountPath: /stackable/log_config
+          name: log-config
+        - mountPath: /stackable/log
+          name: log
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: pyspark-pi
+      volumes:
+      - emptyDir:
+          sizeLimit: 39Mi
+        name: log
+      - configMap:
+          name: pyspark-pi-executor-pod-template
+        name: log-config
+      - configMap:
+          name: pyspark-pi-executor-pod-template
+        name: config
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pyspark-pi-submit-job
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  $jig/exact: true
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
+  spark-env.sh: ''
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pyspark-pi
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      $jig/exact: true
+      affinity:
+        $jig/exact: true
+      containers:
+      - $jig/exact: true
+        args:
+        - |-
+          mkdir --parents "$FILE_LOG_DIRECTORY" || true
+          containerdebug --output=/stackable/log/containerdebug-state.json --loop &
+
+          set +x
+          echo 'Running "spark-submit [...]", which is not shown as it can contain credentials'
+          /stackable/spark/bin/spark-submit --verbose --master k8s://https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS} --deploy-mode cluster --name pyspark-pi --conf spark.kubernetes.driver.podTemplateFile=/stackable/spark/driver-pod-templates/template.yaml --conf spark.kubernetes.executor.podTemplateFile=/stackable/spark/executor-pod-templates/template.yaml --conf spark.kubernetes.driver.podTemplateContainerName=spark --conf spark.kubernetes.executor.podTemplateContainerName=spark --conf spark.kubernetes.namespace={{ namespace }} --conf spark.kubernetes.driver.container.image=oci.stackable.tech/sdp/spark-k8s:{{ tag }} --conf spark.kubernetes.executor.container.image=oci.stackable.tech/sdp/spark-k8s:{{ tag }} --conf spark.driver.defaultJavaOptions=-Dlog4j.configurationFile=/stackable/log_config/log4j2.properties --conf spark.driver.extraClassPath=/stackable/spark/extra-jars/* --conf spark.executor.defaultJavaOptions=-Dlog4j.configurationFile=/stackable/log_config/log4j2.properties --conf spark.executor.extraClassPath=/stackable/spark/extra-jars/* --conf spark.driver.extraJavaOptions="-Djava.security.properties=/stackable/spark/conf/security.properties" --conf spark.executor.extraJavaOptions="-Djava.security.properties=/stackable/spark/conf/security.properties" --conf spark.metrics.conf.\*.sink.prometheusServlet.class=org.apache.spark.metrics.sink.PrometheusServlet --conf spark.metrics.conf.\*.sink.prometheusServlet.path=/metrics/prometheus --conf spark.ui.prometheus.enabled=true --conf spark.sql.streaming.metricsEnabled=true --conf "spark.driver.cores=2" --conf "spark.driver.memory=640m" --conf "spark.executor.cores=2" --conf "spark.executor.instances=1" --conf "spark.executor.memory=640m" --conf "spark.kubernetes.container.image.pullPolicy=IfNotPresent" --conf "spark.kubernetes.driver.limit.cores=2" --conf "spark.kubernetes.driver.request.cores=1" --conf "spark.kubernetes.executor.limit.cores=2" --conf "spark.kubernetes.executor.request.cores=1" --conf "spark.kubernetes.memoryOverheadFactor=0.0" local:///stackable/spark/examples/src/main/python/pi.py
+        command:
+        - /bin/bash
+        - -x
+        - -euo
+        - pipefail
+        - -c
+        env:
+        - $jig/exact: true
+          name: FILE_LOG_DIRECTORY
+          value: /stackable/log/containerdebug
+        - $jig/exact: true
+          name: FILE_LOG_MAX_FILES
+          value: '2'
+        - $jig/exact: true
+          name: FILE_LOG_ROTATION_PERIOD
+          value: hourly
+        - $jig/exact: true
+          name: SPARK_CONF_DIR
+          value: /stackable/spark/conf
+        - $jig/exact: true
+          name: SPARK_SUBMIT_OPTS
+          value: -Djava.security.properties=/stackable/spark/conf/security.properties
+        - $jig/exact: true
+          name: _STACKABLE_PRE_HOOK
+          value: mkdir --parents "$FILE_LOG_DIRECTORY" || true; containerdebug --output=/stackable/log/containerdebug-state.json --loop &
+        image: oci.stackable.tech/sdp/spark-k8s:{{ tag }}
+        imagePullPolicy: IfNotPresent
+        name: spark-submit
+        resources:
+          $jig/exact: true
+          limits:
+            $jig/exact: true
+            cpu: '2'
+            memory: 1Gi
+          requests:
+            $jig/exact: true
+            cpu: '1'
+            memory: 1Gi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - $jig/exact: true
+          mountPath: /stackable/spark/conf
+          name: config
+        - $jig/exact: true
+          mountPath: /stackable/spark/driver-pod-templates
+          name: driver-pod-template
+        - $jig/exact: true
+          mountPath: /stackable/spark/executor-pod-templates
+          name: executor-pod-template
+        - $jig/exact: true
+          mountPath: /stackable/log
+          name: log
+      dnsPolicy: ClusterFirst
+      restartPolicy: Never
+      schedulerName: default-scheduler
+      securityContext:
+        $jig/exact: true
+        fsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          $jig/exact: true
+          type: RuntimeDefault
+      serviceAccount: pyspark-pi
+      serviceAccountName: pyspark-pi
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - $jig/exact: true
+        configMap:
+          $jig/exact: true
+          defaultMode: 420
+          name: pyspark-pi-submit-job
+        name: config
+      - $jig/exact: true
+        configMap:
+          $jig/exact: true
+          defaultMode: 420
+          name: pyspark-pi-driver-pod-template
+        name: driver-pod-template
+      - $jig/exact: true
+        configMap:
+          $jig/exact: true
+          defaultMode: 420
+          name: pyspark-pi-executor-pod-template
+        name: executor-pod-template
+      - $jig/exact: true
+        emptyDir:
+          $jig/exact: true
+          sizeLimit: 39Mi
+        name: log
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-history-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  $jig/exact: true
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
+  spark-defaults.conf: |
+    spark.history.fs.cleaner.enabled=true
+    spark.history.fs.logDirectory=file\:///tmp/
+  spark-env.sh: ''
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-server
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  $jig/exact: true
+  metrics.properties: |
+    *.sink.prometheusServlet.class=org.apache.spark.metrics.sink.PrometheusServlet
+    *.sink.prometheusServlet.path=/metrics/prometheus
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
+  spark-defaults.conf: |
+    spark.driver.cores=3
+    spark.driver.defaultJavaOptions=-Djava.security.properties\=/stackable/spark/conf/security.properties\ -Dlog4j.configurationFile\=/stackable/log_config/log4j2.properties\ -Dmy.custom.jvm.arg\=customValue
+    spark.driver.extraClassPath=/stackable/spark/extra-jars/*\:/stackable/spark/connect/spark-connect-4.2.0.jar
+    spark.driver.host=spark-connect-server-headless
+    spark.executor.defaultJavaOptions=-Djava.security.properties\=/stackable/spark/conf/security.properties\ -Dlog4j.configurationFile\=/stackable/log_config/log4j2.properties
+    spark.executor.extraClassPath=/stackable/spark/extra-jars/*\:/stackable/spark/connect/spark-connect-4.2.0.jar
+    spark.executor.instances=3
+    spark.executor.memory=1024M
+    spark.executor.memoryOverhead=1m
+    spark.kubernetes.authenticate.driver.serviceAccountName=spark-connect-serviceaccount
+    spark.kubernetes.container.image.pullPolicy=IfNotPresent
+    spark.kubernetes.driver.container.image=oci.stackable.tech/sdp/spark-k8s\:{{ tag }}
+    spark.kubernetes.driver.pod.name=${env\:HOSTNAME}
+    spark.kubernetes.executor.container.image=oci.stackable.tech/sdp/spark-k8s\:{{ tag }}
+    spark.kubernetes.executor.limit.cores=1
+    spark.kubernetes.executor.podTemplateContainerName=spark
+    spark.kubernetes.executor.podTemplateFile=/stackable/spark/conf/template.yaml
+    spark.kubernetes.executor.request.cores=1
+    spark.kubernetes.namespace={{ namespace }}
+    spark.metrics.conf=/stackable/spark/conf/metrics.properties
+    spark.ui.prometheus.enabled=false
+  template.yaml: |
+    metadata:
+      labels:
+        app.kubernetes.io/component: executor
+        app.kubernetes.io/instance: spark-connect
+        app.kubernetes.io/managed-by: spark.stackable.tech_connect
+        app.kubernetes.io/name: spark-connect
+        app.kubernetes.io/version: {{ tag }}
+        stackable.tech/vendor: Stackable
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/component: executor
+                  app.kubernetes.io/instance: spark-connect
+                  app.kubernetes.io/name: spark-connect
+              topologyKey: kubernetes.io/hostname
+            weight: 70
+      containers:
+      - name: spark
+        volumeMounts:
+        - mountPath: /stackable/spark/conf
+          name: config
+        - mountPath: /stackable/log
+          name: log
+        - mountPath: /stackable/log_config
+          name: log-config
+        - mountPath: /stackable/truststore
+          name: stackable-truststore
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - emptyDir:
+          sizeLimit: 30Mi
+        name: log
+      - configMap:
+          name: spark-connect-executor
+        name: config
+      - configMap:
+          name: spark-connect-log-config
+        name: log-config
+      - emptyDir: {}
+        name: stackable-truststore
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-executor
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  $jig/exact: true
+  metrics.properties: |
+    *.sink.prometheusServlet.class=org.apache.spark.metrics.sink.PrometheusServlet
+    *.sink.prometheusServlet.path=/metrics/prometheus
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
