@@ -167,4 +167,5 @@ tasks:
           echo "$response"
           status=${response##*$'\n'}
           test "$status" = 500 || { echo "expected HTTP 500, got $status" >&2; exit 1; }
-          grep --quiet '401' <<< "$response" || { echo "GMS did not refuse with 401" >&2; exit 1; }
+          # The URN in the message holds the namespace, whose random suffix can hold `401` too.
+          grep --quiet --fixed-strings 'http response 401 ' <<< "$response" || { echo "GMS did not refuse with 401" >&2; exit 1; }
