@@ -17,6 +17,9 @@
 #   check swaps keystore and truststore together, so the client distrusts the brokers before it
 #   shows a certificate (30_test_client_auth_tls.sh:61), and its no-certificate check speaks
 #   plaintext to a TLS port (:39).
+# - Upstream's plaintext request to the server-TLS port (30_test_client_tls.sh:39) is not ported: a
+#   plaintext client sees only a dropped connection, as it would from a dead port, and
+#   client-assert.yaml and the TLS round trip already show the listener speaks TLS.
 # - The refusals run from a client pod (../tls-client.yaml) with the round trip as their control;
 #   upstream runs them inside a broker, with the broker's own certificate. The scripts are copied in
 #   by `program:`, so the brokers' `test-scripts` mount and its ConfigMap, and upstream's fixed

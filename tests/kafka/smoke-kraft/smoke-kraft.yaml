@@ -22,6 +22,8 @@
 #
 # Not upstream's: each client claim is its own check, a refusal has to be the one it names, and the
 # round trip writes and reads a record where upstream only creates and lists a topic. Upstream's
+# wrong-host check runs in a Job and dials localhost:9093, where nothing listens
+# (60_test_client_auth_tls.sh:51). Upstream's
 # heap check is an assertion on the StatefulSet's env here. Upstream's `generation: 1` on each
 # StatefulSet is not ported: the restarter rewrites the template once a mounted Secret or ConfigMap
 # settles, so the pinned counter passes or fails by timing, and `jig lint` warns about it.
