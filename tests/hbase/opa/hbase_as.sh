@@ -77,6 +77,7 @@ create '$ns:test', 'cf1'
 put '$ns:test', 'row1', 'cf1', 41
 put '$ns:test', 'row2', 'cf1', 42
 put '$ns:test', 'row3', 'cf1', 43
+scan '$ns:test'
 count '$ns:test'
 EOF
     expect '^3 row\(s\)' "count of $ns:test"
