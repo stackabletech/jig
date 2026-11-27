@@ -5,8 +5,9 @@
 #
 # The claim: Airflow behind an LDAP AuthenticationClass lets the directory's user in with the right
 # password, registers them with `userRegistrationRole` and the names the directory holds, refuses a
-# wrong password and a user only Airflow's database knows, and runs a DAG that user starts. Over
-# plain LDAP, LDAPS without verification, and LDAPS verified against the server's CA.
+# wrong password, refuses a user only Airflow's database knows at the login form, and runs a DAG that
+# user starts. Over plain LDAP, LDAPS without verification, and LDAPS verified against the server's
+# CA.
 #
 # Not upstream's:
 # - Every login. Upstream never logs in over LDAP: its metrics check takes a token as the database
@@ -19,9 +20,11 @@
 # - The DAG run, as the directory's user, has to succeed and return its message; upstream accepts a
 #   run still queued.
 #
-# Airflow's own doing, not checked: `/auth/token` tries the directory and then Airflow's database,
-# so the admin from `credentialsSecretName` gets an API token under LDAP, where the login form
-# refuses them (FabAuthManager.create_token in the FAB provider).
+# `/auth/token` tries the directory and then Airflow's database, so the admin from
+# `credentialsSecretName` gets an Admin API token under LDAP, where the login form refuses them.
+# login.py asserts both. The fallback is the FAB provider's: `FabAuthManager.create_token` from
+# provider 3.1.0 (Airflow 3.2.2 and 3.3.2), `FABAuthManagerLogin.create_token` before (3.0.6). The
+# operator's security guide, "REST API access", relies on it for API clients.
 #
 # The `executor` values make no claim about LDAP; they are upstream's, and each runs the DAG.
 #
