@@ -27,6 +27,7 @@ tasks:
   - id: setup
     steps:
       - manifests: setup.yaml
+      - manifests: ../minio.yaml
 
   - id: install-minio
     needs: [setup]
@@ -37,8 +38,8 @@ tasks:
           chart: minio
           repo: https://charts.bitnami.com/bitnami
           version: "12.6.4"
-          values: minio-values.yaml
-      - manifests: minio-assert.yaml
+          values: ../minio-values.yaml
+      - manifests: ../minio-assert.yaml
 
   - id: install-postgres
     needs: [setup]

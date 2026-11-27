@@ -1,0 +1,93 @@
+# Ported from hive-operator tests/templates/kuttl/kerberos-s3: a metastore with Kerberos, keeping a
+# table in MinIO, reached by a client authenticating as `access-hive`.
+#
+# The claims: a client with a ticket creates a database and two tables, one in the metastore's local
+# warehouse and one in the `hive` bucket, and reads them back; the metastore makes the bucket's table
+# directory in MinIO; and a client without a ticket is refused.
+#
+# Needs Hive 4.2.1, which SDP 26.11 is the first release to ship.
+#
+# Not upstream's:
+# - The table directory is looked for in MinIO itself. Upstream stops at the metastore's answer.
+# - The location each table is read back with has to be the one it was created with.
+# - A client skipping the SASL handshake has to be refused. Nothing upstream fails if the metastore
+#   ignores `authentication`, as long as it still speaks SASL.
+#
+# Nothing writes rows: that needs a query engine, and the metastore is the thing under test.
+#
+# Upstream's `access-hive` Job is a pod that stays, so its check can be rerun. Upstream's
+# ServiceAccount and Role grant only OpenShift's privileged SCC to it and are left out; the KDC has
+# its own. Upstream's `s3-credentials-class` SecretClass and the label pointing MinIO's root Secret at
+# it are left out, as in `smoke`: nothing uses either.
+#
+# What tells each dimension's values apart:
+# - hive_version: every check runs against that version's metastore. No check reads the version back.
+# - s3_use_tls: MinIO serves only HTTPS or only HTTP, so a metastore given the wrong one cannot make
+#   the table's directory and `check-metastore` fails.
+dimensions:
+  - hive_version
+  - s3_use_tls
+
+tasks:
+  - id: install-kdc
+    timeout: 5m
+    steps:
+      - manifests: ../krb5-kdc.yaml
+      - manifests: ../kerberos-secretclass.yaml
+
+  - id: install-minio
+    timeout: 10m
+    steps:
+      - manifests: ../minio.yaml
+      - helm:
+          release: minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "12.6.4"
+          values: ../minio-values.yaml
+      - manifests: ../minio-assert.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-hive
+    needs: [install-kdc, install-minio, install-postgres]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+      - manifests: ../hive-assert.yaml
+
+  - id: access-hive
+    needs: [install-kdc]
+    timeout: 5m
+    steps:
+      - manifests: ../access-hive.yaml
+
+  # A program because jig cannot speak Thrift, let alone with SASL.
+  - id: check-metastore
+    needs: [install-hive, access-hive]
+    timeout: 5m
+    steps:
+      - check:
+          program: ../test_metastore_kerberos.py
+          pod: access-hive-0
+          args: ["{{ namespace }}", s3_one_column_table, "s3a://hive/s3_one_column_table/"]
+
+  # S3A makes a directory as an empty object named after it. A shell check because jig cannot read
+  # S3; MinIO's image carries the client.
+  - id: check-s3
+    needs: [check-metastore]
+    timeout: 3m
+    steps:
+      - check: >
+          kubectl -n {{ namespace }} exec deployment/minio --
+          env MC_HOST_minio={% if dimensions.s3_use_tls %}https{% else %}http{% endif %}://minioAccessKey:minioSecretKey@localhost:9000
+          mc --insecure stat minio/hive/s3_one_column_table/
