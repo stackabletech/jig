@@ -43,12 +43,22 @@ dimensions:
   s3_use_tls:
     type: bool
 
+  # Whether the driver reaches the OpenLineage receiver over TLS, verified against the receiver's CA.
+  openlineage_use_tls:
+    type: bool
+
+  # Whether the driver sends the OpenLineage receiver a bearer token.
+  openlineage_use_auth:
+    type: bool
+
 presets:
   nightly:
     set:
       spark_version: last
       spark_connect_version: last
       s3_use_tls: "true"
+      openlineage_use_tls: "true"
+      openlineage_use_auth: "true"
   # Upstream's smoke-latest: one case, everything pinned to last. Upstream declares `s3-use-tls` as
   # `false, true`, so its last is TLS on; a bool here is `true, false`, so it is pinned.
   smoke_latest:
