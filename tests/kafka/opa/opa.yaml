@@ -1,0 +1,100 @@
+# Migrated from kafka-operator tests/templates/kuttl/opa.
+#
+# **Needs a kafka-operator from release-26.11 on**: ZooKeeper 3.9.6 and OPA 1.20.2 have no 26.7.0
+# images.
+#
+# The claim: ZooKeeper-mode brokers with Kerberos authentication and OPA authorization let the
+# principal `developer` do what the policy grants and refuse the rest.
+#
+# Not upstream's:
+# - Each access claim is its own check in one client pod, as in `opa-kraft`, where upstream runs a
+#   round trip and one refused record in one Job. Creating and deleting a topic are new claims.
+# - A refused record has to be refused by the authorizer. Upstream passes on any failure of kcat or
+#   any "Delivery failed" (40-access-kafka.txt.j2:129), so a broker that refuses everything passes.
+# - The policy also grants `developer` IDEMPOTENT_WRITE, which the Java producer needs and upstream's
+#   kcat does not.
+# - No Vector aggregator, as in `opa-kraft`: its filters select OPA pods of a role group the case does
+#   not have, and nothing reads them.
+#
+# What tells each dimension's values apart:
+# - use_opa_tls: the brokers' OPA URL is `https` with it and `http` without, in check-opa-url. Every
+#   access check then goes through that URL, so a broker that cannot reach OPA refuses everything,
+#   the allowed checks included.
+dimensions:
+  - kafka_version: last
+  - zookeeper_version: last
+  - use_opa_tls
+
+tasks:
+  - id: install-kdc
+    timeout: 5m
+    steps:
+      - manifests: ../krb5-kdc.yaml
+      - manifests: ../kerberos-secretclass.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-opa
+    timeout: 5m
+    steps:
+      - manifests: opa-cluster.yaml
+
+  - id: install-kafka
+    needs: [install-kdc, install-zookeeper, install-opa]
+    timeout: 10m
+    steps:
+      - manifests: kafka.yaml
+
+  - id: check-opa-url
+    needs: [install-kafka]
+    timeout: 1m
+    steps:
+      - manifests: opa-url-assert.yaml
+
+  - id: kafka-client
+    needs: [install-kafka]
+    timeout: 5m
+    vars:
+      kafka_image:
+        apiVersion: apps/v1
+        kind: StatefulSet
+        name: test-kafka-broker-default
+        field: spec.template.spec.containers[name=kafka].image
+    steps:
+      - manifests: ../kerberos-client.yaml
+
+  - id: check-access
+    needs: [kafka-client]
+    timeout: 5m
+    vars:
+      bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
+    # `created` first: a broker that cannot reach OPA refuses everything, so a refusal only means
+    # something once an allowed request got through. The refusals are `run:`, since a policy decision
+    # does not change on retry.
+    steps:
+      - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", created, test-topic]}
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-create, disallowed-topic]}
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-delete, test-topic]}
+      - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-produce, disallowed-topic]}
+
+  # Last, while OPA and ZooKeeper still run. Teardown deletes everything at once, and brokers hang in
+  # a controlled shutdown that cannot reach ZooKeeper.
+  - id: shutdown-brokers
+    needs: [check-access, check-opa-url]
+    timeout: 5m
+    steps:
+      - patch:
+          apiVersion: kafka.stackable.tech/v1alpha1
+          kind: KafkaCluster
+          metadata:
+            name: test-kafka
+          spec:
+            brokers:
+              roleGroups:
+                default:
+                  replicas: 0
+      - manifests: brokers-gone.yaml
