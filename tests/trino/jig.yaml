@@ -15,6 +15,7 @@
 # the cost of `smoke`, its most expensive case, for an axis whose only assertion is that the
 # ZooKeeper pod became ready. That is zookeeper-operator's test to run, not Trino's.
 consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools/trino:0.3.0-stackable0.0.0-dev
   zookeeper_version: "3.9.6"
   hdfs_version: "3.5.0"
   opa_version: "1.20.2"

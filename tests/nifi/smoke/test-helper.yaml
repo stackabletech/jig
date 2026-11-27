@@ -49,7 +49,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: test-nifi
-          image: oci.stackable.tech/sdp/testing-tools/nifi:0.3.0-stackable0.0.0-dev
+          image: {{ consts.testing_tools_image }}
           command: ["sleep", "infinity"]
           resources:
             requests:

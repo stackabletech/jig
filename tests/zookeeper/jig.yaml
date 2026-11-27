@@ -7,7 +7,8 @@
 # Convention: use snake_case for all keys (consts, dimensions).
 # This allows dot notation in Tera templates: {{ consts.hdfs_version }}
 # Hyphenated names force bracket notation: {{ consts['hdfs-version'] }}
-consts: {}
+consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
 
 dimensions:
   # type: image gives a dimension two fields, `.version` and `.custom_image`, so a manifest reads

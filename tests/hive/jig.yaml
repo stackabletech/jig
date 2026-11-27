@@ -12,6 +12,7 @@
 # dimensions with one value each, which costs nothing today and reads as though the tests vary over
 # them. They do not.
 consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools/hive:0.3.0-stackable0.0.0-dev
   postgres_chart_version: "12.5.6"
   opa_version: "1.20.2"
 

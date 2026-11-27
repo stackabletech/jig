@@ -7,6 +7,7 @@
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.superset_version`).
 
 consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
   postgres_chart_version: "12.5.6"
 
 dimensions:

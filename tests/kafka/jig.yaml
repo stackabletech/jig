@@ -3,6 +3,9 @@
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.kafka_version`).
 
+consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+
 dimensions:
   # The ZooKeeper-mode brokers only. Kafka 4 removed ZooKeeper, so a ZooKeeper case must never see
   # 4.x, and the KRaft cases take `kafka_kraft_version` below, as upstream's `kafka-kraft`. A case can

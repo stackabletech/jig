@@ -103,7 +103,7 @@ spec:
               # root, and OPA cannot write its own log there. The prepared Rust sidecar log goes into
               # a directory of its own, so it needs nothing like this.
               - name: create-opa-log-dir
-                image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+                image: {{ consts.testing_tools_image }}
                 command:
                   - mkdir
                   - --parents

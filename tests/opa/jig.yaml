@@ -5,6 +5,7 @@
 
 # Fixture versions nothing distinguishes.
 consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
   # Upstream pins 23.0.1.
   keycloak_version: "26.8.1"
 

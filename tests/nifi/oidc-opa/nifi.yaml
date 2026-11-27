@@ -77,7 +77,7 @@ spec:
         initContainers:
           # NiFi loads flow.json.gz from the database repository at its first start.
           - name: init-flow
-            image: oci.stackable.tech/sdp/testing-tools/nifi:0.3.0-stackable0.0.0-dev
+            image: {{ consts.testing_tools_image }}
             command: ["/bin/bash", "-c"]
             args:
               - gzip --stdout /stackable/nifi/flow/flow.json > /stackable/data/database/flow.json.gz

@@ -9,6 +9,7 @@
 # (stackabletech/nifi-operator#998). NiFi still uses it as its state manager when
 # `use_zookeeper_manager` is true.
 consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools/nifi:0.3.0-stackable0.0.0-dev
   zookeeper_version: "3.9.6"
   # Fixture versions nothing distinguishes. Upstream pins Keycloak 26.5.0.
   opa_version: "1.20.2"

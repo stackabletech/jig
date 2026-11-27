@@ -4,6 +4,7 @@
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.spark_version`).
 
 consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
   # The `image:` of the JVM applications in `logging`, which gives their pods the `job` init container.
   ny_tlc_report_version: "0.3.0"
 

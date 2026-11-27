@@ -32,7 +32,7 @@ spec:
           # The Trino flavour of testing-tools, which is what upstream uses here. The check only
           # needs grpcurl and python, so the plain image would do — kept aligned with upstream
           # rather than diverging for no gain.
-          image: oci.stackable.tech/sdp/testing-tools/trino:0.3.0-stackable0.0.0-dev
+          image: {{ consts.testing_tools_image }}
           stdin: true
           tty: true
 ---
