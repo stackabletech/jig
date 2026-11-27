@@ -1,0 +1,97 @@
+# Migrated from airflow-operator tests/templates/kuttl/triggerer.
+#
+# Needs the 26.11 operators: Airflow 3.3.2 has no image in an earlier release.
+#
+# The claim: a task that defers itself is handed to the triggerer, which fires its trigger and
+# resumes it. The task has to be seen `deferred`, then succeed with the value `execute_complete`
+# returns, which no code path reaches without the trigger firing, and the triggerer has to count a
+# fired trigger. Upstream sees the success only as the scheduler's `dagrun_duration_success` metric
+# for the DAG's ID, which a task that never deferred would produce as well.
+#
+# The `executor` values are upstream's. On the KubernetesExecutor the resumed task runs in a pod of
+# its own, so the run succeeding there also shows the task pod template carries the mounted DAG.
+#
+# Left out: the executor pod cleanup, since with the Vector agent off KubernetesExecutor deletes its
+# task pods itself; the log endpoint check from the webserver pod, which the smoke and
+# mount-dags-configmap cases make through dag_run.py.
+dimensions:
+  - airflow_version: last
+  - executor
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+      - manifests: airflow-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-health
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: [--component, scheduler, --component, dag_processor, --component, triggerer]
+
+  # The namespace is the run's ID, so a run left over from another combination cannot match.
+  - id: check-deferral
+    needs: [check-health]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [core_deferrable_sleep_demo, parsed-from, /dags/triggerer_dag.py]
+      - run:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [core_deferrable_sleep_demo, trigger, "{{ namespace }}"]
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [core_deferrable_sleep_demo, task-state, "{{ namespace }}", deferrable_sleep, deferred]
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [core_deferrable_sleep_demo, succeeded, "{{ namespace }}", deferrable_sleep=DONE]
+
+  # `airflow_triggers_succeeded` is counted by the triggerer that fired the trigger, which ties the
+  # resumed task to this cluster's triggerer.
+  - id: check-metrics
+    needs: [check-deferral]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/metrics.py"
+          pod: python-0
+          args: [core_deferrable_sleep_demo, "triggerer:airflow_triggers_succeeded"]

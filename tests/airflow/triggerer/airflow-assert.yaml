@@ -1,0 +1,29 @@
+# Migrated from 30-assert.yaml.j2, with the dag-processor and the triggerer, which upstream deploys
+# and does not assert.
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- if dimensions.executor == "celery" %}
+{%- set roles = ["webserver", "scheduler", "dagprocessor", "triggerer", "worker"] %}
+{%- else %}
+{%- set roles = ["webserver", "scheduler", "dagprocessor", "triggerer"] %}
+{%- endif %}
+{%- for role in roles %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}
