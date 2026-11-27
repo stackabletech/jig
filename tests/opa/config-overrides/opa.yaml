@@ -1,0 +1,96 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  test.rego: |
+    package test
+
+    hello if {
+      input.greeting == "hello"
+    }
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+spec:
+  image:
+    productVersion: "{{ dimensions.opa_version.version }}"
+{%- if dimensions.opa_version.custom_image %}
+    custom: "{{ dimensions.opa_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+    configOverrides:
+      config.json:
+        jsonMergePatch:
+          bundles:
+            stackable:
+              polling:
+                min_delay_seconds: 3
+                max_delay_seconds: 7
+          default_decision: test/hello
+    roleGroups:
+      default:
+        # Applied after the role's patch, so `max_delay_seconds` is 5 and `min_delay_seconds` stays 3.
+        configOverrides:
+          config.json:
+            jsonMergePatch:
+              bundles:
+                stackable:
+                  polling:
+                    max_delay_seconds: 5
+              labels:
+                rolegroup: default
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+# Exact, so a patch that also dropped or added a key, such as replacing `bundles.stackable` instead
+# of merging into it, shows up here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-opa-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  config.json:
+    $jig/json:
+      $jig/exact: true
+      bundles:
+        $jig/exact: true
+        stackable:
+          $jig/exact: true
+          persist: true
+          polling:
+            $jig/exact: true
+            min_delay_seconds: 3
+            max_delay_seconds: 5
+          resource: opa/bundle.tar.gz
+          service: stackable
+      default_decision: test/hello
+      labels:
+        $jig/exact: true
+        rolegroup: default
+      services:
+        - $jig/exact: true
+          name: stackable
+          url: http://localhost:3030/opa/v1
+      status:
+        $jig/exact: true
+        prometheus: true
