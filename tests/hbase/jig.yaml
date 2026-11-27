@@ -5,6 +5,10 @@
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+  # Fixtures of `opa`. A released KDC tag, where upstream takes the moving `-stackable0.0.0-dev`
+  # one. OPA as upstream's `opa-latest`.
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  opa_version: "1.20.2"
 
 dimensions:
   # One dimension, not upstream's `hbase` plus `hbase-latest`; a case wanting only the newest says
