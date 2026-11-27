@@ -62,6 +62,12 @@ dimensions:
     values: ["CLUSTER.LOCAL", "PROD.MYCORP"]
     default: "CLUSTER.LOCAL"
 
+  # The ListenerClass of the brokers' bootstrap Listener in `kerberos`. Upstream's
+  # `broker-listener-class` is not a dimension: its one value is `cluster-internal`.
+  bootstrap_listener_class:
+    values: ["cluster-internal", "external-stable", "external-unstable"]
+    default: "cluster-internal"
+
   # Whether the brokers and controllers reach OPA over TLS.
   use_opa_tls:
     type: bool
