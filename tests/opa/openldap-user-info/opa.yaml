@@ -1,0 +1,75 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  test.rego: |
+    package test
+
+    import data.stackable.opa.userinfo.v1 as userinfo
+
+    currentUserInfoByUsername := userinfo.userInfoByUsername(input.username)
+    currentUserInfoById := userinfo.userInfoById(input.id)
+{%- for cluster in consts.clusters %}
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa-{{ cluster.name }}
+spec:
+  image:
+    productVersion: "{{ dimensions.opa_version.version }}"
+{%- if dimensions.opa_version.custom_image %}
+    custom: "{{ dimensions.opa_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    userInfo:
+      backend:
+        experimentalOpenLdap:
+          hostname: openldap.{{ namespace }}.svc.cluster.local
+{%- if cluster.ca %}
+          port: 1636
+          tls:
+            verification:
+              server:
+                caCert:
+                  secretClass: {{ cluster.ca }}-tls-{{ namespace }}
+{%- else %}
+          port: 1389
+{%- endif %}
+          searchBase: ou=users,dc=example,dc=org
+          bindCredentials:
+            secretClass: ldap-bind-{{ namespace }}
+          groupsSearchBase: {{ cluster.groups_search_base }}
+{%- if cluster.group_member_attribute %}
+          groupMemberAttribute: {{ cluster.group_member_attribute }}
+{%- endif %}
+{%- if cluster.custom_attributes %}
+          customAttributeMappings:
+            hdir: homeDirectory
+            displayName: cn
+            surname: sn
+{%- endif %}
+      cache:
+        entryTimeToLive: 60s
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default: {}
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: test-opa-{{ cluster.name }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- endfor %}

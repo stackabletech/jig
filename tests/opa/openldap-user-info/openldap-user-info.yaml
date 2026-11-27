@@ -1,0 +1,98 @@
+# Ported from opa-operator tests/templates/kuttl/openldap-user-info: OPA's user-info-fetcher reading
+# users and their groups from OpenLDAP, with groupOfNames and posixGroup membership, with and without
+# TLS.
+#
+# Needs opa-operator 26.11.0 or later. Before stackabletech/opa-operator#880 the user-info rego
+# library hands a failed lookup's error envelope to the policy as if it were user info, which the
+# unknown user catches.
+#
+# Not upstream's:
+# - An unknown user is asked of the fetcher directly and has to answer 404. Upstream asks through OPA
+#   and requires the lookup to be undefined (test-regorule.py:97-119), which an unreachable OpenLDAP
+#   gives as well.
+# - `test-opa-wrong-ca` verifies the server certificate against a CA that did not sign it and has
+#   to be refused for it. Upstream's TLS clusters would pass with verification off.
+# - The OpaClusters are one table, `consts.clusters`, so how they differ is in one place. Upstream's
+#   podOverrides, which set pull policies and debug logging, are left out.
+#
+# The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
+consts:
+  # `ca` is the SecretClass prefix the server certificate is verified against, or empty for plain
+  # LDAP.
+  clusters:
+    - {name: groupofnames-tls,   ca: ldap,  groups_search_base: "ou=groups,dc=example,dc=org",      group_member_attribute: "",        custom_attributes: true}
+    - {name: groupofnames-notls, ca: "",    groups_search_base: "ou=groups,dc=example,dc=org",      group_member_attribute: "",        custom_attributes: false}
+    - {name: posixgroup-tls,     ca: ldap,  groups_search_base: "ou=posixgroups,dc=example,dc=org", group_member_attribute: memberUid, custom_attributes: false}
+    - {name: wrong-ca,           ca: other, groups_search_base: "ou=groups,dc=example,dc=org",      group_member_attribute: "",        custom_attributes: false}
+
+dimensions:
+  # Newest only, as upstream's `opa-latest` does for this case: the lookups are the fetcher's, and no
+  # assertion here could tell one OPA version from another.
+  - opa_version: last
+
+tasks:
+  - id: install-openldap
+    timeout: 5m
+    steps:
+      - manifests: limit-range.yaml
+      - manifests: openldap.yaml
+      # Imperative: the image builds its tree at startup, and this adds the groups to it.
+      - run: >
+          kubectl exec -n {{ namespace }} openldap-0 --
+          ldapadd -x -H ldap://localhost:1389 -D cn=ldapadmin,dc=example,dc=org -w ldapadminpassword -f /ldif/groups.ldif
+
+  # Waits for OpenLDAP, so a failure in the checks is not a directory that never came up.
+  - id: install-opa
+    needs: [install-openldap]
+    timeout: 10m
+    steps:
+      - manifests: opa.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  # A program because jig cannot send a request to a Service inside the cluster, and the lookup by id
+  # needs the id the lookup by name returned.
+  - id: check-user-info
+    needs: [install-opa, test-runner]
+    timeout: 3m
+    vars:
+      groupofnames_tls: {apiVersion: v1, kind: ConfigMap, name: test-opa-groupofnames-tls, field: data.OPA}
+      groupofnames_notls: {apiVersion: v1, kind: ConfigMap, name: test-opa-groupofnames-notls, field: data.OPA}
+      posixgroup_tls: {apiVersion: v1, kind: ConfigMap, name: test-opa-posixgroup-tls, field: data.OPA}
+    steps:
+      - check:
+          program: user_info.py
+          pod: test-runner-0
+          args: ["{{ vars.groupofnames_tls }}", groupofnames, "true"]
+      - check:
+          program: user_info.py
+          pod: test-runner-0
+          args: ["{{ vars.groupofnames_notls }}", groupofnames, "false"]
+      - check:
+          program: user_info.py
+          pod: test-runner-0
+          args: ["{{ vars.posixgroup_tls }}", posixgroup, "false"]
+
+  # After `check-user-info`, so each fetcher has shown it can reach OpenLDAP and a 404 is about the
+  # user. An unknown id is a different LDAP filter from an unknown username.
+  - id: check-unknown-user
+    needs: [check-user-info]
+    timeout: 3m
+    steps:
+      - check: |
+          for cluster in {% for cluster in consts.clusters %}{% if cluster.name != "wrong-ca" %}test-opa-{{ cluster.name }} {% endif %}{% endfor %}; do
+            ./fetcher_status.sh {{ namespace }} "$cluster" '{"username": "carol"}' 404
+            ./fetcher_status.sh {{ namespace }} "$cluster" '{"id": "00000000-0000-0000-0000-000000000000"}' 404
+          done
+
+  # After `check-user-info`, so OpenLDAP serves TLS to a client that trusts its CA, and the refusal
+  # is about the certificate.
+  - id: check-wrong-ca-refused
+    needs: [check-user-info]
+    timeout: 3m
+    steps:
+      - check: |
+          ./fetcher_status.sh {{ namespace }} test-opa-wrong-ca '{"username": "alice"}' 503 'certificate verify failed'
