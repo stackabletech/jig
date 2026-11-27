@@ -2,18 +2,19 @@
 # users and their groups from OpenLDAP, with groupOfNames and posixGroup membership, with and without
 # TLS.
 #
-# Needs opa-operator 26.11.0 or later. Before stackabletech/opa-operator#880 the user-info rego
+# Needs opa-operator 26.11.0 or later. Before stackabletech/opa-operator#863 the user-info rego
 # library hands a failed lookup's error envelope to the policy as if it were user info, which the
 # unknown user catches.
 #
 # Not upstream's:
-# - An unknown user is asked of the fetcher directly and has to answer 404. Upstream asks through OPA
-#   and requires the lookup to be undefined (test-regorule.py:97-119), which an unreachable OpenLDAP
-#   gives as well.
+# - An unknown user is also asked of the fetcher directly and has to answer 404. Upstream asks only
+#   through OPA and requires the lookup to be undefined (test-regorule.py:97-119), which an
+#   unreachable OpenLDAP gives as well.
 # - `test-opa-wrong-ca` verifies the server certificate against a CA that did not sign it and has
 #   to be refused for it. Upstream's TLS clusters would pass with verification off.
 # - The OpaClusters are one table, `consts.clusters`, so how they differ is in one place. Upstream's
-#   podOverrides, which set pull policies and debug logging, are left out.
+#   podOverrides, which set pull policies and debug logging, are left out: nothing asserts them, so
+#   they test nothing about the operator.
 #
 # The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
 consts:

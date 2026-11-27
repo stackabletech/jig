@@ -158,9 +158,11 @@ spec:
               containerPort: 1389
             - name: ldaps
               containerPort: 1636
+          # The image's setup runs a slapd of its own on the plain port and stops it again, so only
+          # the TLS port, which that one leaves closed, says the directory is up for the `ldapadd`.
           readinessProbe:
             tcpSocket:
-              port: ldap
+              port: ldaps
           resources:
             requests:
               memory: 256Mi

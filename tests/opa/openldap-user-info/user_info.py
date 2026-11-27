@@ -3,7 +3,8 @@
 #
 # <OPA url> is the discovery ConfigMap's. Looks alice and bob up by username through the
 # user-info-fetcher, then by the id that lookup returned, and compares the whole user info with the
-# directory's. A user the directory does not have must yield no user info at all.
+# directory's. A user the directory does not have must leave both rules undefined, rather than hand
+# the policy the fetcher's error envelope as user info.
 import sys
 
 import requests
@@ -55,6 +56,13 @@ def main(base_url: str, group_style: str, with_custom_attributes: str):
         check(username, by_id, groups, custom_attributes)
         assert by_id["id"] == by_name["id"], f"{username}: id {by_id['id']} != {by_name['id']}"
         print(f"{username}: {by_name}")
+
+    # Not the users `check-unknown-user` asks the fetcher for, whose answer would come from the cache.
+    for payload in [{"username": "nonexistent"}, {"id": "ffffffff-ffff-ffff-ffff-ffffffffffff"}]:
+        result = query(base_url, payload)
+        for rule in ["currentUserInfoByUsername", "currentUserInfoById"]:
+            assert rule not in result, f"{payload}: the failed lookup has to leave {rule} undefined, got {result}"
+        print(f"{payload}: undefined")
 
 
 if __name__ == "__main__":
