@@ -7,6 +7,10 @@ consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
   # The `image:` of the JVM applications in `logging`, which gives their pods the `job` init container.
   ny_tlc_report_version: "0.3.0"
+  # `spark-connect` loads the Iceberg runtime from Maven and keeps its catalog in a Hive metastore.
+  # Upstream's `iceberg-latest` and `hive-iceberg` dimensions, one value each.
+  iceberg_version: "1.11.0"
+  hive_iceberg_version: "4.0.0"
 
 dimensions:
   # Upstream's `spark` dimension. A case wanting only the newest says `- spark_version: last`.
@@ -16,9 +20,17 @@ dimensions:
     values: ["4.1.2", "4.1.3", "4.2.0"]
     default: "4.2.0"
 
-  # Whether the history server reaches its event-log MinIO over TLS in `smoke`. Changes the
-  # S3Connection, the endpoint the operator renders and whether the history server can read the
-  # application's event log at all.
+  # The Spark versions `spark-connect` runs on. A separate dimension rather than `spark_version`,
+  # because a case can only narrow a dimension to `last`, and 4.2.0 has no Iceberg runtime release
+  # yet (upstream's comment on its own `spark-connect` dimension).
+  spark_connect_version:
+    type: image
+    values: ["4.1.2", "4.1.3"]
+    default: "4.1.3"
+
+  # Whether S3 is reached over TLS: the history server's event-log store in `smoke`, the Connect
+  # server's store in `spark-connect`. Changes the S3Connection, the endpoint the operator renders and
+  # the truststore it builds for the pods.
   s3_use_tls:
     type: bool
 
@@ -26,6 +38,7 @@ presets:
   nightly:
     set:
       spark_version: last
+      spark_connect_version: last
       s3_use_tls: "true"
   # Upstream's smoke-latest: one case, everything pinned to last.
   smoke_latest:
