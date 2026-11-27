@@ -13,6 +13,9 @@ consts:
   # `opa-latest` dimension with a single value.
   keycloak_version: "26.8.1"
   opa_version: "1.20.2"
+  # The Druid `druid-connection` imports, and its ZooKeeper. Both ship in 26.7 and 26.11.
+  druid_version: "37.0.0"
+  zookeeper_version: "3.9.5"
 
 dimensions:
   # Upstream carries `superset`, `superset-latest`, `superset-old` and `superset-new` because beku

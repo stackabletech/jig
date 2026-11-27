@@ -1,0 +1,88 @@
+# Migrated from superset-operator tests/templates/kuttl/druid-connection.
+#
+# Needs a superset-operator and a druid-operator from release-26.7 on; nothing here is newer.
+#
+# The claim: a DruidConnection waits while its Druid does not exist, then imports the Druid into
+# Superset as a database, through which Superset can query it.
+#
+# Not upstream's:
+# - A real Druid. Upstream applies a hand-written discovery ConfigMap for a router in `default` that
+#   does not exist, so the import registers a database nobody can reach, and the case stops at
+#   `Ready`. The connection is `Ready` before the Druid serves a query, since the import only writes
+#   the URI into Superset.
+# - The database is read back from Superset with the URI the Druid's discovery ConfigMap holds, and
+#   a query through it has to list Druid's servers.
+# - `Pending` has to hold for 20 seconds while Superset is available and the Druid absent. Upstream
+#   checks it once, which a connection that had not been reconciled yet would also show.
+#
+# Druid runs without TLS: with TLS, the default, the discovery ConfigMap names a plain-HTTP URI for
+# the router's TLS port and every query through the imported database fails. druid.yaml says more.
+#
+# Left out: upstream's Vector aggregator discovery ConfigMap, which exists only when
+# `VECTOR_AGGREGATOR` is set and nothing in the case reads.
+dimensions:
+  # Every version, as upstream: the import runs `superset import_datasources` from each image, and
+  # the query needs the image's Druid driver.
+  - superset_version
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-superset
+    needs: [install-postgres]
+    timeout: 10m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: superset.yaml
+
+  - id: connection-pending
+    needs: [install-superset]
+    timeout: 3m
+    steps:
+      - manifests: connection.yaml
+      - manifests: pending-assert.yaml
+        remains: 20s
+
+  - id: install-druid
+    needs: [connection-pending, install-zookeeper]
+    timeout: 15m
+    steps:
+      - manifests: druid.yaml
+
+  - id: connection-ready
+    needs: [install-druid]
+    timeout: 5m
+    steps:
+      - manifests: ready-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: query-through-superset
+    needs: [connection-ready, test-helper]
+    timeout: 5m
+    vars:
+      uri: {apiVersion: v1, kind: ConfigMap, name: derby-druid, field: data.DRUID_SQLALCHEMY}
+    steps:
+      # A program only because jig cannot send an HTTP request from inside the cluster and match the
+      # status and body it gets back.
+      - check:
+          program: query_druid.py
+          pod: python-0
+          args: [derby-druid, "{{ vars.uri }}"]

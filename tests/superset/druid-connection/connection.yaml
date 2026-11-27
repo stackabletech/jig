@@ -1,0 +1,31 @@
+apiVersion: superset.stackable.tech/v1alpha1
+kind: DruidConnection
+metadata:
+  name: superset-druid-connection
+spec:
+  superset:
+    name: test-superset
+  druid:
+    name: derby-druid
+---
+# The import Job runs as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: superset-sa
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: superset-rolebinding
+  labels:
+    jig.stackable.tech/assertion: match
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: superset-clusterrole
+subjects:
+  - kind: ServiceAccount
+    name: superset-sa

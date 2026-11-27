@@ -1,0 +1,71 @@
+# A real Druid, where upstream applies a hand-written discovery ConfigMap pointing at a router in
+# `default` that does not exist. Its deep storage is an S3 bucket nobody reads: nothing is ingested,
+# and the query only reads Druid's system tables.
+#
+# TLS is off. With Druid's default `tls` SecretClass, the discovery ConfigMap still says
+# `druid://` (plain HTTP) for the router's TLS port, so the imported database answers every query
+# with a TLS alert. That is druid-operator's `build_discovery_configmap`, not this case's to fix.
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: derby-druid
+spec:
+  image:
+    productVersion: "{{ consts.druid_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    deepStorage:
+      s3:
+        bucket:
+          inline:
+            bucketName: unused
+            connection:
+              inline:
+                host: s3.invalid
+                port: 443
+    metadataDatabase:
+      derby: {}
+    tls:
+      serverAndInternalSecretClass: null
+    zookeeperConfigMapName: druid-znode
+  brokers:
+    config:
+      gracefulShutdownTimeout: 1s
+    roleGroups:
+      default:
+        replicas: 1
+  coordinators:
+    config:
+      gracefulShutdownTimeout: 1s
+    roleGroups:
+      default:
+        replicas: 1
+  historicals:
+    config:
+      gracefulShutdownTimeout: 1s
+    roleGroups:
+      default:
+        replicas: 1
+  middleManagers:
+    config:
+      gracefulShutdownTimeout: 1s
+    roleGroups:
+      default:
+        replicas: 1
+  routers:
+    config:
+      gracefulShutdownTimeout: 1s
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: derby-druid
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

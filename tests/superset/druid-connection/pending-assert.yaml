@@ -1,0 +1,8 @@
+apiVersion: superset.stackable.tech/v1alpha1
+kind: DruidConnection
+metadata:
+  name: superset-druid-connection
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  condition: Pending
