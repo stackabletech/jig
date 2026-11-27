@@ -1,0 +1,45 @@
+# Migrated from 30-assert.yaml.j2, which asserts the webserver and the scheduler only.
+---
+apiVersion: airflow.stackable.tech/v1alpha2
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- for role in ["webserver", "scheduler", "dagprocessor"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}
+---
+# The converted credentials are the ones git-sync clones with.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: airflow-dagprocessor-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  initContainers:
+    - name: git-sync-0-init
+      env:
+        - name: GITSYNC_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: airflow-git-credentials
+              key: user
+        - name: GITSYNC_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: airflow-git-credentials
+              key: password

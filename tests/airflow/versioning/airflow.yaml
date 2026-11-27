@@ -1,0 +1,94 @@
+# Migrated from 30-install-airflow-cluster.yaml.j2. Written as v1alpha1, with the git credentials in
+# `credentialsSecret`, the field v1alpha2 replaced with `credentials.basicAuthSecretName`.
+#
+# `AIRFLOW_CONN_KUBERNETES_IN_CLUSTER` is the connection `sparkapp_dag` submits its SparkApplication
+# through, in upstream's JSON form.
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    dagsGitSync:
+      - repo: https://github.com/stackable-airflow/dags
+        credentialsSecret: airflow-git-credentials
+        gitFolder: mount-dags-gitsync/dags_airflow3
+        wait: 5s
+  webservers:
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: '{"conn_type": "kubernetes", "extra": {"extra__kubernetes__in_cluster": true}}'
+        replicas: 1
+  kubernetesExecutors:
+    envOverrides:
+      AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: '{"conn_type": "kubernetes", "extra": {"extra__kubernetes__in_cluster": true}}'
+    config:
+      logging:
+        enableVectorAgent: false
+  schedulers:
+    config:
+      gracefulShutdownTimeout: 10s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: '{"conn_type": "kubernetes", "extra": {"extra__kubernetes__in_cluster": true}}'
+        replicas: 1
+  dagProcessors:
+    config:
+      gracefulShutdownTimeout: 10s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        envOverrides:
+          AIRFLOW_CONN_KUBERNETES_IN_CLUSTER: '{"conn_type": "kubernetes", "extra": {"extra__kubernetes__in_cluster": true}}'
+        replicas: 1
+---
+# Upstream grants every ServiceAccount on the cluster this through a ClusterRoleBinding. Airflow's
+# tasks are the only callers, and they run as the operator's `airflow-serviceaccount`.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow-spark
+rules:
+  - apiGroups:
+      - spark.stackable.tech
+    resources:
+      - sparkapplications
+    verbs:
+      - create
+      - get
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-spark
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: airflow-spark
+subjects:
+  - kind: ServiceAccount
+    name: airflow-serviceaccount
+    namespace: "{{ namespace }}"

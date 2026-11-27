@@ -1,0 +1,28 @@
+# The object written as v1alpha1, read as both versions. The conversion webhook moves
+# `credentialsSecret` to `credentials.basicAuthSecretName` and back.
+---
+apiVersion: airflow.stackable.tech/v1alpha2
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  clusterConfig:
+    dagsGitSync:
+      - repo: https://github.com/stackable-airflow/dags
+        credentials:
+          $jig/exact: true
+          basicAuthSecretName: airflow-git-credentials
+---
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  clusterConfig:
+    dagsGitSync:
+      - repo: https://github.com/stackable-airflow/dags
+        credentialsSecret: airflow-git-credentials

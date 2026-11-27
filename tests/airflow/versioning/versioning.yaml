@@ -1,0 +1,88 @@
+# Migrated from airflow-operator tests/templates/kuttl/versioning.
+#
+# Needs the 26.11 operators, the spark-k8s-operator among them: Airflow 3.3.2 has no image in an
+# earlier release, and the repository's SparkApplication asks for Spark 4.2.0, which 26.11 brings.
+# v1alpha2, and with it the conversion, is there from 26.3.
+#
+# The claim: an AirflowCluster written as v1alpha1 is converted to v1alpha2 and back, its git
+# credentials moving between `credentialsSecret` and `credentials.basicAuthSecretName`, and the
+# cluster built from it clones the private repository stackable-airflow/dags with them and runs a DAG
+# from it.
+#
+# Upstream asserts nothing about the conversion. A credential lost in it still fails upstream,
+# because the repository is private and no pod gets past its clone, but a conversion of anything
+# else in the object would not. conversion-assert.yaml reads the object as both versions.
+# Upstream's dag_metrics.py also triggers a new run on every retry and reads two metrics by
+# substring; here the run is triggered once and has to succeed.
+#
+# Left out:
+# - 70-assert.yaml.j2, the worker log endpoint check: it is Celery-only and the case has no
+#   `executor` dimension, so upstream renders it to no command.
+# - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is
+#   set and nothing in the case reads, and the executor pod cleanup: with the Vector agent off,
+#   KubernetesExecutor deletes its task pods itself.
+dimensions:
+  - airflow_version: last
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-airflow
+    needs: [install-postgres]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: ../git-credentials.yaml
+      - manifests: airflow.yaml
+      - manifests: conversion-assert.yaml
+      - manifests: airflow-assert.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-health
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/health.py"
+          pod: python-0
+          args: [--component, scheduler, --component, dag_processor]
+
+  # The namespace is the run's ID, so a run left over from another combination cannot match.
+  - id: check-dag-run
+    needs: [check-health]
+    timeout: 15m
+    steps:
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [sparkapp_dag, parsed-from, /stackable/app/git-0/current/mount-dags-gitsync/dags_airflow3/pyspark_pi.py]
+      - run:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [sparkapp_dag, trigger, "{{ namespace }}"]
+      - check:
+          program: "{{ test_dir }}/dag.py"
+          pod: python-0
+          args: [sparkapp_dag, succeeded, "{{ namespace }}"]
+      - manifests: sparkapplication-assert.yaml
+
+  - id: check-metrics
+    needs: [check-dag-run]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/metrics.py"
+          pod: python-0
+          args: [sparkapp_dag]
