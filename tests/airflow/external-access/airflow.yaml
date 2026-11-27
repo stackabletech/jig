@@ -1,0 +1,143 @@
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+spec:
+  image:
+{%- if dimensions.airflow_version.custom_image %}
+    custom: "{{ dimensions.airflow_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.airflow_version.version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    loadExamples: false
+    credentialsSecretName: airflow-admin-credentials
+    metadataDatabase:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+{%- if dimensions.executor == "celery" %}
+    celeryResultsBackend:
+      postgresql:
+        host: airflow-postgresql
+        database: airflow
+        credentialsSecretName: airflow-postgresql-credentials
+    celeryBroker:
+      redis:
+        host: airflow-redis-master
+        credentialsSecretName: airflow-redis-credentials
+{%- endif %}
+  webservers:
+    roleConfig:
+      listenerClass: test-external-stable-{{ namespace }}
+      # Upstream's comment: the cluster's Pod CIDR would be the tighter value, and differs per
+      # cluster and CNI with no portable way to look it up from a test.
+      trustedProxies:
+        - "*"
+    config:
+      resources:
+        cpu:
+          min: 1000m
+          max: 2000m
+        memory:
+          limit: 2Gi
+    roleGroups:
+      default:
+        replicas: 1
+{%- if dimensions.executor == "celery" %}
+  celeryExecutors:
+    roleGroups:
+      default:
+        replicas: 1
+{%- else %}
+  kubernetesExecutors:
+    config:
+      resources:
+        cpu:
+          min: 100m
+          max: 500m
+        memory:
+          limit: 1Gi
+{%- endif %}
+  schedulers:
+    config:
+      resources:
+        cpu:
+          min: 1000m
+          max: 2000m
+        memory:
+          limit: 1Gi
+    roleGroups:
+      default:
+        replicas: 1
+---
+# Upstream's `kubectl wait --for=condition=available`.
+apiVersion: airflow.stackable.tech/v1alpha1
+kind: AirflowCluster
+metadata:
+  name: airflow
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- for role in ["webserver", "scheduler", "worker"] %}
+{%- if role != "worker" or dimensions.executor == "celery" %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: {% if role == "worker" %}300{% else %}120{% endif %}
+{%- if role == "webserver" %}
+      # What `trustedProxies` becomes: uvicorn reads the forwarded headers, from any peer.
+      containers:
+        - name: airflow
+          args:
+            - $jig/regex: '(?s).*\nairflow api-server --proxy-headers &\n.*'
+          env:
+            - name: FORWARDED_ALLOW_IPS
+              value: "*"
+{%- endif %}
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: airflow-{{ role }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: 1
+  currentHealthy: 1
+  disruptionsAllowed: 1
+{%- endif %}
+{%- endfor %}
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  className: test-external-stable-{{ namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver
+  labels:
+    jig.stackable.tech/assertion: match
+  annotations:
+    example.com/listener-class: test-external-stable
+spec:
+  type: NodePort

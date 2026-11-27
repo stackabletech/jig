@@ -1,0 +1,75 @@
+# Migrated from airflow-operator tests/templates/kuttl/external-access.
+#
+# Needs an airflow-operator from release-26.11 on: `trustedProxies` is not in 26.7's AirflowCluster.
+#
+# The claim: an AirflowCluster whose webserver role names a ListenerClass of its own is exposed the
+# way that class says, Airflow answers on the address the Listener publishes, and the webserver
+# believes the forwarded scheme because `trustedProxies` says so.
+#
+# Not upstream's: the Listener's class, the annotation only this case's class sets, the login and
+# the version through the published address, and the redirect that shows the forwarded scheme is
+# used. Upstream stops at the Service's type, which the stock `external-unstable` class would give as
+# well, and greps the StatefulSet for the flag and the variable `trustedProxies` becomes, which
+# airflow.yaml keeps as an assertion.
+#
+# Left out: the executor pod cleanup. Nothing here runs a DAG, so there are no task pods.
+dimensions:
+  # Newest only, where upstream runs every version: exposure is the operator's and the listener
+  # operator's doing, and no assertion here could tell one Airflow version from another.
+  - airflow_version: last
+  # The Celery workers' StatefulSet, PodDisruptionBudget and log server exist only for `celery`.
+  - executor
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: listener-class.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-postgresql
+          chart: oci://registry-1.docker.io/bitnamicharts/postgresql
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-redis
+    if: dimensions.executor == "celery"
+    timeout: 10m
+    steps:
+      - helm:
+          release: airflow-redis
+          chart: redis
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.redis_chart_version }}"
+          values: ../redis-values.yaml
+      - manifests: ../redis-assert.yaml
+
+  - id: install-airflow
+    needs: [setup, install-postgres, install-redis]
+    timeout: 15m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: airflow.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: access-through-listener
+    needs: [install-airflow, test-helper]
+    timeout: 5m
+    vars:
+      address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: airflow-webserver, field: "status.ingressAddresses[0].address"}
+      port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: airflow-webserver, field: "status.ingressAddresses[0].ports.http"}
+    steps:
+      # From a pod, since a node address is only reachable from inside the cluster's network.
+      # A program only because jig cannot send an HTTP request from inside the cluster and match the
+      # status and body it gets back.
+      - check:
+          program: access.py
+          pod: python-0
+          args: ["http://{{ vars.address }}:{{ vars.port }}", "{{ dimensions.airflow_version.version }}", "{{ dimensions.executor }}"]
