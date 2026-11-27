@@ -1,0 +1,195 @@
+# Two Keycloak instances, each with its own realm, user and client, from the case's `keycloaks`
+# table. Upstream renders one file twice through `envsubst`.
+#
+# Both serve a certificate from the `tls` SecretClass, whose CA Superset and the test helper trust.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keycloak
+{%- if facts.cluster.openshift %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keycloak
+rules:
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keycloak
+subjects:
+  - kind: ServiceAccount
+    name: keycloak
+roleRef:
+  kind: Role
+  name: keycloak
+  apiGroup: rbac.authorization.k8s.io
+{%- endif %}
+{%- for kc in consts.keycloaks %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ kc.name }}-realms
+data:
+  realm.json: |-
+    {
+      "realm": "{{ kc.realm }}",
+      "enabled": true,
+      "users": [
+        {
+          "enabled": true,
+          "username": "{{ kc.username }}",
+          "firstName": "{{ kc.first_name }}",
+          "lastName": "{{ kc.last_name }}",
+          "email": "{{ kc.email }}",
+          "emailVerified": true,
+          "credentials": [{"type": "password", "value": "{{ kc.password }}"}],
+          "realmRoles": ["user"]
+        }
+      ],
+      "roles": {
+        "realm": [{"name": "user", "description": "User privileges"}]
+      },
+      "clients": [
+        {
+          "clientId": "{{ kc.client_id }}",
+          "enabled": true,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "{{ kc.client_secret }}",
+          "redirectUris": ["*"],
+          "webOrigins": ["*"],
+          "standardFlowEnabled": true,
+          "protocol": "openid-connect"
+        }
+      ]
+    }
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: superset-{{ kc.name }}-client
+stringData:
+  clientId: {{ kc.client_id }}
+  clientSecret: {{ kc.client_secret }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ kc.name }}
+  labels:
+    app: {{ kc.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ kc.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ kc.name }}
+    spec:
+      serviceAccountName: keycloak
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:{{ consts.keycloak_version }}
+          args:
+            - start-dev
+            - --import-realm
+            - --https-certificate-file=/tls/tls.crt
+            - --https-certificate-key-file=/tls/tls.key
+          env:
+            - name: JAVA_OPTS_KC_HEAP
+              value: -Xmx500M
+          ports:
+            - name: https
+              containerPort: 8443
+          readinessProbe:
+            httpGet:
+              scheme: HTTPS
+              path: /realms/{{ kc.realm }}
+              port: https
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1024Mi
+            requests:
+              cpu: 500m
+              memory: 1024Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/keycloak/data/
+            - name: tls
+              mountPath: /tls/
+            - name: realms
+              mountPath: /opt/keycloak/data/import
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: service={{ kc.name }}
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+        - name: realms
+          configMap:
+            name: {{ kc.name }}-realms
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ kc.name }}
+spec:
+  selector:
+    app: {{ kc.name }}
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: {{ kc.name }}-{{ namespace }}
+spec:
+  provider:
+    oidc:
+      hostname: {{ kc.name }}.{{ namespace }}.svc.cluster.local
+      port: 8443
+      rootPath: /realms/{{ kc.realm }}/
+      scopes:
+        - email
+        - openid
+        - profile
+      principalClaim: preferred_username
+      providerHint: Keycloak
+      tls:
+        verification:
+          server:
+            caCert:
+              secretClass: tls
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ kc.name }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+{%- endfor %}

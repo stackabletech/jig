@@ -1,0 +1,93 @@
+# The suite's test helper, plus the `tls` SecretClass's CA, so `requests` verifies Keycloak's
+# certificate when it follows Superset's redirect.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: python
+{%- if facts.cluster.openshift %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: python
+rules:
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: python
+subjects:
+  - kind: ServiceAccount
+    name: python
+roleRef:
+  kind: Role
+  name: python
+  apiGroup: rbac.authorization.k8s.io
+{%- endif %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: python
+  labels:
+    app: python
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: python
+  template:
+    metadata:
+      labels:
+        app: python
+    spec:
+      serviceAccountName: python
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: python
+          image: {{ consts.testing_tools_image }}
+          command: ["sleep", "infinity"]
+          env:
+            - name: REQUESTS_CA_BUNDLE
+              value: /stackable/tls/ca.crt
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 512m
+            limits:
+              memory: 128Mi
+              cpu: "1"
+          volumeMounts:
+            - name: tls
+              mountPath: /stackable/tls
+      volumes:
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: pod
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: python
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

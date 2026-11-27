@@ -9,6 +9,8 @@
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
   postgres_chart_version: "12.5.6"
+  # A fixture version nothing distinguishes. Upstream pins Keycloak 23.0.4.
+  keycloak_version: "26.8.1"
 
 dimensions:
   # Upstream carries `superset`, `superset-latest`, `superset-old` and `superset-new` because beku

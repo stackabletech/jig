@@ -1,0 +1,83 @@
+# Migrated from superset-operator tests/templates/kuttl/oidc.
+#
+# Needs a superset-operator from release-26.7 on; nothing here is newer.
+#
+# The claim: Superset with two OIDC AuthenticationClasses sends a user to Keycloak, takes them back
+# once Keycloak accepts their password, and registers them with the names Keycloak holds and the
+# default role, Public. A wrong password leaves them logged out.
+#
+# Not upstream's:
+# - The wrong password, the role and the 403 on the database list. Upstream checks the redirects and
+#   the names.
+# - config-assert.yaml, which shows the second provider reaches the config. It cannot be logged in
+#   through: the operator names both providers `keycloak`, and Flask-AppBuilder finds the first.
+#   Upstream says as much in a comment, and checks nothing about keycloak2 at all.
+# - Keycloak 26.8.1, as in the other suites, where upstream pins 23.0.4.
+#
+# Left out: upstream's Vector aggregator discovery ConfigMap, which exists only when
+# `VECTOR_AGGREGATOR` is set and nothing in the case reads.
+consts:
+  keycloaks:
+    - {name: keycloak1, realm: test1, username: jane.doe, first_name: Jane, last_name: Doe,
+       email: jane.doe@stackable.tech, password: T8mn72D9,
+       client_id: superset1, client_secret: R1bxHUD569vHeQdw}
+    - {name: keycloak2, realm: test2, username: richard.roe, first_name: Richard, last_name: Roe,
+       email: richard.roe@stackable.tech, password: NvfpU518,
+       client_id: superset2, client_secret: scWzh0D4v0GN8NrN}
+
+dimensions:
+  # Every version, as upstream: the OAuth login is Flask-AppBuilder code shipped with each.
+  - superset_version
+
+tasks:
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: superset-postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-keycloak
+    timeout: 8m
+    steps:
+      - manifests: keycloak.yaml
+
+  - id: install-superset
+    needs: [install-postgres, install-keycloak]
+    timeout: 10m
+    steps:
+      - manifests: ../credentials.yaml
+      - manifests: superset.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: check-config
+    needs: [install-superset]
+    timeout: 1m
+    steps:
+      - manifests: config-assert.yaml
+
+  - id: login
+    needs: [install-superset, test-helper]
+    timeout: 5m
+    steps:
+      # A program only because jig cannot follow a login form across two servers.
+      - check:
+          program: login.py
+          pod: python-0
+          args:
+            - https://{{ consts.keycloaks[0].name }}.{{ namespace }}.svc.cluster.local:8443
+            - "{{ consts.keycloaks[0].realm }}"
+            - "{{ consts.keycloaks[0].client_id }}"
+            - "{{ consts.keycloaks[0].username }}"
+            - "{{ consts.keycloaks[0].password }}"
+            - "{{ consts.keycloaks[0].first_name }}"
+            - "{{ consts.keycloaks[0].last_name }}"
+            - "{{ consts.keycloaks[0].email }}"
