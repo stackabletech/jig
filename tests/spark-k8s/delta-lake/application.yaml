@@ -65,6 +65,13 @@ data:
     print(f"version 0: a = {v0}", flush=True)
     assert v0 == [1, 2, 4], f"version 0 holds a = {v0}, expected [1, 2, 4]"
 
+    # Through the Python API, which calls into the Maven artifact: a pip package and a jar that do
+    # not match, or a jar built for another Spark, fail here and nowhere else.
+    from delta.tables import DeltaTable
+    history = sorted((row.version, row.operation) for row in DeltaTable.forPath(spark, location).history().collect())
+    print(f"history: {history}", flush=True)
+    assert history == [(0, "WRITE"), (1, "WRITE")], f"history is {history}, expected two WRITEs"
+
     spark.stop()
 ---
 apiVersion: spark.stackable.tech/v1alpha1
@@ -101,11 +108,13 @@ spec:
       logging:
         enableVectorAgent: false
   deps:
+{%- set spark = dimensions.spark_version.version | split(pat=".") %}
+{%- set delta = consts.delta[spark[0] ~ "." ~ spark[1]] %}
     requirements:
       - importlib-metadata
-      - delta-spark=={{ consts.delta_version }}
+      - delta-spark=={{ delta.version }}
     packages:
-      - io.delta:delta-spark_2.13:{{ consts.delta_version }}
+      - io.delta:{{ delta.artifact }}:{{ delta.version }}
   volumes:
     - name: script
       configMap:

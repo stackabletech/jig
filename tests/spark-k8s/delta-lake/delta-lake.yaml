@@ -9,9 +9,12 @@
 # stackabletech/docker-images#1595 on: before it the driver exits 0 whatever the script did, and
 # every assertion in it is decoration.
 #
-# Delta 4.1.0 is upstream's pin, built against Spark 4.1.0. Loading its DeltaTable class fails on
-# every `spark_version` with NoClassDefFoundError IgnoreCachedData, a class Spark dropped in 4.1.2,
-# so the script reads the table back with `spark.read` and leaves DeltaTable out.
+# Not upstream's:
+# - The Delta release. Upstream pins delta-spark 4.1.0, built against Spark 4.1.0, whose DeltaTable
+#   fails on every `spark_version` with NoClassDefFoundError IgnoreCachedData, a class Spark dropped
+#   in 4.1.2. Upstream's script never loads DeltaTable, so it does not notice. Here each Spark minor
+#   gets the Delta release built for it, and the script reads the history through DeltaTable, which
+#   is where the pip package and the Maven artifact have to agree.
 #
 # Left out of upstream:
 # - The minio-client pod and 30-prepare-bucket.yaml: the chart provisions the bucket. Upstream also
@@ -23,8 +26,12 @@ dimensions:
   - spark_version
 
 consts:
-  # The pip package and the Maven artifact have to match each other, and Spark's Scala version.
-  delta_version: "4.1.0"
+  # Per Spark minor: the Delta release built against it, as the pip package and the Maven artifact,
+  # which have to be the same version. Delta publishes one artifact per Spark minor; the plain
+  # `delta-spark_2.13` follows the newest Spark, so it is 4.2's from Delta 4.4.0 on.
+  delta:
+    "4.1": {version: "4.3.1", artifact: delta-spark_4.1_2.13}
+    "4.2": {version: "4.4.1", artifact: delta-spark_4.2_2.13}
 
 tasks:
   - id: setup
