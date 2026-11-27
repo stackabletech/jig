@@ -99,7 +99,6 @@ tasks:
     timeout: 5m
     steps:
       - run: {program: kerberos.sh, pod: access-hbase-0, args: [no-ticket]}
-      - run: {program: kerberos.sh, pod: access-hbase-0, args: [no-grant]}
 
   - id: check-access
     needs: [check-refusals]
@@ -107,5 +106,7 @@ tasks:
     steps:
       - run: {program: kerberos.sh, pod: access-hbase-0, args: [whoami]}
       - run: {program: grant.sh, pod: test-hbase-master-default-0, container: hbase}
+      # After the grant, so a grant that reaches beyond testuser fails here.
+      - run: {program: kerberos.sh, pod: access-hbase-0, args: [no-grant]}
       - run: {program: kerberos.sh, pod: access-hbase-0, args: [round-trip]}
       - run: {program: kerberos.sh, pod: access-hbase-0, args: [rest]}
