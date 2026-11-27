@@ -13,7 +13,7 @@
 #
 # Not upstream's:
 # - The login under `oidc` also refuses a wrong password and requires the names, the Public role
-#   and a 403 on the database list, as `oidc` does, with whose login script it shares.
+#   and a 403 on the database list, as `oidc` does, whose login script it shares.
 # - The pod's image and Ready condition and the StatefulSet's rollout. Upstream asserts the version
 #   label alone, with the `0.0.0-dev` operator's version in it.
 # - Keycloak 26.8.1, as in the other suites, where upstream pins 23.0.4.
