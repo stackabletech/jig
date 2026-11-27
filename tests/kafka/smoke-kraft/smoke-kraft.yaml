@@ -94,7 +94,7 @@ tasks:
         name: test-kafka-broker-default
         field: spec.template.spec.containers[name=kafka].image
     steps:
-      - manifests: tls-client.yaml
+      - manifests: ../tls-client.yaml
 
   - id: check-client-authentication
     needs: [tls-client]
@@ -102,10 +102,10 @@ tasks:
     vars:
       bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
     steps:
-      - check: {program: tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", round-trip]}
-      - check: {program: tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-without-cert]}
-      - check: {program: tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-untrusted-cert]}
-      - check: {program: tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-wrong-host]}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", round-trip]}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-without-cert]}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-untrusted-cert]}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-wrong-host]}
 
   # Last, so every check above ran against a live cluster.
   - id: stop-kafka

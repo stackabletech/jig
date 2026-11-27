@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Usage: tls_client.sh <bootstrap> <check>
-#   round-trip               with the client certificate, a record is written and read back
-#   refused-without-cert     a TLS client without a certificate is refused
-#   refused-untrusted-cert   a certificate from a CA named like the client-auth CA is refused
-#   refused-wrong-host       a broker reached by IP address fails the client's hostname check
+#   round-trip                 with the client certificate, a record is written and read back
+#   refused-without-cert       a TLS client without a certificate is refused
+#   refused-untrusted-cert     a certificate from a CA named like the client-auth CA is refused
+#   refused-wrong-host         a broker reached by IP address fails the client's hostname check
+#   refused-untrusted-server   a client trusting only a CA named like the brokers' does not trust them
 #
+# Runs in tls-client.yaml, whose truststore holds the CA of the brokers' client listener.
 # A refusal has to be the one the check names: the brokers' alert for a client certificate, the
-# client's hostname check for the IP address. Any other TLS failure, such as a client that does not
-# trust the brokers, fails the check. Upstream's checks pass on any failure, and its wrong-host
-# check connects to a port nothing listens on, which fails whether or not the hostname is verified.
+# client's hostname or certificate path check for the brokers. Any other TLS failure, such as a
+# client that does not trust the brokers where it should, fails the check. Upstream's checks pass on
+# any failure.
 set -euo pipefail
 
 bootstrap=$1
@@ -55,8 +57,8 @@ first_host=${bootstrap%%,*}
 case $check in
   round-trip)
     config "$tls/keystore.p12" > "$dir/client.properties"
-    topic=smoke-kraft
-    record="smoke-kraft-$RANDOM-$RANDOM"
+    topic=tls-client
+    record="tls-client-$RANDOM-$RANDOM"
     "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$dir/client.properties" \
       --create --if-not-exists --topic "$topic"
     echo "$record" | "$bin/kafka-console-producer.sh" --bootstrap-server "$bootstrap" \
@@ -105,6 +107,18 @@ case $check in
     [[ -n $ip ]] || { echo "cannot resolve $host" >&2; exit 1; }
     refused "No subject alternative names matching IP address" \
       "$bin/kafka-topics.sh" --bootstrap-server "$ip:$port" --command-config "$dir/client.properties" --list
+    ;;
+  refused-untrusted-server)
+    ca_name=$(keytool -list -v -keystore "$tls/truststore.p12" -storepass "" 2>/dev/null | sed -n 's/^Owner: //p' | head -1)
+    [[ -n $ca_name ]] || { echo "no CA in $tls/truststore.p12" >&2; exit 1; }
+    truststore=$dir/untrusted-ca.p12
+    keytool -genkeypair -alias ca -keyalg RSA -keysize 2048 -dname "$ca_name" -ext bc:c -validity 2 \
+      -storetype PKCS12 -keystore "$dir/ca.p12" -storepass changeit >/dev/null 2>&1
+    keytool -exportcert -alias ca -rfc -keystore "$dir/ca.p12" -storepass changeit 2>/dev/null \
+      | keytool -importcert -alias ca -noprompt -storetype PKCS12 -keystore "$truststore" -storepass changeit >/dev/null 2>&1
+    config "" | sed "s#^ssl.truststore.location=.*#ssl.truststore.location=$truststore#; s#^ssl.truststore.password=.*#ssl.truststore.password=changeit#" > "$dir/client.properties"
+    refused "PKIX path (building|validation) failed" \
+      "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$dir/client.properties" --list
     ;;
   *)
     echo "unknown check: $check" >&2
