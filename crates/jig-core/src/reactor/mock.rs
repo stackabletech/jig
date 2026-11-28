@@ -46,6 +46,8 @@ struct MockState {
     /// Releases whose uninstall never finishes on its own, as with a pre-delete hook that hangs.
     hanging_uninstalls: HashSet<String>,
     command_failures: HashMap<String, usize>,
+    /// As `command_failures`, for any command starting with the prefix.
+    prefix_failures: Vec<(String, usize)>,
     command_successes: HashMap<String, usize>,
     /// Command to the attempt number from which it stops returning.
     hanging_commands: HashMap<String, usize>,
@@ -141,6 +143,7 @@ impl MockReactor {
                 release_uninstall_errors: HashMap::new(),
                 hanging_uninstalls: HashSet::new(),
                 command_failures: HashMap::new(),
+                prefix_failures: Vec::new(),
                 command_successes: HashMap::new(),
                 hanging_commands: HashMap::new(),
                 hanging_output: HashMap::new(),
@@ -442,6 +445,14 @@ impl MockReactor {
         self.state()
             .command_failures
             .insert(command.to_string(), times);
+    }
+
+    /// [`Self::fail_command_times`] for every command starting with `prefix`, counted together, for
+    /// a command that embeds the generated namespace.
+    pub fn fail_commands_starting_with_times(&self, prefix: &str, times: usize) {
+        self.state()
+            .prefix_failures
+            .push((prefix.to_string(), times));
     }
 
     /// Make `command` never exit: it fails with [`CommandCutOff`] at the caller's deadline, and
@@ -1289,7 +1300,15 @@ impl Reactor for MockReactor {
         }
 
         let remaining_failures = {
-            match state.command_failures.get_mut(command) {
+            let count = match state.command_failures.get_mut(command) {
+                Some(count) => Some(count),
+                None => state
+                    .prefix_failures
+                    .iter_mut()
+                    .find(|(prefix, _)| command.starts_with(prefix.as_str()))
+                    .map(|(_, count)| count),
+            };
+            match count {
                 Some(count) if *count > 0 => {
                     *count -= 1;
                     true

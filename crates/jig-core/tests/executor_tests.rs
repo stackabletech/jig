@@ -3845,6 +3845,43 @@ async fn a_shell_probe_that_fails_for_another_reason_fails_the_step() {
     );
 }
 
+/// A pod replaced while a check polls, by a restart or a rollout, comes up without the program,
+/// so every later attempt exited 127 until the deadline although the new pod would have passed.
+#[tokio::test]
+async fn a_check_copies_its_program_again_before_every_attempt() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result_for_suffix("'/tmp/jig-check script.sh' 'an arg'", 1, "", "no");
+
+    let (reactor, _) = run_program_step(reactor).await;
+
+    let copy = reactor
+        .commands()
+        .into_iter()
+        .find(|command| command.starts_with("kubectl cp"))
+        .expect("the program must have been copied");
+    let attempts = reactor.command_attempts(&program_invocation(&reactor));
+    assert!(attempts > 1, "the check must have retried: {attempts}");
+    assert_eq!(reactor.command_attempts(&copy), attempts);
+}
+
+/// A check names a pod that another task, or the operator, has yet to create. That is "not yet",
+/// and failed the step on the spot when the copy ran once, before the first attempt.
+#[tokio::test]
+async fn a_check_waits_for_the_pod_its_program_runs_in() {
+    let reactor = MockReactor::new();
+    reactor.fail_commands_starting_with_times("kubectl cp", 2);
+
+    let (reactor, events) = run_program_step(reactor).await;
+
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::CheckPassed { .. })),
+        "the check must pass once the copy does: {events:?}"
+    );
+    assert_eq!(reactor.command_attempts(&program_invocation(&reactor)), 1);
+}
+
 fn single_manifest_scenario(path: &str) -> Scenario {
     Scenario {
         teardown: None,

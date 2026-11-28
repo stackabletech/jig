@@ -58,15 +58,134 @@ const TEARDOWN_INTERVAL: Duration = Duration::from_secs(1);
 /// briefly answers 404, gets past it.
 pub const MISSING_IMAGE_GRACE: Duration = Duration::from_secs(45);
 
-/// A step's command, ready to run.
-struct PreparedCommand {
-    /// The shell line the reactor runs.
-    line: String,
+/// A step's command, rendered and checked on the host. Nothing has reached the cluster yet.
+struct ResolvedCommand {
     /// What messages quote: the line without the in-pod wrapper, which no test wrote.
     shown: String,
     /// What the test wrote, for the progress lines.
     described: String,
-    stdin: Stdin,
+    /// `None` for a shell command, which runs as `shown`.
+    program: Option<InPod>,
+}
+
+/// A `program:`, and the lines that put it into its pod and run it there.
+struct InPod {
+    /// As the test named it, for messages.
+    name: String,
+    pod: String,
+    copy: String,
+    probe: String,
+    /// `shown` under [`IN_POD_WATCHDOG`], for a container that has `sh`.
+    watched: String,
+}
+
+/// Render a step's command and build the lines that run it.
+///
+/// For a program this checks the one thing the host can, that the file exists, so a typo fails
+/// the step before anything is copied rather than at its deadline.
+fn resolve_command(
+    command: &crate::config::Command,
+    ctx: &RunContext<'_>,
+) -> Result<ResolvedCommand> {
+    use crate::config::Command;
+    let spec = match command {
+        Command::Shell(command) => {
+            let rendered = ctx.renderer.render_string(command)?;
+            return Ok(ResolvedCommand {
+                shown: rendered.clone(),
+                described: rendered,
+                program: None,
+            });
+        }
+        Command::Program(spec) => spec,
+    };
+
+    let program = ctx.renderer.render_string(&spec.program)?;
+    let host_path = ctx.case_dir.join(&program);
+    // Checked because it is the one mistake `jig render` can catch for free, and because a
+    // typo'd filename otherwise costs a whole cluster run to discover. Existence only — nothing
+    // reads the file, so a compiled binary is as valid as a shell script.
+    if !host_path.exists() {
+        anyhow::bail!(
+            "program '{program}' does not exist at {} — the path is relative to the case \
+             directory",
+            host_path.display()
+        );
+    }
+
+    let pod = ctx.renderer.render_string(&spec.pod)?;
+    let container = match &spec.container {
+        Some(name) => format!(
+            " --container={}",
+            crate::reactor::shell_quote(&ctx.renderer.render_string(name)?)
+        ),
+        None => String::new(),
+    };
+    let mut args = Vec::new();
+    for arg in &spec.args {
+        args.push(crate::reactor::shell_quote(
+            &ctx.renderer.render_string(arg)?,
+        ));
+    }
+
+    // jig owns the path inside the pod, so no test has to invent a convention for it.
+    let basename = std::path::Path::new(&program)
+        .file_name()
+        .map_or_else(|| program.clone(), |n| n.to_string_lossy().to_string());
+    let remote = format!("/tmp/jig-{basename}");
+
+    // Absolute: this runs with the case directory as its working directory, so a case-relative
+    // path would be resolved against itself. Existence was just checked, so canonicalising
+    // cannot fail for a reason the message above has not already covered.
+    let host_path = host_path.canonicalize().unwrap_or(host_path);
+    // Every interpolation is quoted, not only the `args` a case supplies: the host path is
+    // wherever the repository happens to be checked out, and a directory with a space in it
+    // would otherwise split into two arguments and fail the copy for a reason naming neither.
+    let copy = format!(
+        "kubectl cp -n {ns} {host} {target}{container} && \
+         kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
+        ns = ctx.namespace,
+        host = crate::reactor::shell_quote(&host_path.display().to_string()),
+        target = crate::reactor::shell_quote(&format!("{pod}:{remote}")),
+        pod = crate::reactor::shell_quote(&pod),
+        remote = crate::reactor::shell_quote(&remote),
+    );
+    let probe = format!(
+        "kubectl exec -n {ns} {pod}{container} -- sh -c :",
+        ns = ctx.namespace,
+        pod = crate::reactor::shell_quote(&pod),
+    );
+
+    let args = if args.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", args.join(" "))
+    };
+    let shown = format!(
+        "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
+        ns = ctx.namespace,
+        pod = crate::reactor::shell_quote(&pod),
+        remote = crate::reactor::shell_quote(&remote),
+    );
+    let described = format!("{program}{args} (in {pod})");
+    let watched = format!(
+        "kubectl exec -i -n {ns} {pod}{container} -- sh -c {watchdog} sh {remote}{args}",
+        ns = ctx.namespace,
+        pod = crate::reactor::shell_quote(&pod),
+        watchdog = crate::reactor::shell_quote(&IN_POD_WATCHDOG.join("\n")),
+        remote = crate::reactor::shell_quote(&remote),
+    );
+    Ok(ResolvedCommand {
+        shown,
+        described,
+        program: Some(InPod {
+            name: program,
+            pod,
+            copy,
+            probe,
+            watched,
+        }),
+    })
 }
 
 /// Runs a `program:` and its arguments (`"$@"`) so that it ends with its `kubectl exec`.
@@ -883,85 +1002,31 @@ impl Runner {
         }
     }
 
-    /// Turn a step's command into the shell line that runs it, plus how to describe it.
+    /// Put a program into its pod, marked executable, and return the line that runs it there with
+    /// its stdin. A shell command is its own line.
     ///
-    /// A shell command is itself. A program is copied into its pod, marked executable, and becomes
-    /// a `kubectl exec`.
+    /// Copied on every call rather than cached: `cluster-operation` invokes the same program before
+    /// and after a restart, and the pod in between was destroyed and recreated.
     async fn prepare_command(
         &self,
-        command: &crate::config::Command,
+        command: &ResolvedCommand,
         deadline: Instant,
         ctx: &RunContext<'_>,
-    ) -> Result<PreparedCommand> {
-        use crate::config::Command;
-        let spec = match command {
-            Command::Shell(command) => {
-                let rendered = ctx.renderer.render_string(command)?;
-                return Ok(PreparedCommand {
-                    line: rendered.clone(),
-                    shown: rendered.clone(),
-                    described: rendered,
-                    stdin: Stdin::Closed,
-                });
-            }
-            Command::Program(spec) => spec,
+    ) -> Result<(String, Stdin)> {
+        let Some(InPod {
+            name: program,
+            pod,
+            copy,
+            probe,
+            watched,
+        }) = &command.program
+        else {
+            return Ok((command.shown.clone(), Stdin::Closed));
         };
 
-        let program = ctx.renderer.render_string(&spec.program)?;
-        let host_path = ctx.case_dir.join(&program);
-        // Checked because it is the one mistake `jig render` can catch for free, and because a
-        // typo'd filename otherwise costs a whole cluster run to discover. Existence only — nothing
-        // reads the file, so a compiled binary is as valid as a shell script.
-        if !host_path.exists() {
-            anyhow::bail!(
-                "program '{program}' does not exist at {} — the path is relative to the case \
-                 directory",
-                host_path.display()
-            );
-        }
-
-        let pod = ctx.renderer.render_string(&spec.pod)?;
-        let container = match &spec.container {
-            Some(name) => format!(
-                " --container={}",
-                crate::reactor::shell_quote(&ctx.renderer.render_string(name)?)
-            ),
-            None => String::new(),
-        };
-        let mut args = Vec::new();
-        for arg in &spec.args {
-            args.push(crate::reactor::shell_quote(
-                &ctx.renderer.render_string(arg)?,
-            ));
-        }
-
-        // jig owns the path inside the pod, so no test has to invent a convention for it.
-        let basename = std::path::Path::new(&program)
-            .file_name()
-            .map_or_else(|| program.clone(), |n| n.to_string_lossy().to_string());
-        let remote = format!("/tmp/jig-{basename}");
-
-        // Copied on every run rather than cached: `cluster-operation` invokes the same program
-        // before and after a restart, and the pod in between was destroyed and recreated.
-        // Absolute: this runs with the case directory as its working directory, so a case-relative
-        // path would be resolved against itself. Existence was just checked, so canonicalising
-        // cannot fail for a reason the message above has not already covered.
-        let host_path = host_path.canonicalize().unwrap_or(host_path);
-        // Every interpolation is quoted, not only the `args` a case supplies: the host path is
-        // wherever the repository happens to be checked out, and a directory with a space in it
-        // would otherwise split into two arguments and fail the copy for a reason naming neither.
-        let copy = format!(
-            "kubectl cp -n {ns} {host} {target}{container} && \
-             kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
-            ns = ctx.namespace,
-            host = crate::reactor::shell_quote(&host_path.display().to_string()),
-            target = crate::reactor::shell_quote(&format!("{pod}:{remote}")),
-            pod = crate::reactor::shell_quote(&pod),
-            remote = crate::reactor::shell_quote(&remote),
-        );
         let output = self
             .reactor
-            .run_command(&copy, ctx.case_dir, Stdin::Closed, Some(deadline))
+            .run_command(copy, ctx.case_dir, Stdin::Closed, Some(deadline))
             .await
             .with_context(|| format!("could not copy {program} into {pod}"))?;
         if output.exit_code != 0 {
@@ -976,22 +1041,17 @@ impl Runner {
             );
         }
 
-        let probe = format!(
-            "kubectl exec -n {ns} {pod}{container} -- sh -c :",
-            ns = ctx.namespace,
-            pod = crate::reactor::shell_quote(&pod),
-        );
         let probed = self
             .reactor
-            .run_command(&probe, ctx.case_dir, Stdin::Closed, Some(deadline))
+            .run_command(probe, ctx.case_dir, Stdin::Closed, Some(deadline))
             .await
             .with_context(|| format!("could not start {program} in {pod}"))?;
         // Only the runtime's own words for a missing `sh` mean there is none. Any other failure,
         // such as an evicted pod, is no reason to run the program without the wrapper.
-        let has_shell = if probed.exit_code == 0 {
-            true
+        if probed.exit_code == 0 {
+            Ok((watched.clone(), Stdin::HeldOpen))
         } else if probed.stderr.contains("\"sh\": executable file not found") {
-            false
+            Ok((command.shown.clone(), Stdin::Closed))
         } else {
             if crate::interrupt::is_interrupted() {
                 return Err(
@@ -1002,41 +1062,7 @@ impl Runner {
                 "could not start {program} in {pod}: {}",
                 probed.stderr.trim()
             );
-        };
-
-        let args = if args.is_empty() {
-            String::new()
-        } else {
-            format!(" {}", args.join(" "))
-        };
-        let shown = format!(
-            "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
-            ns = ctx.namespace,
-            pod = crate::reactor::shell_quote(&pod),
-            remote = crate::reactor::shell_quote(&remote),
-        );
-        let described = format!("{program}{args} (in {pod})");
-        if !has_shell {
-            return Ok(PreparedCommand {
-                line: shown.clone(),
-                shown,
-                described,
-                stdin: Stdin::Closed,
-            });
         }
-        let line = format!(
-            "kubectl exec -i -n {ns} {pod}{container} -- sh -c {watchdog} sh {remote}{args}",
-            ns = ctx.namespace,
-            pod = crate::reactor::shell_quote(&pod),
-            watchdog = crate::reactor::shell_quote(&IN_POD_WATCHDOG.join("\n")),
-            remote = crate::reactor::shell_quote(&remote),
-        );
-        Ok(PreparedCommand {
-            line,
-            shown,
-            described,
-            stdin: Stdin::HeldOpen,
-        })
     }
 
     /// Read a task's `vars:` out of the live cluster.
@@ -2086,12 +2112,13 @@ impl Runner {
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         let started = Instant::now();
-        let PreparedCommand {
-            line,
+        let command = resolve_command(command, ctx)?;
+        let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
+        let ResolvedCommand {
             shown: rendered_command,
             described,
-            stdin,
-        } = self.prepare_command(command, deadline, ctx).await?;
+            ..
+        } = command;
 
         let _ = ctx.event_tx.send(Event::RunStarted {
             task_id: task_id.to_string(),
@@ -2202,12 +2229,9 @@ impl Runner {
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         let interval = ctx.opts.poll_interval;
-        let PreparedCommand {
-            line,
-            shown: rendered_command,
-            described,
-            stdin,
-        } = self.prepare_command(command, deadline, ctx).await?;
+        let command = resolve_command(command, ctx)?;
+        let rendered_command = command.shown.clone();
+        let described = command.described.clone();
         let start = Instant::now();
 
         let _ = ctx.event_tx.send(Event::CheckStarted {
@@ -2224,9 +2248,12 @@ impl Runner {
             deadline,
             interval,
             || async {
+                // Prepared on every attempt: a pod replaced while the check polls has lost the
+                // program, and one that does not exist yet is "not yet", not a failed step.
+                let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
                 let output = self
                     .reactor
-                    .run_command(&line, ctx.case_dir, stdin.clone(), Some(deadline))
+                    .run_command(&line, ctx.case_dir, stdin, Some(deadline))
                     .await?;
 
                 *last_attempt.lock().expect("the lock must not be poisoned") = Some(output.clone());
@@ -2273,9 +2300,10 @@ impl Runner {
                         crate::output::command_headline(&rendered_command)
                     );
                     if let Err(e) = hold_for(window, deadline, interval, &holding, || async {
+                        let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
                         let output = self
                             .reactor
-                            .run_command(&line, ctx.case_dir, stdin.clone(), None)
+                            .run_command(&line, ctx.case_dir, stdin, None)
                             .await?;
                         if output.exit_code == 0 {
                             Ok(())

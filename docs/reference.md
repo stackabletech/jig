@@ -502,6 +502,7 @@ The only check is that it exists, which `jig render` makes too.
 
 jig owns the path inside the pod. `args` is a list, so shell quoting never comes up. The copy happens
 on every run. A failed copy and a failed program report differently.
+Under `check:` the copy is repeated before every attempt, including those of a `remains:` hold, so a pod that is replaced while the check retries, or does not exist yet, counts as not passing yet rather than failing the step.
 The copy is a `kubectl cp`, so the image needs `tar` and `chmod`.
 
 When the deadline or Ctrl+C ends a program, it ends inside the container too, together with whatever it started there.
