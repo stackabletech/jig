@@ -19,6 +19,8 @@
 #   the failure then shows the operator's Event.
 # - Marking a case as expected to fail, or skipping it by default, while a known bug is open.
 
+exclusive: true
+
 consts:
   operators: [commons, secret, listener, spark-k8s]
   # A version both sides of the upgrade ship, keyed by `from_release`, because the upgrade guide

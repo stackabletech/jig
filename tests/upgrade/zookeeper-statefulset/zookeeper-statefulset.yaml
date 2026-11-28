@@ -20,6 +20,8 @@
 # - A field read into a value that later tasks see, so the UID is a `kubectl get` with `bind:`
 #   rather than a `vars:` entry, which does not carry to another task.
 
+exclusive: true
+
 consts:
   operators: [commons, secret, listener, zookeeper]
   # A version both sides of the upgrade ship, keyed by `from_release`, because the upgrade guide

@@ -7,6 +7,8 @@
 #   the Airflow API answered, not that `sparkapp_dag`, `date_demo`, `kafka_watcher` or `run_dbt`
 #   succeeded. That needs an HTTP check against the Airflow API with the admin password from a
 #   Secret.
+exclusive: true
+
 tasks:
   - id: install
     timeout: 20m

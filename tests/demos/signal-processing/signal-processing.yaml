@@ -15,6 +15,8 @@
 #
 # The notebook is not run, so the `scores_sr` table and the Spectral Residuals dashboard, the half
 # of the demo the docs leave to the user, stay unchecked.
+exclusive: true
+
 tasks:
   - id: install
     timeout: 20m

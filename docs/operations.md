@@ -151,11 +151,11 @@ A workload with an owner is left to go with its owner, so one whose owner teardo
 A case that installs a demo or stack with stackablectl, as [Testing a demo or stack](reference.md#testing-a-demo-or-stack) describes, puts things on the cluster that jig did not create and does not remove: the release's operators in `stackable-operators`, their CRDs, ClusterRoles and CSI drivers, and the cluster-scoped objects of the demo, such as a SecretClass.
 
 - **Give it a cluster of its own.** `stackablectl demo uninstall` deletes every `*.stackable.tech` CRD, and with them every Stackable object on the cluster, including another suite's.
-- **Run one combination at a time.** stackablectl reuses an operator installed at the version it wants and fails on one installed at another, and two runs of one demo collide on its fixed-name cluster-scoped objects.
+- **Mark it [`exclusive: true`](#an-exclusive-case)**, as the cases in `tests/demos/` are, so its combinations run one at a time and no other jig run shares the cluster. stackablectl reuses an operator installed at the version it wants and fails on one installed at another, and two runs of one demo collide on its fixed-name cluster-scoped objects.
 - **A failed run leaves the demo and its operators behind.** jig's teardown removes the namespace, under `--cleanup always` or after a Ctrl+C, and nothing else.
   Remove the rest with `stackablectl demo uninstall <demo> --release <release> --namespace <namespace> --assume-yes`, using the combination's namespace from the run's output whether or not it still exists, or delete the cluster, which is the one cleanup that does not depend on the uninstall succeeding.
 - **[Running jig in CI](#running-jig-in-ci) needs two changes for it.** That job installs operators with helm, and the demo's own install of the operators matching `--release` collides with them, so a CI job for a demo case drops the "Install the operators" step and runs the same image, which carries stackablectl, against a cluster with no Stackable operators on it.
-  It also drops `--parallel 2`, for the reason above.
+  It also drops `--parallel 2`, which an exclusive case refuses.
 
 ## An exclusive case
 
