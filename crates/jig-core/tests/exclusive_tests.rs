@@ -4,7 +4,7 @@ use jig_core::{
     cleanup::{Target, find, remove},
     config::Scenario,
     exclusive::{Conflict, EXCLUSIVE_KEY, NAMESPACE, RunLease, lease_name, parallel_refusal},
-    reactor::{MockReactor, Reactor},
+    reactor::{MockReactor, Reactor, is_forbidden},
 };
 use yaml_serde::Value;
 
@@ -285,4 +285,56 @@ async fn cleanup_all_removes_every_runs_lease() {
     let found = find(reactor.as_ref(), &Target::All).await.unwrap();
 
     assert_eq!(found.leases, ["jig-run-aaaa1111", "jig-run-bbbb2222"]);
+}
+
+#[tokio::test]
+async fn a_lease_this_identity_may_not_write_or_read_is_forbidden_and_nothing_else_is() {
+    let reactor = cluster_with(&[]);
+    reactor.refuse(
+        "Lease",
+        "jig-run-aaaa1111",
+        403,
+        "leases.coordination.k8s.io is forbidden",
+    );
+    let write = RunLease::acquire(reactor.clone(), "aaaa1111", None)
+        .await
+        .err()
+        .expect("a forbidden write fails the acquire");
+    assert!(is_forbidden(&write));
+    assert!(lease_names(&reactor).await.is_empty());
+
+    let reactor = cluster_with(&[]);
+    reactor.forbid_list("Lease");
+    let read = RunLease::acquire(reactor.clone(), "aaaa1111", None)
+        .await
+        .err()
+        .expect("a forbidden read fails the acquire");
+    assert!(is_forbidden(&read));
+    assert!(
+        reactor
+            .get(NAMESPACE, LEASES, "Lease", &lease_name("aaaa1111"))
+            .await
+            .is_err(),
+        "the Lease written before the read is deleted again"
+    );
+
+    let reactor = cluster_with(&[]);
+    reactor.refuse("Lease", "jig-run-aaaa1111", 422, "invalid");
+    let invalid = RunLease::acquire(reactor.clone(), "aaaa1111", None)
+        .await
+        .err()
+        .expect("an invalid Lease fails the acquire");
+    assert!(!is_forbidden(&invalid));
+    assert!(!is_forbidden(&anyhow::anyhow!("connection refused")));
+}
+
+#[tokio::test]
+async fn cleanup_does_not_fail_on_leases_this_identity_may_not_read() {
+    let reactor = cluster_with(&[]);
+    reactor.forbid_list("Lease");
+
+    let found = find(reactor.as_ref(), &Target::All).await.unwrap();
+
+    assert!(found.leases.is_empty());
+    assert!(found.problems.is_empty(), "{:?}", found.problems);
 }

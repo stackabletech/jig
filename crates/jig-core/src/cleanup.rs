@@ -94,6 +94,8 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
         .await
     {
         Ok(leases) => found.leases = leases.iter().filter_map(object_name).collect(),
+        // A run under this identity could not have written one, and another's expires by itself.
+        Err(error) if crate::reactor::is_forbidden(&error) => {}
         Err(error) => found
             .problems
             .push(format!("Leases in {}: {error:#}", exclusive::NAMESPACE)),

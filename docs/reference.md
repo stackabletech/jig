@@ -369,6 +369,7 @@ The default is `false`.
 - **No other jig run shares the cluster with it.** It does not start while another `jig run` is active on the cluster, and no other run starts while it runs, its teardown included.
 
 Both are enforced with a Lease per run in `kube-system`, which [An exclusive case](operations.md#an-exclusive-case) describes with the refusals and their exit codes.
+Every run needs [permission for its Lease](operations.md#the-leases-permissions), and one with an exclusive case is refused without it.
 Nothing stops a `kubectl` or `helm` command run by hand.
 
 ### `tasks:`
@@ -1560,6 +1561,8 @@ The namespaces are torn down at the same time, each the way a run's teardown rem
 The cluster-scoped objects are deleted after the namespaces and not waited for.
 They carry an ownerReference to their run's namespace and are mostly gone by then.
 A labelled cluster-scoped object without that ownerReference is one a run applied under [`cluster_scoped.allow`](operations.md#cluster_scoped), such as an operator's CRD, which other runs use too: it is listed as `left` and not deleted.
+
+The run's [Lease](operations.md#jig-cleanup-and-the-lease) in `kube-system` is deleted with them, and listed as `lease` under `--dry-run`.
 
 It exits `1` when anything could not be removed, or when a cluster-scoped kind could not be listed and so may still hold something of the run's.
 

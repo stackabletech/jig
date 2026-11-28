@@ -58,6 +58,8 @@ struct MockState {
     patch_hangs: bool,
     /// `Kind/name` of objects whose apply and patch the API server refuses, with its answer.
     refusals: HashMap<String, (u16, String)>,
+    /// Kinds whose `list` is answered with 403.
+    forbidden_lists: Vec<String>,
     /// `pods` and `warning_events` never return.
     cluster_reads_hang: bool,
     /// How many of the next `create_namespace` calls panic.
@@ -153,6 +155,7 @@ impl MockReactor {
                 hanging_prefixes: Vec::new(),
                 patch_hangs: false,
                 refusals: HashMap::new(),
+                forbidden_lists: Vec::new(),
                 cluster_reads_hang: false,
                 panicking_namespace_creations: 0,
                 interrupting_commands: HashSet::new(),
@@ -535,6 +538,11 @@ impl MockReactor {
             reason: "Invalid".to_string(),
             message,
         }))
+    }
+
+    /// Make every `list` of `kind` fail with 403, as for an identity RBAC does not let read it.
+    pub fn forbid_list(&self, kind: &str) {
+        self.state().forbidden_lists.push(kind.to_string());
     }
 
     /// Make `patch` never return, as an API server that accepts a request and never answers.
@@ -971,6 +979,18 @@ impl Reactor for MockReactor {
         label_selector: Option<&str>,
     ) -> Result<Vec<Value>> {
         let state = self.state();
+        if state
+            .forbidden_lists
+            .iter()
+            .any(|forbidden| forbidden == kind)
+        {
+            return Err(anyhow::Error::new(super::Refused {
+                request: format!("failed to list {kind}"),
+                code: 403,
+                reason: "Forbidden".to_string(),
+                message: format!("{kind} is forbidden"),
+            }));
+        }
         let prefix = format!("{api_version}/{kind}/");
         // As `get` serves them, a changed resource in its changed form.
         let mut found: Vec<(String, Value)> = state

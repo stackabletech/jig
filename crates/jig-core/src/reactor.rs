@@ -64,6 +64,16 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// Whether `error`, or any error it wraps, is the API server answering 403: this identity may not
+/// make the request.
+pub fn is_forbidden(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<Refused>()
+            .is_some_and(|r| r.code == 403)
+    })
+}
+
 /// A command `run_command` ended at its deadline, before it exited.
 ///
 /// Its whole process group is terminated by then. `stdout` and `stderr` are what it had written

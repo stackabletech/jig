@@ -253,22 +253,39 @@ impl RunLease {
     }
 
     /// Renews every [`RENEW_EVERY`] until the returned task is aborted, printing a warning for a
-    /// renewal that fails.
+    /// renewal that fails, and for one that succeeds after the Lease had expired.
     pub fn keep_renewed(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let lease = Arc::clone(self);
         tokio::spawn(async move {
             let mut ticks = tokio::time::interval(RENEW_EVERY);
             // The first tick is immediate, and the Lease was just written.
             ticks.tick().await;
+            // Wall-clock time, as other runs judge expiry by it, and a monotonic clock stops while
+            // the machine is suspended.
+            let mut renewed = Timestamp::now();
             loop {
                 ticks.tick().await;
-                if let Err(error) = lease.renew().await {
-                    errln!(
+                match lease.renew().await {
+                    Ok(()) => {
+                        let gap = Timestamp::now().duration_since(renewed);
+                        if gap >= SignedDuration::from_secs(LEASE_DURATION.as_secs().cast_signed())
+                        {
+                            errln!(
+                                "warning: the Lease {NAMESPACE}/{} went {}s without a renewal, so \
+                                 another run may have taken it over and shared the cluster with \
+                                 this one since",
+                                lease_name(&lease.run_id),
+                                gap.as_secs()
+                            );
+                        }
+                        renewed = Timestamp::now();
+                    }
+                    Err(error) => errln!(
                         "warning: could not renew the Lease {NAMESPACE}/{}, which another run \
                          treats as expired {}s after the last renewal: {error:#}",
                         lease_name(&lease.run_id),
                         LEASE_DURATION.as_secs()
-                    );
+                    ),
                 }
             }
         })

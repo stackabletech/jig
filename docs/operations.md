@@ -160,7 +160,7 @@ A case that installs a demo or stack with stackablectl, as [Testing a demo or st
 ## An exclusive case
 
 A case marked [`exclusive: true`](reference.md#exclusive) has the cluster to itself: no other `jig run` is active while it runs.
-Every `jig run` holds a Lease for that, and needs to get, list, create, patch and delete Leases in `kube-system`.
+Every `jig run` holds a Lease for that.
 
 - **Each run holds `kube-system/jig-run-<id>`**, labelled `app.kubernetes.io/managed-by=jig` and `jig.stackable.tech/run=<id>`, from the end of the startup checks until its last case has ended.
 - **While an exclusive case runs**, from before its first namespace is created until its last teardown has ended, that Lease carries the annotation `jig.stackable.tech/exclusive: <case>`, and the output says `exclusive <case> has the cluster to itself`.
@@ -169,6 +169,30 @@ Every `jig run` holds a Lease for that, and needs to get, list, create, patch an
 
 The Lease is in `kube-system` because that namespace exists on every cluster: a namespace of jig's own would have to be created by whichever run came first, and `jig cleanup --all` would delete it under a run still using it.
 Each run writes its own Lease before it reads the others, so two runs starting at the same moment cannot both miss each other; at worst both refuse.
+
+### The Lease's permissions
+
+The identity jig runs as needs this Role in `kube-system`, bound with a RoleBinding:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jig-run-leases
+  namespace: kube-system
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [list, create, patch, delete]
+```
+
+A cluster-admin, such as the kubeconfig kind and k3d write, has it already.
+
+- **A run with an exclusive case is refused without it**, with exit `2`, since it cannot have the cluster to itself:
+  `refused: case zookeeper-statefulset is exclusive, which takes a Lease in kube-system that this identity may not have: ...`.
+- **Any other run warns and goes on without a Lease**, when the API server answers 403 on the Lease:
+  `warning: running without a Lease, so a jig run with an exclusive case cannot see this one and may change cluster-wide state under it`.
+  Such a run is invisible to exclusive runs, and does not see them either, so on a cluster where some identities have the Role and others do not, an exclusive case can upgrade or stop operators under it.
 
 ### Refusals
 
@@ -206,7 +230,8 @@ lease took over the expired Lease kube-system/jig-run-4a4abc57 of run 4a4abc57, 
 ```
 
 Expiry is judged by the clock of the machine jig runs on, so a clock running ahead of the one that renewed the Lease takes it over that much early.
-A renewal that fails is printed as a warning and tried again at the next one, so another run takes the Lease over after four failures in a row although this run is still going.
+A renewal that fails is printed as a warning and tried again at the next one, so another run takes the Lease over after four failures in a row although this run is still going, as it does after the machine running jig was suspended for a minute.
+The run does not stop for it: the first renewal that succeeds again writes the Lease back and warns that another run may have shared the cluster since, which makes the result of an exclusive case running at the time one to repeat.
 
 A run deletes its Lease when its last case has ended, after a failure and after a first Ctrl+C too.
 A second Ctrl+C and the forced exit after `--cleanup-timeout` leave the Lease to expire.
@@ -218,8 +243,10 @@ The Lease is released when an exclusive case ends, whether it passed or not, so 
 `jig cleanup --run <id>` deletes that run's Lease beside its namespaces, and `--dry-run` lists it as `lease`.
 Use it for a run that was killed, so the next run does not wait up to 60 seconds for the Lease to expire.
 
-`jig cleanup --all` deletes every run's Lease, including one of a run still going.
+`jig cleanup --all` deletes every run's Lease, including one of a run still going, as it deletes that run's namespaces.
 That run writes its Lease again at its next renewal, within 15 seconds, and keeps the annotation if it is in an exclusive case, so a run started in that window is the only one that can miss it.
+
+An identity that may not list Leases in `kube-system` cleans up without them, and does not count that as something it could not remove: its own runs had no Lease, and another's expires by itself.
 
 ## A namespace that will not delete
 
@@ -306,7 +333,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - The cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies.
 - `--parallel` is above 1 for a run that includes an [exclusive case](#an-exclusive-case).
 - Another run is in an exclusive case, or the run's first case is exclusive and another run is active.
-- The run cannot write or read its [Lease](#an-exclusive-case) in `kube-system`.
+- The run cannot write or read its [Lease](#an-exclusive-case) in `kube-system`, except for a 403 on a run with no exclusive case, which goes on without one.
 - A [cluster-scoped name](#cluster_scoped) does not vary per combination.
 - When the run starts, the kubeconfig's exec plugin or token file gives no credential.
 - When the run starts, the API server rejects the credential (401 or 403), or presents a certificate the kubeconfig does not accept (an unknown CA, expired, or not valid for the server's name).

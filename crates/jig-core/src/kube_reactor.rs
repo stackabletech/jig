@@ -679,7 +679,7 @@ impl Reactor for KubeReactor {
         let list = api
             .list(&params)
             .await
-            .map_err(|e| readable(e, format!("failed to list {kind} in {namespace}")))?;
+            .map_err(|e| refused(e, format!("failed to list {kind} in {namespace}")))?;
 
         let mut objects = Vec::new();
         for mut item in list.items {

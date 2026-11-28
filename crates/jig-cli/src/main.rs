@@ -1735,19 +1735,30 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     }
 
     let lease = acquire_lease(&setup, &exclusive_cases).await;
-    let renewal = lease.keep_renewed();
+    let renewal = lease
+        .as_ref()
+        .map(jig_core::exclusive::RunLease::keep_renewed);
 
     STARTED.store(true, Ordering::SeqCst);
     tokio::spawn(handle_interrupt(setup.opts.clone(), style));
     let run_started = std::time::Instant::now();
 
     let ended = if queued {
-        run_matrix_cases(&setup, &lease, &MatrixOptions { parallel, repeat }).await
+        run_matrix_cases(
+            &setup,
+            lease.as_deref(),
+            &MatrixOptions { parallel, repeat },
+        )
+        .await
     } else {
-        run_single_cases(&setup, &lease).await
+        run_single_cases(&setup, lease.as_deref()).await
     };
-    renewal.abort();
-    lease.release().await;
+    if let Some(renewal) = renewal {
+        renewal.abort();
+    }
+    if let Some(lease) = &lease {
+        lease.release().await;
+    }
     let ended = ended?;
 
     print_results(&ended.reports, ended.cleanup, setup.live_enabled, style);
@@ -1929,11 +1940,12 @@ fn exclusive_cases(cases: &[TestCase]) -> anyhow::Result<Vec<String>> {
 }
 
 /// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run
-/// when another run's Lease forbids it.
+/// when another run's Lease forbids it. `None` when this identity may not have a Lease and the run
+/// needs none.
 async fn acquire_lease(
     setup: &RunSetup,
     exclusive_cases: &[String],
-) -> Arc<jig_core::exclusive::RunLease> {
+) -> Option<Arc<jig_core::exclusive::RunLease>> {
     use jig_core::exclusive::{NAMESPACE, RunLease, lease_name};
 
     let first_exclusive = setup
@@ -1957,10 +1969,33 @@ async fn acquire_lease(
                     other.run_id,
                 );
             }
-            Arc::new(lease)
+            Some(Arc::new(lease))
+        }
+        // Without a Lease an exclusive case cannot have the cluster to itself, and any failure but
+        // a 403 is the API server's, which the other startup checks refuse too.
+        Err(error) if exclusive_cases.is_empty() && jig_core::reactor::is_forbidden(&error) => {
+            errln!(
+                "{} running without a Lease, so a jig run with an exclusive case cannot see this \
+                 one and may change cluster-wide state under it: {error:#}",
+                setup.style.yellow("warning:"),
+            );
+            None
         }
         Ok(Err(conflict)) => {
             errln!("{} {conflict}", setup.style.red("refused:"));
+            std::process::exit(EXIT_REFUSED);
+        }
+        Err(error) if jig_core::reactor::is_forbidden(&error) => {
+            errln!(
+                "{} {} exclusive, which takes a Lease in {NAMESPACE} that this identity may not \
+                 have: {error:#}",
+                setup.style.red("refused:"),
+                if exclusive_cases.len() == 1 {
+                    format!("case {} is", exclusive_cases[0])
+                } else {
+                    format!("cases {} are", exclusive_cases.join(", "))
+                },
+            );
             std::process::exit(EXIT_REFUSED);
         }
         Err(error) => {
@@ -1972,10 +2007,16 @@ async fn acquire_lease(
 
 /// Marks the Lease for an exclusive case. Returns why the case cannot start, which stops the run.
 async fn begin_exclusive(
-    lease: &jig_core::exclusive::RunLease,
+    lease: Option<&jig_core::exclusive::RunLease>,
     case: &str,
     style: Style,
 ) -> Option<String> {
+    // A run holds no Lease only when it has no exclusive case.
+    let Some(lease) = lease else {
+        return Some(format!(
+            "case {case} is exclusive, and this run holds no Lease"
+        ));
+    };
     let reason = match lease.begin_exclusive(case).await {
         Ok(Ok(())) => {
             outln!(
@@ -1990,7 +2031,10 @@ async fn begin_exclusive(
     Some(reason)
 }
 
-async fn end_exclusive(lease: &jig_core::exclusive::RunLease, style: Style) {
+async fn end_exclusive(lease: Option<&jig_core::exclusive::RunLease>, style: Style) {
+    let Some(lease) = lease else {
+        return;
+    };
     if let Err(error) = lease.end_exclusive().await {
         errln!("{} {error:#}", style.yellow("warning:"));
     }
@@ -2009,7 +2053,7 @@ fn exclusive_stop_notice(reason: &str, cases: usize, style: Style) -> String {
 /// Runs each case's combinations through the matrix runner, several at once under `--parallel`.
 async fn run_matrix_cases(
     setup: &RunSetup,
-    lease: &jig_core::exclusive::RunLease,
+    lease: Option<&jig_core::exclusive::RunLease>,
     matrix_opts: &MatrixOptions,
 ) -> anyhow::Result<RunEnd> {
     let style = setup.style;
@@ -2114,7 +2158,7 @@ async fn run_matrix_cases(
 /// Runs each case's one combination, with its tasks as the live rows.
 async fn run_single_cases(
     setup: &RunSetup,
-    lease: &jig_core::exclusive::RunLease,
+    lease: Option<&jig_core::exclusive::RunLease>,
 ) -> anyhow::Result<RunEnd> {
     let style = setup.style;
     let runner = Runner::new(setup.reactor.clone());
