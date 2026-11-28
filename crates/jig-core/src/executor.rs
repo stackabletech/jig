@@ -260,7 +260,7 @@ struct OperatorsState {
     release_file: Option<std::path::PathBuf>,
     /// `{{ operators.version }}`. Unset while the release names more than one operator version.
     version: Option<String>,
-    /// The task of the latest `operators:` step, and when that step started stackablectl.
+    /// The task of the latest `operators:` step, and when it found every operator at the release.
     upgraded: Option<(String, Instant)>,
 }
 
@@ -785,8 +785,9 @@ impl Runner {
         }
     }
 
-    /// Fails when a Warning Event about a `*.stackable.tech` object is newer than the latest
-    /// `operators:` step, for the task of that step and every task that needs it. A reconcile the
+    /// Fails when a Warning Event about a `*.stackable.tech` object is newer than the moment the
+    /// latest `operators:` step found every operator at its release, for the task of that step and
+    /// every task that needs it. A reconcile the
     /// new operator fails is reported that way, while the object's status can still say what the
     /// old operator wrote.
     async fn warnings_since_upgrade(
@@ -2645,7 +2646,6 @@ impl Runner {
                 crate::release::install_command(&release, &operators, release_file.as_deref())
             }
             OperatorsAction::Upgrade => {
-                lock_operators(ctx).upgraded = Some((task_id.to_string(), Instant::now()));
                 crate::release::upgrade_command(&release, release_file.as_deref())
             }
         };
@@ -2684,6 +2684,12 @@ impl Runner {
         )
         .await?;
 
+        // From here rather than from the start of the step: until every old pod is gone, the old
+        // operator still reconciles, and a new one meets the others mid-swap, so either can report
+        // a Warning about an object nothing is wrong with.
+        if matches!(step.action, OperatorsAction::Upgrade) {
+            lock_operators(ctx).upgraded = Some((task_id.to_string(), Instant::now()));
+        }
         let versions: HashSet<&String> = expected.values().collect();
         lock_operators(ctx).version = match versions.into_iter().collect::<Vec<_>>()[..] {
             [version] => Some(version.clone()),

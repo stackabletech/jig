@@ -504,3 +504,25 @@ async fn warnings_from_before_the_upgrade_or_about_other_objects_do_not_fail_it(
 
     assert!(result.passed, "{events:#?}");
 }
+
+/// The old operator reconciles until its pod is gone, and a new one can start before the others it
+/// calls, so a Warning while the operators change is no sign of a broken reconcile.
+#[tokio::test]
+async fn a_warning_while_the_operators_change_does_not_fail_it() {
+    let reactor = Arc::new(MockReactor::new());
+    cluster_with_26_7(&reactor);
+    upgrade_to_dev(&reactor, Duration::from_millis(1500));
+    reactor.set_discoverable_kinds(&[KindRef::new(
+        "zookeeper.stackable.tech/v1alpha1",
+        "ZookeeperCluster",
+    )]);
+    reactor.set_warning_events(&[warning(
+        "ZookeeperCluster/simple-zk",
+        "ReconcileError",
+        Duration::from_millis(700),
+    )]);
+
+    let (result, events) = run(&reactor, &upgrade_case(), CleanupMode::Always).await;
+
+    assert!(result.passed, "{events:#?}");
+}

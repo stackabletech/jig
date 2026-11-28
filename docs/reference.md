@@ -789,7 +789,7 @@ Tasks run one at a time, so a task that does not need the step's task reads whic
 A release that names more than one operator version among the installed ones leaves it unset, and a template reading it fails.
 
 **After the step, a Warning Event about a Stackable object fails the task.**
-The task of the step, and every task that needs it directly or through another task, fails once its steps have passed if the namespace holds a Warning Event newer than the start of the step whose object is of a `*.stackable.tech` kind, naming each one:
+The task of the step, and every task that needs it directly or through another task, fails once its steps have passed if the namespace holds a Warning Event whose object is of a `*.stackable.tech` kind and that is newer than the moment the step found every operator at the release, naming each one:
 
 ```text
 the operators reported a Warning Event about a Stackable object after task 'upgrade' changed them:
@@ -798,6 +798,8 @@ the operators reported a Warning Event about a Stackable object after task 'upgr
 
 An operator built on operator-rs reports a reconcile it failed as such an Event, while the object's status can still say what the old operator wrote, so an `Available` condition alone passes on an operator that cannot reconcile.
 Events about pods are left out, since a pod rolling to the new image has failing probes on the way.
+Events during the swap are left out too: the old operator reconciles until its pod is gone, and a new one can start before the operators it calls, so both report errors that go away by themselves.
+A reconcile that keeps failing reports again on its next attempt.
 It is checked when each task ends rather than while its assertions poll, so an Event after the last such task goes unseen, and a reconcile error operator-rs does not report as an Event is not seen at all.
 
 ### `timeout:`
