@@ -240,6 +240,21 @@ pub fn plan_with_default(
         });
     }
 
+    refuse_unmatched_sets(config, &set_consts, &declared_consts)?;
+    refuse_unmatched_images(config, &imaged)?;
+    refuse_unread_images(config, image_checks)?;
+    refuse_unmatched_adds(config, &added_used, &added_selected, matrix)?;
+
+    Ok(Plan { cases: planned })
+}
+
+/// Refuses a `--set` on a name that is neither a dimension nor a const any selected case declares,
+/// and `last` for a const, which has one value.
+fn refuse_unmatched_sets(
+    config: &Config,
+    set_consts: &BTreeSet<String>,
+    declared_consts: &BTreeSet<String>,
+) -> Result<()> {
     for (name, value) in &config.command_line.consts {
         if !set_consts.contains(name) {
             let mut dimensions: Vec<&str> = config.dimensions.keys().map(String::as_str).collect();
@@ -263,7 +278,17 @@ pub fn plan_with_default(
             );
         }
     }
+    Ok(())
+}
 
+/// Refuses an `--image` no selected combination uses, and one that does not give each selected
+/// version exactly one image.
+///
+/// `imaged` is each `--image` dimension, to each version the run selects and the cases selecting it.
+fn refuse_unmatched_images(
+    config: &Config,
+    imaged: &BTreeMap<&String, BTreeMap<String, Vec<String>>>,
+) -> Result<()> {
     for (name, flag) in &config.command_line.images {
         let Some(versions) = imaged.get(name) else {
             anyhow::bail!(
@@ -310,6 +335,12 @@ pub fn plan_with_default(
             }
         }
     }
+    Ok(())
+}
+
+/// Refuses an `--image` that a selected combination would not read, so it would run the default
+/// image of its version.
+fn refuse_unread_images(config: &Config, image_checks: Vec<ImageCheck<'_>>) -> Result<()> {
     // Every combination, because another dimension can decide whether the image is read.
     for (name, case, scenario, consts, combinations) in image_checks {
         for combination in combinations {
@@ -336,7 +367,16 @@ pub fn plan_with_default(
             );
         }
     }
+    Ok(())
+}
 
+/// Refuses an `--add` value no selected combination expands to.
+fn refuse_unmatched_adds(
+    config: &Config,
+    added_used: &BTreeSet<&String>,
+    added_selected: &BTreeSet<(&String, &String)>,
+    matrix: bool,
+) -> Result<()> {
     for (name, values) in &config.command_line.added {
         for value in values {
             if added_selected.contains(&(name, value)) {
@@ -360,9 +400,17 @@ pub fn plan_with_default(
             );
         }
     }
-
-    Ok(Plan { cases: planned })
+    Ok(())
 }
+
+/// A case and its combinations for an `--image` dimension it selects.
+type ImageCheck<'a> = (
+    &'a String,
+    &'a TestCase,
+    Scenario,
+    HashMap<String, yaml_serde::Value>,
+    Vec<HashMap<String, yaml_serde::Value>>,
+);
 
 /// Versions and the cases selecting each, as `1.0.0 (smoke, upgrade), 2.0.0 (smoke)`.
 fn selected<'a>(versions: impl Iterator<Item = (&'a String, &'a Vec<String>)>) -> String {
