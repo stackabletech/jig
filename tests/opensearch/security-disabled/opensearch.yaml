@@ -1,0 +1,38 @@
+# Three nodes with every role and the security plugin switched off.
+apiVersion: opensearch.stackable.tech/v1alpha1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+spec:
+  image:
+    productVersion: "{{ dimensions.opensearch_version.version }}"
+{%- if dimensions.opensearch_version.custom_image %}
+    custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    security:
+      enabled: false
+  nodes:
+    roleConfig:
+      discoveryServiceListenerClass: external-unstable
+    roleGroups:
+      default:
+        config:
+          resources:
+            storage:
+              data:
+                capacity: 100Mi
+        replicas: 3
+    envOverrides:
+      # Only the official image needs it: it installs a demo security configuration unless told not
+      # to.
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_HOME: {{ consts.opensearch_home }}
+    configOverrides:
+      opensearch.yml:
+        jsonMergePatch:
+          # Without it the node needs `vm.max_map_count` of at least 262144.
+          node.store.allow_mmap: false
+          # The disk usage of the node would decide whether an index can be allocated.
+          cluster.routing.allocation.disk.threshold_enabled: false

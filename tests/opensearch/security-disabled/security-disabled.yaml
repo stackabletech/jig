@@ -1,0 +1,100 @@
+# Ported from opensearch-operator tests/templates/kuttl/security-disabled: three nodes with the
+# security plugin switched off.
+#
+# **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the discovery ConfigMap (#94).
+# Run on 26.11.0 only.
+#
+# The claim: the discovery ConfigMap points at plain HTTP, a client with no credentials creates an
+# index, writes to it, finds the documents and deletes the index, a wrong password is not even
+# looked at, and the security plugin serves no REST API, because it is off rather than letting
+# everyone in.
+#
+# Not upstream's:
+# - Everything that tells "off" from "open". Upstream's Job creates an index, writes a document and
+#   deletes the index without credentials (20-test-opensearch.yaml:83-99), which passes just as well
+#   with the security plugin on, anonymous access enabled and mapped to `all_access`. The wrong
+#   password, which anonymous access would still refuse, and the security plugin's REST API, which
+#   is there whenever the plugin runs, tell them apart.
+# - The documents searched for, where upstream prints the indexing response and asserts nothing
+#   about it.
+#
+# Dropped:
+# - The StatefulSet's replica count (10-assert.yaml:6-12), which `nodes` checks as three nodes in
+#   the cluster.
+# - Upstream's TrustStore, whose CA nothing verifies over plain HTTP, its RBAC for the Job, and the
+#   `VECTOR_AGGREGATOR` branches.
+#
+# opensearch_version: the whole case runs on it. Nothing reads it back.
+dimensions:
+  - opensearch_version
+
+tasks:
+  - id: install-opensearch
+    timeout: 15m
+    steps:
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  # The discovery ConfigMap names the address and the protocol, so every request goes where a client
+  # would. `-` sends no credentials.
+  - id: check-cluster
+    needs: [install-opensearch, checks]
+    timeout: 5m
+    vars: &url
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - manifests: discovery-assert.yaml
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", nodes, "-", "-", opensearch-nodes-default=dimr]
+
+  - id: write-documents
+    needs: [check-cluster]
+    timeout: 2m
+    vars: *url
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", write, "-", "-", movies]
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", search, "-", "-", movies]
+
+  # `run:`, because none of these converges: the first answer is the verdict.
+  - id: check-security-off
+    needs: [write-documents]
+    timeout: 2m
+    vars: *url
+    steps:
+      # Anonymous access refuses a wrong password; a cluster without the security plugin never reads it.
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, admin, wrong-password, GET, /movies/_doc/1, "200", Moneyball]
+      # Every running security plugin serves `authinfo`, whatever its settings.
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, "-", "-", GET, /_plugins/_security/authinfo, "400", "no handler found for uri [/_plugins/_security/authinfo]"]
+
+  - id: delete-index
+    needs: [check-security-off]
+    timeout: 2m
+    vars: *url
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", send, "-", "-", DELETE, /movies, "{}"]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, "-", "-", GET, /movies, "404", index_not_found_exception]
