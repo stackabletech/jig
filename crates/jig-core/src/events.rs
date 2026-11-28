@@ -204,7 +204,8 @@ pub enum Event {
         stdout: String,
         stderr: String,
     },
-    /// `stdout`/`stderr` are from the last attempt before the deadline.
+    /// `stdout`/`stderr` are from the last attempt before the deadline, or the attempt that broke a
+    /// `remains:` window.
     CheckFailed {
         task_id: String,
         command: String,

@@ -2386,6 +2386,58 @@ async fn a_check_command_must_keep_passing_for_its_remains_window() {
     assert!(!has_event(&events, |e| matches!(e, Event::Held { .. })));
 }
 
+/// The report has to show what the command said when it failed, not what it said when it passed.
+#[tokio::test]
+async fn a_check_failing_in_its_remains_window_reports_the_failing_output() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result("check-it", 0, "ok", "");
+    reactor.fail_command_after("check-it", 2);
+
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+
+    let mut opts = default_opts();
+    opts.poll_interval = Duration::from_millis(20);
+
+    let scenario = Scenario {
+        teardown: None,
+        dimensions: vec![],
+        consts: HashMap::default(),
+        tasks: vec![Task {
+            id: "check".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![check_step_remaining("check-it", Duration::from_millis(300))],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &opts,
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let (stdout, stderr) = collect_events(rx)
+        .into_iter()
+        .find_map(|e| match e {
+            Event::CheckFailed { stdout, stderr, .. } => Some((stdout, stderr)),
+            _ => None,
+        })
+        .expect("the check must fail in its window");
+    assert_eq!(stdout, "");
+    assert_eq!(stderr, "mock: check-it stopped passing");
+}
+
 /// The scenario every diagnostics test wants: one assertion that can never match, so the failure
 /// arrives at the deadline the way a real one does.
 async fn failure_diagnostics(reactor: MockReactor) -> String {

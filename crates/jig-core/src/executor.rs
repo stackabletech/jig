@@ -2295,12 +2295,19 @@ impl Runner {
                         "check command '{}'",
                         crate::output::command_headline(&rendered_command)
                     );
+                    // A failure in the window is reported with its own output, not that of an
+                    // attempt that passed before it. One that failed before running has none.
+                    let hold_attempt: std::sync::Mutex<Option<CommandOutput>> =
+                        std::sync::Mutex::new(None);
                     if let Err(e) = hold_for(window, deadline, interval, &holding, || async {
+                        *hold_attempt.lock().expect("the lock must not be poisoned") = None;
                         let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
                         let output = self
                             .reactor
                             .run_command(&line, ctx.case_dir, stdin, None)
                             .await?;
+                        *hold_attempt.lock().expect("the lock must not be poisoned") =
+                            Some(output.clone());
                         if output.exit_code == 0 {
                             Ok(())
                         } else {
@@ -2315,6 +2322,11 @@ impl Runner {
                             ))
                             .into());
                         }
+                        let (stdout, stderr) = hold_attempt
+                            .into_inner()
+                            .expect("the lock must not be poisoned")
+                            .map(|output| (output.stdout, output.stderr))
+                            .unwrap_or_default();
                         let error = self
                             .report_check_failed(
                                 task_id,
