@@ -164,15 +164,21 @@ jig cleanup --all --dry-run     # everything jig created on the cluster
 - **Failure output as a product.** A field-level diff rather than two objects to compare by eye, the Kubernetes events that explain it, and the exact command that reproduces that one combination.
 - **Machine-readable results.** `--report-json` for a retry harness, `--report-junit` for a CI test view, `--report-markdown` for a pull request comment, and `--otlp` for OpenTelemetry spans.
 
-## Why this and not one of the other tools
+## What jig does that kuttl 0.28 does not
 
-We used kuttl for years and are grateful to the maintainers for their work.
-It allowed us to get started years ago.
-We've since learned that we at Stackable run one of the more complicated test setups in regards to Kubernetes testing out there and we stumbled over many larger and minor issues.
-Some we worked around by writing tooling around it, others we tried to get fixed upstream and some could not be solved within kuttl's architecture.
+The comparison is against kuttl 0.28 with beku and `scripts/run-tests`, which expand the matrix for it in the operator repositories.
+Configured with collectors, `reportGranularity: test`, CEL assertions and `.gotmpl.yaml` namespace templating, kuttl 0.28 also gets pod logs and events on failure, one JUnit row per test with its duration, comparisons between objects and per-namespace names, so none of those are listed here.
 
-That is why we decided to take what we learned in almost six years of running kuttl and build the tool based on those learnings.
-We did not find anything else out that matched what we need.
+- **The matrix is typed and checked.** Dimensions are declared in `jig.yaml`, and `--set zookeepr_version=3.9.5` is refused before anything reaches the cluster. kuttl has no matrix, and beku ignores a patch naming a dimension that does not exist.
+- **`jig lint` checks every case without a cluster**, reporting parse and template errors with file, line and column. kuttl has no lint, and a template error shows when beku or the run reaches it.
+- **Isolation is enforced.** A cluster-scoped object whose name lacks `{{ namespace }}` is refused unless `cluster_scoped:` lists it. kuttl can template the namespace into a name but does not require it, and two tests sharing a fixed SecretClass name fail each other.
+- **`all` with a count.** `jig.stackable.tech/count: "3"` requires exactly three Pods with the labels, every one ready. An unnamed kuttl assert passes when one object matches, an errors file over the same selector passes when there are none, and "exactly three" needs a script or CEL.
+- **A hold.** `remains: 30s` fails when a paused cluster scales back up within the 30 seconds after its assertion first matched. kuttl has no hold.
+- **Diffs of the asserted fields only, lists matched by key.** `env` matches by `name` from the schema's `x-kubernetes-list-map-keys`, and `conditions[type=Ready]` selects one element. kuttl diffs the whole object with unasserted fields of 10 lines or more elided, and a list has to match in length and order.
+- **Matchers inside embedded documents.** `$jig/xml` diffs one property of a `hive-site.xml` held in a ConfigMap. In kuttl that value is one string.
+- **An early stop on a missing image.** An assertion stops 45 seconds after a pod's image pull fails with "not found", naming the pod and the image. kuttl waits out the step timeout.
+
+kuttl has what jig does not: `--parallel` across test cases, `kuttl assert` against a live cluster, and a kubeconfig per step for tests across clusters.
 
 ## Documentation
 
