@@ -13,6 +13,9 @@ consts:
   # The SDP release in the OpenSearch Dashboards image tag, which the Helm chart cannot derive from
   # the operator. Upstream's `release` dimension, whose one value is the moving `0.0.0-dev`.
   release: 26.11.0
+  # The internal users the security plugin starts with. Test credentials, not secrets.
+  admin_password: AJVFsGJBbpT6mChn
+  admin_hash: $2y$10$xRtHZFJ9QhG9GcYhRpAGpufCZYsk//nxsuel5URh0GWEBgmiI4Q/e
 
 dimensions:
   # Keep in version order: `last` is positional, not semver.

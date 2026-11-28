@@ -1,0 +1,237 @@
+# Ported from opensearch-operator tests/templates/kuttl/smoke: three cluster managers and two data
+# nodes behind the security plugin, with and without TLS on the HTTP port.
+#
+# **Needs opensearch-operator 26.11.0 or newer**: containerdebug runs only since #205.
+#
+# The claim: the cluster forms with the node roles each rolegroup asks for, documents written to it
+# are found by a search and stay on the data nodes, the security plugin lets `admin` in and refuses
+# a request without credentials, a wrong password and a user no role allows, and every object the
+# operator owns comes back when deleted, with the documents still there afterwards.
+#
+# Not upstream's:
+# - Every assertion on what OpenSearch reports: node roles, shard placement, the hits of a search,
+#   the configOverrides as a node's settings, and every refusal. Upstream's Job prints the search
+#   and the bulk response and asserts neither (20-test-opensearch.yaml.j2:132, :146-151), and makes
+#   no request the security plugin should refuse, so it passes with no hits and with the security
+#   plugin letting everyone in.
+# - The internal user `reader`, which no role maps.
+# - Hostname verification. Upstream's client verifies the certificate only through the CA
+#   (20-test-opensearch.yaml.j2:86-93); `requests` checks the hostname too.
+# - The documents searched again after the sweep.
+#
+# Upstream's sweep (30-delete-owned-resources.yaml) passes only because it deletes kinds in
+# alphabetical order: the operator deletes the discovery ConfigMap while a recreated discovery
+# Listener has no address, and only the StatefulSets deleted after it bring it back. Its
+# 30-assert.yaml:60-68 names the ConfigMap and nothing in it.
+#
+# Dropped:
+# - The 47 KB snapshot of every object (10-assert.yaml.j2), and with it `generation: 1`
+#   (10-assert.yaml.j2:24), which passes whenever it is read before a second write. Everything it
+#   pins down that matters shows up in a request: the HTTP protocol per `use_server_tls` in every
+#   request through the discovery ConfigMap, the security settings in the logins and refusals, the
+#   node roles in `_cat/nodes`.
+# - The `VECTOR_AGGREGATOR` branches, which the `logging` case covers.
+# - upstream's RBAC for `test-service-account`, which only its Job used.
+#
+# What tells each dimension's values apart:
+# - opensearch_version: the whole case runs on it. Nothing reads it back.
+# - use_server_tls: the discovery ConfigMap's URL, which every request takes, and a TLS handshake
+#   verified against the `tls` CA for `true`.
+dimensions:
+  - opensearch_version
+  - use_server_tls
+
+consts:
+  # A user the security plugin knows and no role maps.
+  reader_password: Wh3Xb2qKpL7sRt9v
+  reader_hash: $2y$10$kEQswErvlDENBxO/dMClcumuaNdtwMUzD7OYHfyrSd0x71NSv6E.i
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: limit-range.yaml
+
+  - id: install-opensearch
+    needs: [setup]
+    timeout: 15m
+    steps:
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+
+  - id: checks
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  # The discovery ConfigMap names the address and the protocol, so every request below goes where a
+  # client would, and verifies the certificate and hostname under `use_server_tls`.
+  - id: check-cluster
+    needs: [install-opensearch, checks]
+    timeout: 5m
+    vars: &url
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "{{ vars.url }}"
+            - nodes
+            - admin
+            - "{{ consts.admin_password }}"
+            - opensearch-nodes-cluster-manager=m
+            - opensearch-nodes-data=dir
+      # The configOverrides, as a node reports its settings.
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "{{ vars.url }}"
+            - request
+            - admin
+            - "{{ consts.admin_password }}"
+            - GET
+            - /_nodes/opensearch-nodes-data-0/settings?filter_path=nodes.*.settings.node.store
+            - "200"
+            - '"allow_mmap":"false"'
+
+  - id: check-containerdebug
+    needs: [install-opensearch]
+    timeout: 2m
+    steps:
+      # A file inside a running container, which no assertion can reach.
+      - check: |
+          for pod in cluster-manager-0 cluster-manager-1 cluster-manager-2 data-0 data-1; do
+            kubectl exec -n {{ namespace }} --container opensearch opensearch-nodes-$pod -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+          done
+
+  # Four shards with a replica each, which have to land on the two data nodes and on no cluster
+  # manager.
+  - id: write-documents
+    needs: [check-cluster]
+    timeout: 2m
+    vars: *url
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", write, admin, "{{ consts.admin_password }}", movies]
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", search, admin, "{{ consts.admin_password }}", movies]
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", shards, admin, "{{ consts.admin_password }}", movies, opensearch-nodes-data]
+
+  # `run:`, because a refusal does not converge: the first answer is the verdict. Each follows a
+  # request that got through, so a refusal cannot pass on a cluster that refuses everyone.
+  - id: check-refusals
+    needs: [write-documents]
+    timeout: 2m
+    vars: *url
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, "-", "-", GET, /, "401"]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, admin, wrong-password, GET, /, "401"]
+      # `reader` gets in, and may not search.
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, reader, "{{ consts.reader_password }}", GET, /_plugins/_security/authinfo, "200", '"user_name":"reader"']
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "{{ vars.url }}"
+            - request
+            - reader
+            - "{{ consts.reader_password }}"
+            - GET
+            - /movies/_search
+            - "403"
+            - no permissions for [indices:data/read/search]
+
+  # After the checks, because deleting a StatefulSet restarts every node.
+  #
+  # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
+  # labels for `opensearch` and has the OpenSearchCluster as controller owner, and each has to come
+  # back within 30s with a new UID and that owner. Recreation needs a reconcile set off by the
+  # deletion itself, so this fails for any kind the operator applies but does not watch. The owner
+  # reference leaves out what another controller derives from the operator's objects, such as the
+  # Services listener-operator creates for the Listeners, which carry the same labels.
+  #
+  # A reconcile re-applies every object, so one still running, or still due, when an object is
+  # deleted recreates it whether or not the operator watches its kind. Each deletion therefore
+  # starts from a quiet operator: the StatefulSets rolled out, and still rolled out five seconds
+  # later. ConfigMaps, Listeners and StatefulSets go last, because their recreation sets off further
+  # reconciles: the restarter rolls the nodes for a recreated rolegroup ConfigMap, listener-operator
+  # writes a recreated Listener's status, and a recreated StatefulSet brings new pods.
+  #
+  # StatefulSets after Listeners, as upstream's alphabetical order has them, because a recreated
+  # discovery Listener has no address until the cluster managers mount it again, and the operator
+  # deletes the discovery ConfigMap meanwhile (role_builder.rs:169, build.rs:36). The pods the
+  # StatefulSets bring back mount it, and check-documents-kept reads the ConfigMap that follows.
+  # With Listeners last the ConfigMap stays gone.
+  #
+  # `owned-assert.yaml` names every object the sweep has to reach, so one that drops its labels or
+  # its owner fails before the sweep rather than leaving it unnoticed.
+  - id: delete-owned-resources
+    needs: [check-refusals, check-containerdebug]
+    timeout: 25m
+    steps:
+      - manifests: owned-assert.yaml
+      - &settle
+        manifests: rolled-out-assert.yaml
+        remains: 5s
+      - delete:
+          apiVersion: policy/v1
+          kind: PodDisruptionBudget
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: opensearch
+              app.kubernetes.io/managed-by: opensearch.stackable.tech_opensearchcluster
+            ownerReferences:
+              - apiVersion: opensearch.stackable.tech/v1alpha1
+                kind: OpenSearchCluster
+                name: opensearch
+                controller: true
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
+        recreated: 30s
+      - manifests: rolled-out-assert.yaml
+
+  # The sweep replaced every node. The documents are on the data nodes' volumes, which outlive the
+  # StatefulSets, so they have to be found again, through the recreated role Listener.
+  - id: check-documents-kept
+    needs: [delete-owned-resources]
+    timeout: 5m
+    vars: *url
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", search, admin, "{{ consts.admin_password }}", movies]

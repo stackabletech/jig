@@ -1,0 +1,12 @@
+# Every container's memory request equals its limit, and its CPU limit is at most five times its
+# request, so an operator default that breaks either fails to schedule.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: limit-request-ratio
+spec:
+  limits:
+    - type: Container
+      maxLimitRequestRatio:
+        cpu: 5
+        memory: 1

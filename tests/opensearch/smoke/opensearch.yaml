@@ -1,0 +1,108 @@
+# Three cluster managers that hold no data and two data nodes, so where a shard lands shows that
+# `nodeRoles` reached each node.
+apiVersion: opensearch.stackable.tech/v1alpha1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+spec:
+  image:
+    productVersion: "{{ dimensions.opensearch_version.version }}"
+{%- if dimensions.opensearch_version.custom_image %}
+    custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    security:
+      settings:
+        config:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: config
+                config_version: 2
+              config:
+                dynamic:
+                  authc:
+                    basic_internal_auth_domain:
+                      description: Authenticate via HTTP Basic against internal users database
+                      http_enabled: true
+                      transport_enabled: true
+                      order: 1
+                      http_authenticator:
+                        type: basic
+                        challenge: true
+                      authentication_backend:
+                        type: intern
+                  authz: {}
+        # `reader` has no role, so it authenticates and may do nothing else.
+        internalUsers:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: internalusers
+                config_version: 2
+              admin:
+                hash: {{ consts.admin_hash }}
+                reserved: true
+                backend_roles:
+                  - admin
+                description: OpenSearch admin user
+              reader:
+                hash: {{ consts.reader_hash }}
+                reserved: true
+                description: A user without a role
+        rolesMapping:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: rolesmapping
+                config_version: 2
+              all_access:
+                reserved: false
+                backend_roles:
+                  - admin
+{%- if not dimensions.use_server_tls %}
+    tls:
+      serverSecretClass: null
+{%- endif %}
+  nodes:
+    roleConfig:
+      discoveryServiceListenerClass: external-unstable
+    roleGroups:
+      cluster-manager:
+        config:
+          discoveryServiceExposed: true
+          nodeRoles:
+            - cluster_manager
+          resources:
+            storage:
+              data:
+                capacity: 100Mi
+        replicas: 3
+      data:
+        config:
+          discoveryServiceExposed: false
+          nodeRoles:
+            - ingest
+            - data
+            - remote_cluster_client
+          resources:
+            storage:
+              data:
+                capacity: 2Gi
+        replicas: 2
+    envOverrides:
+      # Only the official image needs it: it installs a demo security configuration unless told not
+      # to.
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_HOME: {{ consts.opensearch_home }}
+    configOverrides:
+      opensearch.yml:
+        jsonMergePatch:
+          # Without it the node needs `vm.max_map_count` of at least 262144.
+          node.store.allow_mmap: false
+          # The disk usage of the node would decide whether the security index can be allocated.
+          cluster.routing.allocation.disk.threshold_enabled: false
