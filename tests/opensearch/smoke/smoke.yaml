@@ -17,17 +17,22 @@
 # - The internal user `reader`, which no role maps.
 # - The documents searched again after the sweep.
 #
-# Upstream's sweep (30-delete-owned-resources.yaml) passes only because it deletes kinds in
-# alphabetical order: the operator deletes the discovery ConfigMap while a recreated discovery
-# Listener has no address, and only the StatefulSets deleted after it bring it back. Its
-# 30-assert.yaml:60-68 names the ConfigMap and nothing in it.
+# Known operator defect, which this case does not show: the operator deletes the discovery ConfigMap
+# while the discovery Listener has no address (build.rs:36, role_builder.rs:169 at a8ddcf2c51), and
+# a recreated NodePort Listener gets one only when a pod mounts it again. Deleting the Listener alone
+# leaves the cluster without a discovery ConfigMap until the cluster managers restart. Upstream's
+# sweep (30-delete-owned-resources.yaml) passes only because it deletes kinds in alphabetical order,
+# so the StatefulSets deleted after the Listeners restart them; its 30-assert.yaml:60-68 names the
+# ConfigMap and nothing in it. This sweep keeps that order. A check that deletes only the Listener
+# would fail until the operator is fixed, and jig has no way to mark a check as known to fail.
 #
 # Dropped:
 # - The 47 KB snapshot of every object (10-assert.yaml.j2), and with it `generation: 1`
-#   (10-assert.yaml.j2:24), which passes whenever it is read before a second write. Everything it
+#   (10-assert.yaml.j2:24), which passes whenever it is read before a second write. Most of what it
 #   pins down that matters shows up in a request: the HTTP protocol per `use_server_tls` in every
 #   request through the discovery ConfigMap, the security settings in the logins and refusals, the
-#   node roles in `_cat/nodes`.
+#   node roles in `_cat/nodes`. What declared config no request sees, the data volume capacities,
+#   the discovery exposure and the ListenerClasses, is in config-assert.yaml.
 # - The `VECTOR_AGGREGATOR` branches, which the `logging` case covers.
 # - upstream's RBAC for `test-service-account`, which only its Job used.
 #
@@ -55,6 +60,7 @@ tasks:
     steps:
       - manifests: opensearch.yaml
       - manifests: rolled-out-assert.yaml
+      - manifests: config-assert.yaml
 
   - id: checks
     needs: [setup]
@@ -173,11 +179,10 @@ tasks:
   # reconciles: the restarter rolls the nodes for a recreated rolegroup ConfigMap, listener-operator
   # writes a recreated Listener's status, and a recreated StatefulSet brings new pods.
   #
-  # StatefulSets after Listeners, as upstream's alphabetical order has them, because a recreated
-  # discovery Listener has no address until the cluster managers mount it again, and the operator
-  # deletes the discovery ConfigMap meanwhile (role_builder.rs:169, build.rs:36). The pods the
-  # StatefulSets bring back mount it, and check-documents-kept reads the ConfigMap that follows.
-  # With Listeners last the ConfigMap stays gone.
+  # StatefulSets after Listeners, as upstream's alphabetical order has them, which hides the defect
+  # the header names: the pods the StatefulSets bring back mount the recreated discovery Listener,
+  # and check-documents-kept reads the ConfigMap that follows. With Listeners last the ConfigMap
+  # stays gone.
   #
   # `owned-assert.yaml` names every object the sweep has to reach, so one that drops its labels or
   # its owner fails before the sweep rather than leaving it unnoticed.
@@ -186,6 +191,15 @@ tasks:
     timeout: 25m
     steps:
       - manifests: owned-assert.yaml
+      # The kinds the OpenSearchCluster controls objects of, read from every kind the API server
+      # lists, as upstream's sweep discovers them. A kind the operator starts making fails here until
+      # it has a `delete:` step below.
+      - check: |
+          objects=$({{ test_dir }}/owned_objects.sh {{ namespace }} app.kubernetes.io/instance=opensearch,app.kubernetes.io/managed-by=opensearch.stackable.tech_opensearchcluster)
+          diff <(printf '%s\n' ConfigMap Listener PodDisruptionBudget RoleBinding Service ServiceAccount StatefulSet) \
+            <(awk '$3 == "OpenSearchCluster" { sub("/.*", "", $1); print $1 }' <<<"$objects" | LC_ALL=C sort -u) \
+            || { echo "the OpenSearchCluster controls objects of other kinds than the ones swept (< swept, > found)" >&2; exit 1; }
+        timeout: 1m
       - &settle
         manifests: rolled-out-assert.yaml
         remains: 5s

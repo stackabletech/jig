@@ -1,0 +1,78 @@
+# What opensearch.yaml declares and no request to OpenSearch can see: each rolegroup's data volume
+# capacity, which rolegroup the discovery Listener exposes, and the ListenerClass of each Listener.
+# Upstream's object snapshot (10-assert.yaml.j2) pinned these among everything else.
+#
+# The data volumes carry the StatefulSet's selector labels only, so they are named; the listener
+# volumes carry the operator's labels too.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-opensearch-nodes-cluster-manager-0
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-opensearch-nodes-data-0
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  resources:
+    requests:
+      storage: 2Gi
+---
+# `discoveryServiceExposed: true`: each cluster manager mounts the discovery Listener as well as its
+# own.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: discovery-service-listener-opensearch-nodes-cluster-manager-0
+  labels:
+    jig.stackable.tech/assertion: match
+  annotations:
+    listeners.stackable.tech/listener-name: opensearch
+---
+# `discoveryServiceExposed: false`: a data node mounts its own Listener and nothing else, so two
+# listener volumes for two replicas.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "2"
+    app.kubernetes.io/managed-by: opensearch.stackable.tech_opensearchcluster
+    app.kubernetes.io/role-group: data
+  annotations:
+    listeners.stackable.tech/listener-name: opensearch-nodes-data
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: opensearch
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  className: external-unstable
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: opensearch-nodes-cluster-manager
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  className: cluster-internal
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: opensearch-nodes-data
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  className: cluster-internal
