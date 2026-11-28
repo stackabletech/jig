@@ -340,6 +340,11 @@ tasks:
     "tasks:\n  - id: a\n    steps:\n      - run: x\n        bind: {n: stderr}\n",
     "'bind' entry 'n' takes 'stdout' or {from: stdout, secret: true}"
 )]
+#[case::secret_beside_a_plain_name(
+    "tasks:\n  - id: a\n    steps:\n      - run: x\n        bind: {t: {from: stdout, secret: \
+     true}, n: stdout}\n",
+    "a secret cannot be bound beside a name that is not"
+)]
 #[case::secret_read_inline(
     "tasks:\n  - id: a\n    steps:\n      - run: x\n        bind: {t: {from: stdout, secret: \
      true}}\n      - run: \"curl -H 'Authorization: Bearer {{ vars.t }}' http://x\"\n",
@@ -490,4 +495,58 @@ async fn a_secret_is_carried_without_its_value() {
             "login".to_string()
         )]
     );
+}
+
+/// A failed step binds nothing, so the sink knows no secret to replace, and what the step printed
+/// is the secret all the same.
+#[rstest]
+#[case::run_exits_non_zero("run", |reactor: &MockReactor| {
+    reactor.set_command_result("./login.sh", 1, &format!("{SECRET}\n"), "jq: error");
+})]
+#[case::run_cut_off("run", |reactor: &MockReactor| {
+    reactor.hang_command_printing("./login.sh", &format!("{SECRET}\n"), "");
+})]
+#[case::check_never_passes("check", |reactor: &MockReactor| {
+    reactor.set_command_result("./login.sh", 1, &format!("{SECRET}\n"), "not yet");
+})]
+#[case::secret_is_several_lines("run", |reactor: &MockReactor| {
+    reactor.set_command_result("./login.sh", 0, &format!("{{\n  \"token\": \"{SECRET}\"\n}}\n"), "");
+})]
+#[tokio::test]
+async fn a_failed_binding_step_withholds_its_stdout(
+    #[case] kind: &str,
+    #[case] setup: fn(&MockReactor),
+) {
+    let reactor = Arc::new(MockReactor::new());
+    setup(&reactor);
+    let yaml = SECRET_SCENARIO.replace("- run: ./login.sh", &format!("- {kind}: ./login.sh"));
+    let opts = RunOptions {
+        timeout: Duration::from_millis(300),
+        ..opts()
+    };
+
+    let (passed, events) = run_with(reactor, &yaml, &opts).await;
+
+    assert!(!passed);
+    let everything = format!("{events:?}");
+    assert!(!everything.contains(SECRET), "{events:#?}");
+    assert!(
+        everything.contains("<withheld: secret token>"),
+        "{events:#?}"
+    );
+}
+
+/// A later command prints the token without the spaces the binding command put around it.
+#[tokio::test]
+async fn a_secret_is_redacted_without_its_padding() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("./login.sh", 0, &format!("  {SECRET}\t\n"), "");
+    reactor.set_command_result("./call.sh", 1, &format!("token={SECRET};\n"), "");
+
+    let (passed, events) = run(reactor, SECRET_SCENARIO).await;
+
+    assert!(!passed);
+    let everything = format!("{events:?}");
+    assert!(!everything.contains(SECRET), "{events:#?}");
+    assert!(everything.contains("token=<secret token>;"), "{events:#?}");
 }

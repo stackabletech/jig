@@ -1969,6 +1969,13 @@ fn parse_bind(value: &yaml_serde::Value) -> std::result::Result<Vec<Bind>, Strin
             secret,
         });
     }
+    if binds.iter().any(|bind| bind.secret) && binds.iter().any(|bind| !bind.secret) {
+        return Err(
+            "'bind' takes the same stdout for every name, so a secret cannot be bound beside a \
+             name that is not, which any template could render"
+                .to_string(),
+        );
+    }
     binds.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(binds)
 }

@@ -2470,7 +2470,7 @@ impl Runner {
                 let _ = ctx.event_tx.send(Event::RunFailed {
                     task_id: task_id.to_string(),
                     error: error.clone(),
-                    stdout: cut_off.stdout.clone(),
+                    stdout: failed_stdout(cut_off.stdout.clone(), bind),
                     stderr: cut_off.stderr.clone(),
                 });
                 anyhow::bail!(error);
@@ -2514,7 +2514,7 @@ impl Runner {
                 let _ = ctx.event_tx.send(Event::RunFailed {
                     task_id: task_id.to_string(),
                     error: error.clone(),
-                    stdout: output.stdout,
+                    stdout: failed_stdout(output.stdout, bind),
                     stderr: output.stderr,
                 });
                 anyhow::bail!(error)
@@ -2541,7 +2541,7 @@ impl Runner {
             let _ = ctx.event_tx.send(Event::RunFailed {
                 task_id: task_id.to_string(),
                 error: error.clone(),
-                stdout: output.stdout.clone(),
+                stdout: failed_stdout(output.stdout.clone(), bind),
                 stderr: output.stderr.clone(),
             });
             anyhow::bail!(error)
@@ -2772,7 +2772,7 @@ impl Runner {
                         rendered_command,
                         &e,
                         start,
-                        (&stdout, &stderr),
+                        (&failed_stdout(stdout, bind), &stderr),
                         ctx,
                     )
                     .await;
@@ -2817,7 +2817,7 @@ impl Runner {
                             rendered_command,
                             &e,
                             start,
-                            (&stdout, &stderr),
+                            (&failed_stdout(stdout, bind), &stderr),
                             ctx,
                         )
                         .await;
@@ -2883,7 +2883,7 @@ impl Runner {
                         rendered_command,
                         &e,
                         start,
-                        (&stdout, &stderr),
+                        (&failed_stdout(stdout, bind), &stderr),
                         ctx,
                     )
                     .await;
@@ -3034,6 +3034,15 @@ fn bind_output(
             names.join("', '")
         ));
     }
+    if let Some(secret) = bind.iter().find(|bind| bind.secret)
+        && value.contains('\n')
+    {
+        return Err(format!(
+            "printed more than one line on stdout, and secret '{}' takes one, so that a later \
+             output holding only part of it is not printed",
+            secret.name
+        ));
+    }
     let mut bound = ctx
         .bound
         .lock()
@@ -3041,6 +3050,11 @@ fn bind_output(
     for bind in bind {
         if bind.secret {
             ctx.event_tx.add_secret(&bind.name, value);
+            // A later command prints the token, not the padding around it.
+            let trimmed = value.trim();
+            if trimmed != value && !trimmed.is_empty() {
+                ctx.event_tx.add_secret(&bind.name, trimmed);
+            }
         }
         bound.insert(
             bind.name.clone(),
@@ -3052,6 +3066,15 @@ fn bind_output(
         );
     }
     Ok(())
+}
+
+/// What a failed `run:` or `check:` step reports as its stdout. A step binding a secret prints
+/// the secret, and a failed step bound nothing, so redaction does not cover it.
+fn failed_stdout(stdout: String, bind: &[Bind]) -> String {
+    match bind.iter().find(|bind| bind.secret) {
+        Some(secret) if !stdout.is_empty() => format!("<withheld: secret {}>", secret.name),
+        _ => stdout,
+    }
 }
 
 /// Sends a `ValueBound` for each of `bind`'s names, once [`bind_output`] bound them.

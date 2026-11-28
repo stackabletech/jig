@@ -493,8 +493,12 @@ No template renders a secret, and `{{ vars.token }}` is an error.
 A secret is meant for `bearer:` and `password:` of an `http:` step, which jig does not have yet, so for now it can be bound and redacted, and nothing reads it.
 
 From the moment it is bound, jig replaces the value with `<secret token>` in everything it prints or keeps: the plain and live output, the failure report, `--report-json`, `--report-junit`, `--report-markdown`, `--otlp`, and the files under `--dump-dir`.
-That covers a command that prints the value later, and the binding command's own output.
-What was printed before the binding step, such as an earlier attempt of the same `check:`, is not covered, because the value was not known yet.
+That covers a command that prints the value later, with or without the whitespace around it, and the binding command's own output.
+A binding step that fails shows `<withheld: secret token>` as its stdout, since it bound nothing to replace.
+A secret has to be one line, so that a later output holding only part of it cannot be printed, and a command printing more fails its step.
+Only the value as printed is replaced, not an encoded form of it such as base64.
+What was printed before the binding step, such as the stderr of an earlier attempt of the same `check:`, is not covered, because the value was not known yet.
+`bind:` with a secret takes no other name, since every name of one step binds the same stdout.
 The binding step prints `bound token (secret)`.
 
 ## Steps
