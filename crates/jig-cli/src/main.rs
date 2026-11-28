@@ -573,7 +573,7 @@ fn write_reports(
     stopped: Option<StopSummary>,
     context: &jig_core::markdown::RunContext,
 ) -> anyhow::Result<()> {
-    let namespace_kept = !matches!(opts.cleanup, CleanupMode::Always);
+    let namespace_kept = keeps_failed_namespaces(opts.cleanup);
     let mut failures = Vec::new();
     if let Some(path) = &paths.markdown {
         let markdown = jig_core::markdown::render(reports, stopped.as_ref(), context);
@@ -982,6 +982,11 @@ fn print_results(
     outln!("\n{}", jig_core::report::render_counts(reports, cleanup));
 }
 
+/// Whether a failed combination's namespace stays on the cluster, which the reports say.
+fn keeps_failed_namespaces(cleanup: CleanupMode) -> bool {
+    !matches!(cleanup, CleanupMode::Always)
+}
+
 /// Writes the reports and prints the run's last lines, then exits with the run's code unless it
 /// passed.
 fn finish_run(
@@ -1015,7 +1020,7 @@ fn finish_run(
             jig_core::report::render_run(
                 &opts.run_id,
                 reports,
-                !matches!(opts.cleanup, CleanupMode::Always),
+                keeps_failed_namespaces(opts.cleanup),
                 style
             )
         );
@@ -1061,7 +1066,7 @@ async fn cleanup_command(
             reactor.cluster()
         );
         if !found.problems.is_empty() {
-            std::process::exit(1);
+            std::process::exit(EXIT_FAILED);
         }
         return Ok(());
     }
@@ -1093,7 +1098,7 @@ async fn cleanup_command(
             reactor.cluster()
         );
         if !found.problems.is_empty() {
-            std::process::exit(1);
+            std::process::exit(EXIT_FAILED);
         }
         return Ok(());
     }
@@ -1151,11 +1156,11 @@ async fn cleanup_command(
     .await;
     if failed > 0 {
         outln!("{failed} could not be removed");
-        std::process::exit(1);
+        std::process::exit(EXIT_FAILED);
     }
     if !found.problems.is_empty() {
         outln!("removed {counts}; kinds that could not be listed may hold more");
-        std::process::exit(1);
+        std::process::exit(EXIT_FAILED);
     }
     outln!("removed {counts}");
     Ok(())
@@ -1167,6 +1172,9 @@ async fn cleanup_command(
 fn is_matrix_run(all: bool, explicit_preset: Option<&str>) -> bool {
     all || explicit_preset.is_some()
 }
+
+/// The exit code of a command that ran and failed.
+const EXIT_FAILED: i32 = 1;
 
 /// The exit code of a command that refused to start, the same one clap uses for a command line it
 /// cannot parse.
@@ -1181,7 +1189,7 @@ async fn main() {
     if let Err(error) = run_command().await {
         errln!("Error: {error:?}");
         let code = if STARTED.load(Ordering::SeqCst) {
-            1
+            EXIT_FAILED
         } else {
             EXIT_REFUSED
         };
@@ -1506,7 +1514,7 @@ fn lint(
     // Warnings do not fail by default: a suite that works is not broken because one pattern
     // is lazy. CI can disagree with `--deny-warnings`.
     if errors > 0 || (deny_warnings && warnings > 0) {
-        std::process::exit(1);
+        std::process::exit(EXIT_FAILED);
     }
     Ok(())
 }
@@ -1933,9 +1941,11 @@ async fn run_matrix_cases(setup: &RunSetup, matrix_opts: &MatrixOptions) -> anyh
             end.reports.push(report);
             break;
         }
-        let keeps_failed_namespace = !matches!(setup.opts.cleanup, CleanupMode::Always);
         // The live record lists combinations, so the report's task lists repeat nothing.
-        out!("{}", report.render(&style, keeps_failed_namespace, true));
+        out!(
+            "{}",
+            report.render(&style, keeps_failed_namespaces(setup.opts.cleanup), true)
+        );
         end.reports.push(report);
 
         if result.failed > 0 {
@@ -2038,7 +2048,7 @@ async fn run_single_cases(setup: &RunSetup) -> anyhow::Result<RunEnd> {
             "{}",
             report.render(
                 &style,
-                !matches!(setup.opts.cleanup, CleanupMode::Always),
+                keeps_failed_namespaces(setup.opts.cleanup),
                 !setup.live_enabled
             )
         );
