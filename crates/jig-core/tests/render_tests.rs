@@ -160,3 +160,29 @@ fn a_patch_is_headed_by_its_rendered_target() {
         "{out}"
     );
 }
+
+#[test]
+fn a_delete_is_headed_by_its_rendered_target() {
+    let case = case_with(
+        "delete-target",
+        &[(
+            "case.yaml",
+            "tasks:\n  - id: delete\n    steps:\n      - delete:\n          apiVersion: v1\n          \
+             kind: ConfigMap\n          metadata:\n            name: \"{{ namespace }}-cm\"\n      \
+             - delete:\n          apiVersion: v1\n          kind: Pod\n          metadata:\n            \
+             name: \"{{ namespace }}-pod\"\n        recreated: 30s\n",
+        )],
+    );
+
+    let (out, result) = render(&case);
+
+    result.expect("the case must render");
+    assert!(
+        out.contains("# delete: ConfigMap/jig-preview-ns-cm\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("# delete: Pod/jig-preview-ns-pod, recreated within 30s\n"),
+        "{out}"
+    );
+}

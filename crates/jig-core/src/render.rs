@@ -136,16 +136,13 @@ fn render_step(
             let _ = writeln!(out, "{}", renderer.render_string(&raw)?);
         }
         Step::Delete(step) => {
+            let target = renderer.render_string(&step.target())?;
             match step.recreated {
                 Some(window) => {
-                    let _ = writeln!(
-                        out,
-                        "# delete: {}, recreated within {window:.0?}",
-                        step.target()
-                    );
+                    let _ = writeln!(out, "# delete: {target}, recreated within {window:.0?}");
                 }
                 None => {
-                    let _ = writeln!(out, "# delete: {}", step.target());
+                    let _ = writeln!(out, "# delete: {target}");
                 }
             }
             let raw = yaml_serde::to_string(&step.target)?;
