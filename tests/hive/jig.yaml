@@ -48,10 +48,16 @@ presets:
     set:
       hive_version: last
       s3_use_tls: "true"
-      opa_use_tls: "true"
+      # Upstream's nightly takes `last` of `opa-use-tls`, which it lists as true, false.
+      opa_use_tls: "false"
+  # Upstream's smoke-latest: one case, everything pinned to last. Upstream lists both TLS
+  # dimensions as true, false, so its `last` is without TLS; a bool's `last` here is true.
   smoke_latest:
     cases:
       - smoke
+    set:
+      s3_use_tls: "false"
+      opa_use_tls: "false"
     others: last
   # Upstream's `openshift` suite is not translated, for the same reason as in the other two repos:
   # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the

@@ -22,14 +22,19 @@ dimensions:
     type: bool
 
 presets:
-  # Every dimension at `last`, as upstream's nightly. For `use_tls` that is true, where upstream's is
-  # false because it lists `true` first.
+  # Every dimension at `last`, as upstream's nightly. Upstream lists `use-tls` as true, false, so its
+  # `last` is without TLS; a bool's `last` here is true, hence the `set:`.
   nightly:
+    set:
+      use_tls: "false"
     others: last
-  # Mirrors upstream's smoke-latest: one case, everything pinned to last.
+  # Mirrors upstream's smoke-latest: one case, everything pinned to last, which for `use_tls` is
+  # false there as in nightly.
   smoke_latest:
     cases:
       - smoke
+    set:
+      use_tls: "false"
     others: last
   # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
   # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the

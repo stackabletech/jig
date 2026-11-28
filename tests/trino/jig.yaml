@@ -79,17 +79,23 @@ dimensions:
 
 presets:
   nightly:
-    # Upstream's nightly pins every TLS and authentication dimension to its last value, which is
-    # the secured one (`true`, and `use-tls` plus `use-authentication` together, which is
-    # `tls_auth` here).
+    # Upstream's nightly pins every TLS and authentication dimension to its last value. That is
+    # `true` for all but `use-authentication`, which upstream lists as true, false, so it runs
+    # `use-tls` without authentication, which is `tls` here.
     set:
       trino_version: last
-      client_security: last
+      hive_version: last
+      client_security: tls
       use_internal_tls: "true"
       ldap_use_tls: "true"
       s3_use_tls: "true"
       openlineage_use_tls: "true"
       openlineage_use_auth: "true"
+  # Upstream's smoke-latest: one case, everything pinned to last.
+  smoke_latest:
+    cases:
+      - smoke
+    others: last
 
 # Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
 # opened every case in this directory with the same `kubectl patch`: jig applies what is declared

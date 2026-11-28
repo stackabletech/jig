@@ -39,11 +39,14 @@ presets:
   nightly:
     set:
       opensearch_version: last
-  # Mirrors upstream's smoke-latest.
+  # Mirrors upstream's smoke-latest. Upstream lists `server-use-tls` as true, false, so its `last` is
+  # without TLS; a bool's `last` here is true, hence the `set:`.
   smoke_latest:
     cases:
       - smoke
       - opensearch-dashboards
+    set:
+      use_server_tls: "false"
     others: last
   # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
   # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the

@@ -42,10 +42,14 @@ presets:
   # the TLS dimensions, and with detection the first half is "run on an OpenShift cluster" while the
   # second half is what `nightly` already does. A preset for it would differ from `nightly` in
   # nothing.
-  # Mirrors smoke-latest: one case, everything pinned to last.
+  # Mirrors smoke-latest: one case, everything pinned to last. Upstream lists both TLS dimensions as
+  # true, false, so its `last` is without TLS; a bool's `last` here is true, hence the `set:`.
   smoke_latest:
     cases:
       - zk-smoke
+    set:
+      use_server_tls: "false"
+      use_client_auth_tls: "false"
     others: last
 
 # Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
