@@ -950,7 +950,7 @@ impl Runner {
             // A command started now is not in the process groups the signal handler terminated,
             // so it would run to its deadline and hold up teardown and the exit.
             if crate::interrupt::is_interrupted() {
-                anyhow::bail!("interrupted before {label}");
+                return Err(Interrupted(format!("interrupted before {label}")).into());
             }
             let _ = ctx.event_tx.send(Event::StepStarted {
                 task_id: task_id.to_string(),
@@ -1101,7 +1101,13 @@ impl Runner {
                     .map_err(|e| anyhow::anyhow!("{}/{}: {e}", binding.kind, binding.name))
             })
             .await
-            .with_context(|| format!("var '{name}' never became readable"))?;
+            .map_err(|e| {
+                if crate::interrupt::is_interrupted() {
+                    interrupted_waiting(&format!("var '{name}'"), Some(&format!("{e:#}")))
+                } else {
+                    e.context(format!("var '{name}' never became readable"))
+                }
+            })?;
 
             let _ = ctx.event_tx.send(Event::VarBound {
                 task_id: task_id.to_string(),
@@ -2614,8 +2620,10 @@ enum TaskVerdict {
 }
 
 impl TaskVerdict {
+    /// Decided by the error rather than the flag, so a step that failed before the signal, and
+    /// returns that failure, fails its task.
     fn of_error(error: anyhow::Error) -> Self {
-        if crate::interrupt::is_interrupted() {
+        if error.is::<Interrupted>() {
             Self::Cancelled(error)
         } else {
             Self::Failed(error)

@@ -13,8 +13,9 @@ use jig_core::{
 };
 use tokio::sync::mpsc;
 
-/// A failure reported before the signal stays the step's verdict: the step is failed, not
-/// cancelled, and the assertions after the interrupted one are not polled.
+/// A failure reported before the signal stays the step's verdict and its task's: both are failed,
+/// not cancelled, so the scenario is failed, and the assertions after the interrupted one are not
+/// polled.
 #[tokio::test]
 async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
     let reactor = MockReactor::new();
@@ -76,7 +77,8 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
         )
         .await
         .unwrap();
-    assert!(result.cancelled);
+    assert!(!result.cancelled && !result.passed);
+    assert_eq!(result.tasks_failed, 1);
 
     let mut events = Vec::new();
     while let Ok(event) = rx.try_recv() {
@@ -95,6 +97,12 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
         })
         .collect();
     assert_eq!(failed, ["never-ready-a"], "{events:#?}");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::TaskFailed { task_id, .. } if task_id == "install")),
+        "{events:#?}"
+    );
     assert!(
         events.iter().any(|e| matches!(
             e,

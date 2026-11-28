@@ -211,7 +211,7 @@ It still writes `--report-json`, `--report-junit` and `--report-markdown`, with 
 A combination in which a task had failed before the signal is not abandoned: those reports record it `failed`, with its failure section, and the task the signal stopped in it as `cancelled`.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
 The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.
-A step in which an assertion had already failed before the signal stays failed, and its failures are the task's `reason`.
+A step in which an assertion had already failed before the signal stays failed, and so does its task, which makes the combination `failed`.
 `--otlp` ends that step's span, and the assertion span it was waiting in, without an error status.
 The tasks after it never start and do not appear in the report.
 Once the signal has arrived, any task that ends with an error counts as stopped by it, including one that would have failed anyway.
