@@ -223,6 +223,7 @@ fn every_step_key_is_documented() {
         "check",
         "helm",
         "patch",
+        "delete",
         "timeout",
         "remains",
     ] {
