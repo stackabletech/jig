@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Logs in from the keytab and runs `SHOW DATABASES` against the kerberized metastore with spark-sql
-# in local mode, which has to list the database the Connect client created.
+# in local mode, which has to list the database the Connect client created. This is what shows the
+# Hive catalog's DDL reached the metastore: with `spark.sql.catalogImplementation` dropped from the
+# server, the client's statements land in an in-memory catalog and run-client still passes.
 set -euo pipefail
 
 export KRB5CCNAME=FILE:/tmp/krb5cc
