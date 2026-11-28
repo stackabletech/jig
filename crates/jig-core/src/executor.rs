@@ -4,7 +4,7 @@
 //! One scenario at a time. Everything fixed for its duration lives in `RunContext` rather than being
 //! threaded through every step function.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::Write,
     path::Path,
     sync::{
@@ -931,6 +931,53 @@ impl Runner {
         }
     }
 
+    /// The Jobs in `namespace` that have already failed, for telling them apart from one that
+    /// fails later. `None` when the Jobs cannot be read, which leaves the step to its deadline.
+    async fn failed_jobs_now(&self, namespace: &str) -> Option<HashSet<FailedJobKey>> {
+        let jobs = self
+            .reactor
+            .list(namespace, "batch/v1", "Job", None)
+            .await
+            .ok()?;
+        Some(failed_jobs(&jobs).iter().map(FailedJob::key).collect())
+    }
+
+    /// The first Job in `namespace` that has failed and is not in `known`. A look that cannot read
+    /// the Jobs finds none.
+    async fn newly_failed_job(
+        &self,
+        namespace: &str,
+        known: &HashSet<FailedJobKey>,
+    ) -> Option<FailedJob> {
+        let jobs = self
+            .reactor
+            .list(namespace, "batch/v1", "Job", None)
+            .await
+            .ok()?;
+        failed_jobs(&jobs)
+            .into_iter()
+            .find(|job| !known.contains(&job.key()))
+    }
+
+    /// Resolves once a Job in `namespace` fails that is not in `known`, with that Job. Never
+    /// resolves otherwise, nor when `known` is `None`.
+    async fn job_gave_up(
+        &self,
+        namespace: &str,
+        known: Option<&HashSet<FailedJobKey>>,
+        interval: Duration,
+    ) -> FailedJob {
+        let Some(known) = known else {
+            return std::future::pending().await;
+        };
+        loop {
+            if let Some(job) = self.newly_failed_job(namespace, known).await {
+                return job;
+            }
+            tokio::time::sleep(interval).await;
+        }
+    }
+
     async fn execute_task(
         &self,
         task_id: &str,
@@ -1427,6 +1474,12 @@ impl Runner {
                 total: assertions,
             });
         }
+        // Before the file applies, so a Job it creates and that fails at once still counts.
+        let failed_before = if assertions > 0 && ctx.opts.assertions_enabled {
+            self.failed_jobs_now(ctx.namespace).await
+        } else {
+            None
+        };
 
         let _ = ctx.event_tx.send(Event::ManifestApplying {
             task_id: task_id.to_string(),
@@ -1452,6 +1505,9 @@ impl Runner {
                             assertion_deadline,
                             failures.is_empty(),
                             started,
+                            // Once stopped, the rest of the file is looked at once each, and a
+                            // Job's failure is already the step's verdict.
+                            failed_before.as_ref().filter(|_| stopped_early.is_none()),
                             ctx,
                         )
                         .await
@@ -1470,8 +1526,8 @@ impl Runner {
                         // still attempts once, and anything the cluster already satisfies matches
                         // on it.
                         PollOutcome::Failed(summary) => failures.push(summary),
-                        // The pod stays broken, so the rest of the file gets one look each rather
-                        // than another grace period each.
+                        // The pod stays broken or the Job stays failed, so the rest of the file
+                        // gets one look each rather than another grace period each.
                         PollOutcome::StoppedEarly { stopped, summary } => {
                             failures.push(summary);
                             stopped_early.get_or_insert(stopped);
@@ -1567,7 +1623,11 @@ impl Runner {
 
     /// Polls one assertion to the deadline and reports how it went. `first_failure` is true when
     /// no earlier assertion in the file has failed, so a failure here is the first one and gets the
-    /// cluster's complaints under it.
+    /// cluster's complaints under it. A Job failing that is not in `failed_before` ends the wait.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the assertion and the step it belongs to, all from the same manifests step"
+    )]
     async fn poll_assertion(
         &self,
         task_id: &str,
@@ -1575,6 +1635,7 @@ impl Runner {
         deadline: Instant,
         first_failure: bool,
         step_started: Instant,
+        failed_before: Option<&HashSet<FailedJobKey>>,
         ctx: &RunContext<'_>,
     ) -> PollOutcome {
         let _ = ctx.event_tx.send(Event::AssertionPolling {
@@ -1622,6 +1683,13 @@ impl Runner {
                     trouble.pod, trouble.container,
                 ));
                 // Once more, so the failure carries a diff as fresh as the deadline's would.
+                self.check_assertion(spec, ctx).await
+            }
+            job = self.job_gave_up(ctx.namespace, failed_before, ctx.opts.poll_interval) => {
+                let remaining =
+                    crate::live::format_duration(deadline.saturating_duration_since(Instant::now()));
+                stopped_early = Some(format!("stopped {remaining} before the deadline: {job}"));
+                // Once more, so an assertion that the failed Job satisfies still matches.
                 self.check_assertion(spec, ctx).await
             }
         };
@@ -2428,6 +2496,7 @@ impl Runner {
         if let Some(refusal) = refusal {
             expect_rejection(task_id, "check", &described, refusal, ctx);
         }
+        let failed_before = self.failed_jobs_now(ctx.namespace).await;
 
         // Remembers the last attempt so a failure can report what the command actually said,
         // not only that it kept exiting non-zero.
@@ -2438,24 +2507,45 @@ impl Runner {
             deadline,
             interval,
             || async {
-                // Prepared on every attempt: a pod replaced while the check polls has lost the
-                // program, and one that does not exist yet is "not yet", not a failed step.
-                let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
-                let output = self
-                    .reactor
-                    .run_command(&line, ctx.case_dir, stdin, Some(deadline))
-                    .await?;
+                // Looked for before the attempt, so the attempt has seen the Job failed. An
+                // attempt in progress is not cut short, since it may be waiting for exactly that.
+                let gave_up = match &failed_before {
+                    Some(known) => self.newly_failed_job(ctx.namespace, known).await,
+                    None => None,
+                };
+                let attempt = async {
+                    // Prepared on every attempt: a pod replaced while the check polls has lost the
+                    // program, and one that does not exist yet is "not yet", not a failed step.
+                    let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
+                    let output = self
+                        .reactor
+                        .run_command(&line, ctx.case_dir, stdin, Some(deadline))
+                        .await?;
 
-                *last_attempt.lock().expect("the lock must not be poisoned") = Some(output.clone());
+                    *last_attempt.lock().expect("the lock must not be poisoned") =
+                        Some(output.clone());
 
-                // With `rejected:`, an attempt that exits 0 ends the polling too, and fails below.
-                match refusal {
-                    _ if output.exit_code == 0 => Ok(output),
-                    None => anyhow::bail!(exited(&output)),
-                    Some(refusal) if refusal_line(refusal, &output).is_some() => Ok(output),
-                    Some(refusal) => {
-                        anyhow::bail!("failed without {}: {}", refusal.describe(), exited(&output))
+                    // With `rejected:`, an attempt that exits 0 ends the polling too, and fails
+                    // below.
+                    match refusal {
+                        _ if output.exit_code == 0 => Ok(output),
+                        None => anyhow::bail!(exited(&output)),
+                        Some(refusal) if refusal_line(refusal, &output).is_some() => Ok(output),
+                        Some(refusal) => {
+                            anyhow::bail!(
+                                "failed without {}: {}",
+                                refusal.describe(),
+                                exited(&output)
+                            )
+                        }
                     }
+                };
+                match (attempt.await, gave_up) {
+                    (Ok(output), _) => Ok(CheckAttempt::Done(output)),
+                    (Err(e), Some(job)) if !crate::interrupt::is_interrupted() => {
+                        Ok(CheckAttempt::JobFailed(job, e))
+                    }
+                    (Err(e), _) => Err(e),
                 }
             },
             |error| {
@@ -2482,7 +2572,24 @@ impl Runner {
             .unwrap_or_default();
 
         match outcome {
-            Ok(output) if let Some(refusal) = refusal => {
+            Ok(CheckAttempt::JobFailed(job, e)) => {
+                let remaining = crate::live::format_duration(
+                    deadline.saturating_duration_since(Instant::now()),
+                );
+                let e = anyhow::anyhow!("stopped {remaining} before the deadline: {job}\n{e:#}");
+                let error = self
+                    .report_check_failed(
+                        task_id,
+                        rendered_command,
+                        &e,
+                        start,
+                        (&stdout, &stderr),
+                        ctx,
+                    )
+                    .await;
+                anyhow::bail!(error)
+            }
+            Ok(CheckAttempt::Done(output)) if let Some(refusal) = refusal => {
                 let Err(why) = command_verdict(task_id, refusal, &output, ctx) else {
                     return Ok(());
                 };
@@ -2502,7 +2609,7 @@ impl Runner {
                     .await;
                 anyhow::bail!(error)
             }
-            Ok(_) => {
+            Ok(CheckAttempt::Done(_)) => {
                 if let Some(window) = remains {
                     self.hold_check(task_id, &command, window, deadline, start, ctx)
                         .await?;
@@ -2873,12 +2980,69 @@ pub(crate) fn no_documents(path: &str) -> String {
     format!("{path} has no documents, so the step would apply and assert nothing")
 }
 
+/// How one attempt of a `check:` ended, when it ends the polling.
+enum CheckAttempt {
+    Done(CommandOutput),
+    /// The attempt failed with the error, after the Job had failed.
+    JobFailed(FailedJob, anyhow::Error),
+}
+
+/// Which Job failed: a Job deleted and created again under the same name is another Job.
+type FailedJobKey = (String, String);
+
+/// A Job whose `Failed` condition is true. The Job controller sets it once it has given up, at
+/// `backoffLimit`, `activeDeadlineSeconds` or a pod failure policy, and starts no pod after it.
+/// A failed pod the Job retries sets no condition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FailedJob {
+    name: String,
+    uid: String,
+    reason: String,
+    message: String,
+}
+
+impl FailedJob {
+    fn key(&self) -> FailedJobKey {
+        (self.name.clone(), self.uid.clone())
+    }
+}
+
+impl std::fmt::Display for FailedJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Job/{} has failed: {}", self.name, self.reason)?;
+        if !self.message.is_empty() {
+            write!(f, ": {}", self.message)?;
+        }
+        Ok(())
+    }
+}
+
+/// The Jobs in `jobs` whose `Failed` condition is true.
+fn failed_jobs(jobs: &[yaml_serde::Value]) -> Vec<FailedJob> {
+    let text = |value: &yaml_serde::Value| value.as_str().unwrap_or_default().to_string();
+    jobs.iter()
+        .filter_map(|job| {
+            let conditions = job["status"]["conditions"].as_sequence()?;
+            let failed = conditions.iter().find(|c| {
+                c["type"].as_str() == Some("Failed") && c["status"].as_str() == Some("True")
+            })?;
+            Some(FailedJob {
+                name: text(&job["metadata"]["name"]),
+                uid: text(&job["metadata"]["uid"]),
+                reason: text(&failed["reason"]),
+                message: text(&failed["message"]),
+            })
+        })
+        .collect()
+}
+
 /// How polling one assertion of a manifests step ended.
 enum PollOutcome {
     Matched,
     /// The assertion's summary line. Its diff has been reported already.
     Failed(String),
-    /// `Failed`, before the deadline, because a pod's image does not exist. `stopped` says so.
+    /// `Failed`, before the deadline, because a pod's image does not exist or a Job failed.
+    /// `stopped` says so.
     StoppedEarly {
         stopped: String,
         summary: String,

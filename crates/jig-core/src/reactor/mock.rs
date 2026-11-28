@@ -948,11 +948,17 @@ impl Reactor for MockReactor {
     ) -> Result<Vec<Value>> {
         let state = self.state();
         let prefix = format!("{api_version}/{kind}/");
+        // As `get` serves them, a changed resource in its changed form.
         let mut found: Vec<(String, Value)> = state
             .resources
             .iter()
             .filter(|(key, _)| key.starts_with(&prefix))
-            .map(|(key, value)| (key.clone(), value.clone()))
+            .map(|(key, value)| match state.changing_resources.get(key) {
+                Some((changes_at, changed)) if Instant::now() >= *changes_at => {
+                    (key.clone(), changed.clone())
+                }
+                _ => (key.clone(), value.clone()),
+            })
             .collect();
         found.extend(
             state

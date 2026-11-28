@@ -467,7 +467,7 @@ A held document says so, with the kind and how long it may wait, and says again 
 
 ### `run:` and `check:`
 
-`run:` executes once; exit 0 passes. `check:` retries until it exits 0 or the deadline passes.
+`run:` executes once; exit 0 passes. `check:` retries until it exits 0 or the deadline passes, or until a Job in the namespace fails, as [described for assertions](#when-an-assertion-stops-before-its-deadline).
 
 A failed command's error is its exit code and the last line it wrote to stderr, such as `exited with code 1: AssertionError: No events were sent`, which is the line [the end of a run](#the-end-of-a-run) shows for it.
 `command terminated with exit code N`, which `kubectl exec` appends, is skipped, and so are the frames of a Java stack trace (`at ...(File.java:12)`, `... 3 more`), so a Java client is named by its exception.
@@ -1696,7 +1696,8 @@ something converges behind it, a pod pulling an image being the common case.
 
 ### When an assertion stops before its deadline
 
-One case ends the wait early: a pod in the run's namespace whose container, init or main, has been in `ErrImagePull` or `ImagePullBackOff` for 45 seconds with the registry answering that the image does not exist (`not found` or `NotFound` from containerd, `manifest unknown` from CRI-O).
+Two things end the wait early.
+The first is a pod in the run's namespace whose container, init or main, has been in `ErrImagePull` or `ImagePullBackOff` for 45 seconds with the registry answering that the image does not exist (`not found` or `NotFound` from containerd, `manifest unknown` from CRI-O).
 The assertion is checked once more, and if it still does not match it fails with the same diff and diagnostics as at the deadline, under a first line saying so:
 
 ```text
@@ -1715,6 +1716,19 @@ The pod does not have to be one the assertion is about: any pod in the namespace
 The remaining assertions of the same file are then checked once each rather than waited for.
 
 Every other pod trouble waits for the deadline, because it can clear before it: a crash loop, a refused credential, a rate limit, an unresolvable registry host or a dropped connection.
+
+The second is a Job in the run's namespace that fails while a `manifests:` or `check:` step waits, which ends the wait with no grace period: its `Failed` condition is final, set once the Job has reached its `backoffLimit` or `activeDeadlineSeconds`, and the Job starts no pod after it.
+A failed pod the Job retries sets no condition and stops nothing, so a Job that succeeds on a later attempt is waited for.
+The first line names the Job and the condition's reason and message:
+
+```text
+stopped 9m 51s before the deadline: Job/client has failed: BackoffLimitExceeded: Job has reached the specified backoff limit
+```
+
+A Job that had already failed when the step began does not count, so a test can make one fail on purpose and go on waiting for something else.
+The Job does not have to be one the step is about.
+An assertion is checked once more, so one waiting for the failure itself still matches.
+A `check:` attempt running when the Job fails is not cut short, since it may be waiting for exactly that; the check stops after the next attempt that fails, with that attempt's error and output.
 
 ### What a failure says about the cluster
 

@@ -1,0 +1,8 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: client
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  failed: 1
