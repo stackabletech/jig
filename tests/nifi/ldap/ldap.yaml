@@ -67,4 +67,4 @@ tasks:
             - https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
             - integrationtest
             - "wrong-{{ consts.ldap_password }}"
-            - refused
+        rejected: "HTTP 400: The supplied username and password are not valid."

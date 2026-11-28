@@ -52,4 +52,4 @@ tasks:
       - check:
           program: "{{ test_dir }}/login.py"
           pod: test-nifi-0
-          args: ["https://{{ vars.address }}:{{ vars.port }}", "admin", "{{ consts.admin_password }}", "accepted"]
+          args: ["https://{{ vars.address }}:{{ vars.port }}", "admin", "{{ consts.admin_password }}"]
