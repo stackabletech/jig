@@ -260,6 +260,8 @@ struct OperatorsState {
     release_file: Option<std::path::PathBuf>,
     /// `{{ operators.version }}`. Unset while the release names more than one operator version.
     version: Option<String>,
+    /// The task of the latest `operators:` step, and when that step started stackablectl.
+    upgraded: Option<(String, Instant)>,
 }
 
 /// What a `bind:` bound, and where.
@@ -771,13 +773,71 @@ impl Runner {
             }
         }
 
-        match self
+        if let Err(e) = self
             .execute_task(task_id, &task.steps, task_timeout, values, &task_ctx)
             .await
         {
-            Ok(()) => TaskVerdict::Passed,
-            Err(e) => TaskVerdict::of_error(e),
+            return TaskVerdict::of_error(e);
         }
+        match self.warnings_since_upgrade(task, scenario, ctx).await {
+            Ok(()) => TaskVerdict::Passed,
+            Err(e) => TaskVerdict::Failed(e),
+        }
+    }
+
+    /// Fails when a Warning Event about a `*.stackable.tech` object is newer than the latest
+    /// `operators:` step, for the task of that step and every task that needs it. A reconcile the
+    /// new operator fails is reported that way, while the object's status can still say what the
+    /// old operator wrote.
+    async fn warnings_since_upgrade(
+        &self,
+        task: &crate::config::Task,
+        scenario: &Scenario,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let Some((upgrade_task, started)) = lock_operators(ctx).upgraded.clone() else {
+            return Ok(());
+        };
+        if task.id != upgrade_task
+            && !scenario
+                .needed_tasks(&task.id)
+                .contains(upgrade_task.as_str())
+        {
+            return Ok(());
+        }
+        let kinds: HashSet<String> = self
+            .reactor
+            .discover_kinds(crate::release::STACKABLE_GROUP_SUFFIX)
+            .await
+            .context("failed to find the Stackable kinds, to read their Warning Events")?
+            .into_iter()
+            .map(|kind| kind.kind)
+            .collect();
+        let since = started.elapsed();
+        let events = self
+            .reactor
+            .warning_events(ctx.namespace)
+            .await
+            .context("failed to read the Warning Events since the operators changed")?;
+        let lines: Vec<String> = events
+            .iter()
+            .filter(|event| event.age.is_some_and(|age| age < since))
+            .filter(|event| {
+                event
+                    .object
+                    .split_once('/')
+                    .is_some_and(|(kind, _)| kinds.contains(kind))
+            })
+            .map(|event| format!("  {event}"))
+            .collect();
+        if lines.is_empty() {
+            return Ok(());
+        }
+        anyhow::bail!(
+            "the operators reported a Warning Event about a Stackable object after task \
+             '{upgrade_task}' changed them:\n{}",
+            lines.join("\n")
+        )
     }
 
     /// Ordered teardown, not a bare namespace delete — see teardown.rs.
@@ -2585,6 +2645,7 @@ impl Runner {
                 crate::release::install_command(&release, &operators, release_file.as_deref())
             }
             OperatorsAction::Upgrade => {
+                lock_operators(ctx).upgraded = Some((task_id.to_string(), Instant::now()));
                 crate::release::upgrade_command(&release, release_file.as_deref())
             }
         };

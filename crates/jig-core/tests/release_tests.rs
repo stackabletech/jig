@@ -401,3 +401,106 @@ tasks: [{id: upgrade, steps: [{operators: {release: dev, install: [kafka]}}]}]",
         "{error}"
     );
 }
+
+fn warning(object: &str, reason: &str, age: Duration) -> jig_core::reactor::ClusterEvent {
+    jig_core::reactor::ClusterEvent {
+        event_type: "Warning".to_string(),
+        reason: reason.to_string(),
+        object: object.to_string(),
+        message: format!("{reason} happened"),
+        count: 1,
+        age: Some(age),
+    }
+}
+
+fn upgrade_case() -> Scenario {
+    yaml_serde::from_str(
+        "exclusive: true
+operators: {release: \"26.7\", install: [zookeeper]}
+tasks:
+  - id: before
+    steps: []
+  - id: upgrade
+    needs: [before]
+    steps:
+      - operators: {release: dev}
+  - id: resume
+    needs: [upgrade]
+    steps: []
+  - id: unrelated
+    needs: [before]
+    steps: []",
+    )
+    .expect("the scenario parses")
+}
+
+/// operator-rs reports a failed reconcile as an Event on the object, while the object's status can
+/// still say what the old operator wrote.
+#[tokio::test]
+async fn a_warning_about_a_stackable_object_after_the_upgrade_fails_the_tasks_that_need_it() {
+    let reactor = Arc::new(MockReactor::new());
+    cluster_with_26_7(&reactor);
+    upgrade_to_dev(&reactor, Duration::from_millis(800));
+    reactor.set_discoverable_kinds(&[KindRef::new(
+        "zookeeper.stackable.tech/v1alpha1",
+        "ZookeeperCluster",
+    )]);
+    reactor.set_warning_events(&[
+        warning(
+            "ZookeeperCluster/simple-zk",
+            "ReconcileError",
+            Duration::ZERO,
+        ),
+        // From before the upgrade, and about a pod rolling to the new image: neither counts.
+        warning(
+            "ZookeeperCluster/simple-zk",
+            "Stale",
+            Duration::from_hours(1),
+        ),
+        warning("Pod/simple-zk-server-0", "Unhealthy", Duration::ZERO),
+    ]);
+
+    let (result, events) = run(&reactor, &upgrade_case(), CleanupMode::Always).await;
+
+    assert!(!result.passed);
+    let error = task_failure(&events, "upgrade").expect("the upgrade's own task fails");
+    assert!(
+        error.contains(
+            "the operators reported a Warning Event about a Stackable object after task \
+             'upgrade' changed them"
+        ),
+        "{error}"
+    );
+    assert!(
+        error.contains("ZookeeperCluster/simple-zk ReconcileError"),
+        "{error}"
+    );
+    assert!(!error.contains("Stale"), "{error}");
+    assert!(!error.contains("Unhealthy"), "{error}");
+    // Before the upgrade, and beside it, a Warning is the test's own business.
+    assert!(task_failure(&events, "before").is_none());
+    assert!(task_failure(&events, "unrelated").is_none());
+}
+
+#[tokio::test]
+async fn warnings_from_before_the_upgrade_or_about_other_objects_do_not_fail_it() {
+    let reactor = Arc::new(MockReactor::new());
+    cluster_with_26_7(&reactor);
+    upgrade_to_dev(&reactor, Duration::from_millis(800));
+    reactor.set_discoverable_kinds(&[KindRef::new(
+        "zookeeper.stackable.tech/v1alpha1",
+        "ZookeeperCluster",
+    )]);
+    reactor.set_warning_events(&[
+        warning(
+            "ZookeeperCluster/simple-zk",
+            "Stale",
+            Duration::from_hours(1),
+        ),
+        warning("Pod/simple-zk-server-0", "Unhealthy", Duration::ZERO),
+    ]);
+
+    let (result, events) = run(&reactor, &upgrade_case(), CleanupMode::Always).await;
+
+    assert!(result.passed, "{events:#?}");
+}
