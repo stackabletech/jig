@@ -1,0 +1,56 @@
+# The pods that served before the change, still running in the same containers: the security
+# settings are reloaded from the index, and the restarter ignores the ConfigMap that carries them.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: opensearch-nodes-default-0
+  uid: "{{ vars.uid_default_0 }}"
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  containerStatuses[name=opensearch]:
+    restartCount: 0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: opensearch-nodes-default-1
+  uid: "{{ vars.uid_default_1 }}"
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  containerStatuses[name=opensearch]:
+    restartCount: 0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: opensearch-nodes-default-2
+  uid: "{{ vars.uid_default_2 }}"
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  containerStatuses[name=opensearch]:
+    restartCount: 0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: opensearch-nodes-security-coord-0
+  uid: "{{ vars.uid_security_coord_0 }}"
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  containerStatuses[name=opensearch]:
+    restartCount: 0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: opensearch-nodes-security-coord-1
+  uid: "{{ vars.uid_security_coord_1 }}"
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  containerStatuses[name=opensearch]:
+    restartCount: 0

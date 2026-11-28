@@ -1,0 +1,137 @@
+# Ported from opensearch-operator tests/templates/kuttl/security-config: the security settings come
+# inline, from a Secret and from a ConfigMap, one of them managed by the operator and the others
+# through the REST API, and a change to the one the operator manages reaches the cluster.
+#
+# **Needs opensearch-operator 26.7.0 or newer** by its changelog, for the hot reload of the security
+# settings (#130). Run on 26.11.0 only.
+#
+# The claim: every source reached the security index, so the anonymous user gets in with the role
+# the ConfigMap gives it and nothing more. Switching anonymous access off in the OpenSearchCluster
+# refuses it, with no node restarted, and a user created through the REST API survives the
+# operator's update.
+#
+# Not upstream's:
+# - The anonymous user's refusal of `_cluster/health`, which shows the ConfigMap's role reached
+#   the index rather than a role that allows everything.
+# - The user created through the REST API, which an operator that writes every setting on each
+#   change would delete.
+# - The pods' UIDs and restart counts, read before the change and asserted after it. Upstream
+#   asserts the restarter's annotations on the StatefulSet (11-assert.yaml:16-31), which say what
+#   the restarter is told, not whether anything restarted.
+# - Requests verify the hostname as well as the CA.
+#
+# Not checked, here or upstream: that only one of the two `security-coord` pods applies the
+# settings. Nothing outside the pods' logs tells them apart.
+#
+# Dropped: upstream's TrustStore, whose CA the `checks` pod mounts from the SecretClass instead, its
+# RBAC for the Jobs, and the `VECTOR_AGGREGATOR` branches.
+#
+# opensearch_version: the whole case runs on it. Nothing reads it back.
+dimensions:
+  - opensearch_version
+
+consts:
+  # A user created through the security plugin's REST API, which the operator does not know.
+  api_user_password: Lq8Vt2Nc5Rx9Jm4K
+
+tasks:
+  - id: install-opensearch
+    timeout: 15m
+    steps:
+      - manifests: security-files.yaml
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  # The settings from all three sources reached the security index: the inline `config` lets the
+  # anonymous user in, the ConfigMap's roles mapping gives it `monitoring`, and the ConfigMap's
+  # `monitoring` role lets it read `GET /` and nothing else.
+  - id: check-initial-settings
+    needs: [install-opensearch, checks]
+    timeout: 5m
+    vars: &url
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, admin, "{{ consts.admin_password }}", GET, /_plugins/_security/api/securityconfig, "200", '"anonymous_auth_enabled":true']
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, "-", "-", GET, /, "200", '"cluster_name" : "opensearch"']
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, "-", "-", GET, /_cluster/health, "403", "no permissions for [cluster:monitor/health]"]
+
+  # Settings managed through the API belong to whoever changes them there.
+  - id: create-api-user
+    needs: [check-initial-settings]
+    timeout: 2m
+    vars: *url
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "{{ vars.url }}"
+            - send
+            - admin
+            - "{{ consts.admin_password }}"
+            - PUT
+            - /_plugins/_security/api/internalusers/api-user
+            - '{"password": "{{ consts.api_user_password }}"}'
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, api-user, "{{ consts.api_user_password }}", GET, /_plugins/_security/authinfo, "200", '"user_name":"api-user"']
+
+  # The operator applies a change of the setting it manages, without restarting a node and without
+  # overwriting what was changed through the API. The pods' UIDs are read before the patch.
+  - id: disable-anonymous
+    needs: [create-api-user]
+    timeout: 5m
+    vars:
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+      uid_default_0: {apiVersion: v1, kind: Pod, name: opensearch-nodes-default-0, field: metadata.uid}
+      uid_default_1: {apiVersion: v1, kind: Pod, name: opensearch-nodes-default-1, field: metadata.uid}
+      uid_default_2: {apiVersion: v1, kind: Pod, name: opensearch-nodes-default-2, field: metadata.uid}
+      uid_security_coord_0: {apiVersion: v1, kind: Pod, name: opensearch-nodes-security-coord-0, field: metadata.uid}
+      uid_security_coord_1: {apiVersion: v1, kind: Pod, name: opensearch-nodes-security-coord-1, field: metadata.uid}
+    steps:
+      - patch:
+          apiVersion: opensearch.stackable.tech/v1alpha1
+          kind: OpenSearchCluster
+          metadata:
+            name: opensearch
+          spec:
+            clusterConfig:
+              security:
+                settings:
+                  config:
+                    content:
+                      value:
+                        config:
+                          dynamic:
+                            http:
+                              anonymous_auth_enabled: false
+      - manifests: anonymous-disabled-assert.yaml
+      # Polls, because the managing pod applies the file some time after it changed.
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, "-", "-", GET, /, "401"]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, admin, "{{ consts.admin_password }}", GET, /_plugins/_security/api/securityconfig, "200", '"anonymous_auth_enabled":false']
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, api-user, "{{ consts.api_user_password }}", GET, /_plugins/_security/authinfo, "200", '"user_name":"api-user"']
+      - manifests: pods-kept-assert.yaml

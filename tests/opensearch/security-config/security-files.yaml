@@ -1,0 +1,50 @@
+# The security settings the OpenSearchCluster takes from a Secret and a ConfigMap rather than
+# inline. The anonymous user's backend role maps to `monitoring`, which may read `GET /` and nothing
+# else.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: security-config-file-internal-users
+stringData:
+  internal_users.yml: |
+    ---
+    _meta:
+      type: internalusers
+      config_version: 2
+
+    admin:
+      hash: {{ consts.admin_hash }}
+      reserved: true
+      backend_roles:
+        - admin
+      description: OpenSearch admin user
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: security-config
+data:
+  roles.yml: |
+    ---
+    _meta:
+      type: roles
+      config_version: 2
+
+    monitoring:
+      reserved: true
+      cluster_permissions:
+        - cluster:monitor/main
+  roles_mapping.yml: |
+    ---
+    _meta:
+      type: rolesmapping
+      config_version: 2
+
+    all_access:
+      reserved: false
+      backend_roles:
+        - admin
+
+    monitoring:
+      backend_roles:
+        - opendistro_security_anonymous_backendrole

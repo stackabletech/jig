@@ -1,0 +1,15 @@
+# The operator has rendered the change into the file the managing pods apply. Not the claim, which
+# is the refusal that follows, but where a failure of it would stop.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensearch-security-config
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  config.yml:
+    $jig/yaml:
+      config:
+        dynamic:
+          http:
+            anonymous_auth_enabled: false

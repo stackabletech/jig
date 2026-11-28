@@ -1,0 +1,94 @@
+# `config` is managed by the operator, which keeps the security index in step with the
+# OpenSearchCluster through a pod of `security-coord`. The other settings are managed through the
+# REST API once the operator has written their initial content.
+apiVersion: opensearch.stackable.tech/v1alpha1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+spec:
+  image:
+    productVersion: "{{ dimensions.opensearch_version.version }}"
+{%- if dimensions.opensearch_version.custom_image %}
+    custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    security:
+      managingRoleGroup: security-coord
+      settings:
+        config:
+          managedBy: operator
+          content:
+            value:
+              _meta:
+                type: config
+                config_version: 2
+              config:
+                dynamic:
+                  authc:
+                    basic_internal_auth_domain:
+                      description: Authenticate via HTTP Basic against internal users database
+                      http_enabled: true
+                      transport_enabled: true
+                      order: 1
+                      http_authenticator:
+                        type: basic
+                        challenge: true
+                      authentication_backend:
+                        type: intern
+                  authz: {}
+                  http:
+                    anonymous_auth_enabled: true
+        internalUsers:
+          managedBy: API
+          content:
+            valueFrom:
+              secretKeyRef:
+                name: security-config-file-internal-users
+                key: internal_users.yml
+        roles:
+          managedBy: API
+          content:
+            valueFrom:
+              configMapKeyRef:
+                name: security-config
+                key: roles.yml
+        rolesMapping:
+          managedBy: API
+          content:
+            valueFrom:
+              configMapKeyRef:
+                name: security-config
+                key: roles_mapping.yml
+  nodes:
+    roleConfig:
+      discoveryServiceListenerClass: external-unstable
+    roleGroups:
+      default:
+        config:
+          discoveryServiceExposed: true
+          resources:
+            storage:
+              data:
+                capacity: 100Mi
+        replicas: 3
+      # Two replicas, so one pod applies the settings and the other has to stand aside.
+      security-coord:
+        config:
+          discoveryServiceExposed: false
+          nodeRoles:
+            - coordinating_only
+          resources:
+            storage:
+              data:
+                capacity: 100Mi
+        replicas: 2
+    configOverrides:
+      opensearch.yml:
+        jsonMergePatch:
+          # Without it the node needs `vm.max_map_count` of at least 262144.
+          node.store.allow_mmap: false
+          # The disk usage of the node would decide whether the security index can be allocated.
+          cluster.routing.allocation.disk.threshold_enabled: false
+          # Lets `admin` use the security plugin's REST API.
+          plugins.security.restapi.roles_enabled: all_access
