@@ -1,0 +1,26 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reader
+  labels:
+    jig.stackable.tech/assertion: match
+# Declares one rule with one verb. The Role grants two more verbs on pods and a second rule on
+# secrets, and each of those is a mismatch.
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reader
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  vector.yaml:
+    $jig/yaml:
+      sinks:
+        aggregator:
+          # One input fewer live than declared.
+          inputs: [extended_logs, vector_logs]

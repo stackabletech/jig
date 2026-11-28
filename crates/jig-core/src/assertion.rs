@@ -270,10 +270,11 @@ impl std::fmt::Display for FieldDiff {
 /// so `spec.template.spec.containers.env` and not `spec.template.spec.containers[0].env`.
 ///
 /// The caller supplies these from the Kubernetes schema (`x-kubernetes-list-map-keys`). A list with
-/// no entry here matches positionally, which is what the schema's `atomic` lists want.
+/// no entry here matches positionally and whole, which is what the schema's `atomic` lists want.
 pub type ListKeys = std::collections::HashMap<String, Vec<String>>;
 
-/// Compare expected fields against actual. Extra fields in actual are ignored.
+/// Compare expected fields against actual. Extra keys in an actual mapping are ignored, extra
+/// elements in a list matched by position are not.
 /// Returns Ok(()) if all expected fields match, or Err(FieldDiff) with mismatches.
 pub fn match_fields(expected: &Value, actual: &Value) -> Result<(), FieldDiff> {
     match_fields_with_keys(expected, actual, &ListKeys::new())
@@ -1250,6 +1251,20 @@ fn compare_positional_seq(
             None => mismatches.push(missing(exp_item, root, path)),
         }
 
+        path.pop();
+    }
+
+    // A list matched by position is matched whole, as kuttl's did. As a prefix, `command: [sh, -c]`
+    // passes whatever follows it, and a ported assertion silently loses its length check.
+    for (i, act_item) in act_seq.iter().enumerate().skip(exp_seq.len()) {
+        path.push(format!("[{i}]"));
+        mismatches.push(Mismatch {
+            segments: path.clone(),
+            expected: "<absent>".to_string(),
+            actual: format_value(act_item),
+            expected_block: None,
+            actual_block: block(act_item),
+        });
         path.pop();
     }
 }

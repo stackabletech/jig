@@ -1,0 +1,11 @@
+# Shows what a list matched by position reads like when the live list is longer or shorter than the
+# declared one: each element past the declared ones, and each declared element the list lacks.
+#
+# Deliberately fails in ~15s: nothing will change the Role or the ConfigMap, so both assertions poll
+# out the task deadline. Needs a cluster but no CRDs, and pulls no images.
+tasks:
+  - id: whole-list
+    timeout: 15s
+    steps:
+      - manifests: reader.yaml
+      - manifests: reader-assert.yaml

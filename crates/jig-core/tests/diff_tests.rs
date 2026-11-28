@@ -984,3 +984,32 @@ fn an_absent_mismatch_shows_the_value_that_is_there() {
     );
     assert!(rendered.contains("+   finalizers: <absent>"), "{rendered}");
 }
+
+/// A positional list is matched whole, so a live element past the declared ones is reported by its
+/// index and value, and an element the live list lacks reads as missing.
+#[test]
+fn a_positional_list_of_the_wrong_length_names_each_extra_or_missing_element() {
+    let expected = yaml("rules:\n  - verbs: [get]\n    resources: [pods, secrets]");
+    let actual = yaml("rules:\n  - verbs: [get, list, delete]\n    resources: [pods]");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+
+    let rendered = render_diff("Role", "reader", &diff);
+    assert_eq!(
+        rendered,
+        "Assertion failed: Role/reader  (- actual, + expected)\n\n\
+         \x20 rules[0]:\n\
+         \x20   -   verbs[1]: list\n\
+         \x20   +   verbs[1]: <absent>\n\
+         \x20   -   verbs[2]: delete\n\
+         \x20   +   verbs[2]: <absent>\n\
+         \x20   -   resources[1]: <missing>\n\
+         \x20   +   resources[1]: secrets\n"
+    );
+    assert_eq!(
+        summarise_diff("Role", "reader", &diff),
+        "Role/reader: 3 fields do not match:\n    \
+         rules[0].verbs[1] is list, expected <absent>\n    \
+         rules[0].verbs[2] is delete, expected <absent>\n    \
+         rules[0].resources[1] is <missing>, expected secrets"
+    );
+}

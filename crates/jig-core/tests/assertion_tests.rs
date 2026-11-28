@@ -302,15 +302,113 @@ fn a_list_needing_two_keys_matches_on_both() {
 }
 
 #[test]
-fn a_list_with_no_declared_keys_is_still_positional() {
-    // command and args are atomic in the schema: order is the meaning. Nothing declared, so nothing
-    // changes from today's behaviour.
+fn a_list_with_no_declared_keys_is_positional() {
     let expected = yaml("command:\n  - sh\n  - -c");
-    let actual = yaml("command:\n  - sh\n  - -c\n  - echo hi");
-    assert!(match_fields_with_keys(&expected, &actual, &ListKeys::new()).is_ok());
-
     let swapped = yaml("command:\n  - -c\n  - sh");
     assert!(match_fields_with_keys(&expected, &swapped, &ListKeys::new()).is_err());
+}
+
+#[rstest]
+#[case::equal("[sh, -c, echo hi]", true)]
+#[case::longer_live("[sh, -c, echo hi, extra]", false)]
+#[case::shorter_live("[sh, -c]", false)]
+#[case::empty_live("[]", false)]
+fn a_positional_list_has_to_match_whole(#[case] live: &str, #[case] passes: bool) {
+    let expected = yaml("command: [sh, -c, echo hi]");
+    let actual = yaml(&format!("command: {live}"));
+    assert_eq!(
+        match_fields_with_keys(&expected, &actual, &ListKeys::new()).is_ok(),
+        passes,
+        "{live}"
+    );
+}
+
+#[test]
+fn an_empty_positional_list_requires_an_empty_live_list() {
+    let expected = yaml("finalizers: []");
+    assert!(match_fields(&expected, &yaml("finalizers: []")).is_ok());
+    assert!(match_fields(&expected, &yaml("finalizers: [kafka.stackable.tech/topic]")).is_err());
+}
+
+#[test]
+fn each_extra_element_of_a_positional_list_is_a_mismatch() {
+    let expected = yaml("rules:\n  - verbs: [get]");
+    let actual = yaml("rules:\n  - verbs: [get, list, delete]\n  - verbs: ['*']");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let found: Vec<(String, &str, &str)> = diff
+        .mismatches
+        .iter()
+        .map(|m| (m.path(), m.actual.as_str(), m.expected.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("rules[0].verbs[1]".to_string(), "list", "<absent>"),
+            ("rules[0].verbs[2]".to_string(), "delete", "<absent>"),
+            ("rules[1]".to_string(), r#"{verbs: ["*"]}"#, "<absent>"),
+        ]
+    );
+}
+
+#[test]
+fn a_keyed_list_stays_partial() {
+    let expected = yaml("env:\n  - name: B\n    value: two");
+    let actual = yaml(
+        "env:\n  - name: A\n    value: one\n  - name: B\n    value: two\n  - name: C\n    value: three",
+    );
+    let k = keys(&[("env", &["name"])]);
+    assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
+}
+
+#[test]
+fn a_keyed_list_declared_without_its_keys_is_matched_whole() {
+    // Without the key on every element the list falls back to position, and so to the whole list.
+    let expected = yaml("ownerReferences:\n  - kind: ZookeeperCluster\n    name: test-zk");
+    let actual = yaml(
+        "ownerReferences:\n  - kind: ZookeeperCluster\n    name: test-zk\n    uid: a\n  - kind: Other\n    name: intruder\n    uid: b",
+    );
+    let k = keys(&[("ownerReferences", &["uid"])]);
+    assert!(match_fields_with_keys(&expected, &actual, &k).is_err());
+}
+
+#[test]
+fn a_selector_reaches_into_a_list_without_matching_it_whole() {
+    let expected = yaml("conditions[type=Available]:\n  status: \"True\"");
+    let actual = yaml(
+        "conditions:\n  - type: Available\n    status: \"True\"\n  - type: Degraded\n    status: \"False\"",
+    );
+    assert!(match_fields(&expected, &actual).is_ok());
+}
+
+#[test]
+fn exact_on_the_parent_does_not_change_how_a_list_is_matched() {
+    // `$jig/exact` is about keys. The list under it is whole because it is positional, with or
+    // without the flag, and a keyed one stays partial under it.
+    let live = "spec:\n  args: [a, b]\n  env:\n    - name: A\n    - name: B";
+    let k = keys(&[("spec.env", &["name"])]);
+    for exact in ["", "  $jig/exact: true\n"] {
+        let whole = yaml(&format!(
+            "spec:\n{exact}  args: [a, b]\n  env:\n    - name: B"
+        ));
+        assert!(
+            match_fields_with_keys(&whole, &yaml(live), &k).is_ok(),
+            "{exact}"
+        );
+        let prefix = yaml(&format!("spec:\n{exact}  args: [a]\n  env:\n    - name: B"));
+        assert!(
+            match_fields_with_keys(&prefix, &yaml(live), &k).is_err(),
+            "{exact}"
+        );
+    }
+}
+
+#[test]
+fn a_list_inside_an_embedded_document_is_matched_whole() {
+    let expected = yaml(
+        "data:\n  vector.yaml:\n    $jig/yaml:\n      sinks:\n        out:\n          inputs: [a]",
+    );
+    let actual = yaml("data:\n  vector.yaml: |\n    sinks:\n      out:\n        inputs: [a, b]");
+    assert!(match_fields(&expected, &actual).is_err());
 }
 
 #[test]

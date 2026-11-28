@@ -917,13 +917,19 @@ There is no "at least n". A count is a fixed replica count's claim, and a minimu
 Fields the live resource carries but the assertion does not declare are ignored. Declare a field
 when being wrong about it would otherwise go unnoticed, not because it happens to be there.
 
-Lists are matched by identity where Kubernetes declares one. jig reads `x-kubernetes-list-map-keys`
-from the API schema, so `env` matches by `name`, and `ports` by `containerPort` and `protocol`
-together. Declare one entry and its position doesn't matter. Lists the schema calls atomic
-(`command`, `args`) stay positional, where position is the meaning.
+Lists are matched by identity where Kubernetes declares one.
+jig reads `x-kubernetes-list-map-keys` from the API schema, so `env` matches by `name`, and `ports` by `containerPort` and `protocol` together.
+Declare one entry and its position doesn't matter, and entries the assertion does not declare are ignored.
 
-Where the schema declares no identity, [a selector](#selecting-a-list-element) picks the element instead.
-Most Stackable custom resources declare `status.conditions` that way.
+Every other list is matched by position and whole: it has to hold exactly the declared elements, in order, and an element more or less is a mismatch.
+That covers lists the schema calls atomic (`command`, `args`, RBAC `verbs`), lists in a Stackable custom resource, which carry no keys, and lists inside a [parsed document](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document).
+`command: [sh, -c]` fails against `[sh, -c, echo hi]`, and `finalizers: []` asserts that there are none.
+
+A keyed list is matched by key only when every declared element carries all of its key fields.
+Otherwise it is matched by position, and so whole: `ownerReferences` is keyed by `uid`, which an assertion leaves out because it is random per install, so declaring one owner asserts that there is exactly one.
+Where jig cannot read the schema for an API version, it knows no keys, and every list under it is matched whole.
+To check one element of a list without claiming the rest, [a selector](#selecting-a-list-element) picks it.
+That is how `status.conditions` of most Stackable custom resources is asserted, since their schema declares no key for it.
 
 ### Selecting a list element
 
@@ -942,7 +948,7 @@ status:
 ```
 
 It is the syntax `$jig/xml` uses for [selecting an element](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document), and it works on any list of mappings.
-Use it for a list whose schema declares no key, which jig would otherwise match by position.
+Use it for a list whose schema declares no key, which jig would otherwise match whole, by position.
 On a list the schema does key, it can select by a field other than the key, such as `containers[image=...]`.
 
 The right-hand side is a mapping of the element's fields, matched as a subset like any other mapping.
@@ -967,7 +973,7 @@ Several selectors may reach into the same list, by the same field or by differen
 
 `$jig/exact` on the mapping holding the selector counts the list as declared.
 Inside the selected element it makes that element exact.
-Neither says anything about the other elements of the list: `$jig/exact` does not apply to lists.
+Neither says anything about the other elements of the list: `$jig/exact` does not apply to lists, and a selected list is not matched whole.
 
 A key of the live object spelled exactly like the selector wins, since a free-form map such as a config override may hold `a[b=c]` as a key.
 A key containing `[` with a mapping on the right that is not shaped `list[field=value]` is rejected at parse time, so a mistyped selector does not poll to the deadline as a missing field.
@@ -1013,7 +1019,8 @@ data:
 Not inherited. A nested mapping opts in with its own sentinel. That keeps `metadata` usable, since
 it carries a uid and a resourceVersion nobody wants to declare.
 
-Does not apply to arrays.
+Does not apply to lists.
+A list matched by position is whole with or without it, and a keyed list stays partial under it; see [Subset matching](#subset-matching).
 
 ### `$jig/regex` — the value must match a pattern
 
@@ -1203,10 +1210,10 @@ identity, and `property[2]` would be a claim about generated ordering.
 applies. There are no attributes, no text-versus-children distinction and no one-or-many coercion.
 JSON keeps scalar types, so a port is `8443` and not `"8443"`.
 
-Inside a parsed document, selectors are **XML only**. An XML element name cannot contain `[`, so `property[@name=x]` is
-unambiguous; a YAML or JSON key can contain it literally. Sequences in those formats match by
-position, which suits a list of Vector inputs. A selector in a `$jig/yaml` or `$jig/json` assertion
-is rejected at parse time instead of being read as a key.
+Inside a parsed document, selectors are **XML only**.
+An XML element name cannot contain `[`, so `property[@name=x]` is unambiguous; a YAML or JSON key can contain it literally.
+Sequences in those formats match whole, by position, which suits a list of Vector inputs.
+A selector in a `$jig/yaml` or `$jig/json` assertion is rejected at parse time instead of being read as a key.
 
 ### Where a matcher goes
 
@@ -1915,6 +1922,7 @@ jig run --case field-drift --test-directory examples/failing/tests  # $jig/sameA
 jig run --case wrong-property --test-directory examples/failing/tests  # inside a parsed document
 jig run --case wrong-element --test-directory examples/failing/tests  # a list element picked by a selector
 jig run --case nested-drift --test-directory examples/failing/tests  # a declared mapping or list
+jig run --case whole-list --test-directory examples/failing/tests  # a list longer or shorter than declared
 jig run --case one-job-fails --test-directory examples/failing/tests  # an `all` assertion, one Job of two failing
 jig run --case too-few-pods --test-directory examples/failing/tests  # an `all` assertion with a count, two pods of three
 jig run --case line-endings --test-directory examples/failing/tests  # a file differing only in CRLF

@@ -820,12 +820,12 @@ impl Reactor for KubeReactor {
             Ok(document) => document,
             Err(error) => {
                 // Cached even so, or every assertion under this api_version refetches. Without a
-                // schema, lists match by position instead of by key, which changes the element an
-                // assertion is compared with.
+                // schema, lists match whole by position instead of by key, which changes the element
+                // an assertion is compared with and fails one declaring only some elements.
                 tracing::warn!(
                     api_version,
                     %error,
-                    "no OpenAPI schema; lists under this api_version will match by position, not by key"
+                    "no OpenAPI schema; lists under this api_version will match whole by position, not by key"
                 );
                 serde_json::Value::Null
             }

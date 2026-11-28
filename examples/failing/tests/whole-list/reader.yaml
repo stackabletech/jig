@@ -1,0 +1,22 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reader
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: ["*"]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reader
+data:
+  vector.yaml: |
+    sinks:
+      aggregator:
+        type: vector
+        inputs: [extended_logs]

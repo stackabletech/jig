@@ -582,3 +582,34 @@ async fn remains_holds_the_count() {
     assert!(diff.contains("then stopped matching"), "{diff}");
     assert!(diff.contains("3 expected, 4 found"), "{diff}");
 }
+
+/// Each selected object is matched as a `match` assertion would be, so a positional list is whole.
+#[tokio::test]
+async fn a_positional_list_is_matched_whole_on_every_object() {
+    let reactor = Arc::new(MockReactor::new());
+    let with_finalizers = |name: &str, finalizers: &str| {
+        yaml_serde::from_str(&format!(
+            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {name}\n  finalizers: {finalizers}\n"
+        ))
+        .expect("the fixture must parse")
+    };
+    reactor.set_resource("batch/v1", "Job", "a", with_finalizers("a", "[x]"));
+    reactor.set_resource("batch/v1", "Job", "b", with_finalizers("b", "[x, y]"));
+    let manifest = "apiVersion: batch/v1\nkind: Job\nmetadata:\n  labels:\n    \
+                    jig.stackable.tech/assertion: all\n  finalizers: [x]\n";
+
+    let outcome = run(
+        reactor,
+        "whole-list",
+        manifest,
+        "",
+        Duration::from_millis(200),
+    )
+    .await;
+
+    assert!(!outcome.passed);
+    let diff = outcome.failure_diff();
+    assert!(diff.contains("1 of 2 do not match"), "{diff}");
+    assert!(diff.contains("Job/b\n"), "{diff}");
+    assert!(diff.contains("finalizers[1]: y"), "{diff}");
+}
