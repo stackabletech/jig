@@ -1,0 +1,77 @@
+# Ported from commons-operator tests/templates/kuttl/restarter-no-unneeded-restart: a StatefulSet
+# created after the ConfigMaps its pods reference is not restarted, by the restarter's first
+# reconcile or by changes to objects its pods do not reference, and is restarted when one they do
+# reference changes.
+#
+# Needs commons-operator 26.3.0 or later, for the mutating webhook that records the ConfigMaps when
+# the StatefulSet is created. Without it the restarter's first reconcile changes the template and
+# `late` fails at generation 1.
+#
+# Upstream asserts `generation: 1` once, at the moment `late` is ready, and checks `early` only for
+# readiness. Here the restarter is shown to have looked before each "did not restart" claim, and the
+# claim is held: its field manager on `late`, `early` rolling for a change in the same reconcile
+# pass that sees `late`, and `late` finally rolling for a change of its own.
+#
+# Left out: a change to a referenced ConfigMap's labels or annotations alone. It restarts the pods
+# on 26.7.0, because the restarter compares resourceVersions, which any metadata write bumps
+# (findings/2026-11-28-commons-operator-restarter-restarts-on-metadata-only-changes.md). A claim
+# that fails on every release would keep the case red.
+tasks:
+  - id: setup
+    timeout: 1m
+    steps:
+      - manifests: ../service-account.yaml
+
+  - id: early
+    needs: [setup]
+    timeout: 3m
+    steps:
+      - manifests: early.yaml
+
+  - id: late
+    needs: [early]
+    timeout: 3m
+    steps:
+      - manifests: late.yaml
+
+  - id: change-early-config
+    needs: [late]
+    timeout: 1m
+    steps:
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: early-config}, data: {foo: baz}}
+
+  # The restarter reconciles every enabled StatefulSet for any ConfigMap event it sees, so `early`
+  # rolling for early-config is the same pass that leaves `late` alone. The no-op patch writes
+  # nothing, and `unrelated` is referenced by no pod. The hold starts once `early` has replaced all
+  # three pods, about 20 seconds on k3d, and the restarter changes a template within two seconds of
+  # the event that calls for it.
+  - id: quiet
+    needs: [change-early-config]
+    timeout: 3m
+    vars:
+      late_0: {apiVersion: v1, kind: Pod, name: late-0, field: metadata.uid}
+      late_1: {apiVersion: v1, kind: Pod, name: late-1, field: metadata.uid}
+      late_2: {apiVersion: v1, kind: Pod, name: late-2, field: metadata.uid}
+      early_config_uid: {apiVersion: v1, kind: ConfigMap, name: early-config, field: metadata.uid}
+      early_config_version: {apiVersion: v1, kind: ConfigMap, name: early-config, field: metadata.resourceVersion}
+    steps:
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: unrelated}, data: {foo: baz}}
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config}, data: {foo: bar}}
+      - manifests: early-restarted-assert.yaml
+      - manifests: late-unchanged-assert.yaml
+        remains: 20s
+
+  - id: change-late-config
+    needs: [quiet]
+    timeout: 1m
+    steps:
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config}, data: {foo: baz}}
+
+  - id: late-restarted
+    needs: [change-late-config]
+    timeout: 3m
+    vars:
+      late_config_uid: {apiVersion: v1, kind: ConfigMap, name: late-config, field: metadata.uid}
+      late_config_version: {apiVersion: v1, kind: ConfigMap, name: late-config, field: metadata.resourceVersion}
+    steps:
+      - manifests: late-restarted-assert.yaml

@@ -1,0 +1,13 @@
+# Every late pod was created from a template that records late-config as it is now.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "3"
+    app: late
+  annotations:
+    configmap.restarter.stackable.tech/late-config: "{{ vars.late_config_uid }}/{{ vars.late_config_version }}"
+status:
+  conditions[type=Ready]:
+    status: "True"
