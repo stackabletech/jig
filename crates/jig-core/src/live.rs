@@ -461,8 +461,8 @@ pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
 
 /// Apply an event to a unit's step list, the second level of a single-case run.
 ///
-/// Only the single-case loop calls this. The matrix loop calls `apply_task_event`, which repeats
-/// part of the running-detail mapping here, so an event that changes a row needs both.
+/// What the running step is doing comes from `running_detail`, which `apply_task_event` shares, so
+/// an event that describes the running step needs an arm there and nowhere else.
 pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
     use crate::events::{Event, StepOutcome};
     match event {
@@ -508,47 +508,21 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
                 }
             }
         }
-        // Everything below describes what the *running* step is doing, so it applies to whichever
-        // step is running rather than needing an index of its own.
-        Event::AssertionPolling { kind, name, .. } => {
-            running_step(unit, |step| {
-                step.detail = format!("waiting for {kind}/{name}");
-            });
-        }
-        // Replaces "waiting for X" with what is currently wrong with X. Strictly more useful: the
-        // resource being waited on is already on the step's label, and this is the only place a
-        // reader learns *why* it has not matched before the deadline expires.
-        Event::AssertionRetrying { detail, .. } => {
-            running_step(unit, |step| step.detail.clone_from(detail));
-        }
+        // A step row counts its items, which a task row in `apply_task_event` does not have.
         Event::AssertionMatched { .. } => {
             running_step(unit, |step| {
                 step.done += 1;
                 step.detail.clear();
             });
         }
-        Event::HelmInstalling { release, .. } => {
-            running_step(unit, |step| step.detail = format!("installing {release}"));
-        }
-        Event::KindWaiting { kind, limit, .. } => {
-            running_step(unit, |step| step.detail = kind_waiting_detail(kind, *limit));
-        }
-        Event::KindServed { .. } => running_step(unit, |step| step.detail.clear()),
-        Event::VarBound { name, .. } => {
-            running_step(unit, |step| step.detail = format!("read {name}"));
-        }
-        Event::Holding { window, .. } => {
-            running_step(unit, |step| {
-                step.detail = format!("holding for {window:.0?}");
-            });
-        }
-        Event::Deleted { names, window, .. } => {
-            running_step(unit, |step| {
-                step.detail = deleted_detail(names.len(), *window);
-            });
-        }
         Event::Recreated { .. } => running_step(unit, |step| step.done += 1),
-        _ => {}
+        // Everything else describes what the *running* step is doing, so it applies to whichever
+        // step is running rather than needing an index of its own.
+        _ => {
+            if let Some(detail) = running_detail(event) {
+                running_step(unit, |step| step.detail = detail);
+            }
+        }
     }
 }
 
@@ -593,20 +567,42 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
                 row.elapsed = started.elapsed();
             }
         }
+        // A task row has no item count to advance, so it names what came back instead.
+        Event::Recreated { kind, name, .. } => row.detail = format!("{kind}/{name} recreated"),
         // What the task is doing, on the task's own row — the same information a plain run puts on
         // a step row, at the finest level this view has.
-        Event::AssertionPolling { kind, name, .. } => {
-            row.detail = format!("waiting for {kind}/{name}");
+        _ => {
+            if let Some(detail) = running_detail(event) {
+                row.detail = detail;
+            }
         }
-        Event::AssertionRetrying { detail, .. } => row.detail.clone_from(detail),
-        Event::HelmInstalling { release, .. } => row.detail = format!("installing {release}"),
-        Event::KindWaiting { kind, limit, .. } => row.detail = kind_waiting_detail(kind, *limit),
-        Event::KindServed { .. } => row.detail.clear(),
-        Event::VarBound { name, .. } => row.detail = format!("read {name}"),
-        Event::Holding { window, .. } => row.detail = format!("holding for {window:.0?}"),
-        Event::Deleted { names, window, .. } => row.detail = deleted_detail(names.len(), *window),
-        Event::Recreated { kind, name, .. } => row.detail = format!("{kind}/{name} recreated"),
-        _ => {}
+    }
+}
+
+/// What the running step is doing, for an event that says so. An empty string clears the detail.
+fn running_detail(event: &crate::events::Event) -> Option<String> {
+    use crate::events::Event;
+    match event {
+        Event::AssertionPolling { kind, name, .. } => Some(format!("waiting for {kind}/{name}")),
+        // Replaces "waiting for X" with what is currently wrong with X. Strictly more useful: the
+        // resource being waited on is already on the step's label, and this is the only place a
+        // reader learns *why* it has not matched before the deadline expires.
+        Event::AssertionRetrying { detail, .. } => Some(detail.clone()),
+        Event::HelmInstalling { release, .. } => Some(format!("installing {release}")),
+        Event::KindWaiting { kind, limit, .. } => {
+            Some(format!("waiting up to {limit:.0?} for {kind} to be served"))
+        }
+        Event::KindServed { .. } => Some(String::new()),
+        Event::VarBound { name, .. } => Some(format!("read {name}")),
+        Event::Holding { window, .. } => Some(format!("holding for {window:.0?}")),
+        Event::Deleted { names, window, .. } => Some(match window {
+            Some(window) => format!(
+                "waiting up to {window:.0?} for {} object(s) to come back",
+                names.len()
+            ),
+            None => format!("deleted {} object(s)", names.len()),
+        }),
+        _ => None,
     }
 }
 
@@ -616,17 +612,6 @@ pub fn task_rows(task_ids: &[String]) -> Vec<StepState> {
         .iter()
         .map(|id| StepState::new(id.clone()))
         .collect()
-}
-
-fn deleted_detail(count: usize, window: Option<std::time::Duration>) -> String {
-    match window {
-        Some(window) => format!("waiting up to {window:.0?} for {count} object(s) to come back"),
-        None => format!("deleted {count} object(s)"),
-    }
-}
-
-fn kind_waiting_detail(kind: &str, limit: std::time::Duration) -> String {
-    format!("waiting up to {limit:.0?} for {kind} to be served")
 }
 
 fn running_step(unit: &mut UnitState, f: impl FnOnce(&mut StepState)) {
