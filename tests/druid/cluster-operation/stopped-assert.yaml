@@ -28,3 +28,6 @@ metadata:
 status:
   conditions[type=Stopped]:
     status: "True"
+  # So that `True` in paused-condition-assert.yaml is a flip, written for the patched spec.
+  conditions[type=ReconciliationPaused]:
+    status: "False"
