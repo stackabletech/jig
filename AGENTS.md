@@ -269,9 +269,9 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
 
 1. Modify `match_fields` / `compare_values` in `assertion.rs`
 2. Add tests in `crates/jig-core/tests/assertion_tests.rs`. There is no `#[cfg(test)]` module in
-   `assertion.rs`. Tests live in `tests/` and go through the public API. The two `#[cfg(test)]`
-   modules that remain cover a private function each — `random_suffix` and the CLI's
-   `is_matrix_run` — which an integration test cannot reach; anything reachable belongs in `tests/`
+   `assertion.rs`. Tests live in `tests/` and go through the public API. A `#[cfg(test)]` module
+   is only for what an integration test cannot reach: a private function such as `random_suffix`,
+   or anything in the CLI binary, which has no library API. Anything reachable belongs in `tests/`
 3. If it is a `$jig/` directive, guard it in `manifest.rs::validate_directives` too, and validate
    anything that can be malformed at *parse* time. A pattern that only fails at match time polls to
    the task deadline before it reports
