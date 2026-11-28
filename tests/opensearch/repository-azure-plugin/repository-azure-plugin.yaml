@@ -7,12 +7,11 @@
 #
 # The claim: the nodes start with the repository registered from their attributes, and the segments
 # of an index written to the cluster are in the container, under that index's UUID, for every
-# primary shard.
+# primary shard holding documents.
 #
-# Not upstream's:
-# - The container listed. Upstream asserts that OpenSearch's own upload statistics grew
-#   (30-test-opensearch.yaml:126-144), which is the cluster's word for it; Azurite is never asked.
-# - Every primary of a four-shard index, where upstream writes one document to a default index.
+# Not upstream's: the container listed. Upstream asserts that OpenSearch's own upload statistics
+# grew (30-test-opensearch.yaml:126-144), which is the cluster's word for it and true of any
+# remote-store repository; Azurite is never asked.
 #
 # Dropped:
 # - The Azure CLI Job creating the container, and its 1 GB image. azure_check.py signs the two
@@ -20,6 +19,8 @@
 # - Security settings from a Secret and a ConfigMap, and anonymous access with no role, which the
 #   case never uses; the settings are inline, as in `smoke`. The security-config case covers the
 #   sources.
+# - The `NAMESPACE` and `AZURITE_ACCOUNT_NAME` variables upstream gives the container for OpenSearch
+#   to substitute into `endpoint_suffix`; the case templates both in.
 # - The CPU minimum of 500m on both rolegroups, the ServiceAccount the pods ran under, the
 #   `opensearch-credentials` Secret only the Job read, and the `VECTOR_AGGREGATOR` branches.
 #
@@ -100,4 +101,3 @@ tasks:
             - admin
             - "{{ consts.admin_password }}"
             - movies
-            - "4"
