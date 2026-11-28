@@ -1725,8 +1725,9 @@ The first line names the Job and the condition's reason and message:
 stopped 9m 51s before the deadline: Job/client has failed: BackoffLimitExceeded: Job has reached the specified backoff limit
 ```
 
-A Job that had already failed when the step began does not count, so a test can make one fail on purpose and go on waiting for something else.
 The Job does not have to be one the step is about.
+A Job that had already failed when the step began counts only for an assertion that names it, such as `kind: Job` with `name: client` expecting `succeeded: 1`, which then stops at its first look rather than its deadline.
+Any other Job failed before does not count, so a test can make one fail on purpose and go on waiting for something else, and neither does one a `check:` waits for, since jig cannot tell which Job a command is about.
 An assertion is checked once more, so one waiting for the failure itself still matches.
 A `check:` attempt running when the Job fails is not cut short, since it may be waiting for exactly that; the check stops after the next attempt that fails, with that attempt's error and output.
 

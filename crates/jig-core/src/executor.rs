@@ -1623,7 +1623,8 @@ impl Runner {
 
     /// Polls one assertion to the deadline and reports how it went. `first_failure` is true when
     /// no earlier assertion in the file has failed, so a failure here is the first one and gets the
-    /// cluster's complaints under it. A Job failing that is not in `failed_before` ends the wait.
+    /// cluster's complaints under it. A failed Job that is not in `failed_before`, or that
+    /// the assertion names, ends the wait.
     #[expect(
         clippy::too_many_arguments,
         reason = "the assertion and the step it belongs to, all from the same manifests step"
@@ -1668,6 +1669,15 @@ impl Runner {
                 });
             },
         );
+        // The Job this assertion waits for cannot recover from a failure that predates the step, so
+        // that one ends the wait too. Any other Job failed before keeps not counting.
+        let failed_before: Option<HashSet<FailedJobKey>> = failed_before.map(|known| {
+            known
+                .iter()
+                .filter(|(name, _)| asserted_job(spec, ctx.namespace) != Some(name.as_str()))
+                .cloned()
+                .collect()
+        });
         // Any other pod trouble keeps the wait going: a crash loop, a refused credential or an
         // unreachable registry can each clear before the deadline.
         let mut stopped_early = None;
@@ -1685,7 +1695,7 @@ impl Runner {
                 // Once more, so the failure carries a diff as fresh as the deadline's would.
                 self.check_assertion(spec, ctx).await
             }
-            job = self.job_gave_up(ctx.namespace, failed_before, ctx.opts.poll_interval) => {
+            job = self.job_gave_up(ctx.namespace, failed_before.as_ref(), ctx.opts.poll_interval) => {
                 let remaining =
                     crate::live::format_duration(deadline.saturating_duration_since(Instant::now()));
                 stopped_early = Some(format!("stopped {remaining} before the deadline: {job}"));
@@ -3015,6 +3025,16 @@ impl std::fmt::Display for FailedJob {
         }
         Ok(())
     }
+}
+
+/// The name of the Job in `namespace` that `spec` asserts on by name, if it asserts on one.
+fn asserted_job<'a>(spec: &'a crate::manifest::AssertionSpec, namespace: &str) -> Option<&'a str> {
+    let Claim::Match { name } = &spec.claim else {
+        return None;
+    };
+    let is_job = spec.api_version == "batch/v1" && spec.kind == "Job";
+    let in_namespace = spec.namespace.as_deref().is_none_or(|ns| ns == namespace);
+    (is_job && in_namespace).then_some(name.as_str())
 }
 
 /// The Jobs in `jobs` whose `Failed` condition is true.

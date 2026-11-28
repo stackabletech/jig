@@ -1,5 +1,6 @@
 //! A step waiting on the cluster stops before its deadline when a Job in the namespace fails
-//! while it waits, and not for a Job that is only retrying or that had failed before.
+//! while it waits, or when the Job an assertion waits for had failed before it. Not for a Job that
+//! is only retrying, nor for another Job that had failed before.
 //!
 //! The runtime's clock is paused, so the Job's changes and the polls pass as fast as they run. The
 //! task deadline is real time, which makes it the bound on how long a test that must not stop
@@ -233,19 +234,57 @@ async fn a_job_that_succeeds_on_a_retry_is_waited_for() {
 
 /// A test can make a Job fail on purpose and go on waiting for other things.
 #[tokio::test(start_paused = true)]
-async fn a_job_that_had_failed_before_the_step_does_not_stop_it() {
+async fn a_job_that_had_failed_before_the_step_does_not_stop_another_assertion() {
     let reactor = Arc::new(MockReactor::new());
     reactor.set_resource("batch/v1", "Job", "client", failed_job());
 
+    let ended = run(reactor, Duration::from_millis(300), manifests("slow.yaml")).await;
+
+    let diff = ended.step_failure.expect("the assertion must have failed");
+    assert!(!diff.contains("before the deadline"), "{diff}");
+}
+
+/// A step before outran the Job, and its failure is final.
+#[tokio::test(start_paused = true)]
+async fn an_assertion_on_a_job_that_had_failed_before_the_step_stops() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource("batch/v1", "Job", "client", failed_job());
+
+    let started = std::time::Instant::now();
     let ended = run(
         reactor,
-        Duration::from_millis(300),
+        Duration::from_secs(30),
         manifests("job-succeeded.yaml"),
     )
     .await;
 
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "waited for the deadline"
+    );
     let diff = ended.step_failure.expect("the assertion must have failed");
-    assert!(!diff.contains("before the deadline"), "{diff}");
+    assert!(
+        diff.contains("before the deadline: Job/client has failed: BackoffLimitExceeded"),
+        "{diff}"
+    );
+}
+
+/// Failed before the step, but a check names no object jig could tell it from any other Job.
+#[tokio::test(start_paused = true)]
+async fn a_check_after_a_job_had_failed_waits_for_its_deadline() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource("batch/v1", "Job", "client", failed_job());
+    reactor.set_command_result("kubectl wait job/client", 1, "", "timed out waiting");
+
+    let ended = run(
+        reactor,
+        Duration::from_millis(300),
+        check("kubectl wait job/client"),
+    )
+    .await;
+
+    let error = ended.step_failure.expect("the check must have failed");
+    assert!(!error.contains("before the deadline"), "{error}");
 }
 
 /// The early stop looks once more, so waiting for the failure itself passes.
