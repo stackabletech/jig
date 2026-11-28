@@ -1379,6 +1379,21 @@ pub struct VarBinding {
     pub field: String,
 }
 
+impl VarBinding {
+    /// Every field rendered, as every other name that reaches the cluster is. A field reading
+    /// `vars` does not render: a task's bindings are read before any of them is bound.
+    pub fn rendered(&self, renderer: &crate::template::TemplateRenderer) -> Result<Self> {
+        Ok(Self {
+            api_version: renderer
+                .render_string(&self.api_version)
+                .context("apiVersion")?,
+            kind: renderer.render_string(&self.kind).context("kind")?,
+            name: renderer.render_string(&self.name).context("name")?,
+            field: renderer.render_string(&self.field).context("field")?,
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Step {
     /// Apply manifests and poll any co-located assertions.

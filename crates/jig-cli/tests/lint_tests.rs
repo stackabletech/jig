@@ -149,6 +149,15 @@ fn a_step_string_that_does_not_render_is_an_error() {
     );
 }
 
+/// A binding's fields are rendered before the run reads the binding, so one that does not render
+/// would fail the task after a cluster, a namespace and every task before it.
+#[test]
+fn a_var_binding_that_does_not_render_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(out.contains("task 'bind', var 'port': name: "), "{out}");
+    assert!(out.contains("no_such_const"), "{out}");
+}
+
 #[test]
 fn a_preset_naming_a_missing_case_or_dimension_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);

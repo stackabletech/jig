@@ -415,6 +415,9 @@ A task declares what it needs to read. Its steps get it as `{{ vars.<name> }}`.
 | `name:` | required |
 | `field:` | required; a path into the resource |
 
+Each of the four is a template, rendered with everything a step sees except `vars`, because a task's bindings are read before any of them is bound.
+`name: "{{ namespace }}-zk"` reads a different object in each namespace, and `jig lint` reports a binding that does not render.
+
 The field path is the syntax jig's diffs print: dotted, a quoted segment when it contains a dot,
 `[n]` for an array index. So `data."zoo.cfg"` and `status.ingressAddresses[0].address`. A path
 copied out of a failure pastes straight into a binding.

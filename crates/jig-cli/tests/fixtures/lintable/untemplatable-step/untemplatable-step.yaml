@@ -8,3 +8,7 @@ tasks:
           program: check.sh
           pod: somewhere
           args: ["{{ vars.servr }}"]
+  - id: bind
+    vars:
+      port: {apiVersion: v1, kind: ConfigMap, name: "{{ consts.no_such_const }}", field: data.port}
+    steps: []

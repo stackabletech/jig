@@ -240,6 +240,16 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         }
     };
     for task in &scenario.tasks {
+        let mut names: Vec<&String> = task.vars.keys().collect();
+        names.sort();
+        for name in names {
+            if let Err(error) = task.vars[name].rendered(&renderer) {
+                findings.push(Finding::error(
+                    at,
+                    format!("task '{}', var '{name}': {error:#}", task.id),
+                ));
+            }
+        }
         // No cluster, so a `vars:` binding cannot be read. A placeholder keeps the rest of the
         // template renderable, and a different one per rendering leaves a path built from it
         // unchecked.

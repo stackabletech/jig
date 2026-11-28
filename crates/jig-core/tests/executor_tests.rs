@@ -3172,6 +3172,25 @@ async fn a_bound_var_reaches_the_step_that_uses_it() {
     )));
 }
 
+/// The binding's name is rendered, as every other name that reaches the cluster is, so it can
+/// differ per combination.
+#[tokio::test]
+async fn a_templated_binding_name_is_rendered_before_it_is_read() {
+    let reactor = MockReactor::new();
+    let cm: yaml_serde::Value = yaml_serde::from_str(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: test-zk\ndata:\n  ZOOKEEPER_HOSTS: zk:2181",
+    )
+    .unwrap();
+    reactor.set_resource("v1", "ConfigMap", "test-zk", cm);
+    reactor.set_command_result("echo zk:2181", 0, "zk:2181", "");
+    let mut task = var_task("data.ZOOKEEPER_HOSTS");
+    task.vars.get_mut("server").unwrap().name = "{{ 'test' }}-zk".to_string();
+
+    let (passed, events) = run_task(reactor, task).await;
+
+    assert!(passed, "{events:#?}");
+}
+
 #[tokio::test]
 async fn a_var_that_never_resolves_fails_the_task_without_running_its_steps() {
     let reactor = MockReactor::new();

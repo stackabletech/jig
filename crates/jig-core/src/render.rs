@@ -54,7 +54,9 @@ pub fn render(
         let mut names: Vec<&String> = task.vars.keys().collect();
         names.sort();
         for name in names {
-            let binding = &task.vars[name];
+            let binding = task.vars[name]
+                .rendered(&renderer)
+                .with_context(|| format!("task '{}', var '{name}'", task.id))?;
             let _ = writeln!(
                 out,
                 "# reads {name}: {}/{}.{}",

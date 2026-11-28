@@ -1083,7 +1083,9 @@ impl Runner {
         names.sort();
 
         for name in names {
-            let binding = &vars[name];
+            let binding = &vars[name]
+                .rendered(ctx.renderer)
+                .with_context(|| format!("var '{name}' could not be rendered"))?;
             let value = poll_until(deadline, ctx.opts.poll_interval, || async {
                 let object = self
                     .reactor

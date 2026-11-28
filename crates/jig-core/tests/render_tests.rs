@@ -106,6 +106,35 @@ fn a_document_that_does_not_parse_is_written_before_the_error() {
     );
 }
 
+/// The preview names the object the run reads, not the template naming it.
+#[test]
+fn a_var_binding_is_shown_rendered() {
+    let case = case_with(
+        "templated-binding",
+        &[(
+            "case.yaml",
+            r"tasks:
+  - id: check
+    vars:
+      port:
+        apiVersion: v1
+        kind: Service
+        name: '{{ namespace }}-zk'
+        field: spec.ports[0].port
+    steps: []
+",
+        )],
+    );
+
+    let (out, result) = render(&case);
+
+    result.expect("the case must render");
+    assert!(
+        out.contains("# reads port: Service/jig-preview-ns-zk.spec.ports[0].port\n"),
+        "{out}"
+    );
+}
+
 /// No cluster to read a binding from, so the binding itself is what the preview shows.
 #[test]
 fn a_var_renders_as_the_binding_it_would_read() {
