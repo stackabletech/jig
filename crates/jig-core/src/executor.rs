@@ -1812,15 +1812,11 @@ impl Runner {
         let mut doomed: Vec<(String, String)> = Vec::new();
         let mut passed_over: Vec<(String, crate::assertion::FieldDiff)> = Vec::new();
         for candidate in &candidates {
-            let metadata = candidate.get("metadata");
-            let object_name = metadata
-                .and_then(|m| m.get("name"))
-                .and_then(yaml_serde::Value::as_str)
-                .unwrap_or_default()
-                .to_string();
+            let object_name = object_name(candidate);
             match match_fields_with_keys(&wanted, candidate, &keys) {
                 Ok(()) => {
-                    let uid = metadata
+                    let uid = candidate
+                        .get("metadata")
                         .and_then(|m| m.get("uid"))
                         .and_then(yaml_serde::Value::as_str)
                         .unwrap_or_default()
