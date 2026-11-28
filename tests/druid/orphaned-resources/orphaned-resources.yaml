@@ -9,6 +9,19 @@
 # be gone, every role-level object has to be the one that was there before (same UID), and Druid
 # itself has to see exactly one process per role, all in `newrg`.
 #
+# orphans-absent.yaml and survivors-assert.yaml name the 25 and 12 objects 26.11.0 makes, for a
+# readable diff. They go stale silently when the operator adds an object type, so the two
+# owned_objects.sh steps after them check every kind the API server lists, by label: nothing may be
+# labelled for `default` any more, and the role-level objects have to be the same ones, UIDs
+# included, as `record-role-level` saw. Neither has a count or a list of kinds to maintain.
+#
+# What this case wanted from jig, and does in shell instead: `absent` by label selector across
+# kinds, and a claim that a set of objects selected by label is unchanged across a step.
+#
+# The listener PVCs of `default` stay behind, since the operator leaves the StatefulSets'
+# `persistentVolumeClaimRetentionPolicy` at the default, `Retain`; the sweep leaves them out rather
+# than fail on them.
+#
 # `hadoop_version` is pinned to `last`: nothing here writes to the deep storage.
 dimensions:
   - druid_version: last
@@ -48,10 +61,21 @@ tasks:
           pod: checks-0
           args: [servers, derby-druid, "{{ namespace }}"]
 
+  # Every object the DruidCluster controls that belongs to no rolegroup, of any kind, with its UID,
+  # compared with what is there after the patch at the end of `replace-rolegroups`.
+  - id: record-role-level
+    needs: [check-servers]
+    timeout: 1m
+    steps:
+      - run: |
+          objects=$({{ test_dir }}/owned_objects.sh {{ namespace }} 'app.kubernetes.io/instance=derby-druid,!app.kubernetes.io/role-group')
+          kubectl -n {{ namespace }} create configmap role-level-objects \
+            --from-literal=objects="$(awk '$3 == "DruidCluster"' <<<"$objects")"
+
   # The UIDs are read before the patch, so a role-level object deleted and recreated along with
   # the orphans fails `survivors-assert.yaml`.
   - id: replace-rolegroups
-    needs: [check-servers]
+    needs: [record-role-level]
     timeout: 10m
     vars:
       discovery: {apiVersion: v1, kind: ConfigMap, name: derby-druid, field: metadata.uid}
@@ -81,6 +105,17 @@ tasks:
       - manifests: newrg-assert.yaml
       - manifests: orphans-absent.yaml
       - manifests: survivors-assert.yaml
+      - check: |
+          objects=$({{ test_dir }}/owned_objects.sh {{ namespace }} app.kubernetes.io/instance=derby-druid,app.kubernetes.io/role-group=default)
+          left=$(grep -v '^PersistentVolumeClaim/listener-derby-druid-' <<<"$objects" || true)
+          [ -z "$left" ] || { echo "$left"; echo "still labelled for rolegroup default: $(echo $left)" >&2; exit 1; }
+        timeout: 1m
+      # Once, because by now the operator has finished with the patch, and a difference does not go away.
+      - run: |
+          before=$(kubectl -n {{ namespace }} get configmap role-level-objects -o jsonpath='{.data.objects}')
+          objects=$({{ test_dir }}/owned_objects.sh {{ namespace }} 'app.kubernetes.io/instance=derby-druid,!app.kubernetes.io/role-group')
+          diff <(echo "$before") <(awk '$3 == "DruidCluster"' <<<"$objects") \
+            || { echo "role-level objects changed since record-role-level (< before, > now)" >&2; exit 1; }
 
   - id: check-servers-newrg
     needs: [replace-rolegroups]
