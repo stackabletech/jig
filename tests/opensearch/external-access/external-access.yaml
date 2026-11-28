@@ -1,0 +1,119 @@
+# Ported from opensearch-operator tests/templates/kuttl/external-access: each rolegroup, and the
+# discovery service, is exposed through the ListenerClass it is configured with.
+#
+# **Needs opensearch-operator 26.3.0 or newer** by its changelog, for
+# `discoveryServiceListenerClass` (#94). Run on 26.11.0 only.
+#
+# The claim: each rolegroup's Listener and the discovery Listener get their own class, and
+# OpenSearch answers on the address each one publishes, with a certificate valid for that address.
+# A request through a rolegroup's Listener reaches that rolegroup's node, and one through the
+# discovery ConfigMap reaches a cluster of all three.
+#
+# Not upstream's:
+# - Every request. Upstream stops at the Services' types (20-assert.yaml:36-62), so a cluster whose
+#   Listeners route nowhere, or to the wrong rolegroup, or whose certificate does not hold the
+#   published address, passes.
+# - Each Listener's class, and an annotation on each class, asserted on its Service. Two of
+#   upstream's classes are NodePorts, as is the stock `external-unstable`, so a rolegroup falling
+#   back to its role's class or to a stock one passed.
+# - The internal user `admin`. Upstream configures no security settings, which leaves a cluster
+#   nobody can log in to.
+#
+# Requests come from the `checks` pod, so the published address is reached from inside the
+# cluster. It is the node's IP and port a client outside would use; whether the network between such
+# a client and the node lets it through is the cluster's business, not the operator's.
+#
+# Dropped: the StatefulSets' replica counts (20-assert.yaml:6-34), which `nodes` checks as three
+# nodes in the cluster; the ServiceAccount and Role, which nothing runs under; the
+# `VECTOR_AGGREGATOR` branches.
+#
+# opensearch_version: the whole case runs on it. Nothing reads it back.
+dimensions:
+  - opensearch_version
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: listener-classes.yaml
+
+  - id: install-opensearch
+    needs: [setup]
+    timeout: 15m
+    steps:
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+      - manifests: services-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: check-discovery
+    needs: [install-opensearch, checks]
+    timeout: 5m
+    vars:
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "{{ vars.url }}"
+            - nodes
+            - admin
+            - "{{ consts.admin_password }}"
+            - opensearch-nodes-cluster-manager=m
+            - opensearch-nodes-data1=d
+            - opensearch-nodes-data2=d
+
+  # `_nodes/_local` names the node that answered, so each request shows where its Listener routes.
+  # The certificate is verified against the published address, an IP for the NodePorts and the
+  # Service's name for the ClusterIP.
+  - id: check-rolegroup-listeners
+    needs: [check-discovery]
+    timeout: 3m
+    vars:
+      cluster_manager: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: opensearch-nodes-cluster-manager, field: "status.ingressAddresses[0].address"}
+      cluster_manager_port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: opensearch-nodes-cluster-manager, field: "status.ingressAddresses[0].ports.http"}
+      data1: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: opensearch-nodes-data1, field: "status.ingressAddresses[0].address"}
+      data1_port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: opensearch-nodes-data1, field: "status.ingressAddresses[0].ports.http"}
+      data2: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: opensearch-nodes-data2, field: "status.ingressAddresses[0].address"}
+      data2_port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: opensearch-nodes-data2, field: "status.ingressAddresses[0].ports.http"}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "https://{{ vars.cluster_manager }}:{{ vars.cluster_manager_port }}"
+            - request
+            - admin
+            - "{{ consts.admin_password }}"
+            - GET
+            - /_nodes/_local?filter_path=nodes.*.name
+            - "200"
+            - '"name":"opensearch-nodes-cluster-manager-0"'
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "https://{{ vars.data1 }}:{{ vars.data1_port }}"
+            - request
+            - admin
+            - "{{ consts.admin_password }}"
+            - GET
+            - /_nodes/_local?filter_path=nodes.*.name
+            - "200"
+            - '"name":"opensearch-nodes-data1-0"'
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "https://{{ vars.data2 }}:{{ vars.data2_port }}"
+            - request
+            - admin
+            - "{{ consts.admin_password }}"
+            - GET
+            - /_nodes/_local?filter_path=nodes.*.name
+            - "200"
+            - '"name":"opensearch-nodes-data2-0"'

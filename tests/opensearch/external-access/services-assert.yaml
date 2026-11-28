@@ -1,0 +1,30 @@
+# Each Listener has the class its rolegroup, or the discovery service, is configured with, and
+# listener-operator gave it the Service that class describes. The annotation names the class, since
+# two of them are NodePorts.
+{%- for row in [
+  ["opensearch", "external-stable", "NodePort"],
+  ["opensearch-nodes-cluster-manager", "external-stable", "NodePort"],
+  ["opensearch-nodes-data1", "external-unstable", "NodePort"],
+  ["opensearch-nodes-data2", "cluster-internal", "ClusterIP"],
+] %}
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: {{ row[0] }}
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  className: test-{{ row[1] }}-{{ namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ row[0] }}
+  labels:
+    jig.stackable.tech/assertion: match
+  annotations:
+    test.stackable.tech/listener-class: {{ row[1] }}
+spec:
+  type: {{ row[2] }}
+{%- endfor %}

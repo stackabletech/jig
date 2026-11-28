@@ -1,0 +1,14 @@
+# As upstream's: `external-stable` and `external-unstable` are both NodePorts. The annotation tells
+# them apart, because the stock classes are NodePorts as well, so a rolegroup falling back to its
+# role's class, or to a stock one, would still get a NodePort.
+{%- for row in [["cluster-internal", "ClusterIP"], ["external-stable", "NodePort"], ["external-unstable", "NodePort"]] %}
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: ListenerClass
+metadata:
+  name: test-{{ row[0] }}-{{ namespace }}
+spec:
+  serviceType: {{ row[1] }}
+  serviceAnnotations:
+    test.stackable.tech/listener-class: {{ row[0] }}
+{%- endfor %}

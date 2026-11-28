@@ -1,0 +1,95 @@
+# One rolegroup per ListenerClass. Every rolegroup is behind the discovery Listener, which has a
+# class of its own.
+apiVersion: opensearch.stackable.tech/v1alpha1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+spec:
+  image:
+    productVersion: "{{ dimensions.opensearch_version.version }}"
+{%- if dimensions.opensearch_version.custom_image %}
+    custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    security:
+      settings:
+        config:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: config
+                config_version: 2
+              config:
+                dynamic:
+                  authc:
+                    basic_internal_auth_domain:
+                      description: Authenticate via HTTP Basic against internal users database
+                      http_enabled: true
+                      transport_enabled: true
+                      order: 1
+                      http_authenticator:
+                        type: basic
+                        challenge: true
+                      authentication_backend:
+                        type: intern
+                  authz: {}
+        internalUsers:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: internalusers
+                config_version: 2
+              admin:
+                hash: {{ consts.admin_hash }}
+                reserved: true
+                backend_roles:
+                  - admin
+                description: OpenSearch admin user
+        rolesMapping:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: rolesmapping
+                config_version: 2
+              all_access:
+                reserved: false
+                backend_roles:
+                  - admin
+  nodes:
+    roleConfig:
+      discoveryServiceListenerClass: test-external-stable-{{ namespace }}
+    roleGroups:
+      cluster-manager:
+        config:
+          nodeRoles:
+            - cluster_manager
+          listenerClass: test-external-stable-{{ namespace }}
+        replicas: 1
+      data1:
+        config:
+          nodeRoles:
+            - data
+          listenerClass: test-external-unstable-{{ namespace }}
+        replicas: 1
+      data2:
+        config:
+          nodeRoles:
+            - data
+          listenerClass: test-cluster-internal-{{ namespace }}
+        replicas: 1
+    envOverrides:
+      # Only the official image needs it: it installs a demo security configuration unless told not
+      # to.
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_HOME: {{ consts.opensearch_home }}
+    configOverrides:
+      opensearch.yml:
+        jsonMergePatch:
+          # Without it the node needs `vm.max_map_count` of at least 262144.
+          node.store.allow_mmap: false
+          # The disk usage of the node would decide whether the security index can be allocated.
+          cluster.routing.allocation.disk.threshold_enabled: false
