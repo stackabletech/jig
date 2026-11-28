@@ -144,6 +144,18 @@ const HOSTILE: &str = "\x1b[?1049hgone\x1b[2J";
     // Read out of command output or off a cluster object.
     value: HOSTILE.to_string(),
 })]
+#[case::value_bound(Event::ValueBound {
+    task_id: "check".to_string(),
+    name: "count".to_string(),
+    // A command's stdout.
+    value: Some(HOSTILE.to_string()),
+})]
+#[case::value_carried(Event::ValueCarried {
+    task_id: "check".to_string(),
+    name: "count".to_string(),
+    value: Some(HOSTILE.to_string()),
+    from_task: "queue".to_string(),
+})]
 fn no_event_carrying_foreign_text_can_reshape_the_terminal(#[case] event: Event) {
     let formatter = EventFormatter::with_style(Style::plain());
     let line = formatter.format(&event);

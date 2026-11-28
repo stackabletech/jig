@@ -496,3 +496,33 @@ fn a_rejected_command_says_what_it_expects_under_its_own_line() {
         "{output}"
     );
 }
+
+/// A multi-line value is its first line and a mark that there is more, as a command is, and a
+/// secret is never printed.
+#[test]
+fn a_bound_value_is_printed_on_one_line_and_a_secret_not_at_all() {
+    let bound = |value: Option<&str>| {
+        format_event(&Event::ValueBound {
+            task_id: "queue".to_string(),
+            name: "queued".to_string(),
+            value: value.map(str::to_string),
+        })
+    };
+    assert!(bound(Some("1342")).ends_with("[queue] bound  queued = 1342"));
+    assert!(bound(Some("a\nb")).ends_with("[queue] bound  queued = a…"));
+    assert!(bound(None).ends_with("[queue] bound  queued (secret)"));
+}
+
+#[test]
+fn a_carried_value_names_the_task_that_bound_it() {
+    let output = format_event(&Event::ValueCarried {
+        task_id: "verify".to_string(),
+        name: "queued".to_string(),
+        value: Some("1342".to_string()),
+        from_task: "queue".to_string(),
+    });
+    assert!(
+        output.ends_with("[verify] read   queued = 1342 from task queue"),
+        "{output}"
+    );
+}

@@ -34,6 +34,7 @@ fn run_step(command: &str) -> Step {
         command: jig_core::config::Command::Shell(command.to_string()),
         timeout: None,
         rejected: None,
+        bind: Vec::new(),
     })
 }
 
@@ -43,6 +44,7 @@ fn check_step(command: &str) -> Step {
         timeout: None,
         remains: None,
         rejected: None,
+        bind: Vec::new(),
     })
 }
 
@@ -52,6 +54,7 @@ fn check_step_remaining(command: &str, remains: Duration) -> Step {
         timeout: None,
         remains: Some(remains),
         rejected: None,
+        bind: Vec::new(),
     })
 }
 
@@ -934,6 +937,7 @@ fn program_step() -> Step {
         }),
         timeout: None,
         rejected: None,
+        bind: Vec::new(),
     })
 }
 
@@ -3277,6 +3281,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
                 }),
                 timeout: None,
                 rejected: None,
+                bind: Vec::new(),
             })],
             if_condition: None,
             vars: HashMap::default(),
@@ -3812,6 +3817,7 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
                 }),
                 timeout: None,
                 rejected: None,
+                bind: Vec::new(),
             })],
             if_condition: None,
             vars: HashMap::default(),
@@ -3888,6 +3894,7 @@ async fn run_program_step(reactor: MockReactor) -> (Arc<MockReactor>, Vec<Event>
                 timeout: Some(Duration::from_millis(200)),
                 remains: None,
                 rejected: None,
+                bind: Vec::new(),
             })],
             if_condition: None,
             vars: HashMap::default(),

@@ -607,6 +607,10 @@ fn running_detail(event: &crate::events::Event) -> Option<String> {
         }
         Event::KindServed { .. } => Some(String::new()),
         Event::VarBound { name, .. } => Some(format!("read {name}")),
+        Event::ValueBound { name, .. } => Some(format!("bound {name}")),
+        Event::ValueCarried {
+            name, from_task, ..
+        } => Some(format!("read {name} from {from_task}")),
         Event::Holding { window, .. } => Some(format!("holding for {window:.0?}")),
         Event::Deleted { names, window, .. } => Some(match window {
             Some(window) => format!(

@@ -128,6 +128,22 @@ fn a_manifest_reading_vars_is_rendered_and_checked() {
     assert!(!out.contains("`vars` is not defined"), "{out}");
 }
 
+/// Parsing the scenario checks its inline templates, and only lint opens the files they name. A
+/// bound value renders as a placeholder, as a `vars:` binding does.
+#[test]
+fn a_file_reading_a_secret_binding_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'use', leaks-token.yaml: 'token' is a secret binding, and no template renders a \
+             secret"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("uses-user.yaml"), "{out}");
+    assert!(!out.contains("Field `token` is not defined"), "{out}");
+}
+
 /// A step's strings are rendered when the step runs, so a typo in one fails the run after a cluster,
 /// a namespace and every task before it.
 #[test]

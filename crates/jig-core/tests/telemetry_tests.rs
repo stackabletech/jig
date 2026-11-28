@@ -369,6 +369,23 @@ fn runner_actions_are_recorded_as_span_events() {
     );
     telemetry.record(
         None,
+        &Event::ValueBound {
+            task_id: "install".into(),
+            name: "token".into(),
+            value: None,
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::ValueCarried {
+            task_id: "install".into(),
+            name: "uid".into(),
+            value: Some("1234-abcd".into()),
+            from_task: "record".into(),
+        },
+    );
+    telemetry.record(
+        None,
         &Event::Deleted {
             task_id: "install".into(),
             kind: "ConfigMap".into(),
@@ -449,6 +466,23 @@ fn runner_actions_are_recorded_as_span_events() {
     assert_eq!(
         event_attribute("object.recreated", "jig.resource.name").as_deref(),
         Some("a")
+    );
+    assert_eq!(
+        event_attribute("value.bound", "jig.var.name").as_deref(),
+        Some("token")
+    );
+    assert_eq!(
+        event_attribute("value.bound", "jig.var.value"),
+        None,
+        "a secret has no value on the trace"
+    );
+    assert_eq!(
+        event_attribute("value.carried", "jig.var.from_task").as_deref(),
+        Some("record")
+    );
+    assert_eq!(
+        event_attribute("value.carried", "jig.var.value").as_deref(),
+        Some("1234-abcd")
     );
 }
 

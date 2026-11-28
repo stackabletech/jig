@@ -1626,6 +1626,28 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
             let streams = labelled_streams(stdout, stderr);
             (!streams.is_empty()).then_some((Detail::Output, streams))
         }
+        // A value carried from an earlier task is the first suspect when a task reading it fails,
+        // so its source is kept with it.
+        Event::ValueCarried {
+            name,
+            value,
+            from_task,
+            ..
+        } => Some((
+            Detail::Output,
+            format!(
+                "read {name}{} from task {}",
+                crate::output::bound_value(value.as_deref()),
+                crate::output::sanitize(from_task)
+            ),
+        )),
+        Event::ValueBound { name, value, .. } => Some((
+            Detail::Output,
+            format!(
+                "bound {name}{}",
+                crate::output::bound_value(value.as_deref())
+            ),
+        )),
         _ => None,
     }
 }

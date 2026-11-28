@@ -22,7 +22,7 @@ use crate::{
         FieldDiff, match_fields_with_keys, render_diff, render_every_diff, summarise_diff,
         summarise_every,
     },
-    config::{Refusal, RunConfig, Scenario, Step},
+    config::{Bind, Refusal, RunConfig, Scenario, Step},
     dag::TaskDag,
     events::{Event, RejectionOutcome, StepOutcome},
     interrupt::Interrupted,
@@ -246,7 +246,100 @@ struct RunContext<'a> {
     installed_kinds: &'a std::sync::Mutex<Vec<(String, String)>>,
     opts: &'a RunOptions,
     applied: &'a AppliedLog,
-    event_tx: &'a mpsc::UnboundedSender<Event>,
+    event_tx: &'a EventSink,
+    /// Every value a `bind:` has bound so far, by name. A name is bound once per case.
+    bound: &'a std::sync::Mutex<HashMap<String, BoundValue>>,
+}
+
+/// What a `bind:` bound, and where.
+#[derive(Debug, Clone)]
+struct BoundValue {
+    task_id: String,
+    value: String,
+    secret: bool,
+}
+
+/// A scenario's event channel. Every event leaves through [`Self::send`], which replaces the value
+/// of each secret bound so far, so no printer, report or trace sees one.
+pub(crate) struct EventSink {
+    tx: mpsc::UnboundedSender<Event>,
+    /// Each secret's value and what replaces it, longest value first, so a secret that contains
+    /// another is replaced whole.
+    secrets: std::sync::Mutex<Vec<(String, String)>>,
+}
+
+impl EventSink {
+    fn new(tx: mpsc::UnboundedSender<Event>) -> Self {
+        Self {
+            tx,
+            secrets: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Fails as the channel's own `send` does, once the receiver is gone, and every call site
+    /// ignores that the same way.
+    fn send(&self, mut event: Event) -> Result<(), mpsc::error::SendError<()>> {
+        let secrets = self
+            .secrets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !secrets.is_empty() {
+            event.replace_text(&|text| *text = redact(text, &secrets));
+        }
+        drop(secrets);
+        self.tx.send(event).map_err(|_| mpsc::error::SendError(()))
+    }
+
+    /// From now on, `value` is printed as `<secret name>`.
+    fn add_secret(&self, name: &str, value: &str) {
+        let mut secrets = self.secrets.lock().expect("the lock must not be poisoned");
+        secrets.push((value.to_string(), format!("<secret {name}>")));
+        secrets.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
+    }
+
+    fn redact(&self, text: &str) -> String {
+        redact(
+            text,
+            &self.secrets.lock().expect("the lock must not be poisoned"),
+        )
+    }
+
+    fn has_secrets(&self) -> bool {
+        !self
+            .secrets
+            .lock()
+            .expect("the lock must not be poisoned")
+            .is_empty()
+    }
+}
+
+fn redact(text: &str, secrets: &[(String, String)]) -> String {
+    let mut text = text.to_string();
+    for (value, replacement) in secrets {
+        if text.contains(value.as_str()) {
+            text = text.replace(value.as_str(), replacement);
+        }
+    }
+    text
+}
+
+/// Rewrites every file under `dir` that holds a secret's value. Best effort, as the dump is: a
+/// file that is not UTF-8 is left as it is.
+fn redact_dir(dir: &Path, sink: &EventSink) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            redact_dir(&path, sink);
+        } else if let Ok(text) = std::fs::read_to_string(&path) {
+            let redacted = sink.redact(&text);
+            if redacted != text {
+                let _ = std::fs::write(&path, redacted);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -322,6 +415,7 @@ impl Runner {
         event_tx: mpsc::UnboundedSender<Event>,
     ) -> Result<RunResult> {
         let start = Instant::now();
+        let event_tx = EventSink::new(event_tx);
 
         let namespace = format!("jig-{name}-{}", random_suffix());
 
@@ -364,6 +458,7 @@ impl Runner {
 
         let applied = AppliedLog::default();
         let installed_kinds = std::sync::Mutex::new(Vec::new());
+        let bound = std::sync::Mutex::new(HashMap::new());
         let ctx = RunContext {
             case_dir,
             stamp: &stamp,
@@ -376,6 +471,7 @@ impl Runner {
             opts,
             applied: &applied,
             event_tx: &event_tx,
+            bound: &bound,
         };
         let mut reported_skips: std::collections::HashSet<String> =
             std::collections::HashSet::new();
@@ -402,7 +498,7 @@ impl Runner {
                 .expect("task must exist in scenario");
 
             dag.mark_running(task_id);
-            match self.run_task(task, &ctx).await {
+            match self.run_task(task, scenario, &ctx).await {
                 TaskVerdict::Skipped => {
                     dag.mark_skipped_conditional(task_id);
                     reported_skips.insert(task_id.clone());
@@ -428,7 +524,7 @@ impl Runner {
                         && let Some(failure) =
                             e.downcast_ref::<crate::environment::EnvironmentalFailure>()
                     {
-                        environmental = Some(failure.reason.clone());
+                        environmental = Some(event_tx.redact(&failure.reason));
                     }
                     fail_task(
                         &mut dag,
@@ -517,10 +613,34 @@ impl Runner {
 
     /// Runs one task: its `if:`, its `vars:` and its steps. Sends every event up to the verdict
     /// and none after it; the caller marks the DAG and reports the outcome.
-    async fn run_task(&self, task: &crate::config::Task, ctx: &RunContext<'_>) -> TaskVerdict {
+    async fn run_task(
+        &self,
+        task: &crate::config::Task,
+        scenario: &Scenario,
+        ctx: &RunContext<'_>,
+    ) -> TaskVerdict {
         let task_id = &task.id;
+        let carried = carried_values(task, scenario, ctx);
+        // What the task's templates read as `vars.<name>`, starting with what tasks it needs
+        // bound. Secrets are left out, since no template renders one.
+        let mut values: HashMap<String, String> = carried
+            .iter()
+            .filter_map(|carried| match carried {
+                Carried::Value { name, bound, .. } if !bound.secret => {
+                    Some((name.clone(), bound.value.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let carried_renderer;
+        let mut task_ctx = *ctx;
+        if !values.is_empty() {
+            carried_renderer = ctx.renderer.with_vars(&values);
+            task_ctx.renderer = &carried_renderer;
+        }
+
         if let Some(condition) = &task.if_condition {
-            let holds = ctx
+            let holds = task_ctx
                 .renderer
                 .evaluate_condition(condition)
                 .with_context(|| format!("failed to evaluate if condition for task '{task_id}'"));
@@ -553,6 +673,29 @@ impl Runner {
         let _ = ctx.event_tx.send(Event::TaskStarted {
             task_id: task_id.clone(),
         });
+        for carried in carried {
+            match carried {
+                Carried::Value {
+                    name,
+                    bound,
+                    is_read: true,
+                } => {
+                    let _ = ctx.event_tx.send(Event::ValueCarried {
+                        task_id: task_id.clone(),
+                        name,
+                        value: (!bound.secret).then_some(bound.value),
+                        from_task: bound.task_id,
+                    });
+                }
+                Carried::Value { .. } => {}
+                Carried::Missing { name, from_task } => {
+                    return TaskVerdict::Failed(anyhow::anyhow!(
+                        "task '{task_id}' reads '{name}', which task '{from_task}' binds, and \
+                         '{from_task}' bound nothing because it was skipped"
+                    ));
+                }
+            }
+        }
 
         let opts = ctx.opts;
         let task_timeout = match opts.max_timeout {
@@ -560,24 +703,20 @@ impl Runner {
             None => task.timeout.unwrap_or(opts.timeout),
         };
 
-        // Read the task's `vars:` before its steps, and hand them a renderer that knows them. Done
-        // here rather than in `execute_task` so the borrow of the per-task renderer lives exactly
-        // as long as the task does.
-        let task_renderer;
-        let mut task_ctx = *ctx;
+        // Read the task's `vars:` before its steps, so the steps can read them.
         if !task.vars.is_empty() {
             let deadline = Instant::now() + task_timeout;
-            match self.resolve_vars(task_id, &task.vars, deadline, ctx).await {
-                Ok(vars) => {
-                    task_renderer = ctx.renderer.with_vars(&vars);
-                    task_ctx.renderer = &task_renderer;
-                }
+            match self
+                .resolve_vars(task_id, &task.vars, deadline, &task_ctx)
+                .await
+            {
+                Ok(vars) => values.extend(vars),
                 Err(e) => return TaskVerdict::of_error(e),
             }
         }
 
         match self
-            .execute_task(task_id, &task.steps, task_timeout, &task_ctx)
+            .execute_task(task_id, &task.steps, task_timeout, values, &task_ctx)
             .await
         {
             Ok(()) => TaskVerdict::Passed,
@@ -597,7 +736,7 @@ impl Runner {
         namespace: &str,
         applied: &AppliedLog,
         opts: &RunOptions,
-        event_tx: &mpsc::UnboundedSender<Event>,
+        event_tx: &EventSink,
     ) -> (Duration, bool, Option<String>) {
         let started = Instant::now();
         let _ = event_tx.send(Event::CleanupStarted);
@@ -644,7 +783,7 @@ impl Runner {
         &self,
         namespace: &str,
         applied: &AppliedLog,
-        event_tx: &mpsc::UnboundedSender<Event>,
+        event_tx: &EventSink,
     ) -> bool {
         if applied.has_resources() {
             return false;
@@ -664,7 +803,7 @@ impl Runner {
 
     /// Never fails. A read that errors or gets no answer within the limit sends nothing, because
     /// the images are a record for the JSON report and not part of the verdict.
-    async fn record_pod_images(&self, namespace: &str, event_tx: &mpsc::UnboundedSender<Event>) {
+    async fn record_pod_images(&self, namespace: &str, event_tx: &EventSink) {
         const READ_TIMEOUT: Duration = Duration::from_secs(10);
         if let Ok(Ok(pods)) = tokio::time::timeout(READ_TIMEOUT, self.reactor.pods(namespace)).await
             && !pods.images.is_empty()
@@ -681,7 +820,7 @@ impl Runner {
         &self,
         namespace: &str,
         dump: &crate::dump::StateDump,
-        event_tx: &mpsc::UnboundedSender<Event>,
+        event_tx: &EventSink,
     ) {
         let dir = dump.dir.join(namespace);
         let path = dir.display().to_string();
@@ -716,6 +855,10 @@ impl Runner {
             // Best effort: when the directory could not be created, this fails the same way, and
             // the event below still says so.
             let _ = tokio::fs::write(dir.join("problems.txt"), text).await;
+        }
+        // Pod logs and objects can quote what a `bind:` read, and a dump outlives the run.
+        if event_tx.has_secrets() {
+            redact_dir(&dir, event_tx);
         }
         let written = tokio::fs::try_exists(&dir).await.unwrap_or(false);
         let _ = event_tx.send(Event::StateDumped {
@@ -978,18 +1121,27 @@ impl Runner {
         }
     }
 
+    /// `values` are what the steps read as `vars.<name>`. Each `bind:` adds to them for the steps
+    /// after it.
     async fn execute_task(
         &self,
         task_id: &str,
         steps: &[Step],
         timeout: Duration,
+        mut values: HashMap<String, String>,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         // Computed once for the whole task, not per assertion document: a clock restarted per
         // document would let a task with N documents legally run for timeout × N.
         let task_deadline = Instant::now() + timeout;
+        let mut renderer = (!values.is_empty()).then(|| ctx.renderer.with_vars(&values));
 
         for (index, step) in steps.iter().enumerate() {
+            let step_ctx = RunContext {
+                renderer: renderer.as_ref().unwrap_or(ctx.renderer),
+                ..*ctx
+            };
+            let ctx = &step_ctx;
             let deadline = step_deadline(task_deadline, step.timeout());
             // Rendered, or the label shows `{{ namespace }}` to the one person who already knows
             // what it says and none of the information they wanted.
@@ -1019,6 +1171,19 @@ impl Runner {
                 outcome,
             });
             result?;
+
+            let bound = ctx.bound.lock().expect("the lock must not be poisoned");
+            let mut added = false;
+            for bind in step.binds().iter().filter(|bind| !bind.secret) {
+                if let Some(value) = bound.get(&bind.name) {
+                    values.insert(bind.name.clone(), value.value.clone());
+                    added = true;
+                }
+            }
+            drop(bound);
+            if added {
+                renderer = Some(ctx.renderer.with_vars(&values));
+            }
         }
         Ok(())
     }
@@ -1054,22 +1219,13 @@ impl Runner {
                     task_id,
                     &step.command,
                     step.rejected.as_ref(),
+                    &step.bind,
                     deadline,
                     ctx,
                 )
                 .await
             }
-            Step::Check(step) => {
-                self.execute_check_step(
-                    task_id,
-                    &step.command,
-                    deadline,
-                    step.remains,
-                    step.rejected.as_ref(),
-                    ctx,
-                )
-                .await
-            }
+            Step::Check(step) => self.execute_check_step(task_id, step, deadline, ctx).await,
             Step::Helm(step) => self.execute_helm_step(task_id, step, deadline, ctx).await,
             Step::Patch(step) => self.execute_patch_step(task_id, step, deadline, ctx).await,
             Step::Delete(step) => {
@@ -2265,6 +2421,7 @@ impl Runner {
         task_id: &str,
         command: &crate::config::Command,
         refusal: Option<&Refusal>,
+        bind: &[Bind],
         deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
@@ -2347,12 +2504,28 @@ impl Runner {
         }
 
         if output.exit_code == 0 {
+            // Before the output is sent anywhere, so a secret it holds is already redacted there.
+            let bound = bind_output(task_id, bind, &output.stdout, ctx);
+            if let Err(why) = &bound {
+                let error = format!(
+                    "command '{}' {why}",
+                    crate::output::command_headline(&rendered_command)
+                );
+                let _ = ctx.event_tx.send(Event::RunFailed {
+                    task_id: task_id.to_string(),
+                    error: error.clone(),
+                    stdout: output.stdout,
+                    stderr: output.stderr,
+                });
+                anyhow::bail!(error)
+            }
             let _ = ctx.event_tx.send(Event::RunCompleted {
                 task_id: task_id.to_string(),
                 exit_code: output.exit_code,
                 stdout: output.stdout,
                 stderr: output.stderr,
             });
+            announce_bound(task_id, bind, ctx);
             Ok(())
         } else if crate::interrupt::is_interrupted() {
             // The signal handler terminated it, which is why it exited non-zero.
@@ -2487,12 +2660,18 @@ impl Runner {
     async fn execute_check_step(
         &self,
         task_id: &str,
-        command: &crate::config::Command,
+        step: &crate::config::CheckStep,
         deadline: Instant,
-        remains: Option<Duration>,
-        refusal: Option<&Refusal>,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
+        let crate::config::CheckStep {
+            command,
+            remains,
+            rejected,
+            bind,
+            ..
+        } = step;
+        let (remains, refusal) = (*remains, rejected.as_ref());
         let interval = ctx.opts.poll_interval;
         let command = resolve_command(command, ctx)?;
         let rendered_command = command.shown.clone();
@@ -2625,6 +2804,25 @@ impl Runner {
                         .await?;
                 }
 
+                // From the attempt that passed, which is the last one. `bind:` never comes with
+                // `remains:`, so no attempt of a hold replaces it.
+                if let Err(why) = bind_output(task_id, bind, &stdout, ctx) {
+                    let e = anyhow::anyhow!(
+                        "check command '{}' {why}",
+                        crate::output::command_headline(&rendered_command)
+                    );
+                    let error = self
+                        .report_check_failed(
+                            task_id,
+                            rendered_command,
+                            &e,
+                            start,
+                            (&stdout, &stderr),
+                            ctx,
+                        )
+                        .await;
+                    anyhow::bail!(error)
+                }
                 let _ = ctx.event_tx.send(Event::CheckPassed {
                     task_id: task_id.to_string(),
                     command: rendered_command,
@@ -2632,6 +2830,7 @@ impl Runner {
                     stdout,
                     stderr,
                 });
+                announce_bound(task_id, bind, ctx);
                 Ok(())
             }
             Err(_) if crate::interrupt::is_interrupted() => Err(interrupted_waiting(
@@ -2721,6 +2920,152 @@ fn is_java_stack_frame(line: &str) -> bool {
     let frame = line.starts_with("at ") && line.ends_with(')');
     let elided = line.starts_with("... ") && line.ends_with(" more");
     frame || elided
+}
+
+/// The values bound by the tasks `task` needs, directly or through another task, in name
+/// order. Each says whether the task reads it: in its scenario entry, or in a file one of its
+/// `manifests:` or `helm:` steps names.
+///
+/// A value it reads from a task that was skipped is `Missing`. One it does not read is not,
+/// since a skipped task does not skip its dependents.
+fn carried_values(
+    task: &crate::config::Task,
+    scenario: &Scenario,
+    ctx: &RunContext<'_>,
+) -> Vec<Carried> {
+    let needed = scenario.needed_tasks(&task.id);
+    let sites = scenario.bind_sites();
+    if !sites.values().any(|site| needed.contains(site.task)) {
+        return Vec::new();
+    }
+    let reads = task_reads(task, ctx);
+    let bound = ctx.bound.lock().expect("the lock must not be poisoned");
+    let mut names: Vec<&&str> = sites.keys().collect();
+    names.sort();
+    let mut carried = Vec::new();
+    for name in names {
+        let site = &sites[*name];
+        if !needed.contains(site.task) {
+            continue;
+        }
+        let is_read = reads.contains(*name);
+        match bound.get(*name) {
+            Some(value) => carried.push(Carried::Value {
+                name: name.to_string(),
+                bound: value.clone(),
+                is_read,
+            }),
+            None if is_read => carried.push(Carried::Missing {
+                name: name.to_string(),
+                from_task: site.task.to_string(),
+            }),
+            None => {}
+        }
+    }
+    carried
+}
+
+/// A value bound by a task that the task being started needs.
+enum Carried {
+    Value {
+        name: String,
+        bound: BoundValue,
+        /// Whether the task's templates read it, which is when its use is announced.
+        is_read: bool,
+    },
+    /// Read, and bound by a task that was skipped.
+    Missing { name: String, from_task: String },
+}
+
+/// The names `task` reads as `vars.<name>`: in its scenario entry, and in the files its
+/// `manifests:` and `helm:` steps name. A file path that does not render or a file that cannot be
+/// read is skipped, since the step reports it.
+fn task_reads(
+    task: &crate::config::Task,
+    ctx: &RunContext<'_>,
+) -> std::collections::BTreeSet<String> {
+    let mut texts: Vec<String> = task.if_condition.iter().cloned().collect();
+    for var in task.vars.values() {
+        texts.extend([
+            var.api_version.clone(),
+            var.kind.clone(),
+            var.name.clone(),
+            var.field.clone(),
+        ]);
+    }
+    for step in &task.steps {
+        texts.extend(step.templates());
+        let file = match step {
+            Step::Manifests(step) => Some(&step.path),
+            Step::Helm(step) => step.values.as_ref(),
+            _ => None,
+        };
+        if let Some(path) = file.and_then(|path| ctx.renderer.render_string(path).ok())
+            && let Ok(text) = std::fs::read_to_string(ctx.case_dir.join(path))
+        {
+            texts.push(text);
+        }
+    }
+    texts
+        .iter()
+        .flat_map(|text| crate::config::template_reads(text))
+        .collect()
+}
+
+/// Binds a passing command's stdout, less one trailing newline, to each of `bind`'s names, and
+/// registers a secret with the event sink. Sends nothing, so the caller can send the command's
+/// own output first. The error completes "command '...' ".
+fn bind_output(
+    task_id: &str,
+    bind: &[Bind],
+    stdout: &str,
+    ctx: &RunContext<'_>,
+) -> std::result::Result<(), String> {
+    if bind.is_empty() {
+        return Ok(());
+    }
+    let value = stdout
+        .strip_suffix('\n')
+        .map_or(stdout, |value| value.strip_suffix('\r').unwrap_or(value));
+    if value.is_empty() {
+        let names: Vec<&str> = bind.iter().map(|bind| bind.name.as_str()).collect();
+        return Err(format!(
+            "exited 0 and printed nothing on stdout, so '{}' has no value to bind",
+            names.join("', '")
+        ));
+    }
+    let mut bound = ctx
+        .bound
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for bind in bind {
+        if bind.secret {
+            ctx.event_tx.add_secret(&bind.name, value);
+        }
+        bound.insert(
+            bind.name.clone(),
+            BoundValue {
+                task_id: task_id.to_string(),
+                value: value.to_string(),
+                secret: bind.secret,
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Sends a `ValueBound` for each of `bind`'s names, once [`bind_output`] bound them.
+fn announce_bound(task_id: &str, bind: &[Bind], ctx: &RunContext<'_>) {
+    let bound = ctx.bound.lock().expect("the lock must not be poisoned");
+    for bind in bind {
+        if let Some(value) = bound.get(&bind.name) {
+            let _ = ctx.event_tx.send(Event::ValueBound {
+                task_id: task_id.to_string(),
+                name: bind.name.clone(),
+                value: (!value.secret).then(|| value.value.clone()),
+            });
+        }
+    }
 }
 
 /// Says that a `run:` or `check:` step's command has to be refused, under its started line.
@@ -3130,7 +3475,7 @@ fn fail_task(
     dag: &mut TaskDag,
     scenario: &Scenario,
     reported_skips: &mut std::collections::HashSet<String>,
-    event_tx: &mpsc::UnboundedSender<Event>,
+    event_tx: &EventSink,
     task_id: &str,
     error: &anyhow::Error,
 ) {

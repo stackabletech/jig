@@ -1,0 +1,31 @@
+# Shows what a failure says about a value one task bound and another read: the value, the task that
+# bound it, and a secret only as `<secret token>`, though the command prints it. Also shows a
+# `bind:` whose command printed nothing.
+#
+# Shell commands on jig's host stand in for programs in pods, so it needs no CRDs and pulls no
+# images.
+#
+# Deliberately fails in about 5s.
+tasks:
+  - id: queue-flow-files
+    steps:
+      - run: echo 1342
+        bind:
+          queued_before: stdout
+      - run: echo "s3cr3t-$((6 * 7))-token"
+        bind:
+          token: {from: stdout, secret: true}
+
+  - id: check-flow-files
+    needs: [queue-flow-files]
+    timeout: 5s
+    steps:
+      - check: |
+          echo "queued now: 1341, logged in with s3cr3t-$((6 * 7))-token"
+          test 1341 = {{ vars.queued_before }}
+
+  - id: nothing-printed
+    steps:
+      - run: "true"
+        bind:
+          nothing: stdout

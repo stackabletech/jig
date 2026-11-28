@@ -433,11 +433,74 @@ the keys that are there. Every bound value is printed.
 
 Bindings are per task and don't carry to the next one. Declare them again. Re-reading is usually
 what you want anyway, since the pod in between may have been recreated.
+A value a later task has to compare with what was there before is a [`bind:`](#bind--a-value-a-command-printed), which carries.
+
+### `bind:` — a value a command printed
+
+A `run:` or `check:` step hands what its command printed to the steps after it and to the tasks that need its task.
+
+```yaml
+- id: queue-flow-files
+  steps:
+    - run:
+        program: flow.py
+        pod: python
+        args: ["run"]
+      bind:
+        queued_before: stdout
+- id: check-flow-files
+  needs: [upgrade-nifi]        # which needs queue-flow-files
+  steps:
+    - check:
+        program: flow.py
+        pod: python
+        args: ["check", "{{ vars.queued_before }}"]
+```
+
+`stdout` is the only source: the command's whole standard output, less one trailing newline.
+A command that exits 0 and prints nothing fails its step, because an empty value is never what a later step meant to compare with.
+A `check:` binds the output of the attempt that passed.
+To wait for a value rather than fail on an empty one, make the command fail until it prints something, as a trailing `| grep .` does.
+
+A bound name is read as `{{ vars.<name> }}`, the same spelling as a [`vars:`](#vars--read-a-value-from-the-live-cluster) binding:
+
+- in the later steps of the same task
+- in every task that `needs:` the binding task, directly or through another task, including in its `if:` and `vars:`
+
+A value is passed on as text, so a multi-line one templated into a shell string breaks at the first quote it contains.
+Hand such a value to a `program:` as one of its `args:`, which jig quotes.
+
+Each of these is an error when the scenario is parsed, or under `jig lint` for a read in a manifest or values file:
+
+- a name bound twice in a case, or bound by `bind:` and declared under `vars:`
+- a read in a task that does not need the binding task, or in the binding step or one before it
+- `bind:` on a step other than `run:` and `check:`, or with `remains:` or `rejected:`
+
+A task skipped by its `if:` binds nothing.
+A task that reads the value then fails, naming the skipped task; one that does not read it runs as usual.
+
+The binding step prints `bound queued_before = 1342`, a multi-line value as its first line and `…`.
+A task reading a value another task bound prints `read queued_before = 1342 from task queue-flow-files` before its first step, and the failure report keeps that line under the task if it fails.
+
+#### Secrets
+
+```yaml
+bind:
+  token: {from: stdout, secret: true}
+```
+
+No template renders a secret, and `{{ vars.token }}` is an error.
+A secret is meant for `bearer:` and `password:` of an `http:` step, which jig does not have yet, so for now it can be bound and redacted, and nothing reads it.
+
+From the moment it is bound, jig replaces the value with `<secret token>` in everything it prints or keeps: the plain and live output, the failure report, `--report-json`, `--report-junit`, `--report-markdown`, `--otlp`, and the files under `--dump-dir`.
+That covers a command that prints the value later, and the binding command's own output.
+What was printed before the binding step, such as an earlier attempt of the same `check:`, is not covered, because the value was not known yet.
+The binding step prints `bound token (secret)`.
 
 ## Steps
 
 A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:` or `delete:`, plus
-optional `timeout:` and `remains:`, `recreated:` on a `delete:`, and `rejected:` on any but a `helm:` or `delete:`. Steps run in order.
+optional `timeout:` and `remains:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:` or `delete:`, and [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`. Steps run in order.
 
 ```yaml
 steps:
@@ -1837,6 +1900,7 @@ jig run --case wont-hold   --test-directory examples/failing/tests   # a remains
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
 jig run --case not-rejected --test-directory examples/failing/tests  # rejected: accepted, and refused for another reason
 jig run --case not-refused --test-directory examples/failing/tests  # rejected: on commands, exiting 0 and failing for another reason
+jig run --case stale-value --test-directory examples/failing/tests  # bind: a carried value and a redacted secret in a failure, and an empty value
 jig run --case failing-hook --test-directory examples/failing/tests  # a helm: whose post-install hook never succeeds, with its log
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends
 jig run --case failed-script --test-directory examples/failing/tests --all  # a script's reason, in the error and the end-of-run table

@@ -63,7 +63,9 @@ pub fn render(
                 binding.kind, binding.name, binding.field
             );
         }
-        let renderer = renderer.with_vars(&crate::template::var_placeholders(task, ""));
+        let mut values = crate::template::bind_placeholders(scenario, task, "");
+        values.extend(crate::template::var_placeholders(task, ""));
+        let renderer = renderer.with_vars(&values);
         for step in &task.steps {
             render_step(step, &renderer, &case.dir, out)?;
         }
@@ -119,6 +121,7 @@ fn render_step(
             if let Some(refusal) = &step.rejected {
                 let _ = writeln!(out, "# rejected: {}", refusal.describe());
             }
+            render_bind(&step.bind, out);
         }
         Step::Check(step) => {
             let _ = writeln!(out, "# check:");
@@ -126,6 +129,7 @@ fn render_step(
             if let Some(refusal) = &step.rejected {
                 let _ = writeln!(out, "# rejected: {}", refusal.describe());
             }
+            render_bind(&step.bind, out);
         }
         Step::Helm(step) => {
             let _ = writeln!(out, "# helm:");
@@ -172,6 +176,13 @@ fn render_step(
         }
     }
     Ok(())
+}
+
+fn render_bind(bind: &[crate::config::Bind], out: &mut String) {
+    for bind in bind {
+        let secret = if bind.secret { " (secret)" } else { "" };
+        let _ = writeln!(out, "# bind: {} = stdout{secret}", bind.name);
+    }
 }
 
 /// What a step will execute.

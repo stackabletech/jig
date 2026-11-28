@@ -1251,3 +1251,30 @@ fn a_rejected_step_says_what_it_expects_and_then_rejected() {
         lines[1]
     );
 }
+
+/// A task reading a value another task bound says where it came from on its row, before its first
+/// step starts.
+#[test]
+fn a_carried_value_names_its_task_on_the_row() {
+    use jig_core::live::{apply_task_event, task_rows};
+
+    let mut u = unit("[1/1]", UnitStatus::Running, "");
+    u.steps = task_rows(&["verify".to_string()]);
+    apply_task_event(
+        &mut u,
+        &Event::TaskStarted {
+            task_id: "verify".to_string(),
+        },
+    );
+    apply_task_event(
+        &mut u,
+        &Event::ValueCarried {
+            task_id: "verify".to_string(),
+            name: "queued".to_string(),
+            value: Some("1342".to_string()),
+            from_task: "queue".to_string(),
+        },
+    );
+
+    assert_eq!(u.steps[0].detail, "read queued from queue");
+}

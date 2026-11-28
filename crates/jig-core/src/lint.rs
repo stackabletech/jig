@@ -22,7 +22,7 @@ use crate::{
         ASSERTION_LABEL_KEY, Claim, ManifestDocument, ManifestFileError, parse_manifest_documents,
         read_manifest_file,
     },
-    template::{TemplateRenderer, var_placeholders},
+    template::{TemplateRenderer, bind_placeholders, var_placeholders},
 };
 
 /// What `{{ namespace }}` renders to under lint, where there is no run.
@@ -259,18 +259,52 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         // template renderable, and a different one per rendering leaves a path built from it
         // unchecked.
         let bound = var_placeholders(task, "");
-        let renderer = renderer.with_vars(&bound);
-        let other_cluster = other_cluster.with_vars(&var_placeholders(task, "other "));
+        let mut values = bind_placeholders(&scenario, task, "");
+        values.extend(bound.clone());
+        let renderer = renderer.with_vars(&values);
+        let mut other_values = bind_placeholders(&scenario, task, "other ");
+        other_values.extend(var_placeholders(task, "other "));
+        let other_cluster = other_cluster.with_vars(&other_values);
         let paths = PathRenderers {
             renderer: &renderer,
             other_cluster: &other_cluster,
         };
-        for step in &task.steps {
+        for (index, step) in task.steps.iter().enumerate() {
+            // A read that cannot see its binding fails to render too, and saying it twice helps
+            // nobody.
+            if let Some(finding) =
+                check_file_reads(at, &scenario, &task.id, index, step, &case.dir, &renderer)
+            {
+                findings.push(finding);
+                continue;
+            }
             findings.extend(check_step(at, &task.id, step, &case.dir, &paths, &bound));
         }
     }
 
     findings
+}
+
+/// The `bind:` reads of the file a `manifests:` or `helm:` step names, which parsing the scenario
+/// does not open. Inline templates were checked when it was parsed.
+fn check_file_reads(
+    at: &str,
+    scenario: &Scenario,
+    task: &str,
+    index: usize,
+    step: &Step,
+    case_dir: &Path,
+    renderer: &TemplateRenderer,
+) -> Option<Finding> {
+    let path = match step {
+        Step::Manifests(manifests) => manifests.path.clone(),
+        Step::Helm(helm) => renderer.render_string(helm.values.as_ref()?).ok()?,
+        Step::Run(_) | Step::Check(_) | Step::Patch(_) | Step::Delete(_) => return None,
+    };
+    // A file that does not exist is check_step's finding.
+    let text = std::fs::read_to_string(case_dir.join(&path)).ok()?;
+    let why = scenario.check_reads(task, index, &text).err()?;
+    Some(Finding::error(at, format!("task '{task}', {path}: {why}")))
 }
 
 fn check_step(

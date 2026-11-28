@@ -189,6 +189,24 @@ pub enum Event {
         name: String,
         value: String,
     },
+    /// A step's `bind:` bound its command's output. Follows the step's `RunCompleted` or
+    /// `CheckPassed`.
+    ValueBound {
+        task_id: String,
+        name: String,
+        /// `None` for a secret.
+        value: Option<String>,
+    },
+    /// A task reads a value bound by a task it needs. Sent before the task's first step, once per
+    /// value its scenario entry or its manifest files read.
+    ValueCarried {
+        task_id: String,
+        name: String,
+        /// `None` for a secret.
+        value: Option<String>,
+        /// The task whose step bound it.
+        from_task: String,
+    },
     /// A `remains:` window has started. Emitted so the live view does not sit silent for it — with
     /// nothing printed, holding for thirty seconds is indistinguishable from being stuck.
     Holding {
@@ -338,6 +356,8 @@ impl Event {
             | Self::AssertionMatched { task_id, .. }
             | Self::AssertionFailed { task_id, .. }
             | Self::VarBound { task_id, .. }
+            | Self::ValueBound { task_id, .. }
+            | Self::ValueCarried { task_id, .. }
             | Self::Holding { task_id, .. }
             | Self::Held { task_id, .. }
             | Self::HelmInstalling { task_id, .. }
@@ -358,6 +378,167 @@ impl Event {
             | Self::CleanupCompleted { .. }
             | Self::CleanupFailed { .. }
             | Self::CleanupWarning { .. } => None,
+        }
+    }
+}
+
+impl Event {
+    /// Applies `replace` to every text the event carries that came from outside jig's own
+    /// vocabulary: commands, their output, errors and messages. For removing a secret's value
+    /// before anything prints or keeps the event.
+    ///
+    /// Exhaustive, so a new variant cannot carry a secret past it unseen. The `rejected:` text and
+    /// the namespace conditions and remaining objects of a failed teardown are left out: the first
+    /// is the scenario's own, and the others are what the API server says about objects.
+    pub fn replace_text(&mut self, replace: &dyn Fn(&mut String)) {
+        let all = |texts: &mut [&mut String]| texts.iter_mut().for_each(|text| replace(text));
+        match self {
+            Self::ScenarioStarted { name, namespace } => all(&mut [name, namespace]),
+            Self::TaskStarted { task_id } | Self::TaskCompleted { task_id } => all(&mut [task_id]),
+            Self::TaskFailed { task_id, error } => all(&mut [task_id, error]),
+            Self::TaskConditionMet { task_id, condition } => all(&mut [task_id, condition]),
+            Self::TaskSkipped { task_id, reason } | Self::TaskCancelled { task_id, reason } => {
+                all(&mut [task_id, reason]);
+            }
+            Self::StepStarted { task_id, label, .. } => all(&mut [task_id, label]),
+            Self::StepItems { task_id, .. } | Self::StepFinished { task_id, .. } => {
+                all(&mut [task_id]);
+            }
+            Self::ManifestApplying { task_id, path } | Self::ManifestApplied { task_id, path } => {
+                all(&mut [task_id, path]);
+            }
+            Self::AssertionRetrying { task_id, detail } => all(&mut [task_id, detail]),
+            Self::Patched { task_id, target } => all(&mut [task_id, target]),
+            Self::RejectionExpected {
+                task_id, request, ..
+            } => all(&mut [task_id, request]),
+            Self::RejectionAnswered {
+                task_id,
+                object,
+                message,
+                ..
+            } => {
+                all(&mut [task_id]);
+                object.iter_mut().chain(message).for_each(replace);
+            }
+            Self::Deleted {
+                task_id,
+                kind,
+                names,
+                ..
+            } => {
+                all(&mut [task_id, kind]);
+                names.iter_mut().for_each(replace);
+            }
+            Self::Recreated {
+                task_id,
+                kind,
+                name,
+                ..
+            }
+            | Self::AssertionPolling {
+                task_id,
+                kind,
+                name,
+            }
+            | Self::AssertionMatched {
+                task_id,
+                kind,
+                name,
+                ..
+            } => all(&mut [task_id, kind, name]),
+            Self::KindWaiting {
+                task_id,
+                api_version,
+                kind,
+                ..
+            }
+            | Self::KindServed {
+                task_id,
+                api_version,
+                kind,
+                ..
+            } => all(&mut [task_id, api_version, kind]),
+            Self::VarBound {
+                task_id,
+                name,
+                value,
+            } => all(&mut [task_id, name, value]),
+            Self::ValueBound {
+                task_id,
+                name,
+                value,
+            } => {
+                all(&mut [task_id, name]);
+                value.iter_mut().for_each(replace);
+            }
+            Self::ValueCarried {
+                task_id,
+                name,
+                value,
+                from_task,
+            } => {
+                all(&mut [task_id, name, from_task]);
+                value.iter_mut().for_each(replace);
+            }
+            Self::Holding { task_id, what, .. } | Self::Held { task_id, what, .. } => {
+                all(&mut [task_id, what]);
+            }
+            Self::HelmInstalling {
+                task_id,
+                release,
+                chart,
+            } => all(&mut [task_id, release, chart]),
+            Self::HelmInstalled {
+                task_id, release, ..
+            } => all(&mut [task_id, release]),
+            Self::AssertionFailed {
+                task_id,
+                kind,
+                name,
+                diff,
+            } => all(&mut [task_id, kind, name, diff]),
+            Self::RunStarted { task_id, command } | Self::CheckStarted { task_id, command } => {
+                all(&mut [task_id, command]);
+            }
+            Self::RunCompleted {
+                task_id,
+                stdout,
+                stderr,
+                ..
+            } => all(&mut [task_id, stdout, stderr]),
+            Self::RunFailed {
+                task_id,
+                error,
+                stdout,
+                stderr,
+            } => all(&mut [task_id, error, stdout, stderr]),
+            Self::CheckPassed {
+                task_id,
+                command,
+                stdout,
+                stderr,
+                ..
+            } => all(&mut [task_id, command, stdout, stderr]),
+            Self::CheckFailed {
+                task_id,
+                command,
+                error,
+                stdout,
+                stderr,
+                ..
+            } => all(&mut [task_id, command, error, stdout, stderr]),
+            Self::StateDumpStarted { path } => all(&mut [path]),
+            Self::StateDumped { path, problems, .. } => {
+                path.iter_mut().chain(problems).for_each(replace);
+            }
+            Self::CleanupFailed { error, .. } => all(&mut [error]),
+            Self::CleanupWarning { message } => all(&mut [message]),
+            Self::ScenarioCompleted { .. }
+            | Self::NamespaceEmpty
+            | Self::PodImages { .. }
+            | Self::CleanupStarted
+            | Self::CleanupCompleted { .. } => {}
         }
     }
 }

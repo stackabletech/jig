@@ -56,6 +56,8 @@ mod attr {
         CONDITION = "jig.condition";
         VAR_NAME = "jig.var.name";
         VAR_VALUE = "jig.var.value";
+        /// The task whose `bind:` a carried value comes from.
+        VAR_FROM_TASK = "jig.var.from_task";
         WINDOW_MS = "jig.remains.window_ms";
         DIFF = "jig.diff";
         DETAIL = "jig.detail";
@@ -97,6 +99,8 @@ mod event {
         OBJECT_DELETED = "object.deleted";
         OBJECT_RECREATED = "object.recreated";
         VAR_BOUND = "var.bound";
+        VALUE_BOUND = "value.bound";
+        VALUE_CARRIED = "value.carried";
         REMAINS_HOLDING = "remains.holding";
         REMAINS_HELD = "remains.held";
         KIND_WAITING = "kind.waiting";
@@ -703,6 +707,30 @@ impl State {
                         KeyValue::new(attr::VAR_VALUE, value.clone()),
                     ],
                 );
+            }
+            // A secret has no value attribute, rather than a redacted one, so nothing that reads
+            // the trace mistakes the placeholder for the value.
+            Event::ValueBound { name, value, .. } => {
+                let mut attributes = vec![KeyValue::new(attr::VAR_NAME, name.clone())];
+                if let Some(value) = value {
+                    attributes.push(KeyValue::new(attr::VAR_VALUE, value.clone()));
+                }
+                self.event(index, event::VALUE_BOUND, attributes);
+            }
+            Event::ValueCarried {
+                name,
+                value,
+                from_task,
+                ..
+            } => {
+                let mut attributes = vec![
+                    KeyValue::new(attr::VAR_NAME, name.clone()),
+                    KeyValue::new(attr::VAR_FROM_TASK, from_task.clone()),
+                ];
+                if let Some(value) = value {
+                    attributes.push(KeyValue::new(attr::VAR_VALUE, value.clone()));
+                }
+                self.event(index, event::VALUE_CARRIED, attributes);
             }
             Event::Holding { what, window, .. } => {
                 self.event(

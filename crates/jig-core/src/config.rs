@@ -4,7 +4,7 @@
 //! `last`, else the dimension's default, and an `image` dimension is two fields rather than one
 //! packed string.
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -1324,7 +1324,12 @@ impl Scenario {
         check_template_names("const", scenario.consts.keys())
             .with_context(|| format!("invalid scenario file: {}", path.display()))?;
         for task in &scenario.tasks {
-            check_template_names("var", task.vars.keys()).with_context(|| {
+            let bound = task
+                .steps
+                .iter()
+                .flat_map(Step::binds)
+                .map(|bind| &bind.name);
+            check_template_names("var", task.vars.keys().chain(bound)).with_context(|| {
                 format!(
                     "invalid scenario file: {}, task '{}'",
                     path.display(),
@@ -1332,8 +1337,168 @@ impl Scenario {
                 )
             })?;
         }
+        check_bindings(&scenario)
+            .with_context(|| format!("invalid scenario file: {}", path.display()))?;
         Ok(scenario)
     }
+
+    /// Every task `id` needs, directly or through another task. Excludes `id` itself, and an
+    /// unknown `needs:` entry, which the DAG reports.
+    pub fn needed_tasks(&self, id: &str) -> HashSet<&str> {
+        let mut found = HashSet::new();
+        let mut pending = vec![id];
+        while let Some(current) = pending.pop() {
+            let Some(task) = self.tasks.iter().find(|task| task.id == current) else {
+                continue;
+            };
+            for need in &task.needs {
+                if found.insert(need.as_str()) {
+                    pending.push(need);
+                }
+            }
+        }
+        found.remove(id);
+        found
+    }
+
+    /// Where each `bind:` name of the case is bound. A name is bound at most once, which
+    /// [`check_bindings`] enforces.
+    pub fn bind_sites(&self) -> HashMap<&str, BindSite<'_>> {
+        let mut sites = HashMap::new();
+        for task in &self.tasks {
+            for (index, step) in task.steps.iter().enumerate() {
+                for bind in step.binds() {
+                    sites.entry(bind.name.as_str()).or_insert(BindSite {
+                        task: &task.id,
+                        step: index,
+                        secret: bind.secret,
+                    });
+                }
+            }
+        }
+        sites
+    }
+
+    /// Fails on a read of a `bind:` name in `text`, a template of task `task_id` used before step
+    /// `before_step`, that cannot see the binding: a secret, a name bound later in the same task, or
+    /// one bound by a task this one does not need. A name nothing binds is left to the renderer.
+    pub fn check_reads(
+        &self,
+        task_id: &str,
+        before_step: usize,
+        text: &str,
+    ) -> std::result::Result<(), String> {
+        let sites = self.bind_sites();
+        let needed = self.needed_tasks(task_id);
+        for name in template_reads(text) {
+            let Some(site) = sites.get(name.as_str()) else {
+                continue;
+            };
+            if site.secret {
+                return Err(format!(
+                    "'{name}' is a secret binding, and no template renders a secret"
+                ));
+            }
+            if site.task == task_id && site.step >= before_step {
+                return Err(format!(
+                    "'{name}' is read before step {} of this task binds it",
+                    site.step + 1
+                ));
+            }
+            if site.task != task_id && !needed.contains(site.task) {
+                return Err(format!(
+                    "'{name}' is bound by task '{}', which this task does not need, directly or \
+                     through another task. Add it to 'needs:'",
+                    site.task
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The task and step a `bind:` name comes from.
+#[derive(Debug, Clone, Copy)]
+pub struct BindSite<'a> {
+    pub task: &'a str,
+    /// From 0.
+    pub step: usize,
+    pub secret: bool,
+}
+
+/// The names `text` reads as `vars.<name>`, wherever it does, braces or not, so an `if:` counts.
+pub fn template_reads(text: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for (at, _) in text.match_indices("vars.") {
+        let before = text[..at].chars().next_back();
+        if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
+            continue;
+        }
+        let name: String = text[at + "vars.".len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !name.is_empty() {
+            names.insert(name);
+        }
+    }
+    names
+}
+
+/// The `bind:` rules that need the whole case: a name is bound once and is no `vars:` name, and
+/// every inline template reads only the bindings it can see. A manifest or values file is read by
+/// `jig lint`, which checks it with [`Scenario::check_reads`] too.
+fn check_bindings(scenario: &Scenario) -> Result<()> {
+    let mut seen: HashMap<&str, &str> = HashMap::new();
+    for task in &scenario.tasks {
+        for bind in task.steps.iter().flat_map(Step::binds) {
+            if let Some(first) = seen.insert(&bind.name, &task.id) {
+                anyhow::bail!(
+                    "'{}' is bound twice, in task '{first}' and in task '{}'. A name is bound \
+                     once per case, so a read has one source",
+                    bind.name,
+                    task.id
+                );
+            }
+        }
+    }
+    for task in &scenario.tasks {
+        let mut names: Vec<&String> = task.vars.keys().collect();
+        names.sort();
+        for name in names {
+            if let Some(binder) = seen.get(name.as_str()) {
+                anyhow::bail!(
+                    "task '{}' reads '{name}' in 'vars:', and task '{binder}' binds it with \
+                     'bind:'. Rename one, since both are read as {{{{ vars.{name} }}}}",
+                    task.id
+                );
+            }
+        }
+    }
+    for task in &scenario.tasks {
+        let mut task_level: Vec<&String> = task.if_condition.iter().collect();
+        let mut names: Vec<&String> = task.vars.keys().collect();
+        names.sort();
+        for name in names {
+            let var = &task.vars[name];
+            task_level.extend([&var.api_version, &var.kind, &var.name, &var.field]);
+        }
+        for text in task_level {
+            scenario
+                .check_reads(&task.id, 0, text)
+                .map_err(|why| anyhow::anyhow!("task '{}': {why}", task.id))?;
+        }
+        for (index, step) in task.steps.iter().enumerate() {
+            for text in step.templates() {
+                scenario
+                    .check_reads(&task.id, index, &text)
+                    .map_err(|why| {
+                        anyhow::anyhow!("task '{}', {}: {why}", task.id, step.label())
+                    })?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Fails on the first name, in sorted order, that a template cannot read as `consts.<name>`,
@@ -1743,6 +1908,69 @@ pub struct RunStep {
     pub timeout: Option<Duration>,
     /// The command has to exit non-zero, with this text in its stdout or stderr.
     pub rejected: Option<Refusal>,
+    /// Never set together with `rejected`.
+    pub bind: Vec<Bind>,
+}
+
+/// One `bind:` entry: the command's stdout, without one trailing newline, as `{{ vars.<name> }}`
+/// for the later steps of the task and every task that needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bind {
+    pub name: String,
+    /// Never rendered by a template, and replaced in everything jig prints or keeps once bound.
+    pub secret: bool,
+}
+
+/// `bind:`, a mapping of names to `stdout` or `{from: stdout, secret: true}`, in name order.
+fn parse_bind(value: &yaml_serde::Value) -> std::result::Result<Vec<Bind>, String> {
+    let Some(map) = value.as_mapping().filter(|map| !map.is_empty()) else {
+        return Err(
+            "'bind' takes a mapping of names to what they bind, such as \
+             'bind: {count: stdout}'"
+                .to_string(),
+        );
+    };
+    let mut binds = Vec::new();
+    for (name, source) in map {
+        let Some(name) = name.as_str() else {
+            return Err(format!("'bind' takes names as strings, not {name:?}"));
+        };
+        let unknown = || {
+            format!(
+                "'bind' entry '{name}' takes 'stdout' or {{from: stdout, secret: true}}, the only \
+                 source a command has, got {source:?}"
+            )
+        };
+        let secret = match source {
+            yaml_serde::Value::String(from) if from == "stdout" => false,
+            yaml_serde::Value::Mapping(entry) => {
+                for key in entry.keys() {
+                    if !matches!(key.as_str(), Some("from" | "secret")) {
+                        return Err(unknown());
+                    }
+                }
+                if entry.get("from").and_then(|from| from.as_str()) != Some("stdout") {
+                    return Err(unknown());
+                }
+                match entry.get("secret") {
+                    None => false,
+                    Some(yaml_serde::Value::Bool(secret)) => *secret,
+                    Some(_) => {
+                        return Err(format!(
+                            "'bind' entry '{name}' takes 'secret' as true or false"
+                        ));
+                    }
+                }
+            }
+            _ => return Err(unknown()),
+        };
+        binds.push(Bind {
+            name: name.to_string(),
+            secret,
+        });
+    }
+    binds.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(binds)
 }
 
 /// What a `run:` or `check:` step executes.
@@ -1807,9 +2035,49 @@ pub struct CheckStep {
     /// An attempt has to exit non-zero, with this text in its stdout or stderr. Never set together
     /// with `remains`.
     pub rejected: Option<Refusal>,
+    /// Bound from the attempt that passed. Never set together with `remains` or `rejected`.
+    pub bind: Vec<Bind>,
 }
 
 impl Step {
+    /// What this step's `bind:` binds, empty for a step without one.
+    pub fn binds(&self) -> &[Bind] {
+        match self {
+            Self::Run(step) => &step.bind,
+            Self::Check(step) => &step.bind,
+            Self::Manifests(_) | Self::Helm(_) | Self::Patch(_) | Self::Delete(_) => &[],
+        }
+    }
+
+    /// Every string of the step that is rendered, as written in the scenario file. A file the step
+    /// names is not read.
+    pub fn templates(&self) -> Vec<String> {
+        let command = |command: &Command| match command {
+            Command::Shell(shell) => vec![shell.clone()],
+            Command::Program(spec) => [&spec.program, &spec.pod]
+                .into_iter()
+                .chain(&spec.container)
+                .chain(&spec.args)
+                .cloned()
+                .collect(),
+        };
+        let yaml = |value: &yaml_serde::Value| yaml_serde::to_string(value).unwrap_or_default();
+        match self {
+            Self::Manifests(step) => vec![step.path.clone()],
+            Self::Run(step) => command(&step.command),
+            Self::Check(step) => command(&step.command),
+            Self::Helm(step) => [&step.release, &step.chart]
+                .into_iter()
+                .chain(&step.repo)
+                .chain(&step.version)
+                .chain(&step.values)
+                .cloned()
+                .collect(),
+            Self::Patch(step) => vec![yaml(&step.body)],
+            Self::Delete(step) => vec![yaml(&step.target)],
+        }
+    }
+
     /// What the live view calls this step. Derived from the config rather than from an event, so a
     /// step can be listed before it runs — which is the point of listing them at all.
     pub fn label(&self) -> String {
@@ -1859,6 +2127,7 @@ impl<'de> Deserialize<'de> for Step {
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             recreated: Option<Duration>,
             rejected: Option<yaml_serde::Value>,
+            bind: Option<yaml_serde::Value>,
         }
 
         let raw = RawStep::deserialize(deserializer)?;
@@ -1879,6 +2148,33 @@ impl<'de> Deserialize<'de> for Step {
             return Err(serde::de::Error::custom(
                 "'rejected' goes on a 'manifests', 'patch', 'run' or 'check' step",
             ));
+        }
+
+        let bind = raw
+            .bind
+            .as_ref()
+            .map(parse_bind)
+            .transpose()
+            .map_err(serde::de::Error::custom)?
+            .unwrap_or_default();
+        if !bind.is_empty() {
+            if raw.run.is_none() && raw.check.is_none() {
+                return Err(serde::de::Error::custom(
+                    "'bind' goes on a 'run' or 'check' step, whose output it binds",
+                ));
+            }
+            if rejected.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'bind' and 'rejected' do not go together: the output of a refusal is not a \
+                     value worth keeping",
+                ));
+            }
+            if remains.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'bind' and 'remains' do not go together: a hold has one output per attempt, \
+                     and no one of them is the value",
+                ));
+            }
         }
 
         // Counted rather than matched as a tuple: the tuple arms would outnumber the cases they
@@ -1950,6 +2246,7 @@ impl<'de> Deserialize<'de> for Step {
                 timeout,
                 remains,
                 rejected,
+                bind,
             }));
         }
 
@@ -1967,6 +2264,7 @@ impl<'de> Deserialize<'de> for Step {
                 command: parse_command(value)?,
                 timeout,
                 rejected,
+                bind,
             }));
         }
 

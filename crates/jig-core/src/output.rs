@@ -62,6 +62,19 @@ fn join_pairs(dims: &[(String, String)]) -> String {
     crate::plan::dimensions_label(dims)
 }
 
+/// ` = <value>` for a bound value, its first line and `…` when it has more, or ` (secret)`.
+pub fn bound_value(value: Option<&str>) -> String {
+    let Some(value) = value else {
+        return " (secret)".to_string();
+    };
+    let mut lines = value.lines();
+    let first = sanitize(lines.next().unwrap_or_default());
+    match lines.next() {
+        Some(_) => format!(" = {first}…"),
+        None => format!(" = {first}"),
+    }
+}
+
 /// Strip escape sequences and control characters from text jig did not produce.
 ///
 /// A `run:` step can execute anything, including a process inside a container, and whatever it
@@ -401,6 +414,29 @@ impl EventFormatter {
                     "{ts} [{task_id}] {} {name} = {}",
                     s.cyan("bound "),
                     sanitize(value)
+                )
+            }
+            Event::ValueBound {
+                task_id,
+                name,
+                value,
+            } => {
+                format!(
+                    "{ts} [{task_id}] {} {name}{}",
+                    s.cyan("bound "),
+                    bound_value(value.as_deref())
+                )
+            }
+            Event::ValueCarried {
+                task_id,
+                name,
+                value,
+                from_task,
+            } => {
+                format!(
+                    "{ts} [{task_id}] {} {name}{} from task {from_task}",
+                    s.cyan("read  "),
+                    bound_value(value.as_deref())
                 )
             }
             Event::Holding {

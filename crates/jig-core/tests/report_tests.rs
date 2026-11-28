@@ -1670,3 +1670,34 @@ fn every_report_names_the_teardown_that_failed_a_combination() {
         "{markdown}"
     );
 }
+
+/// A value carried from an earlier task is the first suspect when the task reading it fails.
+#[test]
+fn a_failed_task_keeps_the_values_it_read_and_where_from() {
+    let mut report = RunReport::new("nifi-upgrade", Path::new("tests"), false);
+    report.plan(0, dims());
+    report.observe(0, &started("check-flow-files"));
+    report.observe(
+        0,
+        &Event::ValueCarried {
+            task_id: "check-flow-files".to_string(),
+            name: "queued_before".to_string(),
+            value: Some("1342".to_string()),
+            from_task: "queue-flow-files".to_string(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "check-flow-files".to_string(),
+            error: "check command exited with code 1".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(10));
+
+    let rendered = report.render(&Style::plain(), true, true);
+    assert!(
+        rendered.contains("read queued_before = 1342 from task queue-flow-files"),
+        "{rendered}"
+    );
+}

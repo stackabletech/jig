@@ -121,6 +121,28 @@ pub(crate) fn var_placeholders(
         .collect()
 }
 
+/// Each name a `bind:` binds for `task`, in one of its steps or in a task it needs, as
+/// `<prefix bound by T>`, for rendering without a cluster. A secret is left out, since no template
+/// renders one.
+pub(crate) fn bind_placeholders(
+    scenario: &crate::config::Scenario,
+    task: &crate::config::Task,
+    prefix: &str,
+) -> HashMap<String, String> {
+    let needed = scenario.needed_tasks(&task.id);
+    scenario
+        .bind_sites()
+        .into_iter()
+        .filter(|(_, site)| !site.secret && (site.task == task.id || needed.contains(site.task)))
+        .map(|(name, site)| {
+            (
+                name.to_string(),
+                format!("<{prefix}bound by {}>", site.task),
+            )
+        })
+        .collect()
+}
+
 /// Tera reports an undefined field with every field its parent has, which for `env` is the name of
 /// every variable in jig's environment. CI logs keep that list, and names alone say what a CI
 /// system has configured, so an unset variable is reported by its own name only.

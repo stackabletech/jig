@@ -1,0 +1,14 @@
+tasks:
+  - id: login
+    steps:
+      - run: ./user.sh
+        bind:
+          user: stdout
+      - run: ./login.sh
+        bind:
+          token: {from: stdout, secret: true}
+  - id: use
+    needs: [login]
+    steps:
+      - manifests: uses-user.yaml
+      - manifests: leaks-token.yaml

@@ -63,6 +63,7 @@ fn check(command: &str) -> Step {
         timeout: None,
         remains: None,
         rejected: None,
+        bind: Vec::new(),
     })
 }
 
