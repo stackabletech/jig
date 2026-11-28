@@ -11,6 +11,8 @@ use std::{
 
 use anyhow::Result;
 
+use crate::interrupt::Interrupted;
+
 /// Retry `attempt` every `interval` until it succeeds or `deadline` passes.
 ///
 /// Always attempts at least once, even if the deadline has already passed. On expiry the last
@@ -79,7 +81,7 @@ where
                 tokio::time::sleep(interval).await;
                 // A ten-minute assertion should not keep an interrupted run alive.
                 if interruptible && crate::interrupt::is_interrupted() {
-                    anyhow::bail!("interrupted while waiting: {error:#}");
+                    return Err(Interrupted(format!("interrupted while waiting: {error:#}")).into());
                 }
                 // An attempt started past the deadline is cut off at once, and its report would
                 // replace this error.
@@ -127,7 +129,7 @@ where
             .min(deadline.saturating_duration_since(Instant::now()));
         tokio::time::sleep(nap).await;
         if crate::interrupt::is_interrupted() {
-            anyhow::bail!("interrupted while holding");
+            return Err(Interrupted("interrupted while holding".to_string()).into());
         }
         // An attempt started now would be cut off at once and reported as the claim breaking.
         if Instant::now() >= deadline {
