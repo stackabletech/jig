@@ -107,6 +107,11 @@ fn render_step(
                         .with_context(|| format!("in {}", step.path))?;
                 }
             }
+            if let Some(refusal) = &step.rejected {
+                crate::executor::rejected_document(&step.path, &docs)
+                    .map_err(|why| anyhow::anyhow!(why))?;
+                let _ = writeln!(out, "# rejected: {}", refusal.describe());
+            }
         }
         Step::Run(step) => {
             let _ = writeln!(out, "# run:");
@@ -142,6 +147,9 @@ fn render_step(
             let _ = writeln!(out, "# patch: {}", renderer.render_string(&step.target())?);
             let raw = yaml_serde::to_string(&step.body)?;
             let _ = writeln!(out, "{}", renderer.render_string(&raw)?);
+            if let Some(refusal) = &step.rejected {
+                let _ = writeln!(out, "# rejected: {}", refusal.describe());
+            }
         }
         Step::Delete(step) => {
             let target = renderer.render_string(&step.target())?;

@@ -1,0 +1,5 @@
+tasks:
+  - id: remove
+    steps:
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: {name: one}}
+        rejected: not allowed

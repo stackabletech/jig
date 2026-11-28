@@ -1,0 +1,26 @@
+# Shows what `rejected:` says when the API server accepts a request it should have refused, and
+# when it refuses for another reason than the one declared.
+#
+# The real use is a CRD's CEL rule or an operator's admission webhook. The API server's own check on
+# object names stands in, so it needs no CRDs and pulls no images. The two passing tasks are here to
+# prove `rejected:` passes when it should and is not simply always red.
+#
+# Deliberately fails in a few seconds.
+tasks:
+  - id: refused-as-expected
+    steps:
+      - manifests: bad-name.yaml
+        rejected: a lowercase RFC 1123 subdomain must consist of
+      - manifests: settings.yaml
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: settings}, data: {"bad key!": "x"}}
+        rejected: {$jig/regex: '.*a valid config key must consist of alphanumeric characters.*'}
+
+  - id: refused-otherwise
+    steps:
+      - manifests: bad-name.yaml
+        rejected: must be no more than 253 characters
+
+  - id: accepted
+    steps:
+      - manifests: good-name.yaml
+        rejected: a lowercase RFC 1123 subdomain must consist of

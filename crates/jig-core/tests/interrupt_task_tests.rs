@@ -56,6 +56,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
                     path: "zookeeper.yaml".to_string(),
                     timeout: None,
                     remains: None,
+                    rejected: None,
                 })],
             ),
             task("check", &["install"], vec![]),

@@ -1573,6 +1573,8 @@ pub struct PatchStep {
     /// `{{ namespace }}` in here is still a literal at this point.
     pub body: yaml_serde::Value,
     pub timeout: Option<Duration>,
+    /// The API server has to refuse the patch, with this text.
+    pub rejected: Option<Refusal>,
 }
 
 impl PatchStep {
@@ -1632,6 +1634,70 @@ pub struct ManifestsStep {
     ///
     /// The whole file is held at once, so the windows overlap and the claim covers all of it.
     pub remains: Option<Duration>,
+    /// The API server has to refuse the file's one document, with this text. Never set together
+    /// with `remains`.
+    pub rejected: Option<Refusal>,
+}
+
+/// What a refusal has to say, from a step's `rejected:`.
+#[derive(Debug, Clone)]
+pub enum Refusal {
+    /// A fixed substring, never empty or only whitespace.
+    Text(String),
+    /// `{$jig/regex: ...}`, anchored as an assertion's pattern is, so it matches one whole line.
+    Line {
+        pattern: String,
+        compiled: regex::Regex,
+    },
+}
+
+impl Refusal {
+    /// Whether `message` says what this refusal has to say.
+    pub fn found_in(&self, message: &str) -> bool {
+        match self {
+            Self::Text(text) => message.contains(text.as_str()),
+            Self::Line { compiled, .. } => message.lines().any(|line| compiled.is_match(line)),
+        }
+    }
+
+    /// For output: the text quoted, or the pattern as written.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Text(text) => format!("{text:?}"),
+            Self::Line { pattern, .. } => format!("a line matching '{pattern}'"),
+        }
+    }
+}
+
+fn parse_refusal(value: yaml_serde::Value) -> std::result::Result<Refusal, String> {
+    use crate::assertion::REGEX_KEY;
+    match value {
+        yaml_serde::Value::String(text) if text.trim().is_empty() => Err(
+            "'rejected' needs the text the refusal has to show, and an empty one is found in \
+             every refusal"
+                .to_string(),
+        ),
+        yaml_serde::Value::String(text) => Ok(Refusal::Text(text)),
+        yaml_serde::Value::Mapping(map) if map.len() == 1 => {
+            let Some(pattern) = map.get(REGEX_KEY) else {
+                return Err(format!(
+                    "'rejected' takes a string or {{{REGEX_KEY}: '<pattern>'}}"
+                ));
+            };
+            let Some(pattern) = pattern.as_str() else {
+                return Err(format!("'{REGEX_KEY}' under 'rejected' must be a string"));
+            };
+            crate::assertion::compile_pattern(pattern)
+                .map(|compiled| Refusal::Line {
+                    pattern: pattern.to_string(),
+                    compiled,
+                })
+                .map_err(|e| format!("'{REGEX_KEY}' pattern {pattern:?} does not compile: {e}"))
+        }
+        other => Err(format!(
+            "'rejected' takes a string or {{{REGEX_KEY}: '<pattern>'}}, got {other:?}"
+        )),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1750,6 +1816,7 @@ impl<'de> Deserialize<'de> for Step {
             remains: Option<Duration>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             recreated: Option<Duration>,
+            rejected: Option<yaml_serde::Value>,
         }
 
         let raw = RawStep::deserialize(deserializer)?;
@@ -1760,6 +1827,18 @@ impl<'de> Deserialize<'de> for Step {
         }
         let timeout = raw.timeout;
         let remains = raw.remains;
+        let rejected = raw
+            .rejected
+            .map(parse_refusal)
+            .transpose()
+            .map_err(serde::de::Error::custom)?;
+        // Only jig's own requests to the API server have a refusal it can read.
+        if rejected.is_some() && raw.manifests.is_none() && raw.patch.is_none() {
+            return Err(serde::de::Error::custom(
+                "'rejected' goes on a 'manifests' or 'patch' step, whose request the API server \
+                 answers",
+            ));
+        }
 
         // Counted rather than matched as a tuple: the tuple arms would outnumber the cases they
         // describe, and what the reader needs is the "exactly one" rule.
@@ -1804,10 +1883,17 @@ impl<'de> Deserialize<'de> for Step {
         }
 
         if let Some(path) = raw.manifests {
+            if remains.is_some() && rejected.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'remains' and 'rejected' contradict each other: a refused object is not there \
+                     to keep matching",
+                ));
+            }
             return Ok(Self::Manifests(ManifestsStep {
                 path,
                 timeout,
                 remains,
+                rejected,
             }));
         }
 
@@ -1867,7 +1953,11 @@ impl<'de> Deserialize<'de> for Step {
                     "'patch' needs a 'metadata.name' to say what it is patching",
                 ));
             }
-            return Ok(Self::Patch(PatchStep { body, timeout }));
+            return Ok(Self::Patch(PatchStep {
+                body,
+                timeout,
+                rejected,
+            }));
         }
 
         let value = raw

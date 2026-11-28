@@ -36,6 +36,7 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
                 path: "three-asserts.yaml".to_string(),
                 timeout: None,
                 remains: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

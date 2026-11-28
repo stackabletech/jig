@@ -885,3 +885,52 @@ fn a_state_dump_is_its_own_span_with_what_it_could_not_save() {
     assert_eq!(attribute(dump, "jig.elapsed_ms").as_deref(), Some("2400"));
     assert!(dump.events.iter().any(|e| e.name == "state_dump.not_saved"));
 }
+
+/// OpenTelemetry has no name for the text a refusal has to show, so it is `jig.rejected`; how the
+/// step failed is `error.type`.
+#[test]
+fn a_rejected_step_carries_the_expected_text_and_how_it_failed() {
+    let (telemetry, exporter) = sink("topic");
+    let step = |event: Event| telemetry.record(None, &event);
+    step(Event::TaskStarted {
+        task_id: "refuse".into(),
+    });
+    step(Event::StepStarted {
+        task_id: "refuse".into(),
+        index: 0,
+        label: "manifests internal-topic.yaml".into(),
+    });
+    step(Event::RejectionExpected {
+        task_id: "refuse".into(),
+        request: "apply internal-topic.yaml".into(),
+        expected: "\"internal to Kafka\"".into(),
+    });
+    step(Event::RejectionAnswered {
+        task_id: "refuse".into(),
+        object: "KafkaTopic/__consumer_offsets".into(),
+        outcome: jig_core::events::RejectionOutcome::Accepted,
+        message: None,
+    });
+    step(Event::StepFinished {
+        task_id: "refuse".into(),
+        index: 0,
+        outcome: jig_core::events::StepOutcome::Failed,
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let span = named(&spans, "step manifests internal-topic.yaml");
+    assert_eq!(
+        attribute(span, "jig.rejected").as_deref(),
+        Some("\"internal to Kafka\"")
+    );
+    assert_eq!(attribute(span, "error.type").as_deref(), Some("accepted"));
+    assert!(matches!(span.status, Status::Error { .. }));
+    assert!(
+        span.events
+            .iter()
+            .any(|event| event.name == "rejection.failed"),
+        "{:?}",
+        span.events
+    );
+}

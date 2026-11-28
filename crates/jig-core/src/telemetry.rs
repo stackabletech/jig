@@ -20,7 +20,7 @@ use opentelemetry_sdk::{
 };
 use opentelemetry_semantic_conventions::attribute as semconv;
 
-use crate::events::{Event, StepOutcome};
+use crate::events::{Event, RejectionOutcome, StepOutcome};
 
 /// Declares each name as a constant and collects every one into `ALL`, so a name cannot be added
 /// without joining the list `docs/operations.md` is checked against.
@@ -60,6 +60,8 @@ mod attr {
         DIFF = "jig.diff";
         DETAIL = "jig.detail";
         ELAPSED_MS = "jig.elapsed_ms";
+        /// The text a `rejected:` step's refusal has to show.
+        REJECTED = "jig.rejected";
     }
 }
 
@@ -90,6 +92,8 @@ mod event {
         MANIFEST_APPLYING = "manifest.applying";
         MANIFEST_APPLIED = "manifest.applied";
         PATCH_APPLIED = "patch.applied";
+        REQUEST_REJECTED = "request.rejected";
+        REJECTION_FAILED = "rejection.failed";
         OBJECT_DELETED = "object.deleted";
         OBJECT_RECREATED = "object.recreated";
         VAR_BOUND = "var.bound";
@@ -616,6 +620,36 @@ impl State {
                     event::PATCH_APPLIED,
                     vec![KeyValue::new(attr::RESOURCE_NAME, target.clone())],
                 );
+            }
+            // On the step span, which the outcome below fails, so a query for the attribute finds
+            // the step whether or not it passed.
+            Event::RejectionExpected { expected, .. } => {
+                let cx = self.innermost(index);
+                cx.span()
+                    .set_attribute(KeyValue::new(attr::REJECTED, expected.clone()));
+            }
+            Event::RejectionAnswered {
+                object,
+                outcome,
+                message,
+                ..
+            } => {
+                let mut attributes = vec![KeyValue::new(attr::RESOURCE_NAME, object.clone())];
+                if let Some(message) = message {
+                    attributes.push(KeyValue::new(attr::DETAIL, message.clone()));
+                }
+                if *outcome == RejectionOutcome::Rejected {
+                    self.event(index, event::REQUEST_REJECTED, attributes);
+                } else {
+                    let cx = self.innermost(index);
+                    let span = cx.span();
+                    span.set_attribute(KeyValue::new(semconv::ERROR_TYPE, outcome.as_str()));
+                    span.add_event(event::REJECTION_FAILED, attributes);
+                    span.set_status(Status::error(format!(
+                        "{object}: {}, where a rejection was expected",
+                        outcome.as_str()
+                    )));
+                }
             }
             Event::Deleted {
                 kind,

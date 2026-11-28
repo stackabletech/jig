@@ -36,6 +36,34 @@ pub enum Stdin {
 /// up. Under the signal handler's exit grace, so a teardown command's grace cannot be cut off.
 pub const TERM_GRACE: Duration = Duration::from_secs(5);
 
+/// The API server answered an apply or a patch with a failure `Status`: schema validation, a CEL
+/// rule, an admission webhook, or a webhook it could not call.
+///
+/// Distinct from a request that got no answer, so a `rejected:` step can tell the API server's
+/// verdict from a failure to ask it.
+#[derive(Debug, Clone)]
+pub struct Refused {
+    /// What was being done, such as `failed to apply KafkaTopic/orders`.
+    pub request: String,
+    pub code: u16,
+    pub reason: String,
+    pub message: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if !self.message.is_empty() {
+            write!(f, "{}: {}", self.request, self.message)
+        } else if !self.reason.is_empty() {
+            write!(f, "{}: {}", self.request, self.reason)
+        } else {
+            write!(f, "{}: HTTP {}", self.request, self.code)
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// A command `run_command` ended at its deadline, before it exited.
 ///
 /// Its whole process group is terminated by then. `stdout` and `stderr` are what it had written

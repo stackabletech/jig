@@ -37,7 +37,7 @@ use crate::{
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObject,
         LabelledObjects, NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind,
-        Reactor, Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
+        Reactor, Refused, Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
     },
 };
 
@@ -403,7 +403,7 @@ impl Reactor for KubeReactor {
         let _: DynamicObject = api
             .patch(name, &patch_params, &Patch::Apply(&json_value))
             .await
-            .map_err(|e| readable(e, format!("failed to apply {kind}/{name}")))?;
+            .map_err(|e| refused(e, format!("failed to apply {kind}/{name}")))?;
 
         Ok(())
     }
@@ -437,7 +437,7 @@ impl Reactor for KubeReactor {
             Err(kube::Error::Api(e)) if e.code == 404 => {
                 anyhow::bail!("{kind}/{name} not found, so there is nothing to patch")
             }
-            Err(e) => Err(readable(e, format!("failed to patch {kind}/{name}"))),
+            Err(e) => Err(refused(e, format!("failed to patch {kind}/{name}"))),
         }
     }
 
@@ -1653,6 +1653,19 @@ fn readable(error: kube::Error, context: String) -> anyhow::Error {
             anyhow::anyhow!("{context}: {detail}")
         }
         other => anyhow::Error::new(other).context(context),
+    }
+}
+
+/// As [`readable`], with the API server's answer kept as a [`Refused`] the caller can read.
+fn refused(error: kube::Error, request: String) -> anyhow::Error {
+    match error {
+        kube::Error::Api(status) => anyhow::Error::new(Refused {
+            request,
+            code: status.code,
+            reason: status.reason,
+            message: status.message,
+        }),
+        other => anyhow::Error::new(other).context(request),
     }
 }
 

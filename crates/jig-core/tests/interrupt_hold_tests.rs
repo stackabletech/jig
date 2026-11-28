@@ -38,6 +38,7 @@ async fn an_interrupted_hold_cancels_the_step() {
                 path: "zookeeper.yaml".to_string(),
                 timeout: None,
                 remains: Some(Duration::from_mins(1)),
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

@@ -70,6 +70,7 @@ async fn run_unmatched_file(
                 path: file.to_string(),
                 timeout: None,
                 remains: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

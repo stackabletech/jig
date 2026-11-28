@@ -322,6 +322,12 @@ fn check_step(
                 ));
                 return findings;
             }
+            if manifests.rejected.is_some()
+                && let Err(why) =
+                    crate::executor::rejected_document(&manifests.path, &file.documents)
+            {
+                findings.push(Finding::error(at, format!("task '{task}', {why}")));
+            }
             findings.extend(check_from_files(
                 at,
                 task,

@@ -1,5 +1,5 @@
 use jig_core::{
-    events::{Event, MatrixEvent},
+    events::{Event, MatrixEvent, RejectionOutcome},
     output::MatrixFormatter,
 };
 
@@ -427,4 +427,46 @@ fn a_repeated_combination_names_its_attempt() {
         "{planned}"
     );
     assert_eq!(started, "[2/2] started: v=a, attempt 2/2");
+}
+
+#[test]
+fn a_rejected_step_says_what_it_expects_and_how_the_api_server_answered() {
+    let output = format_event(&Event::RejectionExpected {
+        task_id: "refuse".to_string(),
+        request: "apply internal-topic.yaml".to_string(),
+        expected: "\"internal to Kafka\"".to_string(),
+    });
+    assert!(
+        output.ends_with(
+            "[refuse] apply  internal-topic.yaml, expecting a rejection with \"internal to Kafka\""
+        ),
+        "{output}"
+    );
+
+    let answered = |outcome, message: Option<&str>| {
+        format_event(&Event::RejectionAnswered {
+            task_id: "refuse".to_string(),
+            object: "KafkaTopic/__consumer_offsets".to_string(),
+            outcome,
+            message: message.map(str::to_string),
+        })
+    };
+    let output = answered(RejectionOutcome::Rejected, Some("is internal to Kafka"));
+    assert!(
+        output.ends_with("rejected as expected: is internal to Kafka"),
+        "{output}"
+    );
+    let output = answered(RejectionOutcome::Accepted, None);
+    assert!(
+        output.ends_with("accepted: KafkaTopic/__consumer_offsets, where a rejection was expected"),
+        "{output}"
+    );
+    let output = answered(
+        RejectionOutcome::RejectedOtherwise,
+        Some("connection refused"),
+    );
+    assert!(
+        output.ends_with("rejected, with other text: connection refused"),
+        "{output}"
+    );
 }

@@ -380,3 +380,34 @@ fn every_suite_in_the_repository_lints_without_errors() {
         .collect();
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
+
+/// A refusal names one object, and a refused object is not there to assert on.
+#[test]
+fn a_rejected_file_of_other_than_one_document_to_apply_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'refuse', two-topics.yaml has 2 documents, and 'rejected' takes exactly one"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "task 'refuse', with-assertion.yaml has an assertion, and with 'rejected' there is no \
+             object to assert on"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn rejected_on_a_step_the_api_server_does_not_answer_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "'rejected' goes on a 'manifests' or 'patch' step, whose request the API server \
+             answers"
+        ),
+        "{out}"
+    );
+}

@@ -36,6 +36,7 @@ async fn an_interrupted_assertion_wait_cancels_the_step() {
                 path: "three-asserts.yaml".to_string(),
                 timeout: None,
                 remains: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

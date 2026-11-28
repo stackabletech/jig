@@ -437,7 +437,7 @@ what you want anyway, since the pod in between may have been recreated.
 ## Steps
 
 A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:` or `delete:`, plus
-optional `timeout:` and `remains:`, and `recreated:` on a `delete:`. Steps run in order.
+optional `timeout:` and `remains:`, `recreated:` on a `delete:`, and `rejected:` on a `manifests:` or `patch:`. Steps run in order.
 
 ```yaml
 steps:
@@ -680,6 +680,43 @@ caught and one shorter than the interval is caught only by luck.
 You need it when an assertion's expected value is unchanged from the previous step's. `replicas: 0`
 after a step that already set replicas to zero matches on the first poll and passes before the
 operator could have acted. An operator ignoring `reconciliationPaused` entirely would pass it.
+
+### `rejected:` — the request has to be refused, for this reason
+
+```yaml
+- manifests: internal-topic.yaml
+  rejected: topics starting with __ are internal to Kafka
+- patch: {apiVersion: kafka.stackable.tech/v1alpha1, kind: KafkaTopic, metadata: {name: orders}, spec: {topicName: null}}
+  rejected: topicName is immutable
+```
+
+The step passes when the request is refused and the refusal shows the text.
+It fails at once when the request goes through, and when it is refused with other text, so a refusal for an unrelated reason, such as a webhook that cannot be reached, does not pass for the one the test means.
+Where the text is looked for depends on the step:
+
+| step | refused by | the text has to appear in |
+| --- | --- | --- |
+| `manifests:`, `patch:` | the API server: schema validation, a CEL rule or an admission webhook | the `message` of the `Status` it answered with |
+
+A string is a fixed substring of that text.
+`{$jig/regex: '<pattern>'}` has to match one whole line of it, as a [`$jig/regex`](#matchers-and-directives) matches a whole value, which is how alternatives such as `certificate_required|bad_certificate` are written.
+An empty text, and a pattern that does not compile, are parse errors.
+
+On `manifests:` the file has to render to exactly one document to apply, and no assertion, since a refused object is not there to assert on.
+An accepted object exists, so it fails the step and stays in the record teardown works from.
+On `patch:`, the merge patch is what has to be refused, and a patch naming an object that does not exist fails as it does without `rejected:`.
+A request that gets no answer, such as one past the deadline, fails as it would without `rejected:` too.
+
+A failure says which way it went:
+
+```text
+KafkaTopic/__consumer_offsets was accepted, where a rejection with "topics starting with __ are internal to Kafka" was expected
+KafkaTopic/__consumer_offsets was rejected, but not with "topics starting with __ are internal to Kafka":
+500 InternalError: Internal error occurred: failed calling webhook "kafkatopics.kafka.stackable.tech": … connection refused
+```
+
+`rejected:` is an error on `run:`, `check:`, `helm:` and `delete:`, and together with `remains:`.
+`jig lint` reports all of these, a `manifests:` file of other than one document to apply included.
 
 ## Assertions
 
@@ -1765,6 +1802,7 @@ jig run --case crash-loop  --test-directory examples/failing/tests --dump-dir /t
 jig run --case slow-crash  --test-directory examples/failing/tests   # a crash loop found running between two crashes
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
+jig run --case not-rejected --test-directory examples/failing/tests  # rejected: accepted, and refused for another reason
 jig run --case failing-hook --test-directory examples/failing/tests  # a helm: whose post-install hook never succeeds, with its log
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends
 jig run --case failed-script --test-directory examples/failing/tests --all  # a script's reason, in the error and the end-of-run table

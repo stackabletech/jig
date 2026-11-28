@@ -693,3 +693,56 @@ fn a_task_without_output_has_no_output_field() {
         assert!(task.get("output").is_none(), "{task}");
     }
 }
+
+/// Each refusal a task expected, with how it went, beside the output the report already has.
+#[test]
+fn a_rejected_step_gives_its_expected_text_and_outcome() {
+    let mut report = RunReport::new("topic", Path::new("tests"), false);
+    report.plan(0, vec![]);
+    let observe = |report: &mut RunReport, event: Event| report.observe(0, &event);
+    observe(
+        &mut report,
+        Event::TaskStarted {
+            task_id: "refuse".to_string(),
+        },
+    );
+    observe(
+        &mut report,
+        Event::RejectionExpected {
+            task_id: "refuse".to_string(),
+            request: "patch KafkaTopic/orders".to_string(),
+            expected: "\"topicName is immutable\"".to_string(),
+        },
+    );
+    observe(
+        &mut report,
+        Event::RejectionAnswered {
+            task_id: "refuse".to_string(),
+            object: "KafkaTopic/orders".to_string(),
+            outcome: jig_core::events::RejectionOutcome::RejectedOtherwise,
+            message: Some("connection refused".to_string()),
+        },
+    );
+    observe(
+        &mut report,
+        Event::TaskFailed {
+            task_id: "refuse".to_string(),
+            error: "KafkaTopic/orders was rejected, but not with \"topicName is immutable\""
+                .to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(1));
+
+    let summary = RunSummary::from_reports("4a4abc57", &[report], false, None, None);
+    let json = serde_json::to_value(&summary).unwrap();
+
+    assert_eq!(
+        json["cases"][0]["combinations"][0]["tasks"][0]["rejections"],
+        serde_json::json!([{
+            "request": "patch KafkaTopic/orders",
+            "expected": "\"topicName is immutable\"",
+            "outcome": "rejected-otherwise",
+            "message": "connection refused",
+        }])
+    );
+}

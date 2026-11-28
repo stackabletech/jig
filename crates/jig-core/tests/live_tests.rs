@@ -1198,3 +1198,56 @@ fn the_summary_line_says_when_teardown_failed_a_run_whose_tasks_passed() {
     let line = summary_line("held", None, 1, 1, 0, 0, true, Duration::from_secs(15));
     assert_eq!(line, "held  1/1 done, teardown failed  15s");
 }
+
+/// A refused request is the step passing, so its row says so where a duration would be.
+#[test]
+fn a_rejected_step_says_what_it_expects_and_then_rejected() {
+    let mut u = unit("a", UnitStatus::Running, "refuse");
+    let task = "refuse".to_string();
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: task.clone(),
+            index: 0,
+            label: "manifests internal-topic.yaml".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::RejectionExpected {
+            task_id: task.clone(),
+            request: "apply internal-topic.yaml".to_string(),
+            expected: "\"internal to Kafka\"".to_string(),
+        },
+    );
+    let lines = compose_block(&[u.clone()], None, 200, 100, &Style::plain());
+    assert!(
+        lines[1].contains("expecting a rejection with \"internal to Kafka\""),
+        "{}",
+        lines[1]
+    );
+
+    apply_step_event(
+        &mut u,
+        &Event::RejectionAnswered {
+            task_id: task.clone(),
+            object: "KafkaTopic/__consumer_offsets".to_string(),
+            outcome: jig_core::events::RejectionOutcome::Rejected,
+            message: Some("internal to Kafka".to_string()),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::StepFinished {
+            task_id: task,
+            index: 0,
+            outcome: jig_core::events::StepOutcome::Passed,
+        },
+    );
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(
+        lines[1].ends_with("manifests internal-topic.yaml  rejected"),
+        "{}",
+        lines[1]
+    );
+}

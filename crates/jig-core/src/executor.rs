@@ -22,14 +22,14 @@ use crate::{
         FieldDiff, match_fields_with_keys, render_diff, render_every_diff, summarise_diff,
         summarise_every,
     },
-    config::{Config, Scenario, Step},
+    config::{Config, Refusal, Scenario, Step},
     dag::TaskDag,
-    events::{Event, StepOutcome},
+    events::{Event, RejectionOutcome, StepOutcome},
     interrupt::Interrupted,
     manifest::{Claim, ManifestDocument, read_manifest_file},
     poll::{hold_for, poll_until, poll_until_reporting},
     reactor::{
-        CommandCutOff, CommandOutput, Instance, KindRef, PodStates, PodTrouble, Reactor,
+        CommandCutOff, CommandOutput, Instance, KindRef, PodStates, PodTrouble, Reactor, Refused,
         ResourceRef, ResourceScope, Stdin,
     },
     teardown::{Applied, StillTerminating, ordered_teardown},
@@ -982,10 +982,23 @@ impl Runner {
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         match step {
-            Step::Manifests(step) => {
-                self.execute_manifests_step(task_id, &step.path, index, deadline, step.remains, ctx)
+            Step::Manifests(step) => match &step.rejected {
+                Some(refusal) => {
+                    self.execute_rejected_manifest(task_id, &step.path, refusal, deadline, ctx)
+                        .await
+                }
+                None => {
+                    self.execute_manifests_step(
+                        task_id,
+                        &step.path,
+                        index,
+                        deadline,
+                        step.remains,
+                        ctx,
+                    )
                     .await
-            }
+                }
+            },
             Step::Run(step) => {
                 self.execute_run_step(task_id, &step.command, deadline, ctx)
                     .await
@@ -1475,6 +1488,39 @@ impl Runner {
         Ok(())
     }
 
+    /// Applies a file's one document, which the API server has to refuse with `refusal`.
+    ///
+    /// An accepted object exists now, so `apply_document` has put it where teardown finds it.
+    async fn execute_rejected_manifest(
+        &self,
+        task_id: &str,
+        path: &str,
+        refusal: &Refusal,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let docs = read_manifest_file(ctx.case_dir, path, ctx.renderer)?.documents;
+        let mut document = rejected_document(path, &docs)
+            .map_err(|e| anyhow::anyhow!(e))?
+            .clone();
+        crate::manifest::resolve_from_file(&mut document, ctx.case_dir)
+            .with_context(|| format!("in {}", ctx.case_dir.join(path).display()))?;
+        let object = crate::config::patch_target(&document);
+
+        let _ = ctx.event_tx.send(Event::RejectionExpected {
+            task_id: task_id.to_string(),
+            request: format!("apply {path}"),
+            expected: refusal.describe(),
+        });
+        let answer = crate::poll::with_deadline(
+            deadline,
+            &format!("applying {path}"),
+            self.apply_document(task_id, path, &document, deadline, ctx),
+        )
+        .await;
+        rejection_verdict(task_id, &object, refusal, answer, ctx)
+    }
+
     /// Stamps one document and applies it, once the cluster serves its kind.
     async fn apply_document(
         &self,
@@ -1716,6 +1762,21 @@ impl Runner {
         let body: yaml_serde::Value = yaml_serde::from_str(&rendered)
             .with_context(|| format!("failed to parse rendered patch for {}", step.target()))?;
         let target = crate::config::patch_target(&body);
+
+        if let Some(refusal) = &step.rejected {
+            let _ = ctx.event_tx.send(Event::RejectionExpected {
+                task_id: task_id.to_string(),
+                request: format!("patch {target}"),
+                expected: refusal.describe(),
+            });
+            let answer = crate::poll::with_deadline(
+                deadline,
+                &format!("patching {target}"),
+                self.reactor.patch(ctx.namespace, &body),
+            )
+            .await;
+            return rejection_verdict(task_id, &target, refusal, answer, ctx);
+        }
 
         // No `.context` here: the reactor's error already names the target.
         crate::poll::with_deadline(
@@ -2569,6 +2630,78 @@ fn format_scalar(value: &yaml_serde::Value) -> String {
             .trim_end()
             .to_string(),
     }
+}
+
+/// The one document a `manifests:` step with `rejected:` applies, or why its file is not that.
+pub(crate) fn rejected_document<'a>(
+    path: &str,
+    docs: &'a [ManifestDocument],
+) -> std::result::Result<&'a yaml_serde::Value, String> {
+    match docs {
+        [ManifestDocument::Apply(document)] => Ok(document),
+        _ if docs
+            .iter()
+            .any(|doc| matches!(doc, ManifestDocument::Assert(_))) =>
+        {
+            Err(format!(
+                "{path} has an assertion, and with 'rejected' there is no object to assert on"
+            ))
+        }
+        _ => Err(format!(
+            "{path} has {} documents, and 'rejected' takes exactly one, so the refusal says which \
+             object it is about",
+            docs.len()
+        )),
+    }
+}
+
+/// Turns the API server's answer to a request a `rejected:` step sent into the step's result.
+///
+/// Only a [`Refused`] answer is a verdict. Any other error, such as a timeout or a kind the cluster
+/// does not serve, fails the step as it would without `rejected:`.
+fn rejection_verdict(
+    task_id: &str,
+    object: &str,
+    refusal: &Refusal,
+    answer: Result<()>,
+    ctx: &RunContext<'_>,
+) -> Result<()> {
+    let answered = |outcome, message: Option<String>| {
+        let _ = ctx.event_tx.send(Event::RejectionAnswered {
+            task_id: task_id.to_string(),
+            object: object.to_string(),
+            outcome,
+            message,
+        });
+    };
+    let error = match answer {
+        Ok(()) => {
+            answered(RejectionOutcome::Accepted, None);
+            anyhow::bail!(
+                "{object} was accepted, where a rejection with {} was expected",
+                refusal.describe()
+            );
+        }
+        Err(error) => error,
+    };
+    let Some(refused) = error.downcast_ref::<Refused>() else {
+        return Err(error);
+    };
+    if refusal.found_in(&refused.message) {
+        answered(RejectionOutcome::Rejected, Some(refused.message.clone()));
+        return Ok(());
+    }
+    answered(
+        RejectionOutcome::RejectedOtherwise,
+        Some(refused.message.clone()),
+    );
+    anyhow::bail!(
+        "{object} was rejected, but not with {}:\n{} {}: {}",
+        refusal.describe(),
+        refused.code,
+        refused.reason,
+        refused.message
+    )
 }
 
 /// Why a `manifests:` step whose file renders to no document fails rather than passing.

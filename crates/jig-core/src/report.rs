@@ -102,6 +102,24 @@ pub struct TaskRecord {
     pub id: String,
     pub outcome: TaskOutcome,
     pub log: BoundedLog,
+    /// Each request a `rejected:` step sent, in order. Kept for a passed task too, since each one
+    /// is a claim the run made.
+    pub rejections: Vec<RejectionSummary>,
+}
+
+/// A request a `rejected:` step sent, and how the API server answered it.
+#[derive(Debug, Clone, Serialize)]
+pub struct RejectionSummary {
+    /// `apply <path>` or `patch Kind/name`.
+    pub request: String,
+    pub expected: String,
+    /// `rejected`, `accepted` or `rejected-otherwise`. `None` when no answer came, as when the
+    /// request timed out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<&'static str>,
+    /// What the API server said, when it refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -451,6 +469,7 @@ impl RunReport {
                     id: task_id.clone(),
                     outcome: TaskOutcome::Running,
                     log: BoundedLog::default(),
+                    rejections: Vec::new(),
                 });
             }
             Event::TaskCompleted { task_id } => {
@@ -471,11 +490,40 @@ impl RunReport {
                 }
                 entry.outcome = CombinationOutcome::Failed;
             }
+            Event::RejectionExpected {
+                task_id,
+                request,
+                expected,
+            } => {
+                if let Some(task) = find_task(entry, task_id) {
+                    task.rejections.push(RejectionSummary {
+                        request: request.clone(),
+                        expected: crate::output::sanitize(expected),
+                        outcome: None,
+                        message: None,
+                    });
+                }
+            }
+            // Sanitized because it quotes the API server.
+            Event::RejectionAnswered {
+                task_id,
+                outcome,
+                message,
+                ..
+            } => {
+                if let Some(rejection) =
+                    find_task(entry, task_id).and_then(|task| task.rejections.last_mut())
+                {
+                    rejection.outcome = Some(outcome.as_str());
+                    rejection.message = message.as_deref().map(crate::output::sanitize);
+                }
+            }
             Event::TaskSkipped { task_id, reason } => {
                 entry.tasks.push(TaskRecord {
                     id: task_id.clone(),
                     outcome: TaskOutcome::Skipped(reason.clone()),
                     log: BoundedLog::default(),
+                    rejections: Vec::new(),
                 });
             }
             // Sanitized for the same reason as a failure: an interrupted wait quotes what the
@@ -1391,6 +1439,8 @@ pub struct TaskSummary {
     /// has none unless the run is `--verbose`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rejections: Vec<RejectionSummary>,
 }
 
 impl RunSummary {
@@ -1501,6 +1551,7 @@ impl RunReport {
                             .collect::<Vec<_>>()
                             .join("\n")
                     }),
+                    rejections: task.rejections.clone(),
                 })
                 .collect(),
             reproduce: self.reproduce_command(c),

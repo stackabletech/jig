@@ -21,6 +21,28 @@ pub enum StepOutcome {
     Cancelled,
 }
 
+/// How the API server answered a request a `rejected:` step expected it to refuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RejectionOutcome {
+    /// Refused, with the expected text. The step passes.
+    Rejected,
+    /// The request went through.
+    Accepted,
+    /// Refused, without the expected text.
+    RejectedOtherwise,
+}
+
+impl RejectionOutcome {
+    /// The name `--report-json` and `--otlp` use.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rejected => "rejected",
+            Self::Accepted => "accepted",
+            Self::RejectedOtherwise => "rejected-otherwise",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     ScenarioStarted {
@@ -95,6 +117,23 @@ pub enum Event {
         task_id: String,
         /// `Kind/name`, as the step labelled it.
         target: String,
+    },
+    /// A step with `rejected:` is sending a request the API server has to refuse. `expected` is
+    /// the text as [`crate::config::Refusal::describe`] puts it.
+    RejectionExpected {
+        task_id: String,
+        /// `apply <path>` or `patch Kind/name`.
+        request: String,
+        expected: String,
+    },
+    /// The API server answered the request of a `RejectionExpected`.
+    RejectionAnswered {
+        task_id: String,
+        /// `Kind/name` of the object the request was for.
+        object: String,
+        outcome: RejectionOutcome,
+        /// The API server's answer, `None` when it accepted the request.
+        message: Option<String>,
     },
     /// A `delete:` step deleted these objects of one kind. `window` is how long each has to come
     /// back, when the step expects that, and a `Recreated` follows for each one that does.
@@ -283,6 +322,8 @@ impl Event {
             | Self::ManifestApplied { task_id, .. }
             | Self::AssertionRetrying { task_id, .. }
             | Self::Patched { task_id, .. }
+            | Self::RejectionExpected { task_id, .. }
+            | Self::RejectionAnswered { task_id, .. }
             | Self::Deleted { task_id, .. }
             | Self::Recreated { task_id, .. }
             | Self::KindWaiting { task_id, .. }

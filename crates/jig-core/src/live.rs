@@ -76,6 +76,8 @@ pub struct StepState {
     pub total: Option<usize>,
     pub elapsed: Duration,
     pub started: Option<std::time::Instant>,
+    /// The API server refused the step's request as its `rejected:` expected.
+    pub rejected: bool,
 }
 
 impl StepState {
@@ -88,6 +90,7 @@ impl StepState {
             total: None,
             elapsed: Duration::ZERO,
             started: None,
+            rejected: false,
         }
     }
 
@@ -100,7 +103,9 @@ impl StepState {
         if self.status == UnitStatus::Running && !self.detail.is_empty() {
             parts.push(self.detail.clone());
         }
-        if self.status.is_finished() && self.elapsed > Duration::ZERO {
+        if self.status == UnitStatus::Passed && self.rejected {
+            parts.push("rejected".to_string());
+        } else if self.status.is_finished() && self.elapsed > Duration::ZERO {
             parts.push(format_duration(self.elapsed));
         }
         parts.join("  ")
@@ -464,7 +469,7 @@ pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
 /// What the running step is doing comes from `running_detail`, which `apply_task_event` shares, so
 /// an event that describes the running step needs an arm there and nowhere else.
 pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
-    use crate::events::{Event, StepOutcome};
+    use crate::events::{Event, RejectionOutcome, StepOutcome};
     match event {
         // Not merged with the `CleanupStarted` arm below, though the bodies match: each has its own
         // reason, and one comment cannot carry both.
@@ -516,6 +521,10 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
             });
         }
         Event::Recreated { .. } => running_step(unit, |step| step.done += 1),
+        Event::RejectionAnswered {
+            outcome: RejectionOutcome::Rejected,
+            ..
+        } => running_step(unit, |step| step.rejected = true),
         // Everything else describes what the *running* step is doing, so it applies to whichever
         // step is running rather than needing an index of its own.
         _ => {
@@ -589,6 +598,9 @@ fn running_detail(event: &crate::events::Event) -> Option<String> {
         // reader learns *why* it has not matched before the deadline expires.
         Event::AssertionRetrying { detail, .. } => Some(detail.clone()),
         Event::HelmInstalling { release, .. } => Some(format!("installing {release}")),
+        Event::RejectionExpected { expected, .. } => {
+            Some(format!("expecting a rejection with {expected}"))
+        }
         Event::KindWaiting { kind, limit, .. } => {
             Some(format!("waiting up to {limit:.0?} for {kind} to be served"))
         }

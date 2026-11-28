@@ -56,6 +56,8 @@ struct MockState {
     hanging_prefixes: Vec<(String, usize)>,
     /// `patch` never returns.
     patch_hangs: bool,
+    /// `Kind/name` of objects whose apply and patch the API server refuses, with its answer.
+    refusals: HashMap<String, (u16, String)>,
     /// `pods` and `warning_events` never return.
     cluster_reads_hang: bool,
     /// How many of the next `create_namespace` calls panic.
@@ -149,6 +151,7 @@ impl MockReactor {
                 hanging_output: HashMap::new(),
                 hanging_prefixes: Vec::new(),
                 patch_hangs: false,
+                refusals: HashMap::new(),
                 cluster_reads_hang: false,
                 panicking_namespace_creations: 0,
                 interrupting_commands: HashSet::new(),
@@ -499,6 +502,31 @@ impl MockReactor {
         self.state().panicking_namespace_creations += 1;
     }
 
+    /// Make the API server refuse every apply and patch of `Kind/name` with `code` and `message`,
+    /// as a CRD's validation or an admission webhook would. A refused apply creates nothing.
+    pub fn refuse(&self, kind: &str, name: &str, code: u16, message: &str) {
+        self.state()
+            .refusals
+            .insert(format!("{kind}/{name}"), (code, message.to_string()));
+    }
+
+    /// The refusal set up with `refuse` for the object `resource` names, as the API server's error.
+    fn refusal(&self, resource: &Value, request: &str) -> Option<anyhow::Error> {
+        let kind = resource.get("kind")?.as_str()?;
+        let name = resource.get("metadata")?.get("name")?.as_str()?;
+        let (code, message) = self
+            .state()
+            .refusals
+            .get(&format!("{kind}/{name}"))?
+            .clone();
+        Some(anyhow::Error::new(super::Refused {
+            request: format!("failed to {request} {kind}/{name}"),
+            code,
+            reason: "Invalid".to_string(),
+            message,
+        }))
+    }
+
     /// Make `patch` never return, as an API server that accepts a request and never answers.
     pub fn hang_patches(&self) {
         self.state().patch_hangs = true;
@@ -715,11 +743,17 @@ fn labels_of(value: &Value) -> HashMap<String, String> {
 #[async_trait]
 impl Reactor for MockReactor {
     async fn apply(&self, _namespace: &str, resource: &Value) -> Result<()> {
+        if let Some(refused) = self.refusal(resource, "apply") {
+            return Err(refused);
+        }
         self.state().applied.push(resource.clone());
         Ok(())
     }
 
     async fn patch(&self, _namespace: &str, resource: &Value) -> Result<()> {
+        if let Some(refused) = self.refusal(resource, "patch") {
+            return Err(refused);
+        }
         let hangs = {
             let mut state = self.state();
             state.patched.push(resource.clone());

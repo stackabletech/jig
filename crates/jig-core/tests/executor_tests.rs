@@ -14,6 +14,7 @@ fn manifests_step(path: &str) -> Step {
         path: path.to_string(),
         timeout: None,
         remains: None,
+        rejected: None,
     })
 }
 
@@ -22,6 +23,7 @@ fn manifests_step_remaining(path: &str, remains: Duration) -> Step {
         path: path.to_string(),
         timeout: None,
         remains: Some(remains),
+        rejected: None,
     })
 }
 
@@ -909,6 +911,7 @@ async fn a_patch_step_ends_at_the_task_deadline() {
     let step = Step::Patch(jig_core::config::PatchStep {
         body,
         timeout: None,
+        rejected: None,
     });
 
     let events = run_bounded(reactor, step, Path::new(".")).await;
@@ -3430,6 +3433,7 @@ spec:
             steps: vec![Step::Patch(jig_core::config::PatchStep {
                 body,
                 timeout: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),
@@ -3492,6 +3496,7 @@ async fn a_patch_reports_its_target_by_the_rendered_name() {
             steps: vec![Step::Patch(jig_core::config::PatchStep {
                 body,
                 timeout: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

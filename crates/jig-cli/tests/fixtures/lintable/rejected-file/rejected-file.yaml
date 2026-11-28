@@ -1,0 +1,7 @@
+tasks:
+  - id: refuse
+    steps:
+      - manifests: two-topics.yaml
+        rejected: topics starting with __ are internal to Kafka
+      - manifests: with-assertion.yaml
+        rejected: topics starting with __ are internal to Kafka

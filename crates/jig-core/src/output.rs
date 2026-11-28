@@ -4,7 +4,7 @@
 use std::{fmt::Write, time::Instant};
 
 use crate::{
-    events::{Event, MatrixEvent},
+    events::{Event, MatrixEvent, RejectionOutcome},
     plan::NO_DIMENSIONS,
     style::Style,
 };
@@ -460,6 +460,41 @@ impl EventFormatter {
             ),
             Event::Patched { task_id, target } => {
                 format!("{ts} [{task_id}] {} {target}", s.cyan("patch "))
+            }
+            Event::RejectionExpected {
+                task_id,
+                request,
+                expected,
+            } => {
+                let (verb, what) = request.split_once(' ').unwrap_or((request, ""));
+                format!(
+                    "{ts} [{task_id}] {} {what}, expecting a rejection with {}",
+                    s.cyan(&format!("{verb:<6}")),
+                    sanitize(expected)
+                )
+            }
+            // Under the request's line. A failure is said again, in full, by the task's failure.
+            Event::RejectionAnswered {
+                task_id,
+                object,
+                outcome,
+                message,
+            } => {
+                let message = sanitize(message.as_deref().unwrap_or_default());
+                match outcome {
+                    RejectionOutcome::Rejected => format!(
+                        "{ts} [{task_id}]   {} {message}",
+                        s.green("rejected as expected:")
+                    ),
+                    RejectionOutcome::Accepted => format!(
+                        "{ts} [{task_id}]   {} {object}, where a rejection was expected",
+                        s.red("accepted:")
+                    ),
+                    RejectionOutcome::RejectedOtherwise => format!(
+                        "{ts} [{task_id}]   {} {message}",
+                        s.red("rejected, with other text:")
+                    ),
+                }
             }
             Event::Deleted {
                 task_id,
