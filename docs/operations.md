@@ -151,8 +151,10 @@ A case that installs a demo or stack with stackablectl, as [Testing a demo or st
 
 - **Give it a cluster of its own.** `stackablectl demo uninstall` deletes every `*.stackable.tech` CRD, and with them every Stackable object on the cluster, including another suite's.
 - **Run one combination at a time.** stackablectl reuses an operator installed at the version it wants and fails on one installed at another, and two runs of one demo collide on its fixed-name cluster-scoped objects.
-- **A failed run leaves the demo and its operators behind.** jig's teardown removes the namespace, under `--cleanup always` or after a Ctrl+C, and nothing else. Remove the rest with `stackablectl demo uninstall <demo> --release <release> --namespace <namespace> --assume-yes`, using the combination's namespace from the run's output whether or not it still exists, or delete the cluster, which is the one cleanup that does not depend on the uninstall succeeding.
-- **[Running jig in CI](#running-jig-in-ci) needs two changes for it.** That job installs operators with helm, and the demo's own install of the operators matching `--release` collides with them, so a CI job for a demo case drops the "Install the operators" step and runs the same image, which carries stackablectl, against a cluster with no Stackable operators on it. It also drops `--parallel 2`, for the reason above.
+- **A failed run leaves the demo and its operators behind.** jig's teardown removes the namespace, under `--cleanup always` or after a Ctrl+C, and nothing else.
+  Remove the rest with `stackablectl demo uninstall <demo> --release <release> --namespace <namespace> --assume-yes`, using the combination's namespace from the run's output whether or not it still exists, or delete the cluster, which is the one cleanup that does not depend on the uninstall succeeding.
+- **[Running jig in CI](#running-jig-in-ci) needs two changes for it.** That job installs operators with helm, and the demo's own install of the operators matching `--release` collides with them, so a CI job for a demo case drops the "Install the operators" step and runs the same image, which carries stackablectl, against a cluster with no Stackable operators on it.
+  It also drops `--parallel 2`, for the reason above.
 
 ## A namespace that will not delete
 
@@ -271,9 +273,16 @@ run stopped: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: conne
 
 Three things count, and nothing else does:
 
-- **The cluster does not answer.** After any combination fails, jig asks the API server for `/version`, which every identity may read, three times over about 6s. If every attempt fails, whether the server is unreachable, rejects the credential, presents a certificate that is not accepted or gives no answer within 10s, or the kubeconfig gives no credential, the cluster cannot run what is left.
-- **Helm could not fetch the chart** for a `helm:` step with `repo:`, or with an `oci://` chart: the line of its error that names the repository's or registry's host carries `dial tcp`, which covers a name that does not resolve and a connection refused or timed out, or a TLS handshake timeout. A chart on disk never counts, and neither does an error saying the install or upgrade failed or that a webhook could not be called, because those come from the cluster, often from an operator under test that is not up yet. It does not count when `repo:` or `chart:` is templated either, because the address could then differ between combinations.
-- **An API group fails discovery at teardown**, under `teardown: must_succeed`: the namespace still carries `NamespaceDeletionDiscoveryFailure` after the 30 seconds described in [teardown](#a-namespace-that-will-not-delete). The namespace controller cannot finish any namespace while the group fails, so every combination still to run would fail at teardown the same way. The combination that hit it fails at teardown as any other would. A `--cleanup-timeout` that ends the wait before the 30 seconds have passed leaves it a test failure, and the run goes on. Under `best_effort` the run goes on, because the tasks of the combinations still to run give a valid result and only their namespaces stay behind.
+- **The cluster does not answer.** After any combination fails, jig asks the API server for `/version`, which every identity may read, three times over about 6s.
+  If every attempt fails, whether the server is unreachable, rejects the credential, presents a certificate that is not accepted or gives no answer within 10s, or the kubeconfig gives no credential, the cluster cannot run what is left.
+- **Helm could not fetch the chart** for a `helm:` step with `repo:`, or with an `oci://` chart: the line of its error that names the repository's or registry's host carries `dial tcp`, which covers a name that does not resolve and a connection refused or timed out, or a TLS handshake timeout.
+  A chart on disk never counts, and neither does an error saying the install or upgrade failed or that a webhook could not be called, because those come from the cluster, often from an operator under test that is not up yet.
+  It does not count when `repo:` or `chart:` is templated either, because the address could then differ between combinations.
+- **An API group fails discovery at teardown**, under `teardown: must_succeed`: the namespace still carries `NamespaceDeletionDiscoveryFailure` after the 30 seconds described in [teardown](#a-namespace-that-will-not-delete).
+  The namespace controller cannot finish any namespace while the group fails, so every combination still to run would fail at teardown the same way.
+  The combination that hit it fails at teardown as any other would.
+  A `--cleanup-timeout` that ends the wait before the 30 seconds have passed leaves it a test failure, and the run goes on.
+  Under `best_effort` the run goes on, because the tasks of the combinations still to run give a valid result and only their namespaces stay behind.
 
 Everything else stays a test failure, because stopping on a failure that was the test's would hide the results of everything not yet run.
 That includes an HTTP answer from a chart repository, such as a 404 or a chart version it does not have, a pod whose image cannot be pulled, and a refusal from an admission policy, any of which a dimension value can cause.
@@ -312,10 +321,16 @@ The failure report prints it as `state` under the namespace.
   A passed combination whose save fails stays passed, and the failure is reported like any other.
   Each combination gets its own copy of the operators' logs, up to 4 MiB per container, so on a large suite those copies, not the namespace's own state, decide how much disk the directory takes.
 - An interrupted run saves nothing, because a save can take a minute and Ctrl+C asked for the run to end.
-- **The directory can hold credentials.** Only Secrets are redacted: a Secret keeps its keys and loses its values, its `stringData` and every annotation except jig's own. Everything else is written as the cluster holds it, including env values in Pods and StatefulSets, ConfigMaps, custom resources, and whatever a container prints. Before uploading it anywhere others can read, make sure the tests keep credentials in Secrets and the product does not log them.
+- **The directory can hold credentials.** Only Secrets are redacted: a Secret keeps its keys and loses its values, its `stringData` and every annotation except jig's own.
+  Everything else is written as the cluster holds it, including env values in Pods and StatefulSets, ConfigMaps, custom resources, and whatever a container prints.
+  Before uploading it anywhere others can read, make sure the tests keep credentials in Secrets and the product does not log them.
 - `managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are left out of every object.
-- A log is the last 10,000 lines, and at most 4 MiB of them; past that the newest lines are missing and `problems.txt` says so. Init containers are included. A container that never started has no log and gets no file, and a previous log the kubelet has already discarded is named in `problems.txt` instead.
-- Saving stops after 60 seconds and teardown goes ahead. What was written by then stays, and `problems.txt` says the rest is missing. The namespace, events and objects are written before the logs, so they are the parts most likely to be there.
+- A log is the last 10,000 lines, and at most 4 MiB of them; past that the newest lines are missing and `problems.txt` says so.
+  Init containers are included.
+  A container that never started has no log and gets no file, and a previous log the kubelet has already discarded is named in `problems.txt` instead.
+- Saving stops after 60 seconds and teardown goes ahead.
+  What was written by then stays, and `problems.txt` says the rest is missing.
+  The namespace, events and objects are written before the logs, so they are the parts most likely to be there.
 - A kind that cannot be listed, or a log that cannot be read, is named in `problems.txt` and the output, and does not stop the rest.
 - When the directory cannot be created, the output says so and the report has no `state` line, and `state_dump` is `null`.
 
@@ -373,12 +388,16 @@ The startup block prints an `operator` line for each, and `--report-json` has th
 An operator is found through the conversion webhook of a CRD the run applies: the webhook names a Service, and the running pods behind the Service's selector are the operator.
 That needs no knowledge of how an operator is named or installed.
 
-- `version` is the first `git_version` in the first 16 KiB of the container's log, which is where a Stackable operator logs its build. It is absent for a process that logs none, and once the container's log has rotated past its start. Where one container behind the Service logs a version, the startup line leaves out the others, such as the CSI provisioner sidecar beside the listener operator; `containers` keeps them.
-- `containers` is empty when no running pod is behind the Service, such as for an operator run from a local build with the Service routed to it. The startup line says `not running in the cluster`, and nothing records which build ran instead.
+- `version` is the first `git_version` in the first 16 KiB of the container's log, which is where a Stackable operator logs its build.
+  It is absent for a process that logs none, and once the container's log has rotated past its start.
+  Where one container behind the Service logs a version, the startup line leaves out the others, such as the CSI provisioner sidecar beside the listener operator; `containers` keeps them.
+- `containers` is empty when no running pod is behind the Service, such as for an operator run from a local build with the Service routed to it.
+  The startup line says `not running in the cluster`, and nothing records which build ran instead.
 - A CRD whose conversion strategy names no Service is listed under `without_webhook`, and the startup block names it as unknown.
 - A kind the run applies only through `helm:` or `run:` is not seen, since jig does not know what those install.
 - It reads the CRD of each kind the run applies by name, then per operator its Service, one pod list and the start of each container's log.
-- The read is limited to 10 seconds. When it fails or runs out, the startup block says why under `operator`, `operators` is absent from the JSON, and the run goes ahead.
+- The read is limited to 10 seconds.
+  When it fails or runs out, the startup block says why under `operator`, `operators` is absent from the JSON, and the run goes ahead.
 
 ## JUnit XML
 
@@ -413,9 +432,13 @@ A character XML 1.0 does not allow, such as U+FFFF or a control character in a d
 
 Under [`--repeat`](reference.md#measuring-a-flaky-failure) above 1, every attempt is an entry of its own in every report, and the reports add how the attempts of each combination came out.
 
-- `--report-json` gives each entry under `combinations` an `attempt`, from 1, and each case a `repeats` list with one entry per combination: its `dimensions`, `attempts` (the `--repeat` value), and how many attempts `passed`, `failed` and were `skipped`. An errored attempt or one without an outcome counts as failed. Without `--repeat`, neither field is there.
-- `--report-junit` has one `<testcase>` per attempt, all attempts of a combination sharing the combination's name, so a CI system keeps one test history for it. `<system-out>` says `attempt  2 of 10`.
-- `--report-markdown` names each row `…, attempt 2/10` and lists after the headline how many attempts of each combination failed, those with a failed attempt first. The headline counts attempts.
+- `--report-json` gives each entry under `combinations` an `attempt`, from 1, and each case a `repeats` list with one entry per combination: its `dimensions`, `attempts` (the `--repeat` value), and how many attempts `passed`, `failed` and were `skipped`.
+  An errored attempt or one without an outcome counts as failed.
+  Without `--repeat`, neither field is there.
+- `--report-junit` has one `<testcase>` per attempt, all attempts of a combination sharing the combination's name, so a CI system keeps one test history for it.
+  `<system-out>` says `attempt  2 of 10`.
+- `--report-markdown` names each row `…, attempt 2/10` and lists after the headline how many attempts of each combination failed, those with a failed attempt first.
+  The headline counts attempts.
 - The run's closing count is of attempts.
 
 ## Markdown for a pull request
@@ -460,11 +483,19 @@ jig run --case znode --set zookeeper_version=3.9.5
 Setup: jig <version>, cluster facts `openshift=false (detected)`, `--parallel 2`.
 ````
 
-- The headline names the case when the run had one, and counts combinations as the end of the run does: one that errored or has no outcome counts as failed. The duration is the run's wall clock, from the first case to the report.
-- The table has one row per combination, failed and errored ones first. A row is named by the combination's dimensions, by the case when it has none, and by both as `case (dimensions)` when the run had several cases. A duration is the test's, without its teardown, and `–` for one that never finished.
-- Each failed or errored combination gets a collapsed section with the error of every task that failed, or the combination's own error, the last diff of a failed assertion, and its reproduce command. An error or a diff shows its first 15 lines, each cut at 200 characters, and says how many lines it left out; the rest is in the failure report on the terminal.
-- A [stopped run](#a-failure-that-is-not-the-tests) says why after the headline, and names the cases it never reached. One stopped before its first combination has no headline and opens with the reason.
-- The comment stays under 60 000 characters, below GitHub's limit of 65 536. The headline, the stop reason and the setup line are always kept. What is left goes to the rows of failed combinations first, then to the failure sections, then to the rows of passed and skipped ones, so a large table never pushes out a failure. Each is cut once the next one would not fit, and a line counts what was left out.
+- The headline names the case when the run had one, and counts combinations as the end of the run does: one that errored or has no outcome counts as failed.
+  The duration is the run's wall clock, from the first case to the report.
+- The table has one row per combination, failed and errored ones first.
+  A row is named by the combination's dimensions, by the case when it has none, and by both as `case (dimensions)` when the run had several cases.
+  A duration is the test's, without its teardown, and `–` for one that never finished.
+- Each failed or errored combination gets a collapsed section with the error of every task that failed, or the combination's own error, the last diff of a failed assertion, and its reproduce command.
+  An error or a diff shows its first 15 lines, each cut at 200 characters, and says how many lines it left out; the rest is in the failure report on the terminal.
+- A [stopped run](#a-failure-that-is-not-the-tests) says why after the headline, and names the cases it never reached.
+  One stopped before its first combination has no headline and opens with the reason.
+- The comment stays under 60 000 characters, below GitHub's limit of 65 536.
+  The headline, the stop reason and the setup line are always kept.
+  What is left goes to the rows of failed combinations first, then to the failure sections, then to the rows of passed and skipped ones, so a large table never pushes out a failure.
+  Each is cut once the next one would not fit, and a line counts what was left out.
 - The setup line has the jig version, the [cluster facts](reference.md#cluster-facts), the startup block's `operator` lines as [the operators a run used](#the-operators-a-run-used) describes, `--parallel` when it is above 1, and every `--set` const, `--image` and `--add`.
 
 Every name, dimension value and error is in a code span or a code block, so a value holding `|`, a backtick, HTML, `@name` or `#123` renders as text and does not split a table row, mention anyone or link an issue.
@@ -486,8 +517,7 @@ case some-fail                              15132ms
 The task took 15s because its assertion polled to the deadline.
 Failures set the span status to error and propagate outward, so filtering a trace for errors finds the assertion, its step, its task and its combination.
 
-**A failed assertion carries its own diff.**
-`jig.diff` holds the rendered diff and `otel.status_description` says `assertion never matched`, so the trace answers "what was wrong" without going back to the terminal.
+**A failed assertion carries its own diff.** `jig.diff` holds the rendered diff and `otel.status_description` says `assertion never matched`, so the trace answers "what was wrong" without going back to the terminal.
 
 | Span | When |
 | --- | --- |
@@ -501,8 +531,7 @@ Failures set the span status to error and propagate outward, so filtering a trac
 
 Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `file.path`, `file.directory`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.var.name`, `jig.var.value`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`, and `jig.rejected`, the text a [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) step expects, on its step span.
 
-**Every span below the case root names its case, its combination and its namespace.**
-Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
+**Every span below the case root names its case, its combination and its namespace.** Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
 The case root carries neither: it is the parent of every combination, so it belongs to no single one.
 
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`, `check.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
@@ -579,14 +608,16 @@ jobs:
 
 - `<version>` in `JIG_IMAGE` is a jig release, `x.y.z` from the `jig-x.y.z` tag that published it.
 - The image path is whatever `IMAGE_REGISTRY` and `IMAGE_REPOSITORY` in jig's `release.yml` publish to.
-- `--network host` lets the container reach the API server at the `127.0.0.1` address kind writes into the kubeconfig. `--user` makes the results belong to the runner, and the image's `HOME` is writable by any UID for the helm and kubectl caches.
+- `--network host` lets the container reach the API server at the `127.0.0.1` address kind writes into the kubeconfig.
+  `--user` makes the results belong to the runner, and the image's `HOME` is writable by any UID for the helm and kubectl caches.
 - To test the pull request's own operator build, set its version for that operator instead, such as `0.0.0-pr123`, and keep a released version for the others.
 - kubectl supports an API server one minor version either side of its own, so the node image's Kubernetes version has to stay within one minor of the image's kubectl, which `jig --version` does not show: `docker run --rm --entrypoint kubectl "$JIG_IMAGE" version --client` does.
 - A k3d cluster works the same way: `k3d cluster create jig --image rancher/k3s:<version>` in place of the kind step.
 - Without a TTY the output is one line per event, which is what a CI log wants, so `--progress plain` is not needed.
 - A failed task in `--report-json` has its `error`, which names a command's exit code and the last line of its stderr, and its `output`, the same text the failure report prints under the task's error: the commands, what they wrote and the assertion diffs, with the middle elided past 80 events.
   A task with [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) steps, passed or failed, lists them under `rejections`, each with its `request`, the `expected` text as the scenario declares it (a pattern as `{$jig/regex: '<pattern>'}`), the `outcome` (`rejected`, `accepted` or `rejected-otherwise`) and the `message`: the API server's, or for a `run:` or `check:` the line of output with the text, or how the command exited.
-- The step fails on any exit code other than `0`. To retry only a run the environment broke, check for [`3`](#exit-codes) in a wrapper; a red result is `1`.
+- The step fails on any exit code other than `0`.
+  To retry only a run the environment broke, check for [`3`](#exit-codes) in a wrapper; a red result is `1`.
 - [The dump directory can hold credentials](#saving-a-failed-namespace), and an artifact can be downloaded by anyone who can read the repository.
 
 The release also has static Linux binaries, for a job that runs jig directly with the runner's own kubectl and helm.
