@@ -19,8 +19,8 @@ reason, so a `check:` step does the retrying. A user of `-` sends no credentials
 and with that prefix's roles as `_cat/nodes` abbreviates them, such as `m` for cluster_manager and
 `dir` for data, ingest and remote_cluster_client, and at least one node per prefix. It does not
 count the nodes.
-`metric` reads the Prometheus text at <path> and wants exactly one sample of <name> carrying the
-labels given, with <value>.
+`metric` reads the Prometheus text at <path>, refuses a line that is neither a comment nor a
+sample, and wants exactly one sample of <name> carrying the labels given, with <value>.
 `write` creates <index> with four shards and one replica and writes the documents `search` looks
 for. `shards` wants every copy of every shard of <index> started on a node named <name-prefix>-*.
 """
@@ -137,6 +137,8 @@ def metric(url, user, password, path, selector, value):
     samples = []
     for line in response.text.splitlines():
         sample = re.fullmatch(r"([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})? (\S+)", line)
+        if not sample and line and not line.startswith("#"):
+            sys.exit(f"{response.url} has a line that is neither a comment nor a sample: {line!r}")
         if sample and sample.group(1) == name:
             sample_labels = dict(re.findall(r'(\w+)="([^"]*)"', sample.group(2) or ""))
             if labels.items() <= sample_labels.items():

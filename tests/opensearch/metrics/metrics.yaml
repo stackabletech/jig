@@ -24,7 +24,11 @@
 #   label and annotations, and a request built from them is what Prometheus would send; the chart
 #   would add a Prometheus operator, cluster-scoped CRDs and ClusterRoles that outlive the
 #   namespace, and an admission webhook, to test Prometheus. The ServiceMonitor's relabelling,
-#   which scrapes each pod by its name under the Service, is what check-metrics does.
+#   which scrapes each pod by its name under the Service, is what check-metrics does. The pod's
+#   name resolves under the headless Service only while the Service selects it, which stands in
+#   for Prometheus finding the pod in the Service's endpoints. Not covered: Prometheus rejects a
+#   scrape over a wrong `TYPE` line or a duplicate series, and `metric` refuses only a line that is
+#   neither a comment nor a sample.
 # - The `listenerClass: external-unstable` of the rolegroup, which nothing in the case uses, the
 #   RBAC for Prometheus and the Job, and the `VECTOR_AGGREGATOR` branches.
 #
