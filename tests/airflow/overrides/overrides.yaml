@@ -61,6 +61,7 @@ tasks:
 
   # A shell check because `$jig/yaml` matches the `env` list by position. The operator sets
   # AIRFLOW__METRICS__STATSD_ON to "True" on every role, so the override has to replace it.
+  # The webserver's Python turns the template into JSON, because jig's container image has no yq.
   - id: check-task-pod-env
     needs: [install-airflow]
     if: dimensions.executor == "kubernetes"
@@ -69,7 +70,9 @@ tasks:
       - check: |
           env=$(kubectl -n {{ namespace }} get configmap airflow-executor-pod-template \
             -o jsonpath='{.data.airflow_executor_pod_template\.yaml}' \
-            | yq -o=json -I=0 '[.spec.containers[] | select(.name == "base") | .env[]
+            | kubectl -n {{ namespace }} exec -i airflow-webserver-default-0 -c airflow -- \
+              python3 -c 'import json, sys, yaml; json.dump(yaml.safe_load(sys.stdin), sys.stdout)' \
+            | jq -c '[.spec.containers[] | select(.name == "base") | .env[]
                 | select(.name == "AIRFLOW__METRICS__STATSD_ON" or .name == "ROLE_VAR")] | sort_by(.name)')
           expected='[{"name":"AIRFLOW__METRICS__STATSD_ON","value":"False"},{"name":"ROLE_VAR","value":"role-value"}]'
           if [ "$env" != "$expected" ]; then
