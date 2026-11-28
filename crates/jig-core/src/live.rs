@@ -559,7 +559,7 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
                 _ => UnitStatus::Skipped,
             };
             match event {
-                Event::TaskSkipped { reason, .. } => row.detail.clone_from(reason),
+                Event::TaskSkipped { reason, .. } => row.detail = format!("skipped: {reason}"),
                 Event::TaskCancelled { .. } => row.detail = "cancelled".to_string(),
                 _ => row.detail.clear(),
             }

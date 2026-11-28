@@ -665,6 +665,27 @@ fn a_combination_lists_its_tasks_and_they_stay_put() {
     assert!(lines[3].contains("· install-hive"), "{}", lines[3]);
 }
 
+/// A skipped task's row reads the same in a combination's subtree as at a plain run's top level
+/// and in the failure report's task list. Bare, `dependency 'broken' failed` reads as this task's
+/// own failure.
+#[test]
+fn a_combination_s_skipped_task_says_it_was_skipped() {
+    use jig_core::live::{apply_task_event, task_rows};
+
+    let mut u = unit("[1/2]", UnitStatus::Running, "variant=a");
+    u.steps = task_rows(&["broken".to_string(), "never-runs".to_string()]);
+    apply_task_event(
+        &mut u,
+        &Event::TaskSkipped {
+            task_id: "never-runs".to_string(),
+            reason: "dependency 'broken' failed".to_string(),
+        },
+    );
+
+    assert_eq!(u.steps[1].status, UnitStatus::Skipped);
+    assert_eq!(u.steps[1].detail, "skipped: dependency 'broken' failed");
+}
+
 /// A window that hides things silently is worse than a short list: you cannot tell a five-task case
 /// from the first five tasks of a twelve-task one. Elided items are counted and admitted.
 #[test]
