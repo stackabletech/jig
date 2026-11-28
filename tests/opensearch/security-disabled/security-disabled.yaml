@@ -19,8 +19,6 @@
 #   about it.
 #
 # Dropped:
-# - The StatefulSet's replica count (10-assert.yaml:6-12), which `nodes` checks as three nodes in
-#   the cluster.
 # - Upstream's TrustStore, whose CA nothing verifies over plain HTTP, its RBAC for the Job, and the
 #   `VECTOR_AGGREGATOR` branches.
 #

@@ -1,5 +1,5 @@
-# Every StatefulSet of the cluster has seen its latest spec, has all replicas ready and has no pod
-# left on an older template.
+# Every StatefulSet of the cluster asks for one replica, has seen its latest spec, has it ready and
+# has no pod left on an older template.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -7,6 +7,8 @@ metadata:
     jig.stackable.tech/assertion: all
     jig.stackable.tech/count: "3"
     app.kubernetes.io/instance: opensearch
+spec:
+  replicas: 1
 status:
   observedGeneration: {$jig/sameAs: metadata.generation}
   readyReplicas: {$jig/sameAs: spec.replicas}

@@ -23,9 +23,8 @@
 # cluster. It is the node's IP and port a client outside would use; whether the network between such
 # a client and the node lets it through is the cluster's business, not the operator's.
 #
-# Dropped: the StatefulSets' replica counts (20-assert.yaml:6-34), which `nodes` checks as three
-# nodes in the cluster; the ServiceAccount and Role, which nothing runs under; the
-# `VECTOR_AGGREGATOR` branches.
+# Dropped: the ServiceAccount and Role, which nothing runs under, and the `VECTOR_AGGREGATOR`
+# branches.
 #
 # opensearch_version: the whole case runs on it. Nothing reads it back.
 dimensions:

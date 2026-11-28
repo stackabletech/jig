@@ -15,8 +15,10 @@ reason, so a `check:` step does the retrying. A user of `-` sends no credentials
 
 `request` passes when the answer has <status> and, if given, its body contains <text>.
 `send` sends <json> and passes on any 2xx answer.
-`nodes` wants the cluster green and exactly the nodes listed, each with the roles `_cat/nodes`
-abbreviates, such as `m` for cluster_manager and `dir` for data, ingest and remote_cluster_client.
+`nodes` wants the cluster green, every node named <name-prefix>-* after one of the prefixes given
+and with that prefix's roles as `_cat/nodes` abbreviates them, such as `m` for cluster_manager and
+`dir` for data, ingest and remote_cluster_client, and at least one node per prefix. It does not
+count the nodes.
 `metric` reads the Prometheus text at <path> and wants exactly one sample of <name> carrying the
 labels given, with <value>.
 `write` creates <index> with four shards and one replica and writes the documents `search` looks

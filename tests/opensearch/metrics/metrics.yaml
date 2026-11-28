@@ -25,8 +25,6 @@
 #   would add a Prometheus operator, cluster-scoped CRDs and ClusterRoles that outlive the
 #   namespace, and an admission webhook, to test Prometheus. The ServiceMonitor's relabelling,
 #   which scrapes each pod by its name under the Service, is what check-metrics does.
-# - The StatefulSet's replica count (20-assert.yaml.j2:6-12), which `nodes` checks as three nodes
-#   in the cluster.
 # - The `listenerClass: external-unstable` of the rolegroup, which nothing in the case uses, the
 #   RBAC for Prometheus and the Job, and the `VECTOR_AGGREGATOR` branches.
 #
