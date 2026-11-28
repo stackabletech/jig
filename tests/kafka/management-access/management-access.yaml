@@ -25,8 +25,9 @@ dimensions:
 tasks:
   - id: agent-credential
     if: dimensions.management_access_authentication == "secret"
-    timeout: 1m
+    timeout: 5m
     steps:
+      - manifests: openssl.yaml
       - run: ./create-agent-credential.sh {{ namespace }}
 
   - id: install-kafka
