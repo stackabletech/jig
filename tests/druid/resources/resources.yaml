@@ -17,7 +17,8 @@
 consts:
   # `cgroup_cpu` is cpu.max for the CPU limit, quota and period in microseconds. `heap` is the
   # operator's split of the memory limit, in MiB, as the JVM reports it: the historical's
-  # `-Xmx2847m` (upstream's 40-assert.yaml:8) is a heap of 2848 MiB once the JVM has aligned it.
+  # `-Xmx2847m` (upstream's 40-assert.yaml:8) is a heap of 2848 MiB, because G1 picks 2 MiB regions
+  # for a heap that size and rounds the heap up to whole regions. The other heaps are whole regions.
   roles:
     - {role: broker, cpu_request: 100m, cpu_limit: "1", cgroup_cpu: "100000 100000", memory: 1Gi, cgroup_memory: "1073741824", heap: "324"}
     - {role: coordinator, cpu_request: 100m, cpu_limit: "1", cgroup_cpu: "100000 100000", memory: 1Gi, cgroup_memory: "1073741824", heap: "724"}

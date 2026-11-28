@@ -9,8 +9,8 @@
 # `ingestion.s3connection` entirely. Here the file is put into Garage and the task reads it through
 # Druid's `s3` input source, which needs `druid-s3-extensions` loaded and the connection's endpoint,
 # credentials, region and CA in Druid's configuration. `ingestion-no-s3-ext` has the same task
-# refused. Upstream's task-count assert (ingestioncheck.py:91) is not ported, as in
-# `hdfs-deep-storage`.
+# refused. Upstream's task-count assert (ingestioncheck.py:91) is not ported: `ingest` follows the
+# task it submitted by its id until SUCCESS, which a task the overlord never listed cannot reach.
 #
 # Garage is the store of `s3-deep-storage`; see there for why not upstream's MinIO.
 #

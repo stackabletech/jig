@@ -8,7 +8,8 @@
 # a task reading from S3, because without an S3 connection the operator leaves
 # `druid-s3-extensions` out of the load list and Druid does not know the `s3` input source.
 # `ingestion-s3-ext` runs that task against a real bucket. Upstream's ingestioncheck.py asserts the
-# overlord's task count grew by one (line 91), which is not ported, as in `hdfs-deep-storage`.
+# overlord's task count grew by one (line 91), which is not ported: `ingest` follows the task it
+# submitted by its id until SUCCESS, which a task the overlord never listed cannot reach.
 #
 # What tells the `hadoop_version` values apart: nothing names the version; `check-query` needs the
 # segment written to and read from that HDFS.

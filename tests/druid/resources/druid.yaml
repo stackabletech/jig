@@ -92,7 +92,8 @@ spec:
     roleGroups:
       default:
         replicas: 1
-  # CPU from a podOverride, which has to win over the role's default.
+  # CPU from a podOverride, which has to win over the role's default. The default is 300m to 1200m,
+  # so only the request tells the override apart: check-pods sees it, cpu.max does not.
   routers:
     config:
       gracefulShutdownTimeout: 1s
