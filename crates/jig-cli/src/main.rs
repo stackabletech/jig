@@ -1528,7 +1528,6 @@ async fn run_command() -> anyhow::Result<()> {
                                     live.update(*index, |u| {
                                         jig_core::live::apply_task_event(u, event);
                                     });
-                                    live.update(*index, |u| u.elapsed = started.elapsed());
                                 }
                                 MatrixEvent::CombinationFinished {
                                     index,
