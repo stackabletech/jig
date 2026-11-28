@@ -661,8 +661,8 @@ fn reject_selectors(value: &Value, directive: &str, format: Format) -> Result<()
     Ok(())
 }
 
-/// Names a matcher's other keys, if it has any. A matcher stands in for one value, so it is the
-/// whole mapping or it is a mistake.
+/// Names a directive's other keys, if it has any. A directive stands in for one value, so it is the
+/// whole mapping or it is a mistake, usually keys indented one level too deep.
 fn reject_siblings(map: &yaml_serde::Mapping, directive: &str) -> Result<()> {
     let siblings: Vec<String> = map
         .keys()
@@ -673,7 +673,7 @@ fn reject_siblings(map: &yaml_serde::Mapping, directive: &str) -> Result<()> {
     if !siblings.is_empty() {
         bail!(
             "'{directive}' replaces the value it stands in for, so it must be the only key, but \
-             this mapping also declares {}",
+             this mapping also declares {}. Move them up a level, or drop '{directive}'",
             siblings.join(", ")
         );
     }

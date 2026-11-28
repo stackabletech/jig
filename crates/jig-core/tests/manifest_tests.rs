@@ -1434,7 +1434,7 @@ fn well_formed_field_matchers_parse() {
 }
 
 #[test]
-fn every_matcher_with_a_sibling_key_is_rejected_with_the_same_message() {
+fn every_directive_with_a_sibling_key_is_rejected_with_the_same_message() {
     let matchers = [
         "$jig/regex: \"a.*\"",
         "$jig/lines: [a]",
@@ -1452,7 +1452,8 @@ fn every_matcher_with_a_sibling_key_is_rejected_with_the_same_message() {
         assert!(
             format!("{err:#}").ends_with(&format!(
                 "'{directive}' replaces the value it stands in for, so it must be the only key, \
-                 but this mapping also declares 'extra'"
+                 but this mapping also declares 'extra'. Move them up a level, or drop \
+                 '{directive}'"
             )),
             "{matcher}: {err:#}"
         );
@@ -1464,7 +1465,8 @@ fn every_matcher_with_a_sibling_key_is_rejected_with_the_same_message() {
     )
     .expect_err("fromFile with a sibling key should be rejected");
     assert!(
-        format!("{err:#}").ends_with("but this mapping also declares 'extra'"),
+        format!("{err:#}")
+            .ends_with("also declares 'extra'. Move them up a level, or drop '$jig/fromFile'"),
         "{err:#}"
     );
 }
