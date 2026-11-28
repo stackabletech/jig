@@ -14,14 +14,16 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        Config, RunSelection, Scenario, TEST_DIRECTORY_SEARCH, command_line_overrides,
+        Config, RunSelection, Scenario, TEST_DIRECTORY_SEARCH, TestCase, command_line_overrides,
         discover_test_cases, find_test_directory, parse_duration_str, resolve_dimensions,
         run_combinations, select_run,
     },
     errln,
     executor::{CleanupMode, RunOptions, Runner},
+    facts::ClusterFacts,
     kube_reactor::KubeReactor,
     matrix_runner::{MatrixOptions, MatrixRunner, dimension_pairs},
+    operators::RunOperators,
     out, outln,
     reactor::ProbeFailureKind,
     report::{RunReport, RunSummary, StopSummary},
@@ -61,136 +63,7 @@ struct Cli {
 enum Commands {
     /// Run test cases
     #[command(after_help = REFERENCE)]
-    Run {
-        /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
-        /// and tests/jig that has a jig.yaml)
-        #[arg(help_heading = WHAT, long)]
-        test_directory: Option<PathBuf>,
-
-        /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
-        #[arg(help_heading = WHAT, long)]
-        config: Option<PathBuf>,
-
-        /// Run a specific test case
-        #[arg(help_heading = WHAT, long)]
-        case: Option<String>,
-
-        /// Run all dimension combinations
-        #[arg(help_heading = WHAT, long)]
-        all: bool,
-
-        /// Use a named preset (implies --all for unpinned dimensions)
-        #[arg(help_heading = WHAT, long)]
-        preset: Option<String>,
-
-        /// Set dimension values. Repeatable, and comma-separated so a whole combination from
-        /// `jig list cases --expanded` pastes in one go:
-        /// --set use_server_tls=true,zookeeper_version=3.9.4
-        #[arg(help_heading = WHAT, long = "set", value_parser = parse_key_value, value_delimiter = ',')]
-        sets: Vec<(String, String)>,
-
-        /// Add a value jig.yaml does not declare to a dimension's values for this run. Repeatable:
-        /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension; add
-        /// --set zookeeper_version=3.9.7 to run it alone
-        #[arg(help_heading = WHAT, long = "add", value_parser = parse_key_value)]
-        adds: Vec<(String, String)>,
-
-        /// Give a `type: image` dimension a custom image, for every version or for one:
-        /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev or
-        /// --image zookeeper_version=3.9.5=<image>, repeatable
-        #[arg(help_heading = WHAT, long = "image", value_parser = parse_key_value)]
-        images: Vec<(String, String)>,
-
-        /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
-        #[arg(help_heading = WHAT, long = "fact", value_parser = parse_key_value)]
-        facts: Vec<(String, String)>,
-
-        /// Number of combinations to run at once
-        #[arg(help_heading = HOW, long, default_value = "1", value_parser = parse_parallel)]
-        parallel: usize,
-
-        /// Run every selected combination N times, each in its own namespace, to measure a flaky
-        /// failure
-        #[arg(help_heading = HOW, long, value_name = "N", default_value = "1", value_parser = parse_repeat)]
-        repeat: usize,
-
-        /// Default task deadline, for tasks that declare no `timeout:` (e.g. 5m, 30s)
-        #[arg(help_heading = HOW, long, default_value = "5m", value_parser = parse_duration_arg)]
-        timeout: std::time::Duration,
-
-        /// Cap every task deadline, including one a case declares for itself (e.g. 2m). For
-        /// checking that something fails at all, not for a real run.
-        #[arg(help_heading = HOW, long, value_name = "DUR", value_parser = parse_duration_arg)]
-        max_timeout: Option<std::time::Duration>,
-
-        /// Assertion poll interval (e.g. 5s)
-        #[arg(help_heading = HOW, long, default_value = "5s", value_parser = parse_duration_arg)]
-        poll_interval: std::time::Duration,
-
-        /// Stop on first failure
-        #[arg(help_heading = HOW, long)]
-        fail_fast: bool,
-
-        /// Disable assertions (demo mode)
-        #[arg(help_heading = HOW, long)]
-        no_assertions: bool,
-
-        /// When to tear down the test namespace. Defaults to keeping failed namespaces, because
-        /// jig runs against throwaway clusters, and a failure is when you want to look at the
-        /// pods.
-        #[arg(help_heading = CLEANUP, long, default_value = "on-success")]
-        cleanup: CleanupArg,
-
-        /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
-        #[arg(help_heading = CLEANUP, long, default_value = "10m", value_parser = parse_duration_arg)]
-        cleanup_timeout: std::time::Duration,
-
-        /// auto = a live status block when stdout is a terminal; plain = one line per event,
-        /// which is what CI wants
-        #[arg(help_heading = OUTPUT, long, value_enum, default_value = "auto")]
-        progress: ProgressArg,
-
-        /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
-        #[arg(help_heading = OUTPUT, long, value_enum, default_value = "auto")]
-        color: ColorArg,
-
-        /// Keep output from passing tasks in the failure report
-        #[arg(help_heading = OUTPUT, long)]
-        verbose: bool,
-
-        /// Write machine-readable results to this path. Kept off stdout so it cannot interleave
-        /// with the live output.
-        #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
-        report_json: Option<PathBuf>,
-
-        /// Write the results as JUnit XML to this path, one testcase per combination, for CI
-        /// systems that show test results natively.
-        #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
-        report_junit: Option<PathBuf>,
-
-        /// Write the results as GitHub-flavoured Markdown to this path, to post on a pull request
-        /// or an issue: gh pr comment <n> --body-file <PATH>
-        #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
-        report_markdown: Option<PathBuf>,
-
-        /// When a combination fails, or for every combination under --dump-on always, write its
-        /// namespace's objects, events and container logs to <PATH>/<namespace>/ before teardown.
-        /// Secrets are written without their values.
-        #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
-        dump_dir: Option<PathBuf>,
-
-        /// Which combinations --dump-dir saves: failure = only a combination in which a task
-        /// failed; always = every combination, passed ones too, for evidence that a run passed
-        /// for the right reason
-        #[arg(help_heading = OUTPUT, long, value_enum, default_value = "failure", requires = "dump_dir")]
-        dump_on: DumpOnArg,
-
-        /// Export OpenTelemetry spans for this run to an OTLP endpoint (e.g.
-        /// http://localhost:4318). Also enabled by OTEL_EXPORTER_OTLP_ENDPOINT, in which case pass
-        /// this with no value to use it.
-        #[arg(help_heading = OUTPUT, long, value_name = "URL", num_args = 0..=1, default_missing_value = "")]
-        otlp: Option<String>,
-    },
+    Run(RunArgs),
 
     /// Remove what earlier runs left on the cluster: their namespaces and cluster-scoped objects
     #[command(group = clap::ArgGroup::new("target").required(true).args(["run", "all"]))]
@@ -279,6 +152,142 @@ enum Commands {
         #[arg(long = "image", value_parser = parse_key_value)]
         images: Vec<(String, String)>,
     },
+}
+
+#[derive(clap::Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one field per switch on the command line"
+)]
+struct RunArgs {
+    /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
+    /// and tests/jig that has a jig.yaml)
+    #[arg(help_heading = WHAT, long)]
+    test_directory: Option<PathBuf>,
+
+    /// Path to jig.yaml config (default: jig.yaml inside --test-directory)
+    #[arg(help_heading = WHAT, long)]
+    config: Option<PathBuf>,
+
+    /// Run a specific test case
+    #[arg(help_heading = WHAT, long)]
+    case: Option<String>,
+
+    /// Run all dimension combinations
+    #[arg(help_heading = WHAT, long)]
+    all: bool,
+
+    /// Use a named preset (implies --all for unpinned dimensions)
+    #[arg(help_heading = WHAT, long)]
+    preset: Option<String>,
+
+    /// Set dimension values. Repeatable, and comma-separated so a whole combination from
+    /// `jig list cases --expanded` pastes in one go:
+    /// --set use_server_tls=true,zookeeper_version=3.9.4
+    #[arg(help_heading = WHAT, long = "set", value_parser = parse_key_value, value_delimiter = ',')]
+    sets: Vec<(String, String)>,
+
+    /// Add a value jig.yaml does not declare to a dimension's values for this run. Repeatable:
+    /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension; add
+    /// --set zookeeper_version=3.9.7 to run it alone
+    #[arg(help_heading = WHAT, long = "add", value_parser = parse_key_value)]
+    adds: Vec<(String, String)>,
+
+    /// Give a `type: image` dimension a custom image, for every version or for one:
+    /// --image zookeeper_version=oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev or
+    /// --image zookeeper_version=3.9.5=<image>, repeatable
+    #[arg(help_heading = WHAT, long = "image", value_parser = parse_key_value)]
+    images: Vec<(String, String)>,
+
+    /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
+    #[arg(help_heading = WHAT, long = "fact", value_parser = parse_key_value)]
+    facts: Vec<(String, String)>,
+
+    /// Number of combinations to run at once
+    #[arg(help_heading = HOW, long, default_value = "1", value_parser = parse_parallel)]
+    parallel: usize,
+
+    /// Run every selected combination N times, each in its own namespace, to measure a flaky
+    /// failure
+    #[arg(help_heading = HOW, long, value_name = "N", default_value = "1", value_parser = parse_repeat)]
+    repeat: usize,
+
+    /// Default task deadline, for tasks that declare no `timeout:` (e.g. 5m, 30s)
+    #[arg(help_heading = HOW, long, default_value = "5m", value_parser = parse_duration_arg)]
+    timeout: std::time::Duration,
+
+    /// Cap every task deadline, including one a case declares for itself (e.g. 2m). For
+    /// checking that something fails at all, not for a real run.
+    #[arg(help_heading = HOW, long, value_name = "DUR", value_parser = parse_duration_arg)]
+    max_timeout: Option<std::time::Duration>,
+
+    /// Assertion poll interval (e.g. 5s)
+    #[arg(help_heading = HOW, long, default_value = "5s", value_parser = parse_duration_arg)]
+    poll_interval: std::time::Duration,
+
+    /// Stop on first failure
+    #[arg(help_heading = HOW, long)]
+    fail_fast: bool,
+
+    /// Disable assertions (demo mode)
+    #[arg(help_heading = HOW, long)]
+    no_assertions: bool,
+
+    /// When to tear down the test namespace. Defaults to keeping failed namespaces, because
+    /// jig runs against throwaway clusters, and a failure is when you want to look at the
+    /// pods.
+    #[arg(help_heading = CLEANUP, long, default_value = "on-success")]
+    cleanup: CleanupArg,
+
+    /// Timeout for the ordered teardown, including waiting for the namespace to go (e.g. 10m)
+    #[arg(help_heading = CLEANUP, long, default_value = "10m", value_parser = parse_duration_arg)]
+    cleanup_timeout: std::time::Duration,
+
+    /// auto = a live status block when stdout is a terminal; plain = one line per event,
+    /// which is what CI wants
+    #[arg(help_heading = OUTPUT, long, value_enum, default_value = "auto")]
+    progress: ProgressArg,
+
+    /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
+    #[arg(help_heading = OUTPUT, long, value_enum, default_value = "auto")]
+    color: ColorArg,
+
+    /// Keep output from passing tasks in the failure report
+    #[arg(help_heading = OUTPUT, long)]
+    verbose: bool,
+
+    /// Write machine-readable results to this path. Kept off stdout so it cannot interleave
+    /// with the live output.
+    #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
+    report_json: Option<PathBuf>,
+
+    /// Write the results as JUnit XML to this path, one testcase per combination, for CI
+    /// systems that show test results natively.
+    #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
+    report_junit: Option<PathBuf>,
+
+    /// Write the results as GitHub-flavoured Markdown to this path, to post on a pull request
+    /// or an issue: gh pr comment <n> --body-file <PATH>
+    #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
+    report_markdown: Option<PathBuf>,
+
+    /// When a combination fails, or for every combination under --dump-on always, write its
+    /// namespace's objects, events and container logs to <PATH>/<namespace>/ before teardown.
+    /// Secrets are written without their values.
+    #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
+    dump_dir: Option<PathBuf>,
+
+    /// Which combinations --dump-dir saves: failure = only a combination in which a task
+    /// failed; always = every combination, passed ones too, for evidence that a run passed
+    /// for the right reason
+    #[arg(help_heading = OUTPUT, long, value_enum, default_value = "failure", requires = "dump_dir")]
+    dump_on: DumpOnArg,
+
+    /// Export OpenTelemetry spans for this run to an OTLP endpoint (e.g.
+    /// http://localhost:4318). Also enabled by OTEL_EXPORTER_OTLP_ENDPOINT, in which case pass
+    /// this with no value to use it.
+    #[arg(help_heading = OUTPUT, long, value_name = "URL", num_args = 0..=1, default_missing_value = "")]
+    otlp: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -1194,430 +1203,7 @@ async fn run_command() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Run {
-            case,
-            cleanup,
-            facts: fact_overrides,
-            fail_fast,
-            config,
-            test_directory,
-            timeout,
-            poll_interval,
-            max_timeout,
-            cleanup_timeout,
-            color,
-            verbose,
-            progress,
-            report_json,
-            report_junit,
-            report_markdown,
-            dump_dir,
-            dump_on,
-            otlp,
-            no_assertions,
-            sets,
-            adds,
-            images,
-            all,
-            preset,
-            parallel,
-            repeat,
-        } => {
-            let (test_directory, found) = test_directory_or_search(test_directory);
-            refuse_wrong_test_directory(&test_directory, config.as_deref());
-            let config_flag = config.clone();
-            let mut config = Config::from_file(&config_path(config, &test_directory))?;
-
-            let selection = select_run(
-                &mut config,
-                &sets,
-                &adds,
-                &images,
-                preset.as_deref(),
-                all,
-                case.as_deref(),
-            )?;
-            let preset_line = selection.preset.as_ref().map(|name| {
-                if preset.is_some() {
-                    name.clone()
-                } else {
-                    format!("{name} (default)")
-                }
-            });
-            let overrides = selection.overrides.clone();
-            let preset_others = selection.others.clone();
-
-            let cases = discover_test_cases(&test_directory)?;
-            if cases.is_empty() {
-                errln!("No test cases found in {}", test_directory.display());
-                std::process::exit(EXIT_REFUSED);
-            }
-
-            let filtered = selected_cases(cases, case.as_deref(), &selection, &test_directory);
-
-            // One id for the whole invocation, so every combination's objects share it and
-            // `-l jig.stackable.tech/run=<id>` selects the run rather than one namespace.
-            let mut opts = RunOptions {
-                run_id: jig_core::stamp::new_run_id(),
-                assertions_enabled: !no_assertions,
-                cleanup: cleanup.into(),
-                fail_fast,
-                cleanup_timeout,
-                dump: dump_dir.map(|dir| jig_core::dump::StateDump {
-                    on: dump_on.into(),
-                    ..jig_core::dump::StateDump::new(dir)
-                }),
-                timeout,
-                poll_interval,
-                max_timeout,
-            };
-
-            let report_paths = ReportPaths {
-                json: report_json,
-                junit: report_junit,
-                markdown: report_markdown,
-            };
-
-            // Built per case once the run has started, so a bad endpoint has to be refused here.
-            if let Some(otlp) = &otlp {
-                Telemetry::check_endpoint(otlp_endpoint(otlp))?;
-            }
-
-            let is_matrix = is_matrix_run(all, preset.as_deref());
-            // `--repeat` turns even one combination into several units, which run through the
-            // matrix path so they can run at once. It does not change which combinations run:
-            // that is still `is_matrix`.
-            let queued = is_matrix || repeat > 1;
-            // A run of one combination per case runs nothing at once.
-            let parallel = if queued { parallel } else { 1 };
-            // Printed even for "1 case, 1 combination", because it says whether `--set` or a
-            // preset narrowed things the way you meant. Planned before connecting, so a refused
-            // `--add` or `--image` needs no cluster.
-            let planned = jig_core::plan::plan(
-                &config,
-                &filtered,
-                &overrides,
-                preset_others.as_deref(),
-                is_matrix,
-            )?;
-
-            let style = Style::new(color.into());
-            // Never into a pipe, where cursor movement is garbage in the log.
-            let live_enabled = progress == ProgressArg::Auto && std::io::stdout().is_terminal();
-            let reactor = Arc::new(KubeReactor::new().await?);
-
-            // Detected once per run: facts describe the cluster, not the test, so they do not vary
-            // by case or combination. Printed, so a run that behaves differently says why.
-            let groups = match jig_core::reactor::Reactor::api_groups(reactor.as_ref())
-                .await
-                .with_context(|| format!("cannot use the cluster {}", reactor.cluster()))
-            {
-                Ok(groups) => groups,
-                // Only `/api` or `/apis` failing gets here. A server that answers `/version` but
-                // refuses those, a rejected credential or an untrusted certificate would fail a
-                // retry the same way, so only the server not answering is the environment's.
-                Err(error) => {
-                    match jig_core::reactor::Reactor::check_reachable(reactor.as_ref()).await {
-                        Ok(()) => return Err(error),
-                        Err(failure) if failure.kind == ProbeFailureKind::NoAnswer => {
-                            errln!("Error: {error:?}");
-                            let stopped = StopSummary {
-                                reason: format!("{:#}", failure.error),
-                                cases_not_started: filtered
-                                    .iter()
-                                    .map(|tc| tc.name.clone())
-                                    .collect(),
-                            };
-                            let context = jig_core::markdown::RunContext {
-                                elapsed: None,
-                                parallel,
-                                facts: None,
-                                operators: None,
-                            };
-                            if let Err(e) =
-                                write_reports(&report_paths, &[], &opts, Some(stopped), &context)
-                            {
-                                errln!("Error: {e:?}");
-                            }
-                            std::process::exit(jig_core::environment::EXIT_STOPPED);
-                        }
-                        Err(failure) => return Err(failure.error),
-                    }
-                }
-            };
-            let mut facts = jig_core::facts::ClusterFacts::detect(&groups);
-            facts.apply_overrides(&fact_overrides.into_iter().collect())?;
-
-            let kinds = jig_core::preflight::check_kinds_served(
-                &config,
-                &filtered,
-                &overrides,
-                preset_others.as_deref(),
-                is_matrix,
-                &facts,
-                reactor.as_ref(),
-            )
-            .await?;
-            let operators = find_operators(reactor.as_ref(), &kinds.applied).await;
-            if let (Some(dump), Ok(found)) = (&mut opts.dump, &operators) {
-                dump.operator_pods = found.pods_by_namespace();
-            }
-
-            print_startup_block(
-                reactor.cluster(),
-                &opts,
-                &facts,
-                &operators,
-                &planned,
-                preset_line.as_deref(),
-                &config,
-                &test_directory,
-                found,
-            );
-
-            // Before any namespace is created, and before the name check, whose warnings about
-            // an unresolvable kind would otherwise bury this refusal.
-            refuse_unserved_kinds(&kinds.missing, style);
-
-            let preflight = jig_core::preflight::check_cluster_scoped_names(
-                &config,
-                &filtered,
-                &overrides,
-                preset_others.as_deref(),
-                &facts,
-                reactor.as_ref(),
-            )
-            .await?;
-            refuse_shared_names(&preflight, style);
-
-            STARTED.store(true, Ordering::SeqCst);
-            tokio::spawn(handle_interrupt(opts.clone(), style));
-            let run_started = std::time::Instant::now();
-
-            if queued {
-                let matrix_opts = MatrixOptions { parallel, repeat };
-                let mut all_passed = true;
-                let mut reports = Vec::new();
-                let mut stopped = None;
-
-                for (case_index, tc) in filtered.iter().enumerate() {
-                    let scenario = Scenario::from_file(&tc.scenario_file)?;
-                    // The preset's `others:` has to be applied per case: it pins whatever
-                    // dimensions *this* case declares, which the preset cannot know up front.
-                    let combinations = run_combinations(
-                        &config,
-                        &scenario,
-                        &overrides,
-                        preset_others.as_deref(),
-                        is_matrix,
-                    )?;
-
-                    // The live block's summary line names the case, live and in the record it
-                    // leaves behind. Without it, nothing else in the log does.
-                    if !live_enabled {
-                        outln!("=== {} ===", tc.name);
-                    }
-
-                    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-                    let report = RunReport::new(&tc.name, &test_directory, verbose)
-                        .with_test_directory_given(!found)
-                        .with_command_line(&config.command_line_for(&scenario))
-                        .with_config(config_flag.as_deref())
-                        .with_facts(&facts)
-                        .with_max_timeout(max_timeout);
-                    let printer = MatrixPrinter::new(
-                        &tc.name,
-                        report,
-                        telemetry_for(otlp.as_ref(), &tc.name)?,
-                        scenario.tasks.iter().map(|t| t.id.clone()).collect(),
-                        live_enabled,
-                        style,
-                        std::time::Instant::now(),
-                    );
-                    let printer = tokio::spawn(printer.print(rx));
-
-                    let result = MatrixRunner::run(
-                        &tc.name,
-                        &scenario,
-                        &config,
-                        &tc.dir,
-                        &opts,
-                        &matrix_opts,
-                        &combinations,
-                        &facts,
-                        reactor.clone(),
-                        tx,
-                    )
-                    .await?;
-
-                    let report = printer.await?;
-                    if jig_core::interrupt::is_interrupted() {
-                        reports.push(report);
-                        break;
-                    }
-                    let keeps_failed_namespace = !matches!(opts.cleanup, CleanupMode::Always);
-                    // The live record lists combinations, so the report's task lists repeat nothing.
-                    out!("{}", report.render(&style, keeps_failed_namespace, true));
-                    reports.push(report);
-
-                    if result.failed > 0 {
-                        all_passed = false;
-                    }
-
-                    if let Some(reason) = result.stopped {
-                        all_passed = false;
-                        let cases_left = filtered.len() - case_index - 1;
-                        out!(
-                            "\n{}",
-                            stop_notice(&reason, result.skipped, cases_left, style)
-                        );
-                        stopped = Some(StopSummary {
-                            reason,
-                            cases_not_started: filtered[case_index + 1..]
-                                .iter()
-                                .map(|tc| tc.name.clone())
-                                .collect(),
-                        });
-                        break;
-                    }
-                }
-
-                print_results(&reports, None, live_enabled, style);
-                let context = jig_core::markdown::RunContext {
-                    elapsed: Some(run_started.elapsed()),
-                    parallel,
-                    facts: Some(facts.summary()),
-                    operators: operators.as_ref().ok().cloned(),
-                };
-                finish_run(
-                    &reports,
-                    stopped,
-                    all_passed,
-                    &report_paths,
-                    &opts,
-                    &context,
-                    style,
-                )?;
-            } else {
-                let runner = Runner::new(reactor.clone());
-                let mut all_passed = true;
-                let mut reports = Vec::new();
-                let mut stopped = None;
-                let mut cleanup = None;
-
-                for (case_index, tc) in filtered.iter().enumerate() {
-                    let scenario = Scenario::from_file(&tc.scenario_file)?;
-                    let dims = run_combinations(
-                        &config,
-                        &scenario,
-                        &overrides,
-                        preset_others.as_deref(),
-                        false,
-                    )?
-                    .remove(0);
-                    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-                    // The same failure report as the matrix path: a single run still benefits
-                    // from the task timeline, the namespace and a reproduce command.
-                    let mut report = RunReport::new(&tc.name, &test_directory, verbose)
-                        .with_test_directory_given(!found)
-                        .with_command_line(&config.command_line_for(&scenario))
-                        .with_config(config_flag.as_deref())
-                        .with_facts(&facts)
-                        .with_max_timeout(max_timeout);
-                    report.plan(0, dimension_pairs(&dims));
-                    let printer = SinglePrinter::new(
-                        &tc.name,
-                        report,
-                        telemetry_for(otlp.as_ref(), &tc.name)?,
-                        scenario.tasks.iter().map(|t| t.id.clone()).collect(),
-                        live_enabled,
-                        style,
-                        std::time::Instant::now(),
-                    );
-                    let printer = tokio::spawn(printer.print(rx));
-
-                    let outcome = runner
-                        .run_scenario(
-                            &tc.name, &scenario, &config, &tc.dir, &opts, &dims, &facts, tx,
-                        )
-                        .await;
-
-                    let mut report = printer.await?;
-                    let interrupted = jig_core::interrupt::is_interrupted();
-                    // A scenario that failed before the signal keeps its verdict.
-                    if interrupted && !matches!(&outcome, Ok(result) if !result.cancelled) {
-                        report.skip(0, "interrupted".to_string());
-                        reports.push(report);
-                        break;
-                    }
-                    let stop = jig_core::environment::stop_reason(reactor.as_ref(), &outcome).await;
-                    // Recorded as an outcome rather than propagated: unwinding out of the
-                    // subcommand happens before the JSON report is written, which would leave the
-                    // one run a retry harness most needs to read about with no file at all.
-                    let result = match outcome {
-                        Ok(result) => {
-                            report.finish(0, result.passed, result.elapsed);
-                            Some(result)
-                        }
-                        Err(error) => {
-                            errln!("{} {error:#}", style.red("error:"));
-                            report.error(0, &format!("{error:#}"));
-                            None
-                        }
-                    };
-                    // An interrupted run names its namespaces in `finish_run` instead.
-                    if interrupted {
-                        reports.push(report);
-                        break;
-                    }
-                    // The live record above lists the same tasks with the same outcomes.
-                    out!(
-                        "{}",
-                        report.render(
-                            &style,
-                            !matches!(opts.cleanup, CleanupMode::Always),
-                            !live_enabled
-                        )
-                    );
-                    reports.push(report);
-
-                    cleanup = result.as_ref().and_then(|result| result.cleanup_elapsed);
-                    if !result.is_some_and(|result| result.passed) {
-                        all_passed = false;
-                    }
-
-                    if let Some(reason) = stop {
-                        let cases_left = filtered.len() - case_index - 1;
-                        out!("\n{}", stop_notice(&reason, 0, cases_left, style));
-                        stopped = Some(StopSummary {
-                            reason,
-                            cases_not_started: filtered[case_index + 1..]
-                                .iter()
-                                .map(|tc| tc.name.clone())
-                                .collect(),
-                        });
-                        break;
-                    }
-                }
-
-                print_results(&reports, cleanup, live_enabled, style);
-                let context = jig_core::markdown::RunContext {
-                    elapsed: Some(run_started.elapsed()),
-                    parallel,
-                    facts: Some(facts.summary()),
-                    operators: operators.as_ref().ok().cloned(),
-                };
-                finish_run(
-                    &reports,
-                    stopped,
-                    all_passed,
-                    &report_paths,
-                    &opts,
-                    &context,
-                    style,
-                )?;
-            }
-        }
+        Commands::Run(args) => run(args).await?,
 
         Commands::List { what } => match what {
             ListCommands::Cases {
@@ -1941,6 +1527,514 @@ async fn run_command() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+/// `jig run`: what it can refuse without a cluster, then the cluster's facts and the preflight
+/// checks, then every case, then the results and the reports.
+async fn run(args: RunArgs) -> anyhow::Result<()> {
+    let RunArgs {
+        case,
+        cleanup,
+        facts: fact_overrides,
+        fail_fast,
+        config,
+        test_directory,
+        timeout,
+        poll_interval,
+        max_timeout,
+        cleanup_timeout,
+        color,
+        verbose,
+        progress,
+        report_json,
+        report_junit,
+        report_markdown,
+        dump_dir,
+        dump_on,
+        otlp,
+        no_assertions,
+        sets,
+        adds,
+        images,
+        all,
+        preset,
+        parallel,
+        repeat,
+    } = args;
+    let (test_directory, found) = test_directory_or_search(test_directory);
+    refuse_wrong_test_directory(&test_directory, config.as_deref());
+    let config_flag = config.clone();
+    let mut config = Config::from_file(&config_path(config, &test_directory))?;
+
+    let selection = select_run(
+        &mut config,
+        &sets,
+        &adds,
+        &images,
+        preset.as_deref(),
+        all,
+        case.as_deref(),
+    )?;
+    let preset_line = selection.preset.as_ref().map(|name| {
+        if preset.is_some() {
+            name.clone()
+        } else {
+            format!("{name} (default)")
+        }
+    });
+
+    let cases = discover_test_cases(&test_directory)?;
+    if cases.is_empty() {
+        errln!("No test cases found in {}", test_directory.display());
+        std::process::exit(EXIT_REFUSED);
+    }
+    let cases = selected_cases(cases, case.as_deref(), &selection, &test_directory);
+
+    // One id for the whole invocation, so every combination's objects share it and
+    // `-l jig.stackable.tech/run=<id>` selects the run rather than one namespace.
+    let opts = RunOptions {
+        run_id: jig_core::stamp::new_run_id(),
+        assertions_enabled: !no_assertions,
+        cleanup: cleanup.into(),
+        fail_fast,
+        cleanup_timeout,
+        dump: dump_dir.map(|dir| jig_core::dump::StateDump {
+            on: dump_on.into(),
+            ..jig_core::dump::StateDump::new(dir)
+        }),
+        timeout,
+        poll_interval,
+        max_timeout,
+    };
+
+    let report_paths = ReportPaths {
+        json: report_json,
+        junit: report_junit,
+        markdown: report_markdown,
+    };
+
+    // Built per case once the run has started, so a bad endpoint has to be refused here.
+    if let Some(otlp) = &otlp {
+        Telemetry::check_endpoint(otlp_endpoint(otlp))?;
+    }
+
+    let is_matrix = is_matrix_run(all, preset.as_deref());
+    // `--repeat` turns even one combination into several units, which run through the matrix path
+    // so they can run at once. It does not change which combinations run: that is still
+    // `is_matrix`.
+    let queued = is_matrix || repeat > 1;
+    // A run of one combination per case runs nothing at once.
+    let parallel = if queued { parallel } else { 1 };
+    // Printed even for "1 case, 1 combination", because it says whether `--set` or a preset
+    // narrowed things the way you meant. Planned before connecting, so a refused `--add` or
+    // `--image` needs no cluster.
+    let planned = jig_core::plan::plan(
+        &config,
+        &cases,
+        &selection.overrides,
+        selection.others.as_deref(),
+        is_matrix,
+    )?;
+
+    let style = Style::new(color.into());
+    let reactor = Arc::new(KubeReactor::new().await?);
+    let facts = detect_facts(
+        &reactor,
+        fact_overrides,
+        &cases,
+        parallel,
+        &report_paths,
+        &opts,
+    )
+    .await?;
+
+    let mut setup = RunSetup {
+        config,
+        config_flag,
+        test_directory,
+        found,
+        cases,
+        overrides: selection.overrides,
+        preset_others: selection.others,
+        is_matrix,
+        opts,
+        facts,
+        reactor,
+        otlp,
+        verbose,
+        // Never into a pipe, where cursor movement is garbage in the log.
+        live_enabled: progress == ProgressArg::Auto && std::io::stdout().is_terminal(),
+        style,
+    };
+    let operators = preflight(&mut setup, &planned, preset_line.as_deref()).await?;
+
+    STARTED.store(true, Ordering::SeqCst);
+    tokio::spawn(handle_interrupt(setup.opts.clone(), style));
+    let run_started = std::time::Instant::now();
+
+    let ended = if queued {
+        run_matrix_cases(&setup, &MatrixOptions { parallel, repeat }).await?
+    } else {
+        run_single_cases(&setup).await?
+    };
+
+    print_results(&ended.reports, ended.cleanup, setup.live_enabled, style);
+    let context = jig_core::markdown::RunContext {
+        elapsed: Some(run_started.elapsed()),
+        parallel,
+        facts: Some(setup.facts.summary()),
+        operators: operators.ok(),
+    };
+    finish_run(
+        &ended.reports,
+        ended.stopped,
+        ended.all_passed,
+        &report_paths,
+        &setup.opts,
+        &context,
+        style,
+    )
+}
+
+/// What every case of a run reads, settled before the first one starts.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent answers about the run, none of them a mode of another"
+)]
+struct RunSetup {
+    config: Config,
+    /// `--config` as given, for the reproduce command.
+    config_flag: Option<PathBuf>,
+    test_directory: PathBuf,
+    /// Whether `test_directory` was found by searching rather than given.
+    found: bool,
+    cases: Vec<TestCase>,
+    overrides: HashMap<String, String>,
+    preset_others: Option<String>,
+    is_matrix: bool,
+    opts: RunOptions,
+    facts: ClusterFacts,
+    reactor: Arc<KubeReactor>,
+    otlp: Option<String>,
+    verbose: bool,
+    live_enabled: bool,
+    style: Style,
+}
+
+impl RunSetup {
+    /// The failure report a case's printer fills in. A single run gets the same one as a matrix
+    /// run: it still benefits from the task timeline, the namespace and a reproduce command.
+    fn new_report(&self, case: &TestCase, scenario: &Scenario) -> RunReport {
+        RunReport::new(&case.name, &self.test_directory, self.verbose)
+            .with_test_directory_given(!self.found)
+            .with_command_line(&self.config.command_line_for(scenario))
+            .with_config(self.config_flag.as_deref())
+            .with_facts(&self.facts)
+            .with_max_timeout(self.opts.max_timeout)
+    }
+}
+
+/// What the case loops hand to the end of the run.
+struct RunEnd {
+    reports: Vec<RunReport>,
+    stopped: Option<StopSummary>,
+    all_passed: bool,
+    /// How long the teardown of a run of one combination took, when it ran.
+    cleanup: Option<std::time::Duration>,
+}
+
+/// Why the run stopped, naming the cases it did not start.
+fn stop_summary(reason: String, not_started: &[TestCase]) -> StopSummary {
+    StopSummary {
+        reason,
+        cases_not_started: not_started.iter().map(|tc| tc.name.clone()).collect(),
+    }
+}
+
+/// Detected once per run: facts describe the cluster, not the test, so they do not vary by case
+/// or combination. Printed, so a run that behaves differently says why.
+///
+/// Exits with [`jig_core::environment::EXIT_STOPPED`] when the cluster does not answer, after
+/// writing the reports that say so.
+async fn detect_facts(
+    reactor: &KubeReactor,
+    fact_overrides: Vec<(String, String)>,
+    cases: &[TestCase],
+    parallel: usize,
+    report_paths: &ReportPaths,
+    opts: &RunOptions,
+) -> anyhow::Result<ClusterFacts> {
+    let groups = match jig_core::reactor::Reactor::api_groups(reactor)
+        .await
+        .with_context(|| format!("cannot use the cluster {}", reactor.cluster()))
+    {
+        Ok(groups) => groups,
+        // Only `/api` or `/apis` failing gets here. A server that answers `/version` but refuses
+        // those, a rejected credential or an untrusted certificate would fail a retry the same
+        // way, so only the server not answering is the environment's.
+        Err(error) => match jig_core::reactor::Reactor::check_reachable(reactor).await {
+            Ok(()) => return Err(error),
+            Err(failure) if failure.kind == ProbeFailureKind::NoAnswer => {
+                errln!("Error: {error:?}");
+                let stopped = stop_summary(format!("{:#}", failure.error), cases);
+                let context = jig_core::markdown::RunContext {
+                    elapsed: None,
+                    parallel,
+                    facts: None,
+                    operators: None,
+                };
+                if let Err(e) = write_reports(report_paths, &[], opts, Some(stopped), &context) {
+                    errln!("Error: {e:?}");
+                }
+                std::process::exit(jig_core::environment::EXIT_STOPPED);
+            }
+            Err(failure) => return Err(failure.error),
+        },
+    };
+    let mut facts = ClusterFacts::detect(&groups);
+    facts.apply_overrides(&fact_overrides.into_iter().collect())?;
+    Ok(facts)
+}
+
+/// Prints the startup block and exits refusing the run when it applies a kind the cluster does
+/// not serve or would share a cluster-scoped object between combinations. Returns the operators
+/// the run depends on, or why they are not known.
+async fn preflight(
+    setup: &mut RunSetup,
+    planned: &jig_core::plan::Plan,
+    preset_line: Option<&str>,
+) -> anyhow::Result<Result<RunOperators, String>> {
+    let kinds = jig_core::preflight::check_kinds_served(
+        &setup.config,
+        &setup.cases,
+        &setup.overrides,
+        setup.preset_others.as_deref(),
+        setup.is_matrix,
+        &setup.facts,
+        setup.reactor.as_ref(),
+    )
+    .await?;
+    let operators = find_operators(setup.reactor.as_ref(), &kinds.applied).await;
+    if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
+        dump.operator_pods = found.pods_by_namespace();
+    }
+
+    print_startup_block(
+        setup.reactor.cluster(),
+        &setup.opts,
+        &setup.facts,
+        &operators,
+        planned,
+        preset_line,
+        &setup.config,
+        &setup.test_directory,
+        setup.found,
+    );
+
+    // Before any namespace is created, and before the name check, whose warnings about an
+    // unresolvable kind would otherwise bury this refusal.
+    refuse_unserved_kinds(&kinds.missing, setup.style);
+
+    let names = jig_core::preflight::check_cluster_scoped_names(
+        &setup.config,
+        &setup.cases,
+        &setup.overrides,
+        setup.preset_others.as_deref(),
+        &setup.facts,
+        setup.reactor.as_ref(),
+    )
+    .await?;
+    refuse_shared_names(&names, setup.style);
+    Ok(operators)
+}
+
+/// Runs each case's combinations through the matrix runner, several at once under `--parallel`.
+async fn run_matrix_cases(setup: &RunSetup, matrix_opts: &MatrixOptions) -> anyhow::Result<RunEnd> {
+    let style = setup.style;
+    let mut end = RunEnd {
+        reports: Vec::new(),
+        stopped: None,
+        all_passed: true,
+        cleanup: None,
+    };
+
+    for (case_index, tc) in setup.cases.iter().enumerate() {
+        let scenario = Scenario::from_file(&tc.scenario_file)?;
+        // The preset's `others:` has to be applied per case: it pins whatever dimensions *this*
+        // case declares, which the preset cannot know up front.
+        let combinations = run_combinations(
+            &setup.config,
+            &scenario,
+            &setup.overrides,
+            setup.preset_others.as_deref(),
+            setup.is_matrix,
+        )?;
+
+        // The live block's summary line names the case, live and in the record it leaves behind.
+        // Without it, nothing else in the log does.
+        if !setup.live_enabled {
+            outln!("=== {} ===", tc.name);
+        }
+
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let printer = MatrixPrinter::new(
+            &tc.name,
+            setup.new_report(tc, &scenario),
+            telemetry_for(setup.otlp.as_ref(), &tc.name)?,
+            task_ids(&scenario),
+            setup.live_enabled,
+            style,
+            std::time::Instant::now(),
+        );
+        let printer = tokio::spawn(printer.print(rx));
+
+        let result = MatrixRunner::run(
+            &tc.name,
+            &scenario,
+            &setup.config,
+            &tc.dir,
+            &setup.opts,
+            matrix_opts,
+            &combinations,
+            &setup.facts,
+            setup.reactor.clone(),
+            tx,
+        )
+        .await?;
+
+        let report = printer.await?;
+        if jig_core::interrupt::is_interrupted() {
+            end.reports.push(report);
+            break;
+        }
+        let keeps_failed_namespace = !matches!(setup.opts.cleanup, CleanupMode::Always);
+        // The live record lists combinations, so the report's task lists repeat nothing.
+        out!("{}", report.render(&style, keeps_failed_namespace, true));
+        end.reports.push(report);
+
+        if result.failed > 0 {
+            end.all_passed = false;
+        }
+
+        if let Some(reason) = result.stopped {
+            end.all_passed = false;
+            let cases_left = &setup.cases[case_index + 1..];
+            out!(
+                "\n{}",
+                stop_notice(&reason, result.skipped, cases_left.len(), style)
+            );
+            end.stopped = Some(stop_summary(reason, cases_left));
+            break;
+        }
+    }
+    Ok(end)
+}
+
+/// Runs each case's one combination, with its tasks as the live rows.
+async fn run_single_cases(setup: &RunSetup) -> anyhow::Result<RunEnd> {
+    let style = setup.style;
+    let runner = Runner::new(setup.reactor.clone());
+    let mut end = RunEnd {
+        reports: Vec::new(),
+        stopped: None,
+        all_passed: true,
+        cleanup: None,
+    };
+
+    for (case_index, tc) in setup.cases.iter().enumerate() {
+        let scenario = Scenario::from_file(&tc.scenario_file)?;
+        let dims = run_combinations(
+            &setup.config,
+            &scenario,
+            &setup.overrides,
+            setup.preset_others.as_deref(),
+            false,
+        )?
+        .remove(0);
+
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut report = setup.new_report(tc, &scenario);
+        report.plan(0, dimension_pairs(&dims));
+        let printer = SinglePrinter::new(
+            &tc.name,
+            report,
+            telemetry_for(setup.otlp.as_ref(), &tc.name)?,
+            task_ids(&scenario),
+            setup.live_enabled,
+            style,
+            std::time::Instant::now(),
+        );
+        let printer = tokio::spawn(printer.print(rx));
+
+        let outcome = runner
+            .run_scenario(
+                &tc.name,
+                &scenario,
+                &setup.config,
+                &tc.dir,
+                &setup.opts,
+                &dims,
+                &setup.facts,
+                tx,
+            )
+            .await;
+
+        let mut report = printer.await?;
+        let interrupted = jig_core::interrupt::is_interrupted();
+        // A scenario that failed before the signal keeps its verdict.
+        if interrupted && !matches!(&outcome, Ok(result) if !result.cancelled) {
+            report.skip(0, "interrupted".to_string());
+            end.reports.push(report);
+            break;
+        }
+        let stop = jig_core::environment::stop_reason(setup.reactor.as_ref(), &outcome).await;
+        // Recorded as an outcome rather than propagated: unwinding out of the subcommand happens
+        // before the JSON report is written, which would leave the one run a retry harness most
+        // needs to read about with no file at all.
+        let result = match outcome {
+            Ok(result) => {
+                report.finish(0, result.passed, result.elapsed);
+                Some(result)
+            }
+            Err(error) => {
+                errln!("{} {error:#}", style.red("error:"));
+                report.error(0, &format!("{error:#}"));
+                None
+            }
+        };
+        // An interrupted run names its namespaces in `finish_run` instead.
+        if interrupted {
+            end.reports.push(report);
+            break;
+        }
+        // The live record above lists the same tasks with the same outcomes.
+        out!(
+            "{}",
+            report.render(
+                &style,
+                !matches!(setup.opts.cleanup, CleanupMode::Always),
+                !setup.live_enabled
+            )
+        );
+        end.reports.push(report);
+
+        end.cleanup = result.as_ref().and_then(|result| result.cleanup_elapsed);
+        if !result.is_some_and(|result| result.passed) {
+            end.all_passed = false;
+        }
+
+        if let Some(reason) = stop {
+            let cases_left = &setup.cases[case_index + 1..];
+            out!("\n{}", stop_notice(&reason, 0, cases_left.len(), style));
+            end.stopped = Some(stop_summary(reason, cases_left));
+            break;
+        }
+    }
+    Ok(end)
+}
+
+fn task_ids(scenario: &Scenario) -> Vec<String> {
+    scenario.tasks.iter().map(|t| t.id.clone()).collect()
 }
 
 #[cfg(test)]
