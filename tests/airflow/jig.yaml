@@ -1,4 +1,4 @@
-# Level with stackabletech/airflow-operator `tests/` at commit b08032c459 (2026-11-24), so a sync
+# Level with stackabletech/airflow-operator `tests/` at commit b29c46767f (2026-11-26), so a sync
 # with upstream starts from there.
 #
 # The PostgreSQL and Redis fixtures, the credentials and the helper pod sit here rather than in

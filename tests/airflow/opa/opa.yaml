@@ -14,9 +14,6 @@
 #   opens `/home` as each user and expects 200 for both, which is what any policy gives: Airflow 3
 #   asks for no view called WEBSITE.
 # - The asset is looked up by id from the list. Upstream assumes id 3.
-# - `GET /dags/~/dagRuns` also accepts the id `~`. Airflow 3.0.6 passes the wildcard on as it is,
-#   where 3.1.0 on pass null, so the policy at the marker refuses jane.doe on 3.0.6. Upstream made
-#   the same change after the marker, in airflow-operator#903, which this spells the same way.
 #
 # Left out:
 # - `WTF_CSRF_ENABLED: "False"` on the webserver, which let upstream's `/home` check post the login
