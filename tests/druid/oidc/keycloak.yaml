@@ -1,0 +1,201 @@
+{%- if dimensions.oidc_use_tls %}{% set port = 8443 %}{% else %}{% set port = 8080 %}{% endif %}
+# Keycloak with one realm, user and client. Under `oidc_use_tls` it serves a certificate from the
+# `tls` SecretClass, whose CA Druid is given and the `checks` pod trusts. Upstream renders the file
+# through `envsubst`, and declares a second AuthenticationClass that nothing uses.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keycloak
+{%- if facts.cluster.openshift %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keycloak
+rules:
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keycloak
+subjects:
+  - kind: ServiceAccount
+    name: keycloak
+roleRef:
+  kind: Role
+  name: keycloak
+  apiGroup: rbac.authorization.k8s.io
+{%- endif %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realms
+data:
+  realm.json: |-
+    {
+      "realm": "test",
+      "enabled": true,
+      "users": [
+        {
+          "enabled": true,
+          "username": "{{ consts.username }}",
+          "firstName": "Jane",
+          "lastName": "Doe",
+          "email": "jane.doe@stackable.tech",
+          "emailVerified": true,
+          "credentials": [{"type": "password", "value": "{{ consts.password }}"}],
+          "realmRoles": ["user"]
+        }
+      ],
+      "roles": {
+        "realm": [{"name": "user", "description": "User privileges"}]
+      },
+      "clients": [
+        {
+          "clientId": "druid",
+          "enabled": true,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "R1bxHUD569vHeQdw",
+          "redirectUris": ["*"],
+          "webOrigins": ["*"],
+          "standardFlowEnabled": true,
+          "protocol": "openid-connect"
+        }
+      ]
+    }
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: druid-oidc-client
+stringData:
+  clientId: druid
+  clientSecret: R1bxHUD569vHeQdw
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    app: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      serviceAccountName: keycloak
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:{{ consts.keycloak_version }}
+          args:
+            - start-dev
+            - --import-realm
+{%- if dimensions.oidc_use_tls %}
+            - --https-certificate-file=/tls/tls.crt
+            - --https-certificate-key-file=/tls/tls.key
+            # Dev mode serves plain HTTP too; nothing may reach Keycloak that way.
+            - --http-enabled=false
+{%- endif %}
+          env:
+            - name: JAVA_OPTS_KC_HEAP
+              value: -Xmx500M
+          ports:
+            - name: keycloak
+              containerPort: {{ port }}
+          readinessProbe:
+            httpGet:
+              scheme: {% if dimensions.oidc_use_tls %}HTTPS{% else %}HTTP{% endif %}
+              path: /realms/test
+              port: keycloak
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1024Mi
+            requests:
+              cpu: 500m
+              memory: 1024Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/keycloak/data/
+            - name: tls
+              mountPath: /tls/
+            - name: realms
+              mountPath: /opt/keycloak/data/import
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: service=keycloak
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+        - name: realms
+          configMap:
+            name: keycloak-realms
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  selector:
+    app: keycloak
+  ports:
+    - name: keycloak
+      port: {{ port }}
+      targetPort: keycloak
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: druid-oidc-{{ namespace }}
+spec:
+  provider:
+    oidc:
+      hostname: keycloak.{{ namespace }}.svc.cluster.local
+      port: {{ port }}
+      rootPath: /realms/test/
+      principalClaim: preferred_username
+      scopes:
+        - openid
+        - email
+        - profile
+      providerHint: Keycloak
+{%- if dimensions.oidc_use_tls %}
+      tls:
+        verification:
+          server:
+            caCert:
+              secretClass: tls
+{%- else %}
+      tls: null
+{%- endif %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

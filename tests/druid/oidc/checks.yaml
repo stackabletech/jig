@@ -1,0 +1,69 @@
+# The suite's `checks` pod, plus the password of Druid's internal user `druid_system` from the
+# Secret the operator generates, so a check can authenticate the way Druid's processes do.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: checks
+  labels:
+    app: checks
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checks
+  template:
+    metadata:
+      labels:
+        app: checks
+    spec:
+      # The secret operator writes the certificate readable by this group only.
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: checks
+          image: {{ consts.testing_tools_image }}
+          command: ["sleep", "infinity"]
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 128Mi
+              cpu: 500m
+          volumeMounts:
+            - name: tls
+              mountPath: /stackable/tls
+            - name: internal
+              mountPath: /stackable/internal
+      terminationGracePeriodSeconds: 1
+      volumes:
+        - name: internal
+          secret:
+            secretName: druid-shared-internal-secret
+            items:
+              - key: INTERNAL_INITIAL_CLIENT_PASSWORD
+                path: druid_system
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: pod
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: checks
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

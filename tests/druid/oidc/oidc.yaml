@@ -1,0 +1,99 @@
+# Ported from druid-operator tests/templates/kuttl/oidc: Druid's web console behind Keycloak, over
+# HTTP and over HTTPS verified against Keycloak's CA.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`.
+#
+# The claim: the console sends a browser to Keycloak, and once Keycloak accepts the user's password
+# the session reads Druid's status and runs a query through the router. A wrong password, an unknown
+# user and a session without the cookie holding the user's profile leave the client sent back to
+# Keycloak, and an altered profile cookie is refused because Druid cannot decrypt it; Druid answers
+# that with HTTP 500 rather than a new login. Druid's own processes keep authenticating each other
+# with the generated `druid_system` password, which an ingestion shows.
+#
+# Upstream's login.py switches certificate verification off for Druid (login.py:24) and stops at
+# the URL the login lands on (login.py:44-47), so a console that redirects there without accepting
+# the session passes; nothing is refused. Its ingestion check runs as `druid_system`, which says
+# nothing about OIDC.
+#
+# Not upstream's: the refusals, the session read and query, and Keycloak with plain HTTP switched off
+# under `oidc_use_tls`, where dev mode would serve both. The store is the suite's Garage, where
+# upstream installs a Bitnami MinIO with a certificate checked into the repo; upstream's
+# `s3-use-tls` has one value, `true`, as here. Keycloak is 26.8.1, as in the other suites.
+#
+# Left out: Keycloak's `KEYCLOAK_ADMIN`, which nothing logs in with.
+#
+# What tells the `oidc_use_tls` values apart: the Keycloak URL the console redirects to, which
+# login.py compares with the one it is given.
+consts:
+  username: jane.doe
+  password: T8mn72D9
+
+dimensions:
+  - druid_version
+  - zookeeper_version: last
+  - oidc_use_tls
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../s3-credentials.yaml
+
+  - id: install-garage
+    timeout: 5m
+    steps:
+      - manifests: ../garage.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-keycloak
+    timeout: 8m
+    steps:
+      - manifests: keycloak.yaml
+
+  - id: install-druid
+    needs: [setup, install-garage, install-zookeeper, install-keycloak]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+
+  # After Druid, whose operator generates the Secret the pod mounts.
+  - id: checks
+    needs: [install-druid]
+    timeout: 5m
+    steps:
+      - manifests: checks.yaml
+
+  - id: login
+    needs: [checks]
+    timeout: 5m
+    steps:
+      # A program only because jig cannot follow a login form across two servers.
+      - check:
+          program: login.py
+          pod: checks-0
+          args:
+            - "{{ namespace }}"
+            - "{% if dimensions.oidc_use_tls %}https://keycloak.{{ namespace }}.svc.cluster.local:8443{% else %}http://keycloak.{{ namespace }}.svc.cluster.local:8080{% endif %}"
+            - "{{ consts.username }}"
+            - "{{ consts.password }}"
+
+  - id: ingest
+    needs: [checks]
+    timeout: 8m
+    steps:
+      - run:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [--user=druid_system, --password-file=/stackable/internal/druid_system, ingest, druid, "{{ namespace }}"]
+
+  - id: check-query
+    needs: [ingest]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: [--user=druid_system, --password-file=/stackable/internal/druid_system, count, druid, "{{ namespace }}", "39244"]

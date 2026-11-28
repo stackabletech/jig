@@ -1,0 +1,67 @@
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+spec:
+  image:
+    productVersion: "{{ dimensions.druid_version.version }}"
+{%- if dimensions.druid_version.custom_image %}
+    custom: "{{ dimensions.druid_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+      - authenticationClass: druid-oidc-{{ namespace }}
+        oidc:
+          clientCredentialsSecret: druid-oidc-client
+          clientAuthenticationMethod: client_secret_post
+    deepStorage:
+      s3:
+        bucket:
+          inline:
+            bucketName: druid
+            connection:
+              inline:
+                # The only name the `tls` SecretClass puts into Garage's certificate.
+                host: garage.{{ namespace }}.svc.cluster.local
+                port: 9000
+                region:
+                  name: region-1
+                accessStyle: Path
+                credentials:
+                  secretClass: s3-{{ namespace }}
+                tls:
+                  verification:
+                    server:
+                      caCert:
+                        secretClass: tls
+        baseKey: deep-storage
+    metadataDatabase:
+      derby: {}
+    zookeeperConfigMapName: druid-znode
+{%- for role in ["brokers", "coordinators", "historicals", "middleManagers", "routers"] %}
+  {{ role }}:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+{%- if role == "middleManagers" %}
+    configOverrides:
+      runtime.properties:
+        # Garage answers the bucket ACL request without an owner, which Druid 37 dereferences.
+        druid.storage.disableAcl: "true"
+{%- endif %}
+    roleGroups:
+      default:
+        replicas: 1
+{%- endfor %}
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

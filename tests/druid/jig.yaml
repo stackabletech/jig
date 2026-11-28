@@ -11,6 +11,8 @@ consts:
   # OPA of `authorizer`. Upstream's `opa-latest` is 1.16.2, which SDP 26.11 deprecates; nothing in
   # the case tells two OPA versions apart.
   opa_version: "1.20.2"
+  # Keycloak of `oidc`, as in the other suites; upstream pins 23.0.4.
+  keycloak_version: "26.8.1"
 
 dimensions:
   # One dimension, not upstream's `druid` plus `druid-latest`; a case wanting only the newest says
@@ -39,13 +41,13 @@ dimensions:
     values: ["no-tls", "internal-and-server-tls", "internal-and-server-tls-and-tls-client-auth"]
     default: "internal-and-server-tls"
 
-  # Whether Druid reaches the directory of `ldap` over TLS, verified against its CA.
+  # Whether Druid reaches the directory of `ldap` and the Keycloak of `oidc` over TLS, verified
+  # against their CA.
   ldap_use_tls:
     type: bool
+  oidc_use_tls:
+    type: bool
 
-  # Upstream's `oidc-use-tls` belongs to `oidc`, not ported yet, and is declared as a bool with it,
-  # since `jig lint` warns about a dimension no case uses.
-  #
   # Not dimensions:
   # - upstream's `s3-use-tls`, whose one value is `true`: its test definition says Druid 37, on the
   #   AWS SDK v2, gets the SigV4 signature wrong over plain HTTP. Every S3 case uses TLS.
@@ -54,13 +56,15 @@ dimensions:
   # - upstream's `openshift`, which jig detects as a cluster fact.
 
 presets:
-  # As upstream's nightly: the newest Druid, ZooKeeper and HDFS, and TLS to the directory.
+  # As upstream's nightly: the newest Druid, ZooKeeper and HDFS, and TLS to the directory and to
+  # Keycloak.
   nightly:
     set:
       druid_version: last
       zookeeper_version: last
       hadoop_version: last
       ldap_use_tls: "true"
+      oidc_use_tls: "true"
   # Mirrors upstream's smoke-latest: one case, everything pinned to last.
   smoke_latest:
     cases:
