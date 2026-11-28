@@ -1295,6 +1295,7 @@ fn an_http_answer_is_the_running_steps_detail() {
         &mut u,
         &Event::HttpAnswered {
             task_id: "login".to_string(),
+            control: true,
             method: "GET".to_string(),
             url: "http://svc/health".to_string(),
             answer: jig_core::events::HttpAnswer::NoAnswer {
@@ -1304,5 +1305,5 @@ fn an_http_answer_is_the_running_steps_detail() {
         },
     );
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
-    assert!(lines[1].contains("timed out"), "{lines:?}");
+    assert!(lines[1].contains("control: timed out"), "{lines:?}");
 }

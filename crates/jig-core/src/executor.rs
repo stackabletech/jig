@@ -3194,7 +3194,8 @@ impl Runner {
 
     /// An `http:` step: `run:` sends its request once, `check:` until it gets its answer.
     ///
-    /// With `rejected:`, an answer fails the step at once, since the request got through.
+    /// Each attempt sends the `control:` first, which has to get its own answer. With `rejected:`,
+    /// an answer fails the step at once, since the request got through.
     #[expect(
         clippy::too_many_arguments,
         reason = "the step's parts are passed as execute_run_step and execute_check_step have them"
@@ -3428,8 +3429,8 @@ impl Runner {
         }
     }
 
-    /// One attempt. Fails with an [`HttpNotYet`] for an attempt worth repeating, and with anything
-    /// else for one that could not be made.
+    /// One attempt: the control, if there is one, then the request. Fails with an [`HttpNotYet`]
+    /// for an attempt worth repeating, and with anything else for one that could not be made.
     async fn http_attempt(
         &self,
         task_id: &str,
@@ -3443,12 +3444,32 @@ impl Runner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
+        if let Some(control) = &call.control {
+            let exchange = self.send_http(control, deadline, ctx).await?;
+            answered
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(http_answered(task_id, true, control, &exchange));
+            if let Err(not_yet) = response_verdict(control, &exchange, ctx) {
+                return Err(HttpNotYet {
+                    summary: format!("control {}", not_yet.summary),
+                    detail: format!(
+                        "the control, which has to get its answer before the request means \
+                         anything, did not: {}",
+                        not_yet.detail
+                    ),
+                    otherwise: None,
+                }
+                .into());
+            }
+        }
+
         let request = &call.request;
         let exchange = self.send_http(request, deadline, ctx).await?;
         answered
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(http_answered(task_id, request, &exchange));
+            .push(http_answered(task_id, false, request, &exchange));
         let Some(refusal) = refusal else {
             return response_verdict(request, &exchange, ctx)
                 .map(|()| HttpVerdict::Passed { rejected_as: None })
@@ -3539,17 +3560,27 @@ fn resolve_auth(auth: Option<&crate::http::Auth>) -> Option<crate::http::Resolve
     }
 }
 
-/// An `http:` step's request, rendered and checked.
+/// An `http:` step's request and its control, rendered and checked.
 struct HttpCall {
     request: crate::http::Request,
+    control: Option<crate::http::Request>,
 }
 
 fn resolve_http(http: &crate::http::HttpStep, ctx: &RunContext<'_>) -> Result<HttpCall> {
-    let rendered =
-        crate::http::render(&http.request, ctx.renderer).context("failed to render the request")?;
-    let request = crate::http::Request::parse(&rendered, crate::http::Stage::Sent)
-        .map_err(|why| anyhow::anyhow!("the request: {why}"))?;
-    Ok(HttpCall { request })
+    let parse = |value: &yaml_serde::Value, what: &str| -> Result<crate::http::Request> {
+        let rendered = crate::http::render(value, ctx.renderer)
+            .with_context(|| format!("failed to render the {what}"))?;
+        crate::http::Request::parse(&rendered, crate::http::Stage::Sent)
+            .map_err(|why| anyhow::anyhow!("the {what}: {why}"))
+    };
+    Ok(HttpCall {
+        request: parse(&http.request, "request")?,
+        control: http
+            .control
+            .as_ref()
+            .map(|control| parse(control, "control"))
+            .transpose()?,
+    })
 }
 
 /// How an attempt of an `http:` step that is not worth repeating came out.
@@ -3595,12 +3626,14 @@ fn http_failure(error: &anyhow::Error) -> String {
 
 fn http_answered(
     task_id: &str,
+    control: bool,
     request: &crate::http::Request,
     exchange: &crate::http::Exchange,
 ) -> Event {
     use crate::{events::HttpAnswer, http::Exchange};
     Event::HttpAnswered {
         task_id: task_id.to_string(),
+        control,
         method: request.method.clone(),
         url: request.url.clone(),
         answer: match exchange {

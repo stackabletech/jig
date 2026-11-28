@@ -7,6 +7,15 @@ tasks:
           http: http://broker:8282/closed
           pod: checks-0
         rejected: connection refused
+      - run:
+          http: https://broker:8282/status/health
+          pod: checks-0
+          ca: /tls/ca.crt
+        rejected: TLS alert certificate_required
+        control:
+          cert: /tls/tls.crt
+          key: /tls/tls.key
+          response: {status: 200}
       - check:
           http: "{{ consts.scheme }}://broker:8282/status"
           pod: checks-0

@@ -566,23 +566,33 @@ fn operators_ready_names_each_operator_and_its_version() {
 /// failure with curl's own words beside it.
 #[test]
 fn an_http_answer_is_printed_under_its_request() {
-    let answered = |answer: jig_core::events::HttpAnswer| {
+    let answered = |control: bool, answer: jig_core::events::HttpAnswer| {
         format_event(&Event::HttpAnswered {
             task_id: "login".to_string(),
+            control,
             method: "GET".to_string(),
             url: "https://svc/health".to_string(),
             answer,
         })
     };
-    let output = answered(jig_core::events::HttpAnswer::Status {
-        code: 200,
-        body: "true".to_string(),
-    });
-    assert!(output.ends_with("[login]   answered HTTP 200"), "{output}");
-    let output = answered(jig_core::events::HttpAnswer::NoAnswer {
-        failure: Some("connection refused".to_string()),
-        raw: "curl: (7) Failed to connect".to_string(),
-    });
+    let output = answered(
+        true,
+        jig_core::events::HttpAnswer::Status {
+            code: 200,
+            body: "true".to_string(),
+        },
+    );
+    assert!(
+        output.ends_with("[login]   control: answered HTTP 200"),
+        "{output}"
+    );
+    let output = answered(
+        false,
+        jig_core::events::HttpAnswer::NoAnswer {
+            failure: Some("connection refused".to_string()),
+            raw: "curl: (7) Failed to connect".to_string(),
+        },
+    );
     assert!(
         output.ends_with("[login]   no answer: connection refused (curl: (7) Failed to connect)"),
         "{output}"

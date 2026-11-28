@@ -982,14 +982,16 @@ fn a_rejected_step_carries_the_expected_text_and_how_it_failed() {
     );
 }
 
-/// The request is on the step span under OpenTelemetry's HTTP client names. A request a `rejected:`
-/// step expected to get no answer is not the step's error.
+/// The step's own request is on the step span under OpenTelemetry's HTTP client names, and its
+/// control on a span event. A request a `rejected:` step expected to get no answer is not the
+/// step's error.
 #[test]
 fn an_http_step_carries_its_request_under_the_http_client_names() {
     let (telemetry, exporter) = sink("health");
     let step = |event: Event| telemetry.record(None, &event);
-    let answered = |answer: jig_core::events::HttpAnswer| Event::HttpAnswered {
+    let answered = |control: bool, answer: jig_core::events::HttpAnswer| Event::HttpAnswered {
         task_id: "probe".into(),
+        control,
         method: "GET".into(),
         url: "https://broker.ns.svc:8282/status/health".into(),
         answer,
@@ -1013,17 +1015,27 @@ fn an_http_step_carries_its_request_under_the_http_client_names() {
                 expected: jig_core::config::Refusal::Text("connection refused".into()),
             });
         }
-        step(answered(if rejected {
-            jig_core::events::HttpAnswer::NoAnswer {
-                failure: Some("connection refused".into()),
-                raw: "curl: (7)".into(),
-            }
-        } else {
+        step(answered(
+            true,
             jig_core::events::HttpAnswer::Status {
-                code: 401,
+                code: 200,
                 body: String::new(),
-            }
-        }));
+            },
+        ));
+        step(answered(
+            false,
+            if rejected {
+                jig_core::events::HttpAnswer::NoAnswer {
+                    failure: Some("connection refused".into()),
+                    raw: "curl: (7)".into(),
+                }
+            } else {
+                jig_core::events::HttpAnswer::Status {
+                    code: 401,
+                    body: String::new(),
+                }
+            },
+        ));
         step(Event::StepFinished {
             task_id: "probe".into(),
             index,
@@ -1053,6 +1065,18 @@ fn an_http_step_carries_its_request_under_the_http_client_names() {
     assert_eq!(
         attribute(answered_step, "http.response.status_code").as_deref(),
         Some("401")
+    );
+    let control = answered_step
+        .events
+        .iter()
+        .find(|event| event.name == "http.control_answered")
+        .expect("the control's span event");
+    assert!(
+        control
+            .attributes
+            .iter()
+            .any(|kv| kv.key.as_str() == "http.response.status_code"
+                && kv.value.to_string() == "200")
     );
 
     let refused_step = named(&spans, "step run GET /b");

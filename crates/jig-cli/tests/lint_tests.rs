@@ -476,14 +476,19 @@ fn a_case_that_installs_operators_and_is_not_exclusive_is_an_error() {
 }
 
 /// An `http:` request is checked as rendered: its matchers, and whether an `https` URL says how to
-/// verify the server.
+/// verify the server. A refusal without a control is a warning, since a closed port passes it.
 #[test]
 fn an_http_request_is_checked_once_rendered() {
     let (out, _) = lint(BROKEN, &[]);
     for expected in [
         "error  task 'probe', check GET broker:8282/status: 'response': ",
         "error  task 'probe', check GET broker:8282/unverified: an 'https' request needs 'ca:'",
+        "warning  task 'probe', run GET broker:8282/closed: 'rejected' without 'control:'",
     ] {
         assert!(out.contains(expected), "{expected}: {out}");
     }
+    assert!(
+        !out.contains("run GET broker:8282/status/health"),
+        "a refusal with a control is not reported: {out}"
+    );
 }

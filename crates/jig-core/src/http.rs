@@ -33,6 +33,22 @@ const REQUEST_KEYS: &[&str] = &[
     "response",
 ];
 
+/// What a `control:` may change. Not the URL or the pod, so the control reaches the same server as
+/// the request by construction.
+const CONTROL_KEYS: &[&str] = &[
+    "method", "headers", "json", "form", "body", "basic", "bearer", "ca", "cert", "key",
+    "insecure", "response",
+];
+
+/// Keys a `control:` replaces together: one of them in the control drops the request's others, so
+/// a control sending `basic:` to a request with `bearer:` does not end up with both.
+const CONTROL_GROUPS: &[&[&str]] = &[
+    &["json", "form", "body"],
+    &["basic", "bearer"],
+    &["ca", "insecure"],
+    &["cert", "key"],
+];
+
 /// The alerts of RFC 8446 and RFC 5246, by the names the RFCs give them.
 pub const TLS_ALERTS: &[&str] = &[
     "close_notify",
@@ -141,11 +157,17 @@ pub fn refusal_names(refusal: &Refusal, failure: &Transport) -> bool {
 #[derive(Debug, Clone)]
 pub struct HttpStep {
     pub request: Value,
+    /// The request `control:` sends: `request` with the control's keys in its place.
+    pub control: Option<Value>,
 }
 
 impl HttpStep {
     /// Checks everything a template cannot change, so a mistake fails before the run starts.
-    pub fn parse(request: Value, rejected: Option<&Refusal>) -> Result<Self, String> {
+    pub fn parse(
+        request: Value,
+        control: Option<Value>,
+        rejected: Option<&Refusal>,
+    ) -> Result<Self, String> {
         let parsed = Request::parse(&request, Stage::Written)?;
         match (rejected, &parsed.response) {
             (None, None) => {
@@ -172,7 +194,19 @@ impl HttpStep {
                  {TRANSPORT_NAMES}, not {text:?}. An answer, such as a 401, is a 'response:'"
             ));
         }
-        Ok(Self { request })
+        let control = control
+            .map(|control| merge_control(&request, &control))
+            .transpose()?;
+        if let Some(control) = &control {
+            let parsed =
+                Request::parse(control, Stage::Written).map_err(|e| format!("'control': {e}"))?;
+            if parsed.response.is_none() {
+                return Err(
+                    "'control' needs a 'response:', the answer the control has to get".to_string(),
+                );
+            }
+        }
+        Ok(Self { request, control })
     }
 
     /// `GET <url>`, unrendered.
@@ -196,7 +230,9 @@ impl HttpStep {
     /// Every string the step renders, as written.
     pub fn templates(&self) -> Vec<String> {
         let mut texts = Vec::new();
-        collect_strings(&self.request, &mut texts);
+        for value in std::iter::once(&self.request).chain(&self.control) {
+            collect_strings(value, &mut texts);
+        }
         texts
     }
 }
@@ -261,6 +297,44 @@ fn collect_strings(value: &Value, out: &mut Vec<String>) {
         Value::Tagged(tagged) => collect_strings(&tagged.value, out),
         _ => {}
     }
+}
+
+/// `request` with `control`'s keys in place. A `null` removes a key.
+fn merge_control(request: &Value, control: &Value) -> Result<Value, String> {
+    let Some(control) = control.as_mapping() else {
+        return Err(
+            "'control' takes a mapping: the keys of the request it changes, and the \
+             'response:' the changed request has to get"
+                .to_string(),
+        );
+    };
+    let mut merged = request.as_mapping().cloned().unwrap_or_default();
+    // Every replaced key goes before any is put in, so a control's `cert:` and `key:` both stay.
+    for key in control.keys() {
+        let Some(name) = key.as_str().filter(|name| CONTROL_KEYS.contains(name)) else {
+            return Err(format!(
+                "'control' changes {}, not {}: the URL and the pod stay the request's, so the \
+                 control reaches the same server",
+                CONTROL_KEYS.join(", "),
+                quoted(key)
+            ));
+        };
+        let group = CONTROL_GROUPS
+            .iter()
+            .find(|group| group.contains(&name))
+            .copied()
+            .unwrap_or(&[]);
+        for other in group {
+            merged.remove(*other);
+        }
+        merged.remove(name);
+    }
+    for (key, value) in control {
+        if !value.is_null() {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    Ok(Value::Mapping(merged))
 }
 
 /// Each string of `value` rendered on its own, so a rendered value never becomes YAML syntax.

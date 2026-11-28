@@ -2320,6 +2320,7 @@ impl<'de> Deserialize<'de> for Step {
             recreated: Option<Duration>,
             rejected: Option<yaml_serde::Value>,
             bind: Option<yaml_serde::Value>,
+            control: Option<yaml_serde::Value>,
         }
 
         let raw = RawStep::deserialize(deserializer)?;
@@ -2373,7 +2374,17 @@ impl<'de> Deserialize<'de> for Step {
         }
 
         let command = match raw.run.as_ref().or(raw.check.as_ref()) {
-            Some(value) => Some(parse_command(value.clone(), rejected.as_ref())?),
+            Some(value) => Some(parse_command(
+                value.clone(),
+                raw.control,
+                rejected.as_ref(),
+            )?),
+            None if raw.control.is_some() => {
+                return Err(serde::de::Error::custom(
+                    "'control' goes on a 'run' or 'check' step with an 'http' request, where jig \
+                     can send the same request changed",
+                ));
+            }
             None => None,
         };
         if let Some(Command::Http(_)) = &command {
@@ -2586,12 +2597,19 @@ impl<'de> Deserialize<'de> for Step {
 /// A string is a shell command; a mapping is a program in a pod, or with `http:` a request.
 fn parse_command<E: serde::de::Error>(
     value: yaml_serde::Value,
+    control: Option<yaml_serde::Value>,
     rejected: Option<&Refusal>,
 ) -> std::result::Result<Command, E> {
     if value.get("http").is_some() {
-        return crate::http::HttpStep::parse(value, rejected)
+        return crate::http::HttpStep::parse(value, control, rejected)
             .map(Command::Http)
             .map_err(serde::de::Error::custom);
+    }
+    if control.is_some() {
+        return Err(serde::de::Error::custom(
+            "'control' goes on a step with an 'http' request, where jig can send the same request \
+             changed. Beside a command, put the control in a step of its own before this one",
+        ));
     }
     match value {
         yaml_serde::Value::String(command) => Ok(Command::Shell(command)),

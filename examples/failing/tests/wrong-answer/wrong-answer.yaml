@@ -2,7 +2,7 @@
 # request gets an answer, and when it fails another way than the one declared.
 #
 # A Python HTTP server in a testing-tools pod stands in for a product, so it needs no CRDs. The
-# passing task proves the request gets through when it should.
+# passing task proves the request and its control get through when they should.
 #
 # Deliberately fails in about 25s, most of it pulling and starting the pod.
 tasks:
@@ -17,6 +17,9 @@ tasks:
           http: http://localhost:8080/
           pod: server
           response: {status: 200, body: {$jig/contains: Directory listing}}
+        control:
+          method: POST
+          response: {status: 501}
 
   # Retried until the deadline: the server answers, with something else.
   - id: wrong-answer

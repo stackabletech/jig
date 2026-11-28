@@ -1617,12 +1617,14 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
             Some((Detail::Diff, crate::output::sanitize(diff.trim_end())))
         }
         Event::HttpAnswered {
+            control,
             method,
             url,
             answer,
             ..
         } => {
-            let request = crate::output::sanitize(&format!("{method} {url}"));
+            let who = if *control { "control " } else { "" };
+            let request = crate::output::sanitize(&format!("{who}{method} {url}"));
             Some((
                 Detail::Output,
                 match answer {

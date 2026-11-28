@@ -115,6 +115,8 @@ mod event {
         /// An `http:` step's request was answered or got no answer, with its HTTP client
         /// attributes.
         HTTP_ANSWERED = "http.answered";
+        /// The same for the request its `control:` sent.
+        HTTP_CONTROL_ANSWERED = "http.control_answered";
         COMMAND_STARTED = "command.started";
         COMMAND_COMPLETED = "command.completed";
         COMMAND_FAILED = "command.failed";
@@ -838,9 +840,10 @@ impl State {
                 );
             }
 
-            // The request goes onto the step span too, so a query for a URL or a status code finds
-            // the step.
+            // The step's own request goes onto the step span too, so a query for a URL or a status
+            // code finds the step. The control's stays on its span event.
             Event::HttpAnswered {
+                control,
                 method,
                 url,
                 answer,
@@ -866,18 +869,23 @@ impl State {
                 }
                 let cx = self.innermost(index);
                 let span = cx.span();
-                let rejection_expected = self
-                    .combinations
-                    .get(&index)
-                    .is_some_and(|open| open.rejection_expected);
-                for attribute in &attributes {
-                    if attribute.key.as_str() != attr::DETAIL
-                        && (attribute.key.as_str() != semconv::ERROR_TYPE || !rejection_expected)
-                    {
-                        span.set_attribute(attribute.clone());
+                if *control {
+                    span.add_event(event::HTTP_CONTROL_ANSWERED, attributes);
+                } else {
+                    let rejection_expected = self
+                        .combinations
+                        .get(&index)
+                        .is_some_and(|open| open.rejection_expected);
+                    for attribute in &attributes {
+                        if attribute.key.as_str() != attr::DETAIL
+                            && (attribute.key.as_str() != semconv::ERROR_TYPE
+                                || !rejection_expected)
+                        {
+                            span.set_attribute(attribute.clone());
+                        }
                     }
+                    span.add_event(event::HTTP_ANSWERED, attributes);
                 }
-                span.add_event(event::HTTP_ANSWERED, attributes);
             }
             Event::RunStarted { command, .. } | Event::CheckStarted { command, .. } => {
                 self.event(

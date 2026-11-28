@@ -552,7 +552,7 @@ The binding step prints `bound token (secret)`.
 ## Steps
 
 A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:` or `operators:`, plus
-optional `timeout:` and `remains:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:` or `operators:`, and [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`. Steps run in order.
+optional `timeout:` and `remains:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:` or `operators:`, [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, and [`control:`](#control--the-same-request-has-to-get-through-first) on an `http:` request. Steps run in order.
 
 ```yaml
 steps:
@@ -729,6 +729,33 @@ An answer fails the step at once, `run:` or `check:`, since the request got thro
 A `check:` retries a failure with another name, and fails at the deadline saying which it got: `GET https://… (in checks-0) got no answer, but not with "certificate not trusted": timed out (curl: (28) …)`.
 A failure jig has no name for is reported with curl's own line, and fails every `rejected:`.
 
+#### `control:` — the same request has to get through first
+
+```yaml
+- run:
+    http: https://derby-druid-broker-default-headless.{{ namespace }}.svc.cluster.local:8282/status/health
+    pod: checks-0
+    ca: /stackable/tls/ca.crt
+  rejected: TLS alert certificate_required
+  control:
+    cert: /stackable/tls/tls.crt
+    key: /stackable/tls/tls.key
+    response: {status: 200, body: "true"}
+```
+
+`control:` changes some of the request's keys and says what answer that request has to get.
+jig sends the control first, on every attempt, and only then the request, so a refusal and its control reach the same server, and differ in what the step says they differ in.
+A control that does not get its answer is retried by a `check:`, and fails the step naming the control.
+
+It changes `method`, `headers`, `json`, `form`, `body`, `basic`, `bearer`, `ca`, `cert`, `key` and `insecure`, and needs its own `response:`.
+The URL, the pod and the container stay the request's.
+Keys that go together are replaced together: a control setting `basic:` drops the request's `bearer:`, and one setting `cert:` and `key:` replaces both; `json:`, `form:` and `body:` are one key, and so are `ca:` and `insecure:`.
+`null` removes a key, so `cert: null` sends the control without the request's certificate.
+
+`control:` goes beside any `http:` request, not only a refusal, such as a wrong password's 401 beside the right password's 200.
+Beside a shell command or a `program:` it is an error, since jig cannot tell whether two commands reach the same thing: there the control is a step of its own before the refusal.
+`jig lint` warns about an `http:` request with `rejected:` and no `control:`, because `rejected: connection refused` passes against any closed port, and any other name against any server that fails the same way.
+
 #### Credentials
 
 `password:` under `basic:` and `bearer:` take a string.
@@ -742,7 +769,7 @@ The image needs `curl`: `oci.stackable.tech/sdp/testing-tools` has it, and so do
 A pod curl cannot run in, such as one that does not exist yet, fails the attempt with what `kubectl exec` said.
 The names above are read from curl's exit code and its error line, which `tests/fixtures/curl` pins against what curl 8.12.1 with OpenSSL 3.5 in `testing-tools` printed.
 `TLS only` takes a second request: an `http` request that got something other than HTTP back, an empty reply or a reset connection, is sent to the same port as `https` without verification, and a port that completes a handshake or sends an alert is TLS only.
-`jig render` prints each request with the `response:` it has to get.
+`jig render` prints each request and its control with the `response:` they have to get.
 
 ### `helm:`
 

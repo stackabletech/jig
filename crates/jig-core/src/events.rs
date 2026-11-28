@@ -273,6 +273,8 @@ pub enum Event {
     /// are its `AssertionRetrying`.
     HttpAnswered {
         task_id: String,
+        /// The `control:` request, which is sent before the step's own.
+        control: bool,
         method: String,
         /// As rendered. jig refuses a URL carrying credentials.
         url: String,

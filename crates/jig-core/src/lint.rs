@@ -419,6 +419,13 @@ fn check_step(
                 paths,
             ));
             findings.extend(check_command_refusal(at, task, step, run.rejected.as_ref()));
+            findings.extend(check_http_control(
+                at,
+                task,
+                step,
+                &run.command,
+                run.rejected.as_ref(),
+            ));
         }
         Step::Check(check) => {
             findings.extend(check_file_exists(
@@ -433,6 +440,13 @@ fn check_step(
                 at,
                 task,
                 step,
+                check.rejected.as_ref(),
+            ));
+            findings.extend(check_http_control(
+                at,
+                task,
+                step,
+                &check.command,
                 check.rejected.as_ref(),
             ));
         }
@@ -522,6 +536,11 @@ fn render_command(
             let stage = crate::http::Stage::Linted;
             let request = crate::http::render(&http.request, renderer)?;
             crate::http::Request::parse(&request, stage).map_err(anyhow::Error::msg)?;
+            if let Some(control) = &http.control {
+                let control = crate::http::render(control, renderer)?;
+                crate::http::Request::parse(&control, stage)
+                    .map_err(|e| anyhow::anyhow!("'control': {e}"))?;
+            }
         }
     }
     Ok(())
@@ -706,6 +725,34 @@ const GENERIC_REFUSALS: &[&str] = &[
 
 /// A refusal text shorter than this is likely in the output of any failure.
 const SHORTEST_SPECIFIC_REFUSAL: usize = 8;
+
+/// An `http:` request with `rejected:` and no `control:`, which passes against a closed port when
+/// it names `connection refused`, and otherwise cannot tell the server it meant from another.
+///
+/// Only a warning, so `--deny-warnings` enforces it in CI: the first request ever made to a server
+/// has nothing to compare against.
+fn check_http_control(
+    at: &str,
+    task: &str,
+    step: &Step,
+    command: &crate::config::Command,
+    refusal: Option<&Refusal>,
+) -> Option<Finding> {
+    let crate::config::Command::Http(http) = command else {
+        return None;
+    };
+    (refusal.is_some() && http.control.is_none()).then(|| {
+        Finding::warning(
+            at,
+            format!(
+                "task '{task}', {}: 'rejected' without 'control:' passes against any server that \
+                 fails this way, a closed port included — add a 'control:' that changes what the \
+                 refusal is about and gets an answer",
+                step.label()
+            ),
+        )
+    })
+}
 
 /// A `run:` or `check:` refusal text that a command failing for any other reason prints too.
 ///

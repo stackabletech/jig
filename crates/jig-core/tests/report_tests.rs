@@ -1713,6 +1713,7 @@ fn a_failed_tasks_http_answer_is_kept() {
         0,
         &Event::HttpAnswered {
             task_id: "decide".to_string(),
+            control: false,
             method: "POST".to_string(),
             url: "http://opa:8081/v1/data/test/allow".to_string(),
             answer: jig_core::events::HttpAnswer::Status {

@@ -1,5 +1,5 @@
 //! `http:` on `run:` and `check:`: a request sent with curl from a pod, its answer matched as
-//! `response:`, or its failure named by `rejected:`.
+//! `response:`, or its failure named by `rejected:`, with a `control:` sent first.
 
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
@@ -92,11 +92,13 @@ fn outcomes(events: &[Event]) -> Vec<(RejectionOutcome, Option<String>)> {
         .collect()
 }
 
-fn answers(events: &[Event]) -> Vec<HttpAnswer> {
+fn answers(events: &[Event]) -> Vec<(bool, HttpAnswer)> {
     events
         .iter()
         .filter_map(|event| match event {
-            Event::HttpAnswered { answer, .. } => Some(answer.clone()),
+            Event::HttpAnswered {
+                control, answer, ..
+            } => Some((*control, answer.clone())),
             _ => None,
         })
         .collect()
@@ -173,10 +175,13 @@ async fn a_request_is_sent_with_curl_from_the_pod_and_its_answer_matched() {
 
     assert_eq!(
         answers(&events),
-        vec![HttpAnswer::Status {
-            code: 200,
-            body: r#"{"user":"alice"}"#.to_string()
-        }]
+        vec![(
+            false,
+            HttpAnswer::Status {
+                code: 200,
+                body: r#"{"user":"alice"}"#.to_string()
+            }
+        )]
     );
 }
 
@@ -424,6 +429,77 @@ async fn an_empty_reply_from_a_plain_port_has_no_name() {
 }
 
 #[tokio::test]
+async fn the_control_is_sent_first_with_its_keys_changed() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing("--cert", &[(0, &answer(200, "true"), "")]);
+    reactor.answer_commands_containing(
+        " curl ",
+        &[(56, "", "curl: (56) OpenSSL SSL_read: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0")],
+    );
+    let (passed, events) = run(
+        reactor.clone(),
+        &step(
+            "- run:\n    http: https://svc/status/health\n    pod: p\n    ca: /tls/ca.crt\n  \
+             rejected: TLS alert certificate_required\n  control:\n    cert: /tls/tls.crt\n    \
+             key: /tls/tls.key\n    response: {status: 200, body: \"true\"}",
+        ),
+    )
+    .await;
+    assert!(passed, "{events:#?}");
+    let lines = curl_lines(&reactor);
+    assert_eq!(lines.len(), 2);
+    assert!(
+        lines[0].contains("--cacert '/tls/ca.crt' --cert '/tls/tls.crt' --key '/tls/tls.key'"),
+        "the control goes first, with the request's ca: {}",
+        lines[0]
+    );
+    assert!(!lines[1].contains("--cert"), "{}", lines[1]);
+    let answers = answers(&events);
+    assert_eq!(answers.len(), 2);
+    assert!(answers[0].0 && !answers[1].0);
+}
+
+#[tokio::test]
+async fn a_control_without_its_answer_fails_the_step_naming_the_control() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing(
+        " curl ",
+        &[(
+            7,
+            "",
+            "curl: (7) Failed to connect to svc port 1 after 0 ms: Could not connect to server",
+        )],
+    );
+    let (passed, events) = run(
+        reactor.clone(),
+        &step(
+            "- check:\n    http: http://svc:1/\n    pod: p\n  rejected: connection refused\n  \
+             control:\n    method: HEAD\n    response: {status: 200}",
+        ),
+    )
+    .await;
+    assert!(!passed);
+    assert!(
+        curl_lines(&reactor)
+            .iter()
+            .all(|line| line.contains("--head")),
+        "the request is never sent while its control fails"
+    );
+    assert_eq!(
+        retries(&events),
+        vec!["control HEAD http://svc:1/: connection refused".to_string()]
+    );
+    let error = task_error(&events);
+    assert!(
+        error.contains(
+            "the control, which has to get its answer before the request means anything, did \
+             not: HEAD http://svc:1/ (in p) got no answer: connection refused"
+        ),
+        "{error}"
+    );
+}
+
+#[tokio::test]
 async fn an_http_url_drops_the_tls_keys_so_one_step_serves_both() {
     let reactor = Arc::new(MockReactor::new());
     reactor.answer_commands_containing(" curl ", &[(0, &answer(200, ""), "")]);
@@ -476,6 +552,14 @@ async fn an_http_url_drops_the_tls_keys_so_one_step_serves_both() {
     "ca: /ca\n    basic: {user: a, password: b}\n    bearer: c\n    response: {status: 200}",
     "'basic' or 'bearer', not both"
 )]
+#[case::control_changes_the_url(
+    "ca: /ca\n    response: {status: 200}\n  control: {http: \"https://other/\", response: {status: 200}}",
+    "the URL and the pod stay the request's"
+)]
+#[case::control_without_response(
+    "ca: /ca\n  rejected: connection refused\n  control: {insecure: true}",
+    "'control' needs a 'response:'"
+)]
 #[case::bind(
     "ca: /ca\n    response: {status: 200}\n  bind: {x: stdout}",
     "an 'http' request has none"
@@ -507,6 +591,19 @@ fn a_url_jig_cannot_send_fails_parsing(#[case] url: &str, #[case] expected: &str
         parse(&scenario).expect_err("the scenario must not parse")
     );
     assert!(error.contains(expected), "{error}");
+}
+
+#[test]
+fn control_goes_only_beside_an_http_request() {
+    let error = format!(
+        "{:#}",
+        parse(&step("- run: ./x.sh\n  control: {response: {status: 200}}"))
+            .expect_err("the scenario must not parse")
+    );
+    assert!(
+        error.contains("'control' goes on a step with an 'http' request"),
+        "{error}"
+    );
 }
 
 #[test]

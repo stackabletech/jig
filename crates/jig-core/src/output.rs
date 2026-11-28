@@ -642,17 +642,23 @@ impl EventFormatter {
             ),
             // Under the `Running:` or `check:` line, which named the request.
             Event::HttpAnswered {
-                task_id, answer, ..
-            } => match answer {
-                HttpAnswer::Status { code, .. } => {
-                    format!("{ts} [{task_id}]   answered HTTP {code}")
+                task_id,
+                control,
+                answer,
+                ..
+            } => {
+                let who = if *control { "control: " } else { "" };
+                match answer {
+                    HttpAnswer::Status { code, .. } => {
+                        format!("{ts} [{task_id}]   {who}answered HTTP {code}")
+                    }
+                    HttpAnswer::NoAnswer { failure, raw } => format!(
+                        "{ts} [{task_id}]   {who}no answer: {}{}",
+                        sanitize(failure.as_deref().unwrap_or("not one jig has a name for")),
+                        s.dim(&format!(" ({})", sanitize(raw)))
+                    ),
                 }
-                HttpAnswer::NoAnswer { failure, raw } => format!(
-                    "{ts} [{task_id}]   no answer: {}{}",
-                    sanitize(failure.as_deref().unwrap_or("not one jig has a name for")),
-                    s.dim(&format!(" ({})", sanitize(raw)))
-                ),
-            },
+            }
             Event::RunStarted { task_id, command } => {
                 format!("{ts} [{task_id}] Running: {}", command_headline(command))
             }
