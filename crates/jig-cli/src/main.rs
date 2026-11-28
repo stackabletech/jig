@@ -1700,7 +1700,10 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         live_enabled: progress == ProgressArg::Auto && std::io::stdout().is_terminal(),
         style,
     };
-    let operators = preflight(&mut setup, &planned, preset_line.as_deref()).await?;
+    let operators = preflight(&setup, &planned, preset_line.as_deref()).await?;
+    if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
+        dump.operator_pods = found.pods_by_namespace();
+    }
 
     STARTED.store(true, Ordering::SeqCst);
     tokio::spawn(handle_interrupt(setup.opts.clone(), style));
@@ -1834,7 +1837,7 @@ async fn detect_facts(
 /// not serve or would share a cluster-scoped object between combinations. Returns the operators
 /// the run depends on, or why they are not known.
 async fn preflight(
-    setup: &mut RunSetup,
+    setup: &RunSetup,
     planned: &jig_core::plan::Plan,
     preset_line: Option<&str>,
 ) -> anyhow::Result<Result<RunOperators, String>> {
@@ -1849,9 +1852,6 @@ async fn preflight(
     )
     .await?;
     let operators = find_operators(setup.reactor.as_ref(), &kinds.applied).await;
-    if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
-        dump.operator_pods = found.pods_by_namespace();
-    }
 
     print_startup_block(
         setup.reactor.cluster(),
