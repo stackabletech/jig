@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# `run` uploads a process group, runs it for five seconds, stops it and records how many flow files
-# it left queued. `check` reads that number back and fails unless the same process group still has
-# exactly that many queued, without running anything.
+# `run` uploads a process group, runs it for five seconds, stops it and prints how many flow files
+# it left queued, as the only line on stdout, for the step's `bind:`. `check <count>` fails unless
+# the same process group still has exactly that many queued, without running anything.
 
 import nipyapi
 from nipyapi.canvas import (
@@ -25,11 +25,14 @@ PASSWORD = "supersecretpassword"
 FLOWFILE = "/flow/generate-and-log-flowfiles.json"
 GROUP_NAME = "Upgrade Test"
 CONNECTION_NAME = "output-connection"
-# In the helper pod, which outlives the NiFi pods the upgrade replaces.
-RECORD = "/tmp/queued_before_upgrade"
 
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+def log(message: str):
+    """Everything but the count goes to stderr, since stdout is the bound value."""
+    print(message, file=sys.stderr)
 
 
 def schedule(pg_id: str, toggle: bool) -> bool:
@@ -59,7 +62,7 @@ def flow_files_queued() -> int:
 
 def upload_and_run():
     pg_id = get_root_pg_id()
-    print(f"Got root process group id: {pg_id}")
+    log(f"Got root process group id: {pg_id}")
 
     if not nipyapi.config.nifi_config.api_client:
         nipyapi.config.nifi_config.api_client = ApiClient()
@@ -74,7 +77,7 @@ def upload_and_run():
         )
     )
 
-    print("Uploading process group")
+    log("Uploading process group")
     nipyapi.config.nifi_config.api_client.call_api(
         "/process-groups/{pg_id}/process-groups/upload",
         "POST",
@@ -91,7 +94,7 @@ def upload_and_run():
         files={"file": FLOWFILE},
         auth_settings=["tokenAuth"],
     )
-    print("Process group uploaded")
+    log("Process group uploaded")
 
     schedule(pg_id, True)
     time.sleep(5)
@@ -115,8 +118,8 @@ def settled_queue() -> int:
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ("run", "check"):
-        sys.exit("usage: flow.py run|check")
+    if sys.argv[1:2] != ["run"] and (sys.argv[1:2] != ["check"] or len(sys.argv) != 3):
+        sys.exit("usage: flow.py run | flow.py check <count queued before>")
 
     nipyapi.config.nifi_config.host = f"{ENDPOINT}/nifi-api"
     nipyapi.config.nifi_config.verify_ssl = False
@@ -127,12 +130,9 @@ def main():
         queued = settled_queue()
         if queued == 0:
             sys.exit("The flow ran for five seconds and queued nothing")
-        with open(RECORD, "w") as f:
-            f.write(str(queued))
-        print(f"{queued} flow files queued")
+        print(queued)
     else:
-        with open(RECORD) as f:
-            before = int(f.read())
+        before = int(sys.argv[2])
         after = flow_files_queued()
         if after != before:
             sys.exit(f"{before} flow files were queued before the upgrade, {after} after it")

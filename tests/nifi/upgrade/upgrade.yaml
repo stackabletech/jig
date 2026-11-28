@@ -50,6 +50,8 @@ tasks:
           program: flow.py
           pod: test-nifi-0
           args: ["run"]
+        bind:
+          queued_before: stdout
 
   # Two patches, because templating cannot leave a key out: an empty `custom:` would be sent as an
   # empty image. A task skipped by its `if:` does not skip `upgrade-nifi`.
@@ -102,4 +104,4 @@ tasks:
       - check:
           program: flow.py
           pod: test-nifi-0
-          args: ["check"]
+          args: ["check", "{{ vars.queued_before }}"]
