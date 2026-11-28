@@ -150,6 +150,36 @@ pub async fn stackable_crds(reactor: &dyn Reactor) -> Result<Vec<Value>> {
         .collect())
 }
 
+fn webhook_configuration_kinds() -> [KindRef; 2] {
+    [
+        KindRef::new(
+            "admissionregistration.k8s.io/v1",
+            "MutatingWebhookConfiguration",
+        ),
+        KindRef::new(
+            "admissionregistration.k8s.io/v1",
+            "ValidatingWebhookConfiguration",
+        ),
+    ]
+}
+
+/// Whether a webhook of `configuration` calls a Service in [`OPERATOR_NAMESPACE`].
+fn calls_operator_namespace(configuration: &Value) -> bool {
+    configuration
+        .get("webhooks")
+        .and_then(Value::as_sequence)
+        .is_some_and(|webhooks| {
+            webhooks.iter().any(|webhook| {
+                webhook
+                    .get("clientConfig")
+                    .and_then(|config| config.get("service"))
+                    .and_then(|service| service.get("namespace"))
+                    .and_then(Value::as_str)
+                    == Some(OPERATOR_NAMESPACE)
+            })
+        })
+}
+
 fn name_of(object: &Value) -> Option<String> {
     Some(object.get("metadata")?.get("name")?.as_str()?.to_string())
 }
@@ -163,11 +193,13 @@ pub async fn stackable_crd_names(reactor: &dyn Reactor) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Uninstalls `operators`, deletes every Stackable CRD, then deletes [`OPERATOR_NAMESPACE`] and
-/// waits until it is gone, so the next install does not meet it terminating.
+/// Uninstalls `operators`, deletes every webhook configuration calling a Service in
+/// [`OPERATOR_NAMESPACE`] and every Stackable CRD, then deletes [`OPERATOR_NAMESPACE`] and waits
+/// until it is gone, so the next install does not meet it terminating.
 ///
 /// Run after the stacklets' namespaces are gone: a pod's volumes are unmounted by the secret and
-/// listener operators. `warn` receives each CRD that could not be deleted. Fails when the uninstall
+/// listener operators. `warn` receives each webhook configuration and CRD that could not be
+/// deleted. Fails when the uninstall
 /// fails, or when the namespace is still there at `deadline`.
 pub async fn remove(
     reactor: &dyn Reactor,
@@ -187,6 +219,28 @@ pub async fn remove(
             output.exit_code,
             output.stderr.trim()
         );
+    }
+
+    // commons-operator creates its restarter webhook itself, so the Helm uninstall leaves it behind,
+    // calling a Service that no longer exists.
+    for kind in webhook_configuration_kinds() {
+        let configurations = reactor
+            .list("", &kind.api_version, &kind.kind, None)
+            .await
+            .with_context(|| format!("failed to list the {}s", kind.kind))?;
+        for name in configurations
+            .iter()
+            .filter(|configuration| calls_operator_namespace(configuration))
+            .filter_map(name_of)
+        {
+            let configuration = ResourceRef {
+                kind: kind.clone(),
+                name,
+            };
+            if let Err(error) = reactor.delete("", &configuration).await {
+                warn(format!("{error:#}"));
+            }
+        }
     }
 
     let crds = stackable_crd_names(reactor).await?;

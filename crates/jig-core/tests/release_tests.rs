@@ -526,3 +526,49 @@ async fn a_warning_while_the_operators_change_does_not_fail_it() {
 
     assert!(result.passed, "{events:#?}");
 }
+
+/// commons-operator creates its restarter webhook itself, so the Helm uninstall leaves it calling a
+/// Service that is gone.
+#[tokio::test]
+async fn teardown_deletes_the_webhooks_calling_the_operators_and_no_other() {
+    const ADMISSION: &str = "admissionregistration.k8s.io/v1";
+    let reactor = Arc::new(MockReactor::new());
+    cluster_with_26_7(&reactor);
+    reactor.set_command_result("true", 0, "", "");
+    reactor.set_resource(
+        ADMISSION,
+        "MutatingWebhookConfiguration",
+        "restarter-sts-enricher.stackable.tech",
+        yaml(
+            "metadata: {name: restarter-sts-enricher.stackable.tech}
+webhooks:
+  - name: restarter-sts-enricher.stackable.tech
+    clientConfig: {service: {namespace: stackable-operators, name: commons-operator}}",
+        ),
+    );
+    reactor.set_resource(
+        ADMISSION,
+        "ValidatingWebhookConfiguration",
+        "someone-elses",
+        yaml(
+            "metadata: {name: someone-elses}
+webhooks:
+  - name: someone-elses.example.com
+    clientConfig: {service: {namespace: cert-manager, name: cert-manager-webhook}}",
+        ),
+    );
+
+    let (result, events) = run(&reactor, &scenario("true"), CleanupMode::Always).await;
+
+    assert!(result.passed, "{events:#?}");
+    let log = reactor.teardown_log();
+    assert!(
+        log.iter()
+            .any(|entry| entry.contains("restarter-sts-enricher.stackable.tech")),
+        "{log:?}"
+    );
+    assert!(
+        !log.iter().any(|entry| entry.contains("someone-elses")),
+        "{log:?}"
+    );
+}

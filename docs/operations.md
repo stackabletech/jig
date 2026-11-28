@@ -269,7 +269,7 @@ Under `--cleanup always` teardown removes the operators whatever the result, and
 ### `jig cleanup` and the Lease
 
 `jig cleanup --run <id>` deletes that run's Lease beside its namespaces, and `--dry-run` lists it as `lease`.
-When the Lease [kept operators](#a-failed-case-that-installed-operators), it removes them first, after the namespaces and as a run's teardown does: `stackablectl operator uninstall`, every `*.stackable.tech` CRD, and `stackable-operators`, waiting for that to go.
+When the Lease [kept operators](#a-failed-case-that-installed-operators), it removes them first, after the namespaces and as a run's teardown does: `stackablectl operator uninstall`, every webhook configuration calling a Service in `stackable-operators`, every `*.stackable.tech` CRD, and `stackable-operators`, waiting for that to go.
 `--dry-run` lists them as `operators`.
 When that fails, the Lease stays, so no run starts on the operators, and the cleanup exits `1`.
 Use it for a run that was killed, so the next run does not wait up to 60 seconds for the Lease to expire.
