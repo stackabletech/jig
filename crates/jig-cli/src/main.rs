@@ -1071,13 +1071,26 @@ async fn cleanup_command(
         return Ok(());
     }
 
-    let counts = format!(
-        "{} namespace{} and {} cluster-scoped object{}",
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    let namespaces = format!(
+        "{} namespace{}",
         found.namespaces.len(),
-        if found.namespaces.len() == 1 { "" } else { "s" },
-        found.objects.len(),
-        if found.objects.len() == 1 { "" } else { "s" },
+        plural(found.namespaces.len())
     );
+    let objects = format!(
+        "{} cluster-scoped object{}",
+        found.objects.len(),
+        plural(found.objects.len())
+    );
+    let counts = if found.leases.is_empty() {
+        format!("{namespaces} and {objects}")
+    } else {
+        format!(
+            "{namespaces}, {objects} and {} run Lease{}",
+            found.leases.len(),
+            plural(found.leases.len())
+        )
+    };
     if dry_run {
         for namespace in &found.namespaces {
             outln!("  {}  {namespace}", style.dim("namespace"));
@@ -1087,6 +1100,13 @@ async fn cleanup_command(
                 "  {}  {}",
                 style.dim("cluster  "),
                 sanitize(&object.to_string())
+            );
+        }
+        for lease in &found.leases {
+            outln!(
+                "  {}  {}/{lease}",
+                style.dim("lease    "),
+                jig_core::exclusive::NAMESPACE
             );
         }
         let again = match target {
@@ -1134,6 +1154,11 @@ async fn cleanup_command(
             "  {}  {}",
             style.green("deleted"),
             sanitize(&object.to_string())
+        ),
+        Progress::LeaseDeleted(name) => outln!(
+            "  {}  Lease {}/{name}",
+            style.green("deleted"),
+            jig_core::exclusive::NAMESPACE
         ),
         Progress::ObjectFailed { object, error } => outln!(
             "  {}   {}: {}",
@@ -1669,6 +1694,10 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         selection.others.as_deref(),
         is_matrix,
     )?;
+    let exclusive_cases = exclusive_cases(&cases)?;
+    if let Some(refusal) = jig_core::exclusive::parallel_refusal(&exclusive_cases, parallel) {
+        anyhow::bail!(refusal);
+    }
 
     let style = Style::new(color.into());
     let reactor = Arc::new(KubeReactor::new().await?);
@@ -1705,15 +1734,21 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         dump.operator_pods = found.pods_by_namespace();
     }
 
+    let lease = acquire_lease(&setup, &exclusive_cases).await;
+    let renewal = lease.keep_renewed();
+
     STARTED.store(true, Ordering::SeqCst);
     tokio::spawn(handle_interrupt(setup.opts.clone(), style));
     let run_started = std::time::Instant::now();
 
     let ended = if queued {
-        run_matrix_cases(&setup, &MatrixOptions { parallel, repeat }).await?
+        run_matrix_cases(&setup, &lease, &MatrixOptions { parallel, repeat }).await
     } else {
-        run_single_cases(&setup).await?
+        run_single_cases(&setup, &lease).await
     };
+    renewal.abort();
+    lease.release().await;
+    let ended = ended?;
 
     print_results(&ended.reports, ended.cleanup, setup.live_enabled, style);
     let context = jig_core::markdown::RunContext {
@@ -1882,8 +1917,101 @@ async fn preflight(
     Ok(operators)
 }
 
+/// The selected cases that are `exclusive: true`.
+fn exclusive_cases(cases: &[TestCase]) -> anyhow::Result<Vec<String>> {
+    let mut exclusive = Vec::new();
+    for tc in cases {
+        if Scenario::from_file(&tc.scenario_file)?.exclusive {
+            exclusive.push(tc.name.clone());
+        }
+    }
+    Ok(exclusive)
+}
+
+/// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run
+/// when another run's Lease forbids it.
+async fn acquire_lease(
+    setup: &RunSetup,
+    exclusive_cases: &[String],
+) -> Arc<jig_core::exclusive::RunLease> {
+    use jig_core::exclusive::{NAMESPACE, RunLease, lease_name};
+
+    let first_exclusive = setup
+        .cases
+        .first()
+        .map(|tc| tc.name.as_str())
+        .filter(|name| exclusive_cases.iter().any(|case| case == name));
+    let reactor: Arc<dyn jig_core::reactor::Reactor> = setup.reactor.clone();
+    match RunLease::acquire(reactor, &setup.opts.run_id, first_exclusive).await {
+        Ok(Ok((lease, acquired))) => {
+            for other in &acquired.taken_over {
+                let renewed = other
+                    .renewed
+                    .map_or_else(|| "never".to_string(), |time| time.to_string());
+                outln!(
+                    "{} took over the expired Lease {NAMESPACE}/{} of run {}, last renewed {renewed}; \
+                     what that run left: jig cleanup --run {} --dry-run",
+                    setup.style.yellow("lease"),
+                    lease_name(&other.run_id),
+                    other.run_id,
+                    other.run_id,
+                );
+            }
+            Arc::new(lease)
+        }
+        Ok(Err(conflict)) => {
+            errln!("{} {conflict}", setup.style.red("refused:"));
+            std::process::exit(EXIT_REFUSED);
+        }
+        Err(error) => {
+            errln!("Error: {error:?}");
+            std::process::exit(EXIT_REFUSED);
+        }
+    }
+}
+
+/// Marks the Lease for an exclusive case. Returns why the case cannot start, which stops the run.
+async fn begin_exclusive(
+    lease: &jig_core::exclusive::RunLease,
+    case: &str,
+    style: Style,
+) -> Option<String> {
+    let reason = match lease.begin_exclusive(case).await {
+        Ok(Ok(())) => {
+            outln!(
+                "{} {case} has the cluster to itself: no other jig run starts until it ends",
+                style.dim("exclusive")
+            );
+            return None;
+        }
+        Ok(Err(conflict)) => conflict.to_string(),
+        Err(error) => format!("{error:#}"),
+    };
+    Some(reason)
+}
+
+async fn end_exclusive(lease: &jig_core::exclusive::RunLease, style: Style) {
+    if let Err(error) = lease.end_exclusive().await {
+        errln!("{} {error:#}", style.yellow("warning:"));
+    }
+}
+
+/// The notice for a run stopped because an exclusive case could not have the cluster.
+fn exclusive_stop_notice(reason: &str, cases: usize, style: Style) -> String {
+    format!(
+        "{} {}\n  jig did not start {cases} case{}\n",
+        style.red("run stopped:"),
+        jig_core::output::sanitize(reason),
+        if cases == 1 { "" } else { "s" }
+    )
+}
+
 /// Runs each case's combinations through the matrix runner, several at once under `--parallel`.
-async fn run_matrix_cases(setup: &RunSetup, matrix_opts: &MatrixOptions) -> anyhow::Result<RunEnd> {
+async fn run_matrix_cases(
+    setup: &RunSetup,
+    lease: &jig_core::exclusive::RunLease,
+    matrix_opts: &MatrixOptions,
+) -> anyhow::Result<RunEnd> {
     let style = setup.style;
     let mut end = RunEnd {
         reports: Vec::new(),
@@ -1903,6 +2031,19 @@ async fn run_matrix_cases(setup: &RunSetup, matrix_opts: &MatrixOptions) -> anyh
             setup.preset_others.as_deref(),
             setup.is_matrix,
         )?;
+
+        if scenario.exclusive
+            && let Some(reason) = begin_exclusive(lease, &tc.name, style).await
+        {
+            let cases_left = &setup.cases[case_index..];
+            out!(
+                "\n{}",
+                exclusive_stop_notice(&reason, cases_left.len(), style)
+            );
+            end.all_passed = false;
+            end.stopped = Some(stop_summary(reason, cases_left));
+            break;
+        }
 
         // The live block's summary line names the case, live and in the record it leaves behind.
         // Without it, nothing else in the log does.
@@ -1934,7 +2075,11 @@ async fn run_matrix_cases(setup: &RunSetup, matrix_opts: &MatrixOptions) -> anyh
             setup.reactor.clone(),
             tx,
         )
-        .await?;
+        .await;
+        if scenario.exclusive {
+            end_exclusive(lease, style).await;
+        }
+        let result = result?;
 
         let report = printer.await?;
         if jig_core::interrupt::is_interrupted() {
@@ -1967,7 +2112,10 @@ async fn run_matrix_cases(setup: &RunSetup, matrix_opts: &MatrixOptions) -> anyh
 }
 
 /// Runs each case's one combination, with its tasks as the live rows.
-async fn run_single_cases(setup: &RunSetup) -> anyhow::Result<RunEnd> {
+async fn run_single_cases(
+    setup: &RunSetup,
+    lease: &jig_core::exclusive::RunLease,
+) -> anyhow::Result<RunEnd> {
     let style = setup.style;
     let runner = Runner::new(setup.reactor.clone());
     let mut end = RunEnd {
@@ -1987,6 +2135,19 @@ async fn run_single_cases(setup: &RunSetup) -> anyhow::Result<RunEnd> {
             false,
         )?
         .remove(0);
+
+        if scenario.exclusive
+            && let Some(reason) = begin_exclusive(lease, &tc.name, style).await
+        {
+            let cases_left = &setup.cases[case_index..];
+            out!(
+                "\n{}",
+                exclusive_stop_notice(&reason, cases_left.len(), style)
+            );
+            end.all_passed = false;
+            end.stopped = Some(stop_summary(reason, cases_left));
+            break;
+        }
 
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let mut report = setup.new_report(tc, &scenario);
@@ -2014,6 +2175,9 @@ async fn run_single_cases(setup: &RunSetup) -> anyhow::Result<RunEnd> {
                 tx,
             )
             .await;
+        if scenario.exclusive {
+            end_exclusive(lease, style).await;
+        }
 
         let mut report = printer.await?;
         let interrupted = jig_core::interrupt::is_interrupted();

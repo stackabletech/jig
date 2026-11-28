@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 
 use crate::{
+    exclusive,
     reactor::{Reactor, Remaining, ResourceRef},
     stamp,
     teardown::{DISCOVERY_FAILURE_GRACE, StillTerminating, ordered_teardown},
@@ -43,13 +44,16 @@ pub struct Found {
     /// applied under `cluster_scoped.allow`, such as an operator's own CRD. Teardown leaves them,
     /// and so does cleanup, because a later run uses them too.
     pub not_owned: Vec<ResourceRef>,
+    /// The runs' Leases in [`exclusive::NAMESPACE`], by name. A run still going writes its own
+    /// again at its next renewal.
+    pub leases: Vec<String>,
     /// What could not be listed. Something with the label may be there too.
     pub problems: Vec<String>,
 }
 
 impl Found {
     pub fn is_empty(&self) -> bool {
-        self.namespaces.is_empty() && self.objects.is_empty()
+        self.namespaces.is_empty() && self.objects.is_empty() && self.leases.is_empty()
     }
 }
 
@@ -80,7 +84,25 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
             found.not_owned.push(object);
         }
     }
+    match reactor
+        .list(
+            exclusive::NAMESPACE,
+            &exclusive::lease_kind().api_version,
+            &exclusive::lease_kind().kind,
+            Some(&selector),
+        )
+        .await
+    {
+        Ok(leases) => found.leases = leases.iter().filter_map(object_name).collect(),
+        Err(error) => found
+            .problems
+            .push(format!("Leases in {}: {error:#}", exclusive::NAMESPACE)),
+    }
     Ok(found)
+}
+
+fn object_name(object: &yaml_serde::Value) -> Option<String> {
+    Some(object.get("metadata")?.get("name")?.as_str()?.to_string())
 }
 
 /// One step of [`remove`], as it happens.
@@ -97,6 +119,8 @@ pub enum Progress {
         remaining: Option<Remaining>,
     },
     ObjectDeleted(ResourceRef),
+    /// A run's Lease in [`exclusive::NAMESPACE`], by name.
+    LeaseDeleted(String),
     ObjectFailed {
         object: ResourceRef,
         error: String,
@@ -106,7 +130,7 @@ pub enum Progress {
 }
 
 /// Tears down every namespace at once, the way a run's teardown does, waiting up to `timeout` for
-/// them, then deletes the cluster-scoped objects without waiting for them.
+/// them, then deletes the cluster-scoped objects and the Leases without waiting for them.
 ///
 /// Returns how many namespaces and objects could not be removed.
 pub async fn remove(
@@ -161,6 +185,22 @@ pub async fn remove(
                 failed += 1;
                 report(Progress::ObjectFailed {
                     object: object.clone(),
+                    error: format!("{error:#}"),
+                });
+            }
+        }
+    }
+    for name in &found.leases {
+        let lease = ResourceRef {
+            kind: exclusive::lease_kind(),
+            name: name.clone(),
+        };
+        match reactor.delete(exclusive::NAMESPACE, &lease).await {
+            Ok(()) => report(Progress::LeaseDeleted(name.clone())),
+            Err(error) => {
+                failed += 1;
+                report(Progress::ObjectFailed {
+                    object: lease,
                     error: format!("{error:#}"),
                 });
             }

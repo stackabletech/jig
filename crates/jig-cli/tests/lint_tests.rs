@@ -454,3 +454,9 @@ fn a_refusal_text_any_failure_prints_is_a_warning() {
         );
     }
 }
+
+#[test]
+fn an_exclusive_case_lints_clean() {
+    let (out, ok) = lint("tests/fixtures/exclusive", &["--deny-warnings"]);
+    assert!(ok, "{out}");
+}

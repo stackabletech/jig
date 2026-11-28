@@ -8,6 +8,7 @@ The language a test is written in is in [the reference](reference.md).
 - [A kind the cluster does not serve](#a-kind-the-cluster-does-not-serve)
 - [Teardown and kept namespaces](#teardown-and-kept-namespaces)
 - [A demo case](#a-demo-case)
+- [An exclusive case](#an-exclusive-case)
 - [A namespace that will not delete](#a-namespace-that-will-not-delete)
 - [Interrupting a run](#interrupting-a-run)
 - [Exit codes](#exit-codes)
@@ -156,6 +157,70 @@ A case that installs a demo or stack with stackablectl, as [Testing a demo or st
 - **[Running jig in CI](#running-jig-in-ci) needs two changes for it.** That job installs operators with helm, and the demo's own install of the operators matching `--release` collides with them, so a CI job for a demo case drops the "Install the operators" step and runs the same image, which carries stackablectl, against a cluster with no Stackable operators on it.
   It also drops `--parallel 2`, for the reason above.
 
+## An exclusive case
+
+A case marked [`exclusive: true`](reference.md#exclusive) has the cluster to itself: no other `jig run` is active while it runs.
+Every `jig run` holds a Lease for that, and needs to get, list, create, patch and delete Leases in `kube-system`.
+
+- **Each run holds `kube-system/jig-run-<id>`**, labelled `app.kubernetes.io/managed-by=jig` and `jig.stackable.tech/run=<id>`, from the end of the startup checks until its last case has ended.
+- **While an exclusive case runs**, from before its first namespace is created until its last teardown has ended, that Lease carries the annotation `jig.stackable.tech/exclusive: <case>`, and the output says `exclusive <case> has the cluster to itself`.
+- **A run does not start** while another run's Lease carries the annotation.
+- **An exclusive case does not start** while another run's Lease exists.
+
+The Lease is in `kube-system` because that namespace exists on every cluster: a namespace of jig's own would have to be created by whichever run came first, and `jig cleanup --all` would delete it under a run still using it.
+Each run writes its own Lease before it reads the others, so two runs starting at the same moment cannot both miss each other; at worst both refuse.
+
+### Refusals
+
+At startup, with exit `2`, nothing created and the refused run's own Lease deleted again:
+
+```text
+refused: run 4a4abc57 is running the exclusive case zookeeper-statefulset, which needs the cluster to itself; start again once it has ended. If that jig was killed, its Lease kube-system/jig-run-4a4abc57 expires 60s after its last renewal
+refused: case zookeeper-statefulset is exclusive and needs the cluster to itself, but run 4a4abc57 is active on this cluster; start again once it has ended
+```
+
+The second applies when the run's first case is exclusive.
+An exclusive case later in the run checks when the run reaches it, and a run that started in the meantime stops this one with exit `3`, as [a failure that is not the test's](#a-failure-that-is-not-the-tests) does: the earlier cases keep their results, and the exclusive case and those after it are under `stopped.cases_not_started` in `--report-json`.
+
+```text
+run stopped: case zookeeper-statefulset is exclusive and needs the cluster to itself, but run 4a4abc57 is active on this cluster; start again once it has ended
+  jig did not start 2 cases
+```
+
+`--parallel` above 1 is refused before jig connects to the cluster, with exit `2`, since the combinations of an exclusive case share what it changes:
+
+```text
+Error: --parallel 2 cannot run case zookeeper-statefulset because it is exclusive: an exclusive case changes cluster-wide state, so its combinations run one at a time; run without --parallel
+```
+
+`--parallel` only applies under `--all`, `--preset` or `--repeat`, so a run of one combination per case is not refused for it.
+
+### A jig that was killed
+
+A run renews its Lease every 15 seconds, and the Lease says `leaseDurationSeconds: 60`.
+One whose `renewTime` is older than that belongs to a jig that was killed before its teardown, by SIGKILL, an OOM kill or a CI runner that went away.
+The next run to start deletes it and names what that run may have left:
+
+```text
+lease took over the expired Lease kube-system/jig-run-4a4abc57 of run 4a4abc57, last renewed 2026-11-28T20:44:36.053543Z; what that run left: jig cleanup --run 4a4abc57 --dry-run
+```
+
+Expiry is judged by the clock of the machine jig runs on, so a clock running ahead of the one that renewed the Lease takes it over that much early.
+A renewal that fails is printed as a warning and tried again at the next one, so another run takes the Lease over after four failures in a row although this run is still going.
+
+A run deletes its Lease when its last case has ended, after a failure and after a first Ctrl+C too.
+A second Ctrl+C and the forced exit after `--cleanup-timeout` leave the Lease to expire.
+
+The Lease is released when an exclusive case ends, whether it passed or not, so the next run starts even when the failed case kept its namespace and whatever it changed outside it, such as the operators a demo installed.
+
+### `jig cleanup` and the Lease
+
+`jig cleanup --run <id>` deletes that run's Lease beside its namespaces, and `--dry-run` lists it as `lease`.
+Use it for a run that was killed, so the next run does not wait up to 60 seconds for the Lease to expire.
+
+`jig cleanup --all` deletes every run's Lease, including one of a run still going.
+That run writes its Lease again at its next renewal, within 15 seconds, and keeps the annotation if it is in an exclusive case, so a run started in that window is the only one that can miss it.
+
 ## A namespace that will not delete
 
 A teardown that fails fails the combination, unless [`teardown:`](reference.md#teardown) in `jig.yaml` or the case says `best_effort`.
@@ -239,6 +304,9 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - The case does not exist, or there are no cases.
 - The kubeconfig cannot be read.
 - The cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies.
+- `--parallel` is above 1 for a run that includes an [exclusive case](#an-exclusive-case).
+- Another run is in an exclusive case, or the run's first case is exclusive and another run is active.
+- The run cannot write or read its [Lease](#an-exclusive-case) in `kube-system`.
 - A [cluster-scoped name](#cluster_scoped) does not vary per combination.
 - When the run starts, the kubeconfig's exec plugin or token file gives no credential.
 - When the run starts, the API server rejects the credential (401 or 403), or presents a certificate the kubeconfig does not accept (an unknown CA, expired, or not valid for the server's name).
@@ -246,6 +314,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 **`3`**: the environment broke the run.
 
 - `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests).
+- An [exclusive case](#an-exclusive-case) later in the run could not have the cluster to itself.
 - The API server did not answer when the run started.
 
 **`130`**: `jig run` was interrupted by Ctrl+C or SIGTERM.

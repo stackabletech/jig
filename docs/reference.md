@@ -283,7 +283,7 @@ tasks:
       - run: kubectl -n {{ namespace }} get pods
 ```
 
-Four top-level keys, `dimensions:`, `consts:`, `teardown:` and `tasks:`. An unknown key is an error.
+Five top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:` and `tasks:`. An unknown key is an error.
 `teardown:` overrides [`jig.yaml`'s](#teardown) for this case.
 
 ### `consts:`
@@ -355,6 +355,21 @@ A `--set` is checked against the config, on every subcommand that takes one.
 A key naming neither a declared dimension nor a const is an error, and so is a value the dimension does not declare — either would otherwise select nothing, run the default, and report a pass for a test of something else; a key naming a const [replaces it](#replacing-a-const-for-one-run).
 That matters most for the paste-a-combination workflow below: renaming a dimension makes every stale paste in a CI job or a runbook fail loudly instead of quietly testing the wrong thing.
 A dimension named by two `--set`s is refused too, even with the same value twice, because a `--set` pins one value; `jig run --all` without that `--set` runs every value.
+
+### `exclusive:`
+
+```yaml
+exclusive: true
+```
+
+Mark a case that changes what every other test on the cluster depends on: it installs, upgrades or stops operators, or removes the Stackable CRDs, as a demo's uninstall does.
+The default is `false`.
+
+- **Its combinations run one at a time.** A run that includes it is refused with `--parallel` above 1, before it connects to the cluster.
+- **No other jig run shares the cluster with it.** It does not start while another `jig run` is active on the cluster, and no other run starts while it runs, its teardown included.
+
+Both are enforced with a Lease per run in `kube-system`, which [An exclusive case](operations.md#an-exclusive-case) describes with the refusals and their exit codes.
+Nothing stops a `kubectl` or `helm` command run by hand.
 
 ### `tasks:`
 

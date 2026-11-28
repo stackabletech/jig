@@ -11,6 +11,7 @@ pub mod dump;
 pub mod embedded;
 pub mod environment;
 pub mod events;
+pub mod exclusive;
 pub mod executor;
 pub mod facts;
 pub mod interrupt;

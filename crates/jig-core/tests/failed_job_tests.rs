@@ -91,6 +91,7 @@ async fn run(reactor: Arc<MockReactor>, timeout: Duration, step: Step) -> Ended 
     };
     let scenario = Scenario {
         teardown: None,
+        exclusive: false,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

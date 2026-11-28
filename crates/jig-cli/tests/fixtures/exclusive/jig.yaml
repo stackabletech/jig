@@ -1,0 +1,5 @@
+# One case marked exclusive, for the refusals that need no cluster.
+dimensions:
+  variant:
+    values: [a, b]
+    default: a

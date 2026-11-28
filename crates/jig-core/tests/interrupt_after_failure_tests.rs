@@ -25,6 +25,7 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
 
     let scenario = Scenario {
         teardown: None,
+        exclusive: false,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

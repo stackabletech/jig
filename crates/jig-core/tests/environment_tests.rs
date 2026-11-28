@@ -59,6 +59,7 @@ fn run(command: &str) -> Step {
 fn scenario(step: Step) -> Scenario {
     Scenario {
         teardown: None,
+        exclusive: false,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

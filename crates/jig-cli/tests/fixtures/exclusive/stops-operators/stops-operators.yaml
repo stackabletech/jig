@@ -1,0 +1,9 @@
+exclusive: true
+
+dimensions:
+  - variant
+
+tasks:
+  - id: check
+    steps:
+      - run: "true"

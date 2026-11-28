@@ -756,7 +756,21 @@ impl Reactor for MockReactor {
         if let Some(refused) = self.refusal(resource, "apply") {
             return Err(refused);
         }
-        self.state().applied.push(resource.clone());
+        let mut state = self.state();
+        state.applied.push(resource.clone());
+        // Only a Lease becomes readable: a run reads its Lease back, while a test of any other kind
+        // sets up with `set_resource` what the cluster answers, which an apply must not overwrite.
+        if let (Some("coordination.k8s.io/v1"), Some("Lease"), Some(name)) = (
+            resource.get("apiVersion").and_then(Value::as_str),
+            resource.get("kind").and_then(Value::as_str),
+            resource
+                .get("metadata")
+                .and_then(|metadata| metadata.get("name"))
+                .and_then(Value::as_str),
+        ) {
+            let key = format!("coordination.k8s.io/v1/Lease/{name}");
+            state.resources.insert(key, resource.clone());
+        }
         Ok(())
     }
 

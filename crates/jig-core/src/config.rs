@@ -1184,6 +1184,10 @@ pub struct Scenario {
     /// Overrides `jig.yaml`'s `teardown:` for this case.
     #[serde(default)]
     pub teardown: Option<TeardownPolicy>,
+    /// The case changes cluster-wide state, so it runs with no other jig run on the cluster and one
+    /// combination at a time. See [`crate::exclusive`].
+    #[serde(default)]
+    pub exclusive: bool,
     pub tasks: Vec<Task>,
 }
 

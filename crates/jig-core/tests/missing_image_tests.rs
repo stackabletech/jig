@@ -60,6 +60,7 @@ async fn run_unmatched_file(
     };
     let scenario = Scenario {
         teardown: None,
+        exclusive: false,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

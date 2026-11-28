@@ -28,6 +28,7 @@ async fn an_interrupted_hold_cancels_the_step() {
 
     let scenario = Scenario {
         teardown: None,
+        exclusive: false,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

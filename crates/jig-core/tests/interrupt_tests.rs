@@ -25,6 +25,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
 
     let scenario = Scenario {
         teardown: None,
+        exclusive: false,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

@@ -41,6 +41,7 @@ async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
 
     let scenario = Scenario {
         teardown: None,
+        exclusive: false,
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![task("fails", "exit 1"), task("interrupted", "wait")],
