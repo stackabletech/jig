@@ -4,7 +4,7 @@
 use std::{
     io::{BufRead, BufReader},
     os::unix::process::CommandExt,
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdout, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -25,8 +25,9 @@ fn local_sh() -> Vec<&'static str> {
         .to_vec()
 }
 
-/// The program prints its own pid first, so the test can look for it afterwards.
-fn spawn(program: &str) -> (Child, u32) {
+/// The program prints its own pid first, so the test can look for it afterwards. The reader is
+/// returned with the child because it may already hold the program's next lines.
+fn spawn(program: &str) -> (Child, u32, BufReader<ChildStdout>) {
     let sh = local_sh();
     let watchdog = IN_POD_WATCHDOG.join("\n");
     let mut child = Command::new(sh[0])
@@ -40,12 +41,13 @@ fn spawn(program: &str) -> (Child, u32) {
         .stderr(Stdio::null())
         .spawn()
         .expect("the local shell must start");
+    let mut stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
     let mut line = String::new();
-    BufReader::new(child.stdout.as_mut().expect("stdout is piped"))
+    stdout
         .read_line(&mut line)
         .expect("the program must print its pid");
     let pid = line.trim().parse().expect("the first line must be a pid");
-    (child, pid)
+    (child, pid, stdout)
 }
 
 /// A process this test does not parent is reaped by whoever inherits it, so give that a moment.
@@ -85,7 +87,7 @@ fn wait_for_exit(child: &mut Child, limit: Duration) -> std::process::ExitStatus
 
 #[test]
 fn a_program_that_exits_passes_its_exit_code_through() {
-    let (mut child, _) = spawn("echo $$; exit 7");
+    let (mut child, _, _stdout) = spawn("echo $$; exit 7");
     // stdin is still open: the shell must not wait for it once the program is done.
     let status = wait_for_exit(&mut child, Duration::from_secs(5));
     assert_eq!(status.code(), Some(7));
@@ -93,16 +95,16 @@ fn a_program_that_exits_passes_its_exit_code_through() {
 
 #[test]
 fn the_program_does_not_hold_the_stream_open() {
-    let (mut child, _) = spawn("echo $$; [ ! -e /proc/self/fd/3 ]");
+    let (mut child, _, _stdout) = spawn("echo $$; [ ! -e /proc/self/fd/3 ]");
     let status = wait_for_exit(&mut child, Duration::from_secs(5));
     assert_eq!(status.code(), Some(0), "fd 3 reached the program");
 }
 
 #[test]
 fn closing_stdin_ends_the_program_and_what_it_started() {
-    let (mut child, pid) = spawn("echo $$; sleep 600 & echo $!; wait");
+    let (mut child, pid, mut stdout) = spawn("echo $$; sleep 600 & echo $!; wait");
     let mut line = String::new();
-    BufReader::new(child.stdout.as_mut().expect("stdout is piped"))
+    stdout
         .read_line(&mut line)
         .expect("the program must print its child's pid");
     let grandchild: u32 = line.trim().parse().expect("the line must be a pid");
@@ -122,7 +124,7 @@ fn closing_stdin_ends_the_program_and_what_it_started() {
 
 #[test]
 fn a_program_that_ignores_sigterm_is_killed() {
-    let (mut child, pid) = spawn("trap '' TERM; echo $$; while :; do sleep 1; done");
+    let (mut child, pid, _stdout) = spawn("trap '' TERM; echo $$; while :; do sleep 1; done");
 
     drop(child.stdin.take());
 
