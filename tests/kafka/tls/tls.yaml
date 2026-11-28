@@ -86,8 +86,10 @@ tasks:
       bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
     steps:
       - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", round-trip]}
-      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-untrusted-server]}
-      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-wrong-host]}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-untrusted-server]}
+        rejected: {$jig/regex: '.*PKIX path (building|validation) failed.*'}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-by-ip]}
+        rejected: No subject alternative names matching IP address
 
   - id: check-client-authentication
     needs: [check-server-tls]
@@ -95,8 +97,11 @@ tasks:
     timeout: 5m
     vars: *bootstrap
     steps:
-      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-without-cert]}
-      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-untrusted-cert]}
+      # `bad_certificate` is what TLS 1.2 sends instead of `certificate_required`.
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-without-cert]}
+        rejected: {$jig/regex: '.*Received fatal alert: (certificate_required|bad_certificate).*'}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-untrusted-cert]}
+        rejected: {$jig/regex: '.*Received fatal alert: (certificate_unknown|bad_certificate|unknown_ca).*'}
 
   # Last, so the checks ran against live brokers. Teardown would otherwise delete ZooKeeper and the
   # brokers together, and the brokers hang in a controlled shutdown that cannot reach ZooKeeper.

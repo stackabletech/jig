@@ -9,7 +9,7 @@
 # Not upstream's:
 # - The Kafka tools as the client, where upstream runs kcat with an explicit offset to get past
 #   librdkafka 1.7.0 misreading Kafka 4's API versions. The round trip reads back the record it wrote.
-# - `refused-plain`: the brokers turn down SASL PLAIN and name GSSAPI as their only mechanism.
+# - The SASL PLAIN refusal: the brokers turn down SASL PLAIN and name GSSAPI as their only mechanism.
 # - The voter count before scaling, and the round trip again after it.
 # - Scaling is a patch of `replicas`. Upstream re-applies the whole cluster with `kubectl apply`, and
 #   its scale-up leaves out the role `config:`, which drops `brokerListenerClass` and the 30s graceful
@@ -55,7 +55,8 @@ tasks:
       bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
     steps: &access-checks
       - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
-      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", refused-plain, test-topic]}
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", describe-plain, test-topic]}
+        rejected: "Client SASL mechanism 'PLAIN' not enabled in the server, enabled mechanisms are [GSSAPI]"
 
   - id: check-quorum
     needs: [install-kafka]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: kcat_as_developer.sh <bootstrap> <check> <topic>
 #   round-trip       a record produced is read back through a new consumer group
-#   refused-plain    the brokers refuse SASL PLAIN, as a listener offering only GSSAPI does
+#   list-plain       lists the topic's metadata, authenticating with SASL PLAIN
 #
 # kcat, as upstream, where the other Kerberos cases use the Kafka tools: with an external bootstrap
 # ListenerClass the bootstrap address is the node's IP, and the Java client asks the KDC for a ticket
@@ -45,14 +45,8 @@ case $check in
       exit 1
     fi
     ;;
-  refused-plain)
-    out=$(timeout 30 kcat -F "$config" -X sasl.mechanism=PLAIN -X sasl.username=developer -X sasl.password=developer -L -t "$topic" 2>&1) \
-      && { echo "$out" | tail -5; echo "accepted SASL PLAIN" >&2; exit 1; }
-    if ! grep --quiet "Unsupported SASL mechanism" <<<"$out" || ! grep --quiet "supported mechanisms: GSSAPI" <<<"$out"; then
-      echo "$out" | tail -10
-      echo "failed, but not because the brokers offer only GSSAPI" >&2
-      exit 1
-    fi
+  list-plain)
+    timeout 30 kcat -F "$config" -X sasl.mechanism=PLAIN -X sasl.username=developer -X sasl.password=developer -L -t "$topic"
     ;;
   *)
     echo "unknown check: $check" >&2

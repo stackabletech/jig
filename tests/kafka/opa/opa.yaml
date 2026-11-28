@@ -76,8 +76,10 @@ tasks:
     # does not change on retry.
     steps:
       - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", created, test-topic]}
-      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-create, disallowed-topic]}
-      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-delete, test-topic]}
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", create, disallowed-topic]}
+        rejected: TopicAuthorizationException
+      - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", delete, test-topic]}
+        rejected: TopicAuthorizationException
       - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
       - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-produce, disallowed-topic]}
 

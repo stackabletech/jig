@@ -105,9 +105,13 @@ tasks:
       bootstrap: {apiVersion: v1, kind: ConfigMap, name: test-kafka, field: data.KAFKA}
     steps:
       - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", round-trip]}
-      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-without-cert]}
-      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-untrusted-cert]}
-      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", refused-wrong-host]}
+      # `bad_certificate` is what TLS 1.2 sends instead of `certificate_required`.
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-without-cert]}
+        rejected: {$jig/regex: '.*Received fatal alert: (certificate_required|bad_certificate).*'}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-untrusted-cert]}
+        rejected: {$jig/regex: '.*Received fatal alert: (certificate_unknown|bad_certificate|unknown_ca).*'}
+      - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-by-ip]}
+        rejected: No subject alternative names matching IP address
 
   # Last, so every check above ran against a live cluster.
   - id: stop-kafka

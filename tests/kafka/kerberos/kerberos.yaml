@@ -9,7 +9,7 @@
 # Not upstream's:
 # - The round trip reads back the record it wrote, in a new consumer group each time. Upstream
 #   reuses one group for every attempt of its Job.
-# - `refused-plain`: the brokers turn down SASL PLAIN and name GSSAPI as their only mechanism.
+# - The SASL PLAIN refusal: the brokers turn down SASL PLAIN and name GSSAPI as their only mechanism.
 #   Upstream has no refusal, so a CLIENT listener accepting any SASL mechanism passes
 #   (30-access-kafka.txt.j2 only produces and consumes).
 # - One long-lived client pod in place of upstream's Job; see ../kerberos-client.yaml.
@@ -68,7 +68,8 @@ tasks:
     steps:
       - check: {program: kcat_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
       # A refusal does not change on retry.
-      - run: {program: kcat_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", refused-plain, test-topic]}
+      - run: {program: kcat_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", list-plain, test-topic]}
+        rejected: {$jig/regex: '.*Unsupported SASL mechanism.*supported mechanisms: GSSAPI.*'}
 
   # Last, so the checks ran against live brokers. Teardown would otherwise delete ZooKeeper and the
   # brokers together, and the brokers hang in a controlled shutdown that cannot reach ZooKeeper.

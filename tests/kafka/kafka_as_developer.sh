@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Usage: kafka_as_developer.sh <bootstrap> <check> <topic>
 #   created <topic>          creating the topic succeeds, or it exists already
-#   denied-create <topic>    the authorizer refuses to create the topic
-#   denied-delete <topic>    the authorizer refuses to delete the topic
+#   create <topic>           creates the topic
+#   delete <topic>           deletes the topic
 #   round-trip <topic>       a record produced is read back through a consumer group
 #   denied-produce <topic>   the authorizer refuses a record for the topic
-#   refused-plain <topic>    the brokers refuse SASL PLAIN, as a listener offering only GSSAPI does
+#   describe-plain <topic>   describes the topic, authenticating with SASL PLAIN
 #
 # Runs as the Kerberos principal `developer/access-kafka.<namespace>.svc.cluster.local@$KERBEROS_REALM`
 # from kerberos-client.yaml. The OPA cases' policies grant it CREATE, DESCRIBE, READ and WRITE on
 # `test-topic` and nothing else.
-# A refusal has to be the authorizer's, for the topic: any other failure, a ticket the KDC never
-# issued or a refused IDEMPOTENT_WRITE on the cluster included, fails the check.
+# `create`, `delete` and `describe-plain` are refused, and the step's `rejected:` says by what.
+# `denied-produce` checks its refusal here, since the console producer can exit 0 on one. A refusal
+# has to be the authorizer's, for the topic: any other failure, a ticket the KDC never issued or a
+# refused IDEMPOTENT_WRITE on the cluster included, fails the check.
 set -euo pipefail
 
 bootstrap=$1
@@ -31,32 +33,17 @@ CONFIG
 
 bin=/stackable/kafka/bin
 
-# Passes when the command fails and says the authorizer refused it.
-denied() {
-  local out
-  if out=$("$@" 2>&1); then
-    echo "$out" | tail -5
-    echo "allowed, expected a refusal by the authorizer" >&2
-    exit 1
-  fi
-  if ! grep --quiet "TopicAuthorizationException" <<<"$out"; then
-    echo "$out" | tail -10
-    echo "failed, but not with a topic authorization error" >&2
-    exit 1
-  fi
-}
-
 case $check in
   created)
     "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$config" \
       --create --if-not-exists --topic "$topic"
     ;;
-  denied-create)
-    denied "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$config" \
+  create)
+    "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$config" \
       --create --topic "$topic"
     ;;
-  denied-delete)
-    denied "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$config" \
+  delete)
+    "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$config" \
       --delete --topic "$topic"
     ;;
   round-trip)
@@ -83,7 +70,7 @@ case $check in
       exit 1
     fi
     ;;
-  refused-plain)
+  describe-plain)
     plain=/tmp/plain.properties
     cat > "$plain" <<CONFIG
 security.protocol=SASL_SSL
@@ -94,13 +81,8 @@ sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule require
 default.api.timeout.ms=20000
 request.timeout.ms=10000
 CONFIG
-    out=$("$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$plain" \
-      --describe --topic "$topic" 2>&1) && { echo "$out" | tail -5; echo "accepted SASL PLAIN" >&2; exit 1; }
-    if ! grep --quiet "Client SASL mechanism 'PLAIN' not enabled in the server, enabled mechanisms are \[GSSAPI\]" <<<"$out"; then
-      echo "$out" | grep -e "Caused by" -e "Error" | sort -u | tail -10
-      echo "failed, but not because the brokers offer only GSSAPI" >&2
-      exit 1
-    fi
+    "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$plain" \
+      --describe --topic "$topic"
     ;;
   *)
     echo "unknown check: $check" >&2
