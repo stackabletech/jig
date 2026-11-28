@@ -122,32 +122,32 @@ async fn with_deadline_gives_up_on_a_hanging_operation() {
 
 /// A hold the deadline cuts off says so, rather than blaming a claim that never broke, and ends at
 /// the deadline rather than a nap after it.
+///
+/// The interval dwarfs the deadline, so ending at the deadline and overrunning it are a minute
+/// apart, and a loaded machine cannot blur the two.
 #[tokio::test]
 async fn a_hold_cut_off_by_the_deadline_says_the_deadline_ended_it() {
-    let started = Instant::now();
-    let deadline = started + Duration::from_millis(300);
+    let deadline = Instant::now() + Duration::from_millis(300);
 
-    let error = hold_for(
-        Duration::from_secs(10),
+    let hold = hold_for(
+        Duration::from_mins(10),
         deadline,
-        Duration::from_millis(200),
+        Duration::from_mins(1),
         "assertion",
-        // Takes a moment, as a call to the API server does.
+        // Takes a moment, as a call to the API server does, so one started at the deadline is cut
+        // off and reads as the claim breaking.
         || async {
             tokio::time::sleep(Duration::from_millis(5)).await;
             Ok(())
         },
-    )
-    .await
-    .unwrap_err();
+    );
+    let error = tokio::time::timeout(Duration::from_secs(30), hold)
+        .await
+        .expect("the hold overran the deadline by a whole interval")
+        .unwrap_err();
 
     assert!(
         format!("{error:#}").contains("the task deadline passed"),
         "{error:#}"
-    );
-    assert!(
-        started.elapsed() < Duration::from_millis(380),
-        "overran the deadline: {:?}",
-        started.elapsed()
     );
 }
