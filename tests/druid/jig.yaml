@@ -39,8 +39,12 @@ dimensions:
     values: ["no-tls", "internal-and-server-tls", "internal-and-server-tls-and-tls-client-auth"]
     default: "internal-and-server-tls"
 
-  # Upstream's `ldap-use-tls` (`ldap`) and `oidc-use-tls` (`oidc`) belong to cases not ported yet,
-  # and are declared as bools with them, since `jig lint` warns about a dimension no case uses.
+  # Whether Druid reaches the directory of `ldap` over TLS, verified against its CA.
+  ldap_use_tls:
+    type: bool
+
+  # Upstream's `oidc-use-tls` belongs to `oidc`, not ported yet, and is declared as a bool with it,
+  # since `jig lint` warns about a dimension no case uses.
   #
   # Not dimensions:
   # - upstream's `s3-use-tls`, whose one value is `true`: its test definition says Druid 37, on the
@@ -50,12 +54,13 @@ dimensions:
   # - upstream's `openshift`, which jig detects as a cluster fact.
 
 presets:
-  # As upstream's nightly: the newest Druid, ZooKeeper and HDFS.
+  # As upstream's nightly: the newest Druid, ZooKeeper and HDFS, and TLS to the directory.
   nightly:
     set:
       druid_version: last
       zookeeper_version: last
       hadoop_version: last
+      ldap_use_tls: "true"
   # Mirrors upstream's smoke-latest: one case, everything pinned to last.
   smoke_latest:
     cases:

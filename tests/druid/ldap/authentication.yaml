@@ -1,0 +1,44 @@
+# Cluster-scoped, so named after the namespace.
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: druid-ldap-{{ namespace }}
+spec:
+  provider:
+    ldap:
+      hostname: openldap.{{ namespace }}.svc.cluster.local
+      searchBase: ou=users,dc=example,dc=org
+      # The operator writes this verbatim as Druid's `userSearch`, which needs the `%s`.
+      searchFilter: (uid=%s)
+      bindCredentials:
+        secretClass: druid-ldap-bind-{{ namespace }}
+{%- if dimensions.ldap_use_tls %}
+      port: 1636
+      tls:
+        verification:
+          server:
+            caCert:
+              secretClass: openldap-tls-{{ namespace }}
+{%- else %}
+      port: 1389
+{%- endif %}
+---
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: druid-ldap-bind-{{ namespace }}
+spec:
+  backend:
+    k8sSearch:
+      searchNamespace:
+        pod: {}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: druid-ldap-bind
+  labels:
+    secrets.stackable.tech/class: druid-ldap-bind-{{ namespace }}
+stringData:
+  user: cn=druid-bind,dc=example,dc=org
+  password: 'bindPasswordWithSpecialCharacter\@<&>"'''

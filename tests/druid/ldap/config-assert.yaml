@@ -1,0 +1,20 @@
+# What tells the `ldap_use_tls` values apart besides the refused certificate: the protocol and port
+# Druid was told to use. The bind credentials are file references, so the password never appears.
+{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: derby-druid-{{ role }}-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  runtime.properties:
+    $jig/lines:
+{%- if dimensions.ldap_use_tls %}
+      - druid.auth.authenticator.Ldap.credentialsValidator.url=ldaps\://openldap.{{ namespace }}.svc.cluster.local\:1636
+{%- else %}
+      - druid.auth.authenticator.Ldap.credentialsValidator.url=ldap\://openldap.{{ namespace }}.svc.cluster.local\:1389
+{%- endif %}
+      - druid.auth.authenticator.Ldap.credentialsValidator.userSearch=(uid\=%s)
+{%- endfor %}

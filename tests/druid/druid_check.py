@@ -11,6 +11,8 @@ Options go before the subcommand:
     --tls server|mutual|none     how Druid serves its API: HTTPS, HTTPS requiring the client
                                  certificate mounted next to the CA, or plain HTTP on the
                                  plaintext ports. `server` without the option.
+    --user <name> --password <password>
+                                 basic authentication
 
     druid_check.py health      <cluster> <namespace>
     druid_check.py servers     <cluster> <namespace>
@@ -282,11 +284,15 @@ def load_spec(cluster, namespace, claims):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--tls", choices=["server", "mutual", "none"], default="server")
+    parser.add_argument("--user")
+    parser.add_argument("--password")
     options, arguments = parser.parse_known_args()
     if options.tls == "none":
         PORTS, SCHEME = PLAINTEXT_PORTS, "http"
     elif options.tls == "mutual":
         SESSION.cert = CLIENT_CERT
+    if options.user:
+        SESSION.auth = (options.user, options.password)
     command, cluster, namespace, *rest = arguments
     if command == "health":
         health(cluster, namespace)

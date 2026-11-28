@@ -1,0 +1,22 @@
+# The directory restarted with a certificate from a CA of its own. Not the `tls` SecretClass, as in
+# the other suites: Druid's own certificates come from that class, so its truststore holds the CA.
+# The same LDIF seeds the directory again at start.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openldap
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      volumes[name=tls]:
+        ephemeral:
+          volumeClaimTemplate:
+            metadata:
+              annotations:
+                secrets.stackable.tech/class: ldap-foreign-{{ namespace }}
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: {$jig/sameAs: spec.replicas}
+  currentRevision: {$jig/sameAs: status.updateRevision}
