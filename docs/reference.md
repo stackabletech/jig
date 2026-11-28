@@ -765,6 +765,7 @@ Beside a shell command or a `program:` it is an error, since jig cannot tell whe
 
 Credentials, the headers and the body go to curl on stdin, as its config, so they are not on the command line jig prints, in the failure report or in the pod's process list.
 A value read from a Secret is replaced with `<secret <name>/<key>>` in everything jig prints or keeps from then on, as a [secret binding](#secrets) is, when it is at least 8 characters long; a shorter one is not, since replacing it would give it away.
+jig does not warn about a shorter one, at run time or in `jig lint`, which cannot read the Secret: a value that short is a password a test chose, such as `admin`, and curl reads it on stdin, so it is printed only where a server echoes it back.
 A literal `password:` in the scenario is not replaced: it is in the scenario already.
 
 #### How it is sent
@@ -773,8 +774,9 @@ jig runs `curl -q --config -` in the pod with `kubectl exec -i`, and reads the s
 `-q` keeps an image's `.curlrc` out.
 The image needs `curl`: `oci.stackable.tech/sdp/testing-tools` has it, and so do the Airflow webserver and the OPA user-info-fetcher images.
 A pod curl cannot run in, such as one that does not exist yet, fails the attempt with what `kubectl exec` said.
-The names above are read from curl's exit code and its error line, which `tests/fixtures/curl` pins against what curl 8.12.1 with OpenSSL 3.5 in `testing-tools` printed.
-`TLS only` takes a second request: an `http` request that got something other than HTTP back, an empty reply or a reset connection, is sent to the same port as `https` without verification, and a port that completes a handshake or sends an alert is TLS only.
+The names above are read from curl's exit code and its error line, which `crates/jig-core/tests/fixtures/curl` pins against what curl 8.12.1 with OpenSSL 3.5 in `testing-tools` printed.
+`TLS only` takes a second request: an `http` request that got something other than HTTP back, an empty reply or a reset connection, is followed by a `GET /` to the same port as `https`, without verification, credentials, headers or body, and a port that completes a handshake or sends an alert is TLS only.
+So a request with a body still reaches the server once.
 `jig render` prints each request and its control with the `response:` they have to get.
 
 ### `helm:`
