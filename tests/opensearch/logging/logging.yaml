@@ -1,0 +1,71 @@
+# Ported from opensearch-operator tests/templates/kuttl/logging: the log output of OpenSearch, its
+# containerdebug process and its Vector agent reaches a Vector aggregator in the expected shape, for
+# automatic and custom log configuration, and the log file rolls over.
+#
+# **Needs opensearch-operator 26.11.0 or newer**: the agent config is Vector 0.58's, and the
+# `containerdebug` logs are collected (#205).
+#
+# Where upstream passes with the product broken:
+# - its filters for the `opensearch` container (10_opensearch-vector-aggregator-values.yaml.j2:34,
+#   :55) do not name the file, so any event the agent labels with that container counts. Here they
+#   require `opensearch_server.json`.
+# - both rolegroups write INFO, so an operator ignoring `custom.configMap` or the automatic log
+#   levels passes. Here the custom ConfigMap sets one logger to DEBUG and the automatic config's
+#   TRACE has to arrive; each has its own counter.
+# - the rollover check skips silently when the agent has no `files_opensearch_server` source
+#   (30-test-opensearch.yaml:109). Here that source has to exist.
+#
+# Dropped: upstream's forwarding to `VECTOR_AGGREGATOR` and its RBAC for the Job.
+#
+# opensearch_version: the whole case runs on it. Nothing reads it back.
+dimensions:
+  - opensearch_version
+
+tasks:
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - helm:
+          release: opensearch-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: log-config
+    steps:
+      - manifests: log-config.yaml
+
+  - id: install-opensearch
+    needs: [install-vector-aggregator, log-config]
+    timeout: 15m
+    steps:
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  # Polls: a log line still has to be written, tailed, shipped and counted after the pods are ready.
+  - id: check-log-aggregation
+    needs: [install-opensearch, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: test_log_aggregation.py
+          pod: checks-0
+          args: [events]
+
+  # TRACE fills the 5 MB file twice in a few minutes.
+  - id: check-log-rollover
+    needs: [install-opensearch, checks]
+    timeout: 10m
+    steps:
+      - check:
+          program: test_log_aggregation.py
+          pod: checks-0
+          args: [rollover]

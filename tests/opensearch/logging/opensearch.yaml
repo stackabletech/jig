@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensearch-vector-aggregator-discovery
+data:
+  ADDRESS: http://opensearch-vector-aggregator:6123
+---
+apiVersion: opensearch.stackable.tech/v1alpha1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+spec:
+  image:
+    productVersion: "{{ dimensions.opensearch_version.version }}"
+{%- if dimensions.opensearch_version.custom_image %}
+    custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    vectorAggregatorConfigMapName: opensearch-vector-aggregator-discovery
+  nodes:
+    roleGroups:
+      automatic-log-config:
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              opensearch:
+                console:
+                  level: INFO
+                file:
+                  level: TRACE
+                loggers:
+                  ROOT:
+                    level: TRACE
+              vector:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+        replicas: 1
+      custom-log-config:
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              opensearch:
+                custom:
+                  configMap: custom-log-config
+        replicas: 1
+    configOverrides:
+      opensearch.yml:
+        jsonMergePatch:
+          # Without it the node needs `vm.max_map_count` of at least 262144.
+          node.store.allow_mmap: false
+          # The disk usage of the node would decide whether the security index can be allocated.
+          cluster.routing.allocation.disk.threshold_enabled: false
+    # The Vector agent's API, for the rollover check.
+    podOverrides:
+      spec:
+        containers:
+          - name: vector
+            env:
+              - name: VECTOR_CONFIG_YAML
+                value: /stackable/config/vector.yaml,/stackable/config/vector-api-config.yaml
+            ports:
+              - name: vector
+                containerPort: 8686
+                protocol: TCP
+            volumeMounts:
+              - name: vector-api-config
+                mountPath: /stackable/config/vector-api-config.yaml
+                readOnly: true
+                subPath: vector-api-config.yaml
+        volumes:
+          - name: vector-api-config
+            configMap:
+              name: vector-api-config

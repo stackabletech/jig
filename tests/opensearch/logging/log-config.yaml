@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: custom-log-config
+data:
+  log4j2.properties: |
+    rootLogger.level = INFO
+    rootLogger.appenderRef.FILE.ref = FILE
+    appender.FILE.type = File
+    appender.FILE.name = FILE
+    appender.FILE.fileName = /stackable/log/opensearch/opensearch_server.json
+    appender.FILE.layout.type = OpenSearchJsonLayout
+    appender.FILE.layout.type_name = server
+    logger.clusterservice.name = org.opensearch.cluster.service
+    logger.clusterservice.level = debug
+---
+# Opens the API of the Vector agents, which the rollover check reads.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vector-api-config
+data:
+  vector-api-config.yaml: |
+    api:
+      address: 0.0.0.0:8686
+      enabled: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch-nodes-automatic-vector
+spec:
+  ports:
+    - name: vector
+      port: 8686
+      protocol: TCP
+  selector:
+    app.kubernetes.io/component: nodes
+    app.kubernetes.io/instance: opensearch
+    app.kubernetes.io/name: opensearch
+    app.kubernetes.io/role-group: automatic-log-config
+  type: ClusterIP

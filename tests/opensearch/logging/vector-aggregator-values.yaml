@@ -1,0 +1,85 @@
+# Rendered as a Tera template by the `helm:` step that names it, then piped to helm on stdin.
+---
+role: Aggregator
+service:
+  ports:
+  - name: api
+    port: 8686
+    protocol: TCP
+    targetPort: 8686
+  - name: vector
+    port: 6123
+    protocol: TCP
+    targetPort: 6000
+customConfig:
+  api:
+    address: 0.0.0.0:8686
+    enabled: true
+  sources:
+    vector:
+      address: 0.0.0.0:6000
+      type: vector
+      version: "2"
+  transforms:
+    validEvents:
+      type: filter
+      inputs: [vector]
+      condition: is_null(.errors)
+    # One counter per pod and container, each of which test_log_aggregation.py wants above zero.
+    # The `opensearch` container's filters name the file, so its events have to come from the JSON
+    # file the agent parses, which automatic and custom log config both write.
+{%- for role_group in [["AutomaticLogConfig", "automatic-log-config"], ["CustomLogConfig", "custom-log-config"]] %}
+{%- for container in [["OpenSearch", "opensearch"], ["Containerdebug", "containerdebug"], ["Vector", "vector"]] %}
+    filtered{{ role_group[0] }}{{ container[0] }}:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "opensearch-nodes-{{ role_group[1] }}-0" &&
+        .container == "{{ container[1] }}"
+{%- if container[1] == "opensearch" %} &&
+        .file == "opensearch_server.json"
+{%- endif %}
+{%- endfor %}
+{%- endfor %}
+    # The file level of the automatic log config is TRACE, which no default writes.
+    filteredAutomaticLogConfigTrace:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "opensearch-nodes-automatic-log-config-0" &&
+        .container == "opensearch" &&
+        .level == "TRACE"
+    # The custom log config sets `org.opensearch.cluster.service`, which the JSON layout abbreviates
+    # to `o.o.c.s`, to DEBUG. The default config does not, so its events show the operator mounted
+    # the test's ConfigMap.
+    filteredCustomLogConfigDebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "opensearch-nodes-custom-log-config-0" &&
+        .container == "opensearch" &&
+        .level == "DEBUG" &&
+        starts_with(string!(.logger), "o.o.c.s")
+    filteredInvalidEvents:
+      type: filter
+      inputs: [vector]
+      condition: |-
+        .timestamp == from_unix_timestamp!(0) ||
+        is_null(.level) ||
+        is_null(.logger) ||
+        is_null(.message)
+  sinks:
+    test:
+      inputs: [filtered*]
+      type: blackhole
+    # Every event the agents send, so the aggregator's log shows which pod and container names
+    # arrived when a `filtered*` counter stays at zero. A failed CI run cannot be repeated with it
+    # switched on, so it stays on at the price of the log volume. `drop_newest`, so a stalled
+    # stdout cannot fail the test.
+    stdout:
+      inputs: [vector]
+      type: console
+      encoding:
+        codec: json
+      buffer:
+        when_full: drop_newest
