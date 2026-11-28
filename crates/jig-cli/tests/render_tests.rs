@@ -104,3 +104,45 @@ fn an_unset_environment_variable_names_the_file() {
         "{stderr}"
     );
 }
+
+#[test]
+fn render_says_what_a_rejected_step_expects() {
+    let output = render(&[
+        "--case",
+        "refuse",
+        "--test-directory",
+        "tests/fixtures/rejected",
+    ]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        stdout.contains("# rejected: \"topics starting with __ are internal to Kafka\""),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("# rejected: a line matching '.*topicName is immutable.*'"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn render_refuses_a_rejected_file_of_two_documents() {
+    let output = render(&[
+        "--case",
+        "rejected-file",
+        "--test-directory",
+        "tests/fixtures/lintable",
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("two-topics.yaml has 2 documents, and 'rejected' takes exactly one"),
+        "{stderr}"
+    );
+}

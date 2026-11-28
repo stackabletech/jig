@@ -218,6 +218,35 @@ async fn an_accepted_patch_fails_the_step() {
     assert_eq!(reactor.patched_resources().len(), 1);
 }
 
+/// Only the API server's `Status` is a verdict. A kind the cluster does not serve gets no answer, so
+/// it must not read as a refusal, not even one with other text.
+#[tokio::test]
+async fn an_unserved_kind_is_no_refusal() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_not_served("KafkaTopic");
+
+    let (passed, events) = run(reactor.clone(), &apply_scenario(INTERNAL)).await;
+
+    assert!(!passed);
+    assert!(outcomes(&events).is_empty(), "{events:#?}");
+    let error = task_error(&events);
+    assert!(!error.contains("rejected"), "{error}");
+    assert!(reactor.applied_resources().is_empty());
+}
+
+#[tokio::test]
+async fn a_patch_without_an_answer_is_no_refusal() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.hang_patches();
+
+    let (passed, events) = run(reactor, PATCH_SCENARIO).await;
+
+    assert!(!passed);
+    assert!(outcomes(&events).is_empty(), "{events:#?}");
+    let error = task_error(&events);
+    assert!(!error.contains("rejected"), "{error}");
+}
+
 #[test]
 fn the_text_and_the_pattern_parse() {
     let scenario: Scenario = yaml_serde::from_str(&apply_scenario(INTERNAL)).unwrap();
