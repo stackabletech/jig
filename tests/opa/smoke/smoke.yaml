@@ -39,8 +39,10 @@ tasks:
 
   # Not upstream's in this form. Upstream asks for `data.test` and checks `hello` is true, a rule
   # with no condition, so any loaded bundle passes and nothing is ever denied. Here one request is
-  # allowed and one denied by the same rule, at the URL the discovery ConfigMap gives a client. A
-  # program because jig cannot send a request to a Service inside the cluster.
+  # allowed and one denied by the same rule, at the URL the discovery ConfigMap gives a client, and
+  # each decision carries the version the server runs. Before the first bundle is loaded the rule
+  # is undefined and OPA leaves `result` out, which the check waits out. `ca:` is ignored for the
+  # `http` URL without TLS. The discovery URL ends with `/`.
   - id: check-decisions
     needs: [test-runner]
     timeout: 3m
@@ -48,22 +50,44 @@ tasks:
       opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
       - check:
-          program: ../opa.py
+          http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
           pod: test-runner-0
-          args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]
+          ca: /tls/ca.crt
+          method: POST
+          json: {input: {user: alice}}
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result: true
+                provenance:
+                  version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}
+      - check:
+          http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
+          pod: test-runner-0
+          ca: /tls/ca.crt
+          method: POST
+          json: {input: {user: bob}}
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result: false
+                provenance:
+                  version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}
 
   - id: check-metrics
     needs: [check-decisions]
     timeout: 2m
     steps:
-      # A Prometheus scrape and one claim about its text. A program only because jig has no way to
-      # assert a metric.
+      # A Prometheus scrape, which has the bundle loaded.
       - check:
-          program: ../opa.py
+          http: "{% if dimensions.use_tls %}https://test-opa-server-default-metrics.{{ namespace }}.svc.cluster.local:8443/metrics{% else %}http://test-opa-server-default-metrics.{{ namespace }}.svc.cluster.local:8081/metrics{% endif %}"
           pod: test-runner-0
-          args:
-            - metrics
-            - "{% if dimensions.use_tls %}https://test-opa-server-default-metrics.{{ namespace }}.svc.cluster.local:8443/metrics{% else %}http://test-opa-server-default-metrics.{{ namespace }}.svc.cluster.local:8081/metrics{% endif %}"
+          ca: /tls/ca.crt
+          response:
+            status: 200
+            body: {$jig/contains: bundle_loaded_counter}
 
   # Not upstream's. A changed bundle ConfigMap reaches the running server without a restart, so
   # the decisions flip. OPA polls the bundle builder every 10 to 20 seconds.
@@ -75,6 +99,28 @@ tasks:
     steps:
       - manifests: bundle-changed.yaml
       - check:
-          program: ../opa.py
+          http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
           pod: test-runner-0
-          args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", bob, alice]
+          ca: /tls/ca.crt
+          method: POST
+          json: {input: {user: bob}}
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result: true
+                provenance:
+                  version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}
+      - check:
+          http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
+          pod: test-runner-0
+          ca: /tls/ca.crt
+          method: POST
+          json: {input: {user: alice}}
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result: false
+                provenance:
+                  version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}
