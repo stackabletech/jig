@@ -656,7 +656,7 @@ A third form of `run:` and `check:`: one HTTP request, sent from inside a pod, s
 ```
 
 `run:` sends the request once and passes when the answer matches `response:`.
-`check:` sends it until the answer matches or the deadline passes, printing `not yet:` with what came back, such as `GET https://…/authinfo: status is 503, expected 200` or `GET https://…/authinfo: no answer: curl: (7) …`, and stops early when a Job fails, as a command's `check:` does.
+`check:` sends it until the answer matches or the deadline passes, printing `not yet:` with what came back, such as `GET https://…/authinfo: status is 503, expected 200` or `GET https://…/authinfo: connection refused`, and stops early when a Job fails, as a command's `check:` does.
 `remains:` on a `check:` keeps sending it for the window, each answer having to match.
 
 | Key | |
@@ -672,7 +672,7 @@ A third form of `run:` and `check:`: one HTTP request, sent from inside a pod, s
 | `ca:` | a CA file in the pod to verify an `https` server against |
 | `cert:`, `key:` | a client certificate and its key, files in the pod, both or neither |
 | `insecure: true` | an `https` request that verifies nothing. Not together with `ca:` |
-| `response:` | what the answer has to be, required |
+| `response:` | what the answer has to be, required unless the step has `rejected:` |
 
 An `https` URL needs `ca:` or `insecure: true`.
 `ca:`, `cert:`, `key:` and `insecure:` are ignored for an `http` URL, so one step serves a dimension that switches TLS on and off.
@@ -696,7 +696,6 @@ Header names are lower case, and a header sent more than once is its values join
 `body` is the body as a string, so `$jig/json`, `$jig/yaml`, `$jig/xml`, `$jig/lines`, `$jig/contains` and `$jig/regex` apply to it as they apply to a ConfigMap value, and a plain string has to be the whole body.
 
 An answer is a `response:`, however much it refuses: a 401 is `status: 401`.
-A request that gets no answer fails the attempt with curl's own line, and `rejected:` on an `http:` request is an error.
 A failed match prints the answer as an assertion diff, with the start of the body when the body is not what differs:
 
 ```text
@@ -706,6 +705,29 @@ Response to GET https://test-opensearch…:9200/test-index/_search (in checks-0)
   +   status: 403
   body: {"took":3,"timed_out":false,"hits":{"total":{"value":1}…
 ```
+
+#### `rejected:` on an `http:` request
+
+`rejected:` is for a request that gets no answer at all, and takes jig's name for how:
+
+| `rejected:` | what happened |
+| --- | --- |
+| `connection refused` | nothing listens on the port |
+| `host not found` | the name does not resolve |
+| `timed out` | no answer within the request's 10 seconds |
+| `certificate not trusted` | the server's certificate does not verify against `ca:` |
+| `certificate name mismatch` | it verifies, but not for the host in the URL |
+| `TLS alert <name>` | the server ended the handshake with this alert, by its RFC name, such as `certificate_required`, `bad_certificate`, `unknown_ca` or `handshake_failure` |
+| `not TLS` | an `https` request to a port that speaks plain HTTP |
+| `TLS only` | an `http` request to a port that speaks TLS |
+
+A string has to be one of these names whole, so `TLS alert` alone is an error, and so are a name jig does not have and an alert RFC 8446 does not define.
+`{$jig/regex: 'TLS alert (certificate_required|handshake_failure)'}` matches one of several: TLS 1.3 reports a missing client certificate as `certificate_required`, and TLS 1.2 as `handshake_failure`.
+`rejected:` together with `response:` is an error.
+
+An answer fails the step at once, `run:` or `check:`, since the request got through.
+A `check:` retries a failure with another name, and fails at the deadline saying which it got: `GET https://… (in checks-0) got no answer, but not with "certificate not trusted": timed out (curl: (28) …)`.
+A failure jig has no name for is reported with curl's own line, and fails every `rejected:`.
 
 #### Credentials
 
@@ -718,6 +740,8 @@ jig runs `curl -q --config -` in the pod with `kubectl exec -i`, and reads the s
 `-q` keeps an image's `.curlrc` out.
 The image needs `curl`: `oci.stackable.tech/sdp/testing-tools` has it, and so do the Airflow webserver and the OPA user-info-fetcher images.
 A pod curl cannot run in, such as one that does not exist yet, fails the attempt with what `kubectl exec` said.
+The names above are read from curl's exit code and its error line, which `tests/fixtures/curl` pins against what curl 8.12.1 with OpenSSL 3.5 in `testing-tools` printed.
+`TLS only` takes a second request: an `http` request that got something other than HTTP back, an empty reply or a reset connection, is sent to the same port as `https` without verification, and a port that completes a handshake or sends an alert is TLS only.
 `jig render` prints each request with the `response:` it has to get.
 
 ### `helm:`
@@ -931,6 +955,7 @@ Where the text is looked for depends on the step:
 | --- | --- | --- |
 | `manifests:`, `patch:` | the API server: schema validation, a CEL rule or an admission webhook | the `message` of the `Status` it answered with |
 | `run:`, `check:` with a shell command or `program:` | the command, exiting non-zero | a line of its stdout or its stderr |
+| `run:`, `check:` with [`http:`](#http--a-request-from-a-pod) | the connection, before any HTTP answer | jig's [name for the failure](#rejected-on-an-http-request), whole |
 
 A string is a fixed substring of that text, as `grep --fixed-strings` reads it.
 `{$jig/regex: '<pattern>'}` has to match one whole line of it, as a [`$jig/regex`](#matchers-and-directives) matches a whole value, which is how alternatives such as `certificate_required|bad_certificate` are written.

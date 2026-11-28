@@ -1298,10 +1298,11 @@ fn an_http_answer_is_the_running_steps_detail() {
             method: "GET".to_string(),
             url: "http://svc/health".to_string(),
             answer: jig_core::events::HttpAnswer::NoAnswer {
+                failure: Some("timed out".to_string()),
                 raw: "curl: (28) Operation timed out".to_string(),
             },
         },
     );
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
-    assert!(lines[1].contains("no answer: curl: (28)"), "{lines:?}");
+    assert!(lines[1].contains("timed out"), "{lines:?}");
 }

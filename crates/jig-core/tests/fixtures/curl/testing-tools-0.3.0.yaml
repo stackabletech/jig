@@ -1,5 +1,116 @@
-# What `kubectl exec` printed, on the host, failing before curl in
-# oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev ran.
+# What curl 8.12.1 with OpenSSL 3.5.8 printed in oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev,
+# run as jig runs it (`curl -q --silent --show-error --globoff --max-time 3`) against openssl s_server,
+# python3 -m http.server and a TLS-wrapped one in the same pod, on k3d.
+# `expected` is jig's name for the failure, or null where jig has none of its own.
+# Recapture this file when the image's curl changes, and keep the old one if its texts differ.
+
+failures:
+  - case: nothing listens on the port
+    url: http://localhost:1/
+    exit: 7
+    stderr: "curl: (7) Failed to connect to localhost port 1 after 0 ms: Could not connect to server"
+    expected: "connection refused"
+  - case: nothing listens on the port, https
+    url: https://localhost:1/
+    exit: 7
+    stderr: "curl: (7) Failed to connect to localhost port 1 after 0 ms: Could not connect to server"
+    expected: "connection refused"
+  - case: the name does not resolve
+    url: http://no-such-host.invalid/
+    exit: 6
+    stderr: "curl: (6) Could not resolve host: no-such-host.invalid"
+    expected: "host not found"
+  - case: no answer within the time limit
+    url: http://localhost:8099/
+    exit: 28
+    stderr: "curl: (28) Operation timed out after 3002 milliseconds with 0 bytes received"
+    expected: "timed out"
+  - case: no TLS handshake within the time limit
+    url: https://localhost:8099/
+    exit: 28
+    stderr: "curl: (28) Connection timed out after 3002 milliseconds"
+    expected: "timed out"
+  - case: the server certificate is from another CA
+    url: https://localhost:8443/
+    exit: 60
+    stderr: "curl: (60) SSL certificate problem: unable to get local issuer certificate\nMore details here: https://curl.se/docs/sslcerts.html\n\ncurl failed to verify the legitimacy of the server and therefore could not\nestablish a secure connection to it. To learn more about this situation and\nhow to fix it, please visit the webpage mentioned above."
+    expected: "certificate not trusted"
+  - case: the server certificate is not for the IP address
+    url: https://127.0.0.1:8443/
+    exit: 60
+    stderr: "curl: (60) SSL: no alternative certificate subject name matches target ipv4 address '127.0.0.1'\nMore details here: https://curl.se/docs/sslcerts.html\n\ncurl failed to verify the legitimacy of the server and therefore could not\nestablish a secure connection to it. To learn more about this situation and\nhow to fix it, please visit the webpage mentioned above."
+    expected: "certificate name mismatch"
+  - case: the server certificate is not for the host name
+    url: https://tools:8443/
+    exit: 60
+    stderr: "curl: (60) SSL: no alternative certificate subject name matches target hostname 'tools'\nMore details here: https://curl.se/docs/sslcerts.html\n\ncurl failed to verify the legitimacy of the server and therefore could not\nestablish a secure connection to it. To learn more about this situation and\nhow to fix it, please visit the webpage mentioned above."
+    expected: "certificate name mismatch"
+  - case: https to a plain HTTP port
+    url: https://localhost:8081/
+    exit: 35
+    stderr: "curl: (35) TLS connect error: error:0A00010B:SSL routines::wrong version number"
+    expected: "not TLS"
+  - case: no client certificate, TLS 1.3
+    url: https://localhost:8444/
+    exit: 56
+    stderr: "curl: (56) OpenSSL SSL_read: OpenSSL/3.5.8: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0"
+    expected: "TLS alert certificate_required"
+  - case: no client certificate, TLS 1.2
+    url: https://localhost:8445/
+    exit: 35
+    stderr: "curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure"
+    expected: "TLS alert handshake_failure"
+  - case: a client certificate from another CA, TLS 1.3
+    url: https://localhost:8446/
+    exit: 56
+    stderr: "curl: (56) OpenSSL SSL_read: OpenSSL/3.5.8: error:0A000418:SSL routines::tlsv1 alert unknown ca, errno 0"
+    expected: "TLS alert unknown_ca"
+  - case: a client certificate from another CA, TLS 1.2
+    url: https://localhost:8447/
+    exit: 35
+    stderr: "curl: (35) TLS connect error: error:0A000418:SSL routines::tlsv1 alert unknown ca"
+    expected: "TLS alert unknown_ca"
+  - case: http to an OpenSSL TLS port
+    url: http://localhost:8443/
+    exit: 52
+    stderr: "curl: (52) Empty reply from server"
+    expected: null
+  - case: http to a Python TLS port
+    url: http://localhost:8448/
+    exit: 56
+    stderr: "curl: (56) Recv failure: Connection reset by peer"
+    expected: null
+  - case: a CA file that is not there
+    url: https://localhost:8443/
+    exit: 77
+    stderr: "curl: (77) error setting certificate file: /nope.crt"
+    expected: null
+  - case: a client certificate that is not there
+    url: https://localhost:8444/
+    exit: 58
+    stderr: "curl: (58) could not load PEM client certificate from /nope.crt, OpenSSL error error:80000002:system library::No such file or directory, (no key found, wrong pass phrase, or wrong file format?)"
+    expected: null
+
+# The second request an `http` URL gets when the first had something other than HTTP back:
+# `https` to the same port, verifying nothing. `tls` is whether jig reads it as a TLS port.
+probes:
+  - case: a TLS port
+    url: https://localhost:8443/
+    exit: 0
+    stderr: ""
+    tls: true
+  - case: a TLS port that wants a client certificate
+    url: https://localhost:8444/
+    exit: 56
+    stderr: "curl: (56) OpenSSL SSL_read: OpenSSL/3.5.8: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0"
+    tls: true
+  - case: a plain HTTP port
+    url: https://localhost:8081/
+    exit: 35
+    stderr: "curl: (35) TLS connect error: error:0A00010B:SSL routines::wrong version number"
+    tls: false
+
+# `kubectl exec` failing before curl runs, on the host.
 not_run:
   - case: a pod that does not exist
     exit: 1

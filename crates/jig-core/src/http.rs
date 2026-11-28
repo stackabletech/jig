@@ -1,6 +1,7 @@
 //! The `http:` form of `run:` and `check:`: one request, sent from inside a pod, and what came back.
 //!
-//! The step's syntax is jig's own. How the request is sent is not: today it is `curl` in the pod through `kubectl exec`, and every
+//! The step's syntax and jig's names for a request that got no answer ([`Transport`]) are jig's own.
+//! How the request is sent is not: today it is `curl` in the pod through `kubectl exec`, and every
 //! line that knows that is under [`curl`], so another client changes this file and no test.
 use std::{collections::BTreeMap, fmt::Write as _};
 
@@ -32,6 +33,110 @@ const REQUEST_KEYS: &[&str] = &[
     "response",
 ];
 
+/// The alerts of RFC 8446 and RFC 5246, by the names the RFCs give them.
+pub const TLS_ALERTS: &[&str] = &[
+    "close_notify",
+    "unexpected_message",
+    "bad_record_mac",
+    "decryption_failed",
+    "record_overflow",
+    "decompression_failure",
+    "handshake_failure",
+    "no_certificate",
+    "bad_certificate",
+    "unsupported_certificate",
+    "certificate_revoked",
+    "certificate_expired",
+    "certificate_unknown",
+    "illegal_parameter",
+    "unknown_ca",
+    "access_denied",
+    "decode_error",
+    "decrypt_error",
+    "export_restriction",
+    "protocol_version",
+    "insufficient_security",
+    "internal_error",
+    "inappropriate_fallback",
+    "user_canceled",
+    "no_renegotiation",
+    "missing_extension",
+    "unsupported_extension",
+    "certificate_unobtainable",
+    "unrecognized_name",
+    "bad_certificate_status_response",
+    "bad_certificate_hash_value",
+    "unknown_psk_identity",
+    "certificate_required",
+    "no_application_protocol",
+];
+
+/// How a request got no answer, by jig's names for it, which are what `rejected:` takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Transport {
+    ConnectionRefused,
+    HostNotFound,
+    TimedOut,
+    CertificateNotTrusted,
+    CertificateNameMismatch,
+    /// The server ended the handshake with this alert, by its RFC name.
+    TlsAlert(String),
+    /// An `https` request to a port that speaks plain HTTP.
+    NotTls,
+    /// An `http` request to a port that speaks TLS.
+    TlsOnly,
+}
+
+impl Transport {
+    pub fn name(&self) -> String {
+        match self {
+            Self::ConnectionRefused => "connection refused".to_string(),
+            Self::HostNotFound => "host not found".to_string(),
+            Self::TimedOut => "timed out".to_string(),
+            Self::CertificateNotTrusted => "certificate not trusted".to_string(),
+            Self::CertificateNameMismatch => "certificate name mismatch".to_string(),
+            Self::TlsAlert(alert) => format!("TLS alert {alert}"),
+            Self::NotTls => "not TLS".to_string(),
+            Self::TlsOnly => "TLS only".to_string(),
+        }
+    }
+
+    /// The failure `name` names, for a name exactly as [`Self::name`] gives it.
+    pub fn parse(name: &str) -> Option<Self> {
+        let fixed = [
+            Self::ConnectionRefused,
+            Self::HostNotFound,
+            Self::TimedOut,
+            Self::CertificateNotTrusted,
+            Self::CertificateNameMismatch,
+            Self::NotTls,
+            Self::TlsOnly,
+        ];
+        if let Some(found) = fixed.into_iter().find(|failure| failure.name() == name) {
+            return Some(found);
+        }
+        let alert = name.strip_prefix("TLS alert ")?;
+        TLS_ALERTS
+            .contains(&alert)
+            .then(|| Self::TlsAlert(alert.to_string()))
+    }
+}
+
+/// The names `rejected:` takes on an `http:` request, for messages.
+pub const TRANSPORT_NAMES: &str = "connection refused, host not found, timed out, certificate not \
+                                   trusted, certificate name mismatch, TLS alert <name>, not TLS \
+                                   and TLS only";
+
+/// Whether a refusal declared on an `http:` request names `failure`. A string has to be the name
+/// whole, since a part of one, such as `TLS alert`, would pass every alert.
+pub fn refusal_names(refusal: &Refusal, failure: &Transport) -> bool {
+    let name = failure.name();
+    match refusal {
+        Refusal::Text(text) => text.trim() == name,
+        Refusal::Line { compiled, .. } => compiled.is_match(&name),
+    }
+}
+
 /// An `http:` step as written, held unrendered: each string is rendered when the step runs.
 #[derive(Debug, Clone)]
 pub struct HttpStep {
@@ -42,17 +147,30 @@ impl HttpStep {
     /// Checks everything a template cannot change, so a mistake fails before the run starts.
     pub fn parse(request: Value, rejected: Option<&Refusal>) -> Result<Self, String> {
         let parsed = Request::parse(&request, Stage::Written)?;
-        if rejected.is_some() {
-            return Err(
-                "'rejected' does not go on an 'http' request: an answer, such as a 401, \
-                 is a 'response:'"
-                    .to_string(),
-            );
+        match (rejected, &parsed.response) {
+            (None, None) => {
+                return Err(
+                    "an 'http' request needs 'response:', what the answer has to be, or \
+                     'rejected:' beside it, naming how it gets no answer"
+                        .to_string(),
+                );
+            }
+            (Some(_), Some(_)) => {
+                return Err(
+                    "'rejected' says the request gets no answer, so it takes no \
+                     'response:'. A refusal the server answers, such as a 401, is a 'response:'"
+                        .to_string(),
+                );
+            }
+            _ => {}
         }
-        if parsed.response.is_none() {
-            return Err(
-                "an 'http' request needs 'response:', what the answer has to be".to_string(),
-            );
+        if let Some(Refusal::Text(text)) = rejected
+            && Transport::parse(text.trim()).is_none()
+        {
+            return Err(format!(
+                "'rejected' on an 'http' request takes how it got no answer, one of \
+                 {TRANSPORT_NAMES}, not {text:?}. An answer, such as a 401, is a 'response:'"
+            ));
         }
         Ok(Self { request })
     }
@@ -615,8 +733,9 @@ fn parse_response(value: &Value, rendered: bool) -> Result<Value, String> {
 #[derive(Debug, Clone)]
 pub enum Exchange {
     Answered(Answer),
-    /// No HTTP answer, as the client said.
+    /// No HTTP answer. `failure` is `None` for a failure jig has no name for, which `raw` says.
     NoAnswer {
+        failure: Option<Transport>,
         raw: String,
     },
 }
@@ -655,9 +774,13 @@ pub fn body_preview(body: &str) -> String {
 
 /// Sending a request with `curl` in the pod, and reading what it wrote.
 ///
-/// Every curl-specific line is here.
+/// Every curl-specific line is here. The mapping from curl's exit codes and messages to
+/// [`Transport`] is pinned by tests against what curl 8.12.1 with OpenSSL 3.5 printed in
+/// `oci.stackable.tech/sdp/testing-tools`, which is the client jig was built against.
 pub mod curl {
-    use super::{Answer, Body, Exchange, REQUEST_TIMEOUT_SECS, Request, ResolvedAuth, shell_quote};
+    use super::{
+        Answer, Body, Exchange, REQUEST_TIMEOUT_SECS, Request, ResolvedAuth, Transport, shell_quote,
+    };
     use crate::reactor::CommandOutput;
 
     /// Ends the body on stdout, followed by the status and the headers as JSON.
@@ -788,7 +911,7 @@ pub mod curl {
 
     /// What curl's run says came back. `Err` when curl did not run, such as for a pod that does
     /// not exist or an image without curl, with what `kubectl exec` said.
-    pub fn read(output: &CommandOutput) -> Result<Exchange, String> {
+    pub fn read(output: &CommandOutput, https: bool) -> Result<Exchange, String> {
         if output.exit_code == 0 {
             return answer(&output.stdout).map(Exchange::Answered);
         }
@@ -806,6 +929,7 @@ pub mod curl {
             });
         };
         Ok(Exchange::NoAnswer {
+            failure: failure(https, output.exit_code, raw),
             raw: crate::output::sanitize(raw),
         })
     }
@@ -846,12 +970,87 @@ pub mod curl {
             body,
         })
     }
+
+    /// jig's name for curl's error, from its exit code and its `curl: (N) ...` line.
+    pub fn failure(https: bool, exit_code: i32, raw: &str) -> Option<Transport> {
+        match exit_code {
+            6 => Some(Transport::HostNotFound),
+            7 if !raw.contains("No route to host") && !raw.contains("Network is unreachable") => {
+                Some(Transport::ConnectionRefused)
+            }
+            28 => Some(Transport::TimedOut),
+            60 if raw.contains("subject name") => Some(Transport::CertificateNameMismatch),
+            60 => Some(Transport::CertificateNotTrusted),
+            35 | 56 if alert(raw).is_some() => alert(raw).map(Transport::TlsAlert),
+            35 if https
+                && (raw.contains("wrong version number")
+                    || raw.contains("packet length too long")) =>
+            {
+                Some(Transport::NotTls)
+            }
+            _ => None,
+        }
+    }
+
+    /// The RFC name of the alert in an OpenSSL error, such as `certificate_required` for
+    /// `tlsv13 alert certificate required`.
+    fn alert(raw: &str) -> Option<String> {
+        let (_, after) = raw.split_once(" alert ")?;
+        let words: Vec<&str> = after
+            .split(|c: char| !c.is_ascii_lowercase() && c != ' ')
+            .next()?
+            .split_whitespace()
+            .collect();
+        let name = words.join("_").replace("user_cancelled", "user_canceled");
+        super::TLS_ALERTS.contains(&name.as_str()).then_some(name)
+    }
+
+    /// For an `http` request that got something other than HTTP back, the line that offers the
+    /// same port TLS: a TLS-only port closes on plain HTTP or answers it with a TLS record.
+    pub fn tls_probe(request: &Request, exchange: &Exchange, namespace: &str) -> Option<String> {
+        let Exchange::NoAnswer { failure: None, raw } = exchange else {
+            return None;
+        };
+        let suspicious = ["(52)", "(56)", "(1)", "(8)"]
+            .iter()
+            .any(|code| raw.starts_with(&format!("curl: {code}")));
+        if request.is_https() || !suspicious {
+            return None;
+        }
+        let uri: http::Uri = request.url.parse().ok()?;
+        let authority = uri.authority()?;
+        Some(format!(
+            "{} curl -q --silent --show-error --insecure --max-time {REQUEST_TIMEOUT_SECS} \
+             --output /dev/null {}",
+            exec(request, namespace),
+            shell_quote(&format!("https://{authority}/"))
+        ))
+    }
+
+    /// Whether the port a [`tls_probe`] was sent to completed a TLS handshake, or got far enough
+    /// into one for the server to send an alert.
+    pub fn speaks_tls(output: &CommandOutput) -> bool {
+        output.exit_code == 0
+            || (matches!(output.exit_code, 35 | 56) && alert(&output.stderr).is_some())
+    }
 }
 
 /// The step's answer as a one-line verdict for `not yet:` and the live view.
 pub fn summary(exchange: &Exchange) -> String {
     match exchange {
         Exchange::Answered(answer) => format!("HTTP {}", answer.status),
-        Exchange::NoAnswer { raw } => format!("no answer: {raw}"),
+        Exchange::NoAnswer {
+            failure: Some(failure),
+            ..
+        } => failure.name(),
+        Exchange::NoAnswer { failure: None, raw } => format!("no answer: {raw}"),
+    }
+}
+
+/// `connection refused (curl: (7) ...)`, for a failure message.
+pub fn no_answer(failure: Option<&Transport>, raw: &str) -> String {
+    match failure {
+        Some(failure) => format!("{} ({raw})", failure.name()),
+        None => format!("a failure jig has no name for ({raw})"),
     }
 }

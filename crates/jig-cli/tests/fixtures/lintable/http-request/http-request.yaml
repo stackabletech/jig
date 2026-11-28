@@ -3,6 +3,10 @@ consts:
 tasks:
   - id: probe
     steps:
+      - run:
+          http: http://broker:8282/closed
+          pod: checks-0
+        rejected: connection refused
       - check:
           http: "{{ consts.scheme }}://broker:8282/status"
           pod: checks-0

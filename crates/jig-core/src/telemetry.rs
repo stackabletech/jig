@@ -155,6 +155,9 @@ struct Open {
     /// Known from `ScenarioStarted`, which arrives before any task span, and repeated onto every
     /// span below it — see `standing_attributes`.
     namespace: Option<String>,
+    /// The running step has `rejected:`, so a request that got no answer is its claim rather than
+    /// its error.
+    rejection_expected: bool,
 }
 
 pub struct Telemetry {
@@ -503,11 +506,9 @@ impl State {
                     .with_attributes(attributes)
                     .start_with_context(&tracer, &parent);
                 let cx = parent.with_span(span);
-                self.combinations
-                    .entry(index)
-                    .or_default()
-                    .steps
-                    .insert(*step, cx);
+                let open = self.combinations.entry(index).or_default();
+                open.steps.insert(*step, cx);
+                open.rejection_expected = false;
             }
             Event::StepItems {
                 index: step, total, ..
@@ -636,6 +637,10 @@ impl State {
             // On the step span, which the outcome below fails, so a query for the attribute finds
             // the step whether or not it passed.
             Event::RejectionExpected { expected, .. } => {
+                self.combinations
+                    .entry(index)
+                    .or_default()
+                    .rejection_expected = true;
                 let cx = self.innermost(index);
                 cx.span()
                     .set_attribute(KeyValue::new(attr::REJECTED, expected.declared()));
@@ -852,16 +857,23 @@ impl State {
                     crate::events::HttpAnswer::Status { code, .. } => attributes.push(
                         KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, i64::from(*code)),
                     ),
-                    crate::events::HttpAnswer::NoAnswer { raw } => {
+                    crate::events::HttpAnswer::NoAnswer { failure: name, raw } => {
                         // `_OTHER` is the convention's value for an error it has no name for.
-                        attributes.push(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
+                        let name = name.clone().unwrap_or_else(|| "_OTHER".to_string());
+                        attributes.push(KeyValue::new(semconv::ERROR_TYPE, name));
                         attributes.push(KeyValue::new(attr::DETAIL, raw.clone()));
                     }
                 }
                 let cx = self.innermost(index);
                 let span = cx.span();
+                let rejection_expected = self
+                    .combinations
+                    .get(&index)
+                    .is_some_and(|open| open.rejection_expected);
                 for attribute in &attributes {
-                    if attribute.key.as_str() != attr::DETAIL {
+                    if attribute.key.as_str() != attr::DETAIL
+                        && (attribute.key.as_str() != semconv::ERROR_TYPE || !rejection_expected)
+                    {
                         span.set_attribute(attribute.clone());
                     }
                 }

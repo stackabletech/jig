@@ -1636,9 +1636,11 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
                             .collect::<Vec<_>>()
                             .join("\nbody | ")
                     ),
-                    crate::events::HttpAnswer::NoAnswer { raw } => {
-                        format!("{request}: no answer: {}", crate::output::sanitize(raw))
-                    }
+                    crate::events::HttpAnswer::NoAnswer { failure, raw } => format!(
+                        "{request}: no answer: {} ({})",
+                        crate::output::sanitize(failure.as_deref().unwrap_or("unnamed")),
+                        crate::output::sanitize(raw)
+                    ),
                 },
             ))
         }

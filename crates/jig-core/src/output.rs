@@ -647,9 +647,11 @@ impl EventFormatter {
                 HttpAnswer::Status { code, .. } => {
                     format!("{ts} [{task_id}]   answered HTTP {code}")
                 }
-                HttpAnswer::NoAnswer { raw } => {
-                    format!("{ts} [{task_id}]   no answer: {}", sanitize(raw))
-                }
+                HttpAnswer::NoAnswer { failure, raw } => format!(
+                    "{ts} [{task_id}]   no answer: {}{}",
+                    sanitize(failure.as_deref().unwrap_or("not one jig has a name for")),
+                    s.dim(&format!(" ({})", sanitize(raw)))
+                ),
             },
             Event::RunStarted { task_id, command } => {
                 format!("{ts} [{task_id}] Running: {}", command_headline(command))

@@ -1,11 +1,11 @@
 //! `http:` on `run:` and `check:`: a request sent with curl from a pod, its answer matched as
-//! `response:`.
+//! `response:`, or its failure named by `rejected:`.
 
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
     config::{Config, RunConfig, Scenario},
-    events::{Event, HttpAnswer},
+    events::{Event, HttpAnswer, RejectionOutcome},
     executor::{CleanupMode, RunOptions, Runner},
     reactor::{MockReactor, Stdin},
 };
@@ -75,6 +75,18 @@ fn retries(events: &[Event]) -> Vec<String> {
         .iter()
         .filter_map(|event| match event {
             Event::AssertionRetrying { detail, .. } => Some(detail.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn outcomes(events: &[Event]) -> Vec<(RejectionOutcome, Option<String>)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::RejectionAnswered {
+                outcome, message, ..
+            } => Some((*outcome, message.clone())),
             _ => None,
         })
         .collect()
@@ -208,9 +220,7 @@ async fn a_check_retries_until_the_answer_matches() {
     assert_eq!(
         retries(&events),
         vec![
-            "GET http://svc/health: no answer: curl: (7) Failed to connect to svc port 80 after 0 \
-             ms: Could not connect to server"
-                .to_string(),
+            "GET http://svc/health: connection refused".to_string(),
             "GET http://svc/health: status is 503, expected 200".to_string(),
         ]
     );
@@ -220,7 +230,7 @@ async fn a_check_retries_until_the_answer_matches() {
 }
 
 #[tokio::test]
-async fn a_check_that_never_gets_an_answer_fails_with_what_curl_said() {
+async fn a_check_that_never_gets_an_answer_fails_naming_the_transport_failure() {
     let reactor = Arc::new(MockReactor::new());
     reactor.answer_commands_containing(
         " curl ",
@@ -235,7 +245,8 @@ async fn a_check_that_never_gets_an_answer_fails_with_what_curl_said() {
     let error = task_error(&events);
     assert!(
         error.contains(
-            "GET http://svc/health (in p) got no answer: curl: (6) Could not resolve host: svc"
+            "GET http://svc/health (in p) got no answer: host not found (curl: (6) Could not \
+             resolve host: svc)"
         ),
         "{error}"
     );
@@ -257,6 +268,157 @@ async fn a_pod_curl_cannot_run_in_fails_a_run_with_what_kubectl_said() {
     let error = task_error(&events);
     assert!(
         error.contains("curl did not run: Error from server (NotFound): pods \"p\" not found"),
+        "{error}"
+    );
+}
+
+#[rstest]
+#[case::refused(
+    7,
+    "curl: (7) Failed to connect to svc port 1 after 0 ms: Could not connect to server",
+    "connection refused"
+)]
+#[case::alert(
+    56,
+    "curl: (56) OpenSSL SSL_read: OpenSSL/3.5.8: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0",
+    "TLS alert certificate_required"
+)]
+#[case::alternatives(
+    35,
+    "curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure",
+    "{$jig/regex: 'TLS alert (certificate_required|handshake_failure)'}"
+)]
+#[tokio::test]
+async fn a_rejected_request_passes_on_the_failure_it_names(
+    #[case] exit: i32,
+    #[case] stderr: &str,
+    #[case] rejected: &str,
+) {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing(" curl ", &[(exit, "", stderr)]);
+    let (passed, events) = run(
+        reactor,
+        &step(&format!(
+            "- run:\n    http: https://svc:1/\n    pod: p\n    ca: /ca.crt\n  rejected: {rejected}"
+        )),
+    )
+    .await;
+    assert!(passed, "{events:#?}");
+    let outcomes = outcomes(&events);
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].0, RejectionOutcome::Rejected);
+}
+
+#[tokio::test]
+async fn a_rejected_check_that_gets_an_answer_fails_at_once() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing(" curl ", &[(0, &answer(200, ""), "")]);
+    let (passed, events) = run(
+        reactor.clone(),
+        &step("- check:\n    http: http://svc/\n    pod: p\n  rejected: connection refused"),
+    )
+    .await;
+    assert!(!passed);
+    assert_eq!(curl_lines(&reactor).len(), 1, "an answer is never retried");
+    assert_eq!(
+        outcomes(&events),
+        vec![(RejectionOutcome::Accepted, Some("HTTP 200".to_string()))]
+    );
+    let error = task_error(&events);
+    assert!(
+        error.contains(
+            "GET http://svc/ (in p) got HTTP 200, so the request got through, where a rejection \
+             with \"connection refused\" was expected"
+        ),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_rejected_check_failing_otherwise_retries_then_says_how_it_failed() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing(
+        " curl ",
+        &[(
+            28,
+            "",
+            "curl: (28) Connection timed out after 10002 milliseconds",
+        )],
+    );
+    let (passed, events) = run(
+        reactor.clone(),
+        &step(
+            "- check:\n    http: https://svc/\n    pod: p\n    ca: /ca.crt\n  rejected: certificate \
+             not trusted",
+        ),
+    )
+    .await;
+    assert!(!passed);
+    assert!(
+        curl_lines(&reactor).len() > 1,
+        "a failure without the name is retried"
+    );
+    assert_eq!(
+        retries(&events),
+        vec!["failed without \"certificate not trusted\": timed out".to_string()]
+    );
+    let outcomes = outcomes(&events);
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].0, RejectionOutcome::RejectedOtherwise);
+    let error = task_error(&events);
+    assert!(
+        error.contains(
+            "got no answer, but not with \"certificate not trusted\": timed out (curl: (28) \
+             Connection timed out after 10002 milliseconds)"
+        ),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn an_http_request_to_a_tls_port_is_named_tls_only_by_a_second_request() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing("--insecure", &[(0, "", "")]);
+    reactor.answer_commands_containing(" curl ", &[(52, "", "curl: (52) Empty reply from server")]);
+    let (passed, events) = run(
+        reactor.clone(),
+        &step("- run:\n    http: http://svc:8443/x\n    pod: p\n  rejected: TLS only"),
+    )
+    .await;
+    assert!(passed, "{events:#?}");
+    let lines = curl_lines(&reactor);
+    assert_eq!(lines.len(), 2);
+    assert!(
+        lines[1].ends_with("--output /dev/null 'https://svc:8443/'"),
+        "{}",
+        lines[1]
+    );
+}
+
+#[tokio::test]
+async fn an_empty_reply_from_a_plain_port_has_no_name() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing(
+        "--insecure",
+        &[(
+            35,
+            "",
+            "curl: (35) TLS connect error: error:0A00010B:SSL routines::wrong version number",
+        )],
+    );
+    reactor.answer_commands_containing(" curl ", &[(52, "", "curl: (52) Empty reply from server")]);
+    let (passed, events) = run(
+        reactor,
+        &step("- run:\n    http: http://svc:8080/\n    pod: p\n  rejected: TLS only"),
+    )
+    .await;
+    assert!(!passed);
+    let error = task_error(&events);
+    assert!(
+        error.contains(
+            "but not with \"TLS only\": a failure jig has no name for (curl: (52) Empty reply \
+             from server)"
+        ),
         "{error}"
     );
 }
@@ -287,9 +449,17 @@ async fn an_http_url_drops_the_tls_keys_so_one_step_serves_both() {
     "takes one of 'json', 'form' and 'body', not json and body"
 )]
 #[case::no_response("ca: /ca\n", "needs 'response:'")]
-#[case::rejected(
+#[case::response_and_rejected(
     "ca: /ca\n    response: {status: 401}\n  rejected: connection refused",
-    "'rejected' does not go on an 'http' request"
+    "takes no 'response:'"
+)]
+#[case::rejected_not_a_transport(
+    "ca: /ca\n  rejected: HTTP 401",
+    "not \"HTTP 401\". An answer, such as a 401, is a 'response:'"
+)]
+#[case::unknown_alert(
+    "ca: /ca\n  rejected: TLS alert certificate_requird",
+    "TLS alert <name>"
 )]
 #[case::ca_and_insecure(
     "ca: /ca\n    insecure: true\n    response: {status: 200}",

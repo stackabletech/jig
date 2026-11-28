@@ -601,7 +601,13 @@ fn running_detail(event: &crate::events::Event) -> Option<String> {
         Event::OperatorsReady { release, .. } => Some(format!("operators at release {release}")),
         Event::HttpAnswered { answer, .. } => Some(match answer {
             crate::events::HttpAnswer::Status { code, .. } => format!("HTTP {code}"),
-            crate::events::HttpAnswer::NoAnswer { raw } => format!("no answer: {raw}"),
+            crate::events::HttpAnswer::NoAnswer {
+                failure: Some(failure),
+                ..
+            } => failure.clone(),
+            crate::events::HttpAnswer::NoAnswer { failure: None, raw } => {
+                format!("no answer: {raw}")
+            }
         }),
         Event::RejectionExpected { expected, .. } => Some(format!(
             "expecting a rejection with {}",

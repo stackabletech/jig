@@ -54,6 +54,8 @@ pub enum HttpAnswer {
     },
     /// No HTTP answer.
     NoAnswer {
+        /// jig's name for the failure, as `rejected:` takes it. `None` for one it has no name for.
+        failure: Option<String>,
         /// What the client said.
         raw: String,
     },
@@ -550,7 +552,10 @@ impl Event {
                 all(&mut [task_id, method, url]);
                 match answer {
                     HttpAnswer::Status { body, .. } => replace(body),
-                    HttpAnswer::NoAnswer { raw } => replace(raw),
+                    HttpAnswer::NoAnswer { failure, raw } => {
+                        failure.iter_mut().for_each(replace);
+                        replace(raw);
+                    }
                 }
             }
             Self::RunStarted { task_id, command } | Self::CheckStarted { task_id, command } => {

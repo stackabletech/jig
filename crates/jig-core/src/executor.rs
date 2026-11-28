@@ -2716,7 +2716,7 @@ impl Runner {
     ) -> Result<()> {
         if let crate::config::Command::Http(http) = command {
             return self
-                .execute_http_step(task_id, http, None, false, deadline, ctx)
+                .execute_http_step(task_id, http, refusal, None, false, deadline, ctx)
                 .await;
         }
         let started = Instant::now();
@@ -2968,7 +2968,7 @@ impl Runner {
         let (remains, refusal) = (*remains, rejected.as_ref());
         if let crate::config::Command::Http(http) = command {
             return self
-                .execute_http_step(task_id, http, remains, true, deadline, ctx)
+                .execute_http_step(task_id, http, refusal, remains, true, deadline, ctx)
                 .await;
         }
         let interval = ctx.opts.poll_interval;
@@ -3193,10 +3193,17 @@ impl Runner {
     }
 
     /// An `http:` step: `run:` sends its request once, `check:` until it gets its answer.
+    ///
+    /// With `rejected:`, an answer fails the step at once, since the request got through.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the step's parts are passed as execute_run_step and execute_check_step have them"
+    )]
     async fn execute_http_step(
         &self,
         task_id: &str,
         http: &crate::http::HttpStep,
+        refusal: Option<&Refusal>,
         remains: Option<Duration>,
         polled: bool,
         deadline: Instant,
@@ -3207,6 +3214,7 @@ impl Runner {
         let described = call.request.describe();
         // What failure messages quote. Credentials and the body go to curl on stdin, not here.
         let line = crate::http::curl::call(&call.request, None, ctx.namespace).line;
+        let verb = if polled { "check" } else { "run" };
         let _ = ctx.event_tx.send(if polled {
             Event::CheckStarted {
                 task_id: task_id.to_string(),
@@ -3218,10 +3226,13 @@ impl Runner {
                 command: described.clone(),
             }
         });
+        if let Some(refusal) = refusal {
+            expect_rejection(task_id, verb, &described, refusal, ctx);
+        }
 
         // The exchanges of the latest attempt, sent once the step knows which attempt was its last.
         let answered: std::sync::Mutex<Vec<Event>> = std::sync::Mutex::new(Vec::new());
-        let attempt = || self.http_attempt(task_id, &call, deadline, &answered, ctx);
+        let attempt = || self.http_attempt(task_id, &call, refusal, deadline, &answered, ctx);
         let outcome = if polled {
             let failed_before = self.failed_jobs_now(ctx.namespace).await;
             let mut last_reported: Option<String> = None;
@@ -3234,7 +3245,7 @@ impl Runner {
                         None => None,
                     };
                     match (attempt().await, gave_up) {
-                        (Ok(()), _) => Ok(HttpOutcome::Done),
+                        (Ok(verdict), _) => Ok(HttpOutcome::Done(verdict)),
                         (Err(e), Some(job)) if !crate::interrupt::is_interrupted() => {
                             Ok(HttpOutcome::JobFailed(job, e))
                         }
@@ -3262,7 +3273,7 @@ impl Runner {
             }
             outcome
         } else {
-            attempt().await.map(|()| HttpOutcome::Done)
+            attempt().await.map(HttpOutcome::Done)
         };
 
         let answered = std::mem::take(
@@ -3273,8 +3284,20 @@ impl Runner {
         for event in answered {
             let _ = ctx.event_tx.send(event);
         }
+        let answered_with = |outcome, message| {
+            let _ = ctx.event_tx.send(Event::RejectionAnswered {
+                task_id: task_id.to_string(),
+                object: None,
+                outcome,
+                message,
+            });
+        };
+
         let error = match outcome {
-            Ok(HttpOutcome::Done) => {
+            Ok(HttpOutcome::Done(HttpVerdict::Passed { rejected_as })) => {
+                if let Some(name) = rejected_as {
+                    answered_with(RejectionOutcome::Rejected, Some(name));
+                }
                 if let Some(window) = remains {
                     self.hold_http(task_id, &call, &line, window, deadline, start, ctx)
                         .await?;
@@ -3290,6 +3313,14 @@ impl Runner {
                 }
                 return Ok(());
             }
+            Ok(HttpOutcome::Done(HttpVerdict::Accepted(how))) => {
+                answered_with(RejectionOutcome::Accepted, Some(how.clone()));
+                let refusal = refusal.map(Refusal::describe).unwrap_or_default();
+                anyhow::anyhow!(
+                    "{described} got {how}, so the request got through, where a rejection with \
+                     {refusal} was expected"
+                )
+            }
             Ok(HttpOutcome::JobFailed(job, e)) => {
                 let remaining = crate::live::format_duration(
                     deadline.saturating_duration_since(Instant::now()),
@@ -3302,7 +3333,16 @@ impl Runner {
             Err(_) if crate::interrupt::is_interrupted() => {
                 return Err(Interrupted(format!("interrupted while sending '{described}'")).into());
             }
-            Err(e) => anyhow::anyhow!(http_failure(&e)),
+            Err(e) => {
+                if refusal.is_some()
+                    && let Some(otherwise) = e
+                        .downcast_ref::<HttpNotYet>()
+                        .and_then(|not_yet| not_yet.otherwise.clone())
+                {
+                    answered_with(RejectionOutcome::RejectedOtherwise, Some(otherwise));
+                }
+                anyhow::anyhow!(http_failure(&e))
+            }
         };
         if polled {
             let error = self
@@ -3352,10 +3392,10 @@ impl Runner {
             &format!("sending '{what}'"),
             || async {
                 match self
-                    .http_attempt(task_id, call, deadline, &answered, ctx)
+                    .http_attempt(task_id, call, None, deadline, &answered, ctx)
                     .await
                 {
-                    Ok(()) => Ok(()),
+                    Ok(_) => Ok(()),
                     Err(e) => Err(anyhow::anyhow!(http_failure(&e))),
                 }
             },
@@ -3394,10 +3434,11 @@ impl Runner {
         &self,
         task_id: &str,
         call: &HttpCall,
+        refusal: Option<&Refusal>,
         deadline: Instant,
         answered: &std::sync::Mutex<Vec<Event>>,
         ctx: &RunContext<'_>,
-    ) -> Result<()> {
+    ) -> Result<HttpVerdict> {
         answered
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3408,7 +3449,41 @@ impl Runner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(http_answered(task_id, request, &exchange));
-        response_verdict(request, &exchange, ctx).map_err(Into::into)
+        let Some(refusal) = refusal else {
+            return response_verdict(request, &exchange, ctx)
+                .map(|()| HttpVerdict::Passed { rejected_as: None })
+                .map_err(Into::into);
+        };
+        match exchange {
+            crate::http::Exchange::Answered(answer) => {
+                Ok(HttpVerdict::Accepted(format!("HTTP {}", answer.status)))
+            }
+            crate::http::Exchange::NoAnswer {
+                failure: Some(failure),
+                ..
+            } if crate::http::refusal_names(refusal, &failure) => Ok(HttpVerdict::Passed {
+                rejected_as: Some(failure.name()),
+            }),
+            crate::http::Exchange::NoAnswer { failure, raw } => {
+                let how = crate::http::no_answer(failure.as_ref(), &raw);
+                Err(HttpNotYet {
+                    summary: format!(
+                        "failed without {}: {}",
+                        refusal.describe(),
+                        failure
+                            .as_ref()
+                            .map_or_else(|| raw.clone(), crate::http::Transport::name)
+                    ),
+                    detail: format!(
+                        "{} got no answer, but not with {}: {how}",
+                        request.describe(),
+                        refusal.describe()
+                    ),
+                    otherwise: Some(how),
+                }
+                .into())
+            }
+        }
     }
 
     /// Sends one request from its pod, its credentials read first.
@@ -3429,8 +3504,22 @@ impl Runner {
                 Some(deadline),
             )
             .await?;
-        let exchange = crate::http::curl::read(&output)
+        let exchange = crate::http::curl::read(&output, request.is_https())
             .map_err(|why| anyhow::anyhow!("{}: {why}", request.describe()))?;
+        if let Some(probe) = crate::http::curl::tls_probe(request, &exchange, ctx.namespace) {
+            let probed = self
+                .reactor
+                .run_command(&probe, ctx.case_dir, Stdin::Closed, Some(deadline))
+                .await?;
+            if crate::http::curl::speaks_tls(&probed)
+                && let crate::http::Exchange::NoAnswer { raw, .. } = exchange
+            {
+                return Ok(crate::http::Exchange::NoAnswer {
+                    failure: Some(crate::http::Transport::TlsOnly),
+                    raw,
+                });
+            }
+        }
         Ok(exchange)
     }
 }
@@ -3463,9 +3552,16 @@ fn resolve_http(http: &crate::http::HttpStep, ctx: &RunContext<'_>) -> Result<Ht
     Ok(HttpCall { request })
 }
 
+/// How an attempt of an `http:` step that is not worth repeating came out.
+enum HttpVerdict {
+    /// The answer matched, or with `rejected:` the request got no answer, the way it names.
+    Passed { rejected_as: Option<String> },
+    /// An answer, `HTTP <status>`, where `rejected:` expected none.
+    Accepted(String),
+}
+
 enum HttpOutcome {
-    /// The answer matched.
-    Done,
+    Done(HttpVerdict),
     /// The attempt failed with the error, after the Job had failed.
     JobFailed(FailedJob, anyhow::Error),
 }
@@ -3477,6 +3573,8 @@ struct HttpNotYet {
     summary: String,
     /// The whole of it, a response's diff included, for the step's failure.
     detail: String,
+    /// With `rejected:`, how the request failed instead.
+    otherwise: Option<String>,
 }
 
 impl std::fmt::Display for HttpNotYet {
@@ -3510,7 +3608,10 @@ fn http_answered(
                 code: answer.status,
                 body: crate::http::body_preview(&answer.body),
             },
-            Exchange::NoAnswer { raw } => HttpAnswer::NoAnswer { raw: raw.clone() },
+            Exchange::NoAnswer { failure, raw } => HttpAnswer::NoAnswer {
+                failure: failure.as_ref().map(crate::http::Transport::name),
+                raw: raw.clone(),
+            },
         },
     }
 }
@@ -3525,10 +3626,15 @@ fn response_verdict(
     let short = format!("{} {}", request.method, request.url);
     let answer = match exchange {
         Exchange::Answered(answer) => answer,
-        Exchange::NoAnswer { raw } => {
+        Exchange::NoAnswer { failure, raw } => {
             return Err(HttpNotYet {
                 summary: format!("{short}: {}", crate::http::summary(exchange)),
-                detail: format!("{} got no answer: {raw}", request.describe()),
+                detail: format!(
+                    "{} got no answer: {}",
+                    request.describe(),
+                    crate::http::no_answer(failure.as_ref(), raw)
+                ),
+                otherwise: None,
             });
         }
     };
@@ -3558,6 +3664,7 @@ fn response_verdict(
     Err(HttpNotYet {
         summary: format!("{short}: {}", crate::assertion::summarise_mismatches(&diff)),
         detail: detail.trim_end().to_string(),
+        otherwise: None,
     })
 }
 

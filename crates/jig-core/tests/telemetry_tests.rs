@@ -982,49 +982,87 @@ fn a_rejected_step_carries_the_expected_text_and_how_it_failed() {
     );
 }
 
-/// The request is on the step span under OpenTelemetry's HTTP client names.
+/// The request is on the step span under OpenTelemetry's HTTP client names. A request a `rejected:`
+/// step expected to get no answer is not the step's error.
 #[test]
 fn an_http_step_carries_its_request_under_the_http_client_names() {
     let (telemetry, exporter) = sink("health");
     let step = |event: Event| telemetry.record(None, &event);
-    step(Event::TaskStarted {
-        task_id: "probe".into(),
-    });
-    step(Event::StepStarted {
-        task_id: "probe".into(),
-        index: 0,
-        label: "run GET /a".into(),
-    });
-    step(Event::HttpAnswered {
+    let answered = |answer: jig_core::events::HttpAnswer| Event::HttpAnswered {
         task_id: "probe".into(),
         method: "GET".into(),
         url: "https://broker.ns.svc:8282/status/health".into(),
-        answer: jig_core::events::HttpAnswer::Status {
-            code: 401,
-            body: String::new(),
-        },
-    });
-    step(Event::StepFinished {
+        answer,
+    };
+    step(Event::TaskStarted {
         task_id: "probe".into(),
-        index: 0,
-        outcome: jig_core::events::StepOutcome::Passed,
     });
+    for (index, (label, rejected)) in [("run GET /a", false), ("run GET /b", true)]
+        .into_iter()
+        .enumerate()
+    {
+        step(Event::StepStarted {
+            task_id: "probe".into(),
+            index,
+            label: label.into(),
+        });
+        if rejected {
+            step(Event::RejectionExpected {
+                task_id: "probe".into(),
+                request: "run GET".into(),
+                expected: jig_core::config::Refusal::Text("connection refused".into()),
+            });
+        }
+        step(answered(if rejected {
+            jig_core::events::HttpAnswer::NoAnswer {
+                failure: Some("connection refused".into()),
+                raw: "curl: (7)".into(),
+            }
+        } else {
+            jig_core::events::HttpAnswer::Status {
+                code: 401,
+                body: String::new(),
+            }
+        }));
+        step(Event::StepFinished {
+            task_id: "probe".into(),
+            index,
+            outcome: jig_core::events::StepOutcome::Passed,
+        });
+    }
     telemetry.finish();
 
     let spans = spans(&exporter);
-    let span = named(&spans, "step run GET /a");
-    for (key, value) in [
-        ("http.request.method", "GET"),
-        ("url.full", "https://broker.ns.svc:8282/status/health"),
-        ("server.address", "broker.ns.svc"),
-        ("server.port", "8282"),
-        ("http.response.status_code", "401"),
-    ] {
-        assert_eq!(attribute(span, key).as_deref(), Some(value), "{key}");
-    }
-    assert!(
-        span.events
-            .iter()
-            .any(|event| event.name == "http.answered")
+    let answered_step = named(&spans, "step run GET /a");
+    assert_eq!(
+        attribute(answered_step, "http.request.method").as_deref(),
+        Some("GET")
     );
+    assert_eq!(
+        attribute(answered_step, "url.full").as_deref(),
+        Some("https://broker.ns.svc:8282/status/health")
+    );
+    assert_eq!(
+        attribute(answered_step, "server.address").as_deref(),
+        Some("broker.ns.svc")
+    );
+    assert_eq!(
+        attribute(answered_step, "server.port").as_deref(),
+        Some("8282")
+    );
+    assert_eq!(
+        attribute(answered_step, "http.response.status_code").as_deref(),
+        Some("401")
+    );
+
+    let refused_step = named(&spans, "step run GET /b");
+    assert_eq!(attribute(refused_step, "error.type"), None);
+    let answered_event = refused_step
+        .events
+        .iter()
+        .find(|event| event.name == "http.answered")
+        .expect("the request's span event");
+    assert!(answered_event.attributes.iter().any(|kv| {
+        kv.key.as_str() == "error.type" && kv.value.to_string() == "connection refused"
+    }));
 }
