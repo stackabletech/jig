@@ -56,8 +56,10 @@ tasks:
       uid: {apiVersion: v1, kind: Pod, name: consumer, field: metadata.uid}
       node: {apiVersion: v1, kind: Pod, name: consumer, field: spec.nodeName}
     steps:
-      # The window proves nothing unless the kubelet used it.
-      - check: ./csi_node.sh publishes {{ vars.uid }} {{ vars.node }} 3
+      # The window proves nothing unless the kubelet used it: the first publish and the one the
+      # annotation asks for. A driver that issues a new secret on every publish, as before
+      # stackabletech/secret-operator#773, patches the pod each time and so publishes about ten times.
+      - check: ./csi_node.sh publishes {{ vars.uid }} {{ vars.node }} 2
       # Final once the window has closed, so a stacked count is not waited out.
       - check: ./csi_node.sh mounts {{ vars.uid }} {{ vars.node }} 1
         timeout: 10s
