@@ -4,7 +4,7 @@
 //! every event carries its index.
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -84,129 +84,29 @@ impl MatrixRunner {
 
         for (index, (dims, _)) in units.iter().enumerate() {
             let permit = semaphore.clone().acquire_owned().await?;
-            let runner = Runner::new(reactor.clone());
-            let scenario = scenario.clone();
-            let config = config.clone();
-            let opts = opts.clone();
-            let dims = (*dims).clone();
-            let case_dir = case_dir.to_path_buf();
-            let name = name.to_string();
-            let facts = facts.clone();
-            let cancel = cancel.clone();
-            let stopped = stopped.clone();
-            let reactor = reactor.clone();
-            let event_tx = event_tx.clone();
+            let combination = Combination {
+                index,
+                name: name.to_string(),
+                scenario: scenario.clone(),
+                config: config.clone(),
+                case_dir: case_dir.to_path_buf(),
+                opts: opts.clone(),
+                dims: (*dims).clone(),
+                facts: facts.clone(),
+                reactor: reactor.clone(),
+                cancel: cancel.clone(),
+                stopped: stopped.clone(),
+                event_tx: event_tx.clone(),
+            };
+            let panic_tx = event_tx.clone();
+            let panic_cancel = cancel.clone();
 
             let handle = tokio::spawn(async move {
                 let _permit = permit;
-                let panic_tx = event_tx.clone();
-                let panic_cancel = cancel.clone();
                 // A task of its own, so a panic is seen here at once, while this combination still
                 // holds its permit: fail-fast stops the next one starting, and the row gets its
                 // terminal event instead of reading as running until the loop below reaches it.
-                let combination = tokio::spawn(async move {
-                    // A combination that has not started when the signal arrives never starts. Starting
-                    // one creates a namespace for a scenario that will abandon its first task.
-                    if crate::interrupt::is_interrupted() {
-                        let _ = event_tx.send(MatrixEvent::CombinationSkipped {
-                            index,
-                            reason: "interrupted".to_string(),
-                        });
-                        return Outcome::Skipped;
-                    }
-
-                    if cancel.load(Ordering::Relaxed) {
-                        let reason = if lock(&stopped).is_some() {
-                            "run stopped"
-                        } else {
-                            "fail-fast"
-                        };
-                        let _ = event_tx.send(MatrixEvent::CombinationSkipped {
-                            index,
-                            reason: reason.to_string(),
-                        });
-                        return Outcome::Skipped;
-                    }
-
-                    let _ = event_tx.send(MatrixEvent::CombinationStarted { index });
-
-                    // Forward scenario events onward as they arrive rather than draining afterwards.
-                    let (tx, mut rx) = mpsc::unbounded_channel();
-                    let forward_tx = event_tx.clone();
-                    let forwarder = tokio::spawn(async move {
-                        while let Some(event) = rx.recv().await {
-                            let _ = forward_tx.send(MatrixEvent::Scenario { index, event });
-                        }
-                    });
-
-                    let result = runner
-                        .run_scenario(
-                            &name, &scenario, &config, &case_dir, &opts, &dims, &facts, tx,
-                        )
-                        .await;
-
-                    // run_scenario drops its sender, so the forwarder finishes once drained.
-                    let _ = forwarder.await;
-
-                    // Decided while this combination still holds its permit, so with `--parallel 1`
-                    // the next one cannot start before the verdict.
-                    let stop = crate::environment::stop_reason(reactor.as_ref(), &result).await;
-                    // Filled before fail-fast can set `cancel`, so a combination that starts in between
-                    // is skipped as `run stopped` rather than `fail-fast`.
-                    let first_stop = stop.as_ref().is_some_and(|reason| {
-                        let mut slot = lock(&stopped);
-                        let first = slot.is_none();
-                        slot.get_or_insert_with(|| reason.clone());
-                        first
-                    });
-
-                    let outcome = match result {
-                        // Abandoned partway through. Without a terminal event every start/finish-keyed
-                        // consumer — the live row, the report entry, the telemetry span — sees this
-                        // combination running for the rest of the process.
-                        Ok(result) if result.cancelled => {
-                            let _ = event_tx.send(MatrixEvent::CombinationSkipped {
-                                index,
-                                reason: "interrupted".to_string(),
-                            });
-                            Outcome::Skipped
-                        }
-                        Ok(result) => {
-                            if !result.passed && fail_fast {
-                                cancel.store(true, Ordering::Relaxed);
-                            }
-                            let _ = event_tx.send(MatrixEvent::CombinationFinished {
-                                index,
-                                passed: result.passed,
-                                elapsed: result.elapsed,
-                            });
-                            if result.passed {
-                                Outcome::Passed
-                            } else {
-                                Outcome::Failed
-                            }
-                        }
-                        Err(e) => {
-                            if fail_fast {
-                                cancel.store(true, Ordering::Relaxed);
-                            }
-                            let _ = event_tx.send(MatrixEvent::CombinationErrored {
-                                index,
-                                error: format!("{e:#}"),
-                            });
-                            Outcome::Failed
-                        }
-                    };
-
-                    if let Some(reason) = stop {
-                        cancel.store(true, Ordering::Relaxed);
-                        if first_stop {
-                            let _ = event_tx.send(MatrixEvent::Stopped { index, reason });
-                        }
-                    }
-                    outcome
-                });
-                match combination.await {
+                match tokio::spawn(combination.run()).await {
                     Ok(outcome) => outcome,
                     Err(e) => {
                         if fail_fast {
@@ -244,6 +144,139 @@ impl MatrixRunner {
             total: units.len(),
             stopped,
         })
+    }
+}
+
+/// One combination, with everything it reads once its task is spawned.
+struct Combination {
+    index: usize,
+    name: String,
+    scenario: Scenario,
+    config: Config,
+    case_dir: PathBuf,
+    opts: RunOptions,
+    dims: HashMap<String, yaml_serde::Value>,
+    facts: crate::facts::ClusterFacts,
+    reactor: Arc<dyn Reactor>,
+    cancel: Arc<AtomicBool>,
+    stopped: Arc<Mutex<Option<String>>>,
+    event_tx: mpsc::UnboundedSender<MatrixEvent>,
+}
+
+impl Combination {
+    async fn run(self) -> Outcome {
+        let index = self.index;
+        let event_tx = &self.event_tx;
+        let cancel = &self.cancel;
+        let fail_fast = self.opts.fail_fast;
+
+        // A combination that has not started when the signal arrives never starts. Starting
+        // one creates a namespace for a scenario that will abandon its first task.
+        if crate::interrupt::is_interrupted() {
+            let _ = event_tx.send(MatrixEvent::CombinationSkipped {
+                index,
+                reason: "interrupted".to_string(),
+            });
+            return Outcome::Skipped;
+        }
+
+        if cancel.load(Ordering::Relaxed) {
+            let reason = if lock(&self.stopped).is_some() {
+                "run stopped"
+            } else {
+                "fail-fast"
+            };
+            let _ = event_tx.send(MatrixEvent::CombinationSkipped {
+                index,
+                reason: reason.to_string(),
+            });
+            return Outcome::Skipped;
+        }
+
+        let _ = event_tx.send(MatrixEvent::CombinationStarted { index });
+
+        // Forward scenario events onward as they arrive rather than draining afterwards.
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let forward_tx = event_tx.clone();
+        let forwarder = tokio::spawn(async move {
+            while let Some(event) = rx.recv().await {
+                let _ = forward_tx.send(MatrixEvent::Scenario { index, event });
+            }
+        });
+
+        let result = Runner::new(self.reactor.clone())
+            .run_scenario(
+                &self.name,
+                &self.scenario,
+                &self.config,
+                &self.case_dir,
+                &self.opts,
+                &self.dims,
+                &self.facts,
+                tx,
+            )
+            .await;
+
+        // run_scenario drops its sender, so the forwarder finishes once drained.
+        let _ = forwarder.await;
+
+        // Decided while this combination still holds its permit, so with `--parallel 1`
+        // the next one cannot start before the verdict.
+        let stop = crate::environment::stop_reason(self.reactor.as_ref(), &result).await;
+        // Filled before fail-fast can set `cancel`, so a combination that starts in between
+        // is skipped as `run stopped` rather than `fail-fast`.
+        let first_stop = stop.as_ref().is_some_and(|reason| {
+            let mut slot = lock(&self.stopped);
+            let first = slot.is_none();
+            slot.get_or_insert_with(|| reason.clone());
+            first
+        });
+
+        let outcome = match result {
+            // Abandoned partway through. Without a terminal event every start/finish-keyed
+            // consumer — the live row, the report entry, the telemetry span — sees this
+            // combination running for the rest of the process.
+            Ok(result) if result.cancelled => {
+                let _ = event_tx.send(MatrixEvent::CombinationSkipped {
+                    index,
+                    reason: "interrupted".to_string(),
+                });
+                Outcome::Skipped
+            }
+            Ok(result) => {
+                if !result.passed && fail_fast {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                let _ = event_tx.send(MatrixEvent::CombinationFinished {
+                    index,
+                    passed: result.passed,
+                    elapsed: result.elapsed,
+                });
+                if result.passed {
+                    Outcome::Passed
+                } else {
+                    Outcome::Failed
+                }
+            }
+            Err(e) => {
+                if fail_fast {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                let _ = event_tx.send(MatrixEvent::CombinationErrored {
+                    index,
+                    error: format!("{e:#}"),
+                });
+                Outcome::Failed
+            }
+        };
+
+        if let Some(reason) = stop {
+            cancel.store(true, Ordering::Relaxed);
+            if first_stop {
+                let _ = event_tx.send(MatrixEvent::Stopped { index, reason });
+            }
+        }
+        outcome
     }
 }
 
