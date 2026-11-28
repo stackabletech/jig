@@ -49,7 +49,7 @@ impl Combination {
 }
 
 /// `name=value` pairs joined by `,`, the value `--set` takes. Empty for no dimensions.
-pub fn set_value(dimensions: &[(String, String)]) -> String {
+fn set_value(dimensions: &[(String, String)]) -> String {
     join_dimensions(dimensions, ",")
 }
 

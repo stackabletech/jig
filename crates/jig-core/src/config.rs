@@ -222,7 +222,7 @@ pub struct DimensionDef {
 }
 
 /// Merge preset set values with CLI overrides. CLI --set values take priority.
-pub fn merge_preset_overrides(
+fn merge_preset_overrides(
     preset: &Preset,
     cli_overrides: &HashMap<String, String>,
 ) -> HashMap<String, String> {
@@ -1104,7 +1104,7 @@ pub fn expand_matrix_with_pins(
 
 /// Every combination of one case that a matrix run expands to: the preset's `others:` filled in,
 /// explicit pins on top, every other dimension expanded.
-pub fn matrix_combinations(
+pub(crate) fn matrix_combinations(
     config: &Config,
     scenario: &Scenario,
     overrides: &HashMap<String, String>,

@@ -112,7 +112,7 @@ pub fn parse_selector(key: &str) -> Result<Option<Selector<'_>>> {
 
 /// The position of the `]` closing a bracket that opened just before `rest`: the first one outside
 /// a double-quoted value.
-pub fn closing_bracket(rest: &str) -> Option<usize> {
+pub(crate) fn closing_bracket(rest: &str) -> Option<usize> {
     let mut quoted = false;
     let mut escaped = false;
     for (index, c) in rest.char_indices() {
@@ -132,7 +132,7 @@ pub fn closing_bracket(rest: &str) -> Option<usize> {
 /// A value in double quotes is taken whole, with `\"` and `\\` standing for `"` and `\`. Unquoted, a
 /// comma separates pairs only when every comma-separated part is a pair, which is how a diff
 /// prints an element of a list keyed on two fields; otherwise the comma belongs to the value.
-pub fn selector_fields(inside: &str) -> Option<Vec<(String, String)>> {
+pub(crate) fn selector_fields(inside: &str) -> Option<Vec<(String, String)>> {
     split_pairs(inside).or_else(|| {
         let (field, value) = inside.split_once('=')?;
         (!field.is_empty()).then(|| vec![(field.to_string(), value.to_string())])
@@ -182,7 +182,9 @@ fn unquote(quoted: &str) -> Option<(String, usize)> {
 
 /// `field=value` pairs as a selector writes them, quoting a value that would not read back
 /// otherwise.
-pub fn format_selector_fields<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+pub(crate) fn format_selector_fields<'a>(
+    pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> String {
     pairs
         .into_iter()
         .map(|(field, value)| {
