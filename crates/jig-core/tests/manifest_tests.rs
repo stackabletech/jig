@@ -1432,3 +1432,39 @@ fn well_formed_field_matchers_parse() {
     ))
     .unwrap();
 }
+
+#[test]
+fn every_matcher_with_a_sibling_key_is_rejected_with_the_same_message() {
+    let matchers = [
+        "$jig/regex: \"a.*\"",
+        "$jig/lines: [a]",
+        "$jig/notEmpty: true",
+        "$jig/sameAs: data.other",
+        "$jig/absent: true",
+        "$jig/yaml: {a: b}",
+    ];
+    for matcher in matchers {
+        let err = parse_manifest_documents(&assertion_with(&format!(
+            "  f:\n    {matcher}\n    extra: x\n"
+        )))
+        .expect_err("a matcher with a sibling key should be rejected");
+        let directive = matcher.split(':').next().unwrap_or_default();
+        assert!(
+            format!("{err:#}").ends_with(&format!(
+                "'{directive}' replaces the value it stands in for, so it must be the only key, \
+                 but this mapping also declares 'extra'"
+            )),
+            "{matcher}: {err:#}"
+        );
+    }
+
+    let err = parse_manifest_documents(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  f:\n    \
+         $jig/fromFile: f.txt\n    extra: x\n",
+    )
+    .expect_err("fromFile with a sibling key should be rejected");
+    assert!(
+        format!("{err:#}").ends_with("but this mapping also declares 'extra'"),
+        "{err:#}"
+    );
+}

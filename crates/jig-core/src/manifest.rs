@@ -593,22 +593,7 @@ fn validate_regex(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     compile_pattern(pattern)
         .with_context(|| format!("'{REGEX_KEY}' pattern {pattern:?} does not compile"))?;
 
-    let siblings: Vec<String> = map
-        .keys()
-        .filter_map(|k| k.as_str())
-        .filter(|k| *k != REGEX_KEY)
-        .map(|k| format!("'{k}'"))
-        .collect();
-
-    if !siblings.is_empty() {
-        bail!(
-            "'{REGEX_KEY}' replaces the value it stands in for, so it must be the only key, but \
-             this mapping also declares {}. Move them up a level, or drop the matcher",
-            siblings.join(", ")
-        );
-    }
-
-    Ok(())
+    reject_siblings(map, REGEX_KEY)
 }
 
 /// Checks an embedded-document directive at load time.
@@ -633,19 +618,7 @@ fn validate_embedded(map: &yaml_serde::Mapping, val: &Value, format: Format) -> 
         );
     }
 
-    let siblings: Vec<String> = map
-        .keys()
-        .filter_map(|k| k.as_str())
-        .filter(|k| *k != directive)
-        .map(|k| format!("'{k}'"))
-        .collect();
-    if !siblings.is_empty() {
-        bail!(
-            "'{directive}' replaces the value it stands in for, so it must be the only key, but \
-             this mapping also declares {}",
-            siblings.join(", ")
-        );
-    }
+    reject_siblings(map, directive)?;
 
     if format.allows_selectors() {
         // Desugaring is the same code the matcher runs, so a selector cannot validate here and mean
@@ -812,22 +785,7 @@ fn validate_not_empty(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
         ),
     }
 
-    let siblings: Vec<String> = map
-        .keys()
-        .filter_map(|k| k.as_str())
-        .filter(|k| *k != NOT_EMPTY_KEY)
-        .map(|k| format!("'{k}'"))
-        .collect();
-
-    if !siblings.is_empty() {
-        bail!(
-            "'{NOT_EMPTY_KEY}' replaces the value it stands in for, so it must be the only key, \
-             but this mapping also declares {}",
-            siblings.join(", ")
-        );
-    }
-
-    Ok(())
+    reject_siblings(map, NOT_EMPTY_KEY)
 }
 
 /// A `$jig/fromFile` stands in for one value, so it is the whole mapping or it is a mistake.
@@ -852,22 +810,7 @@ fn validate_from_file(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
         );
     }
 
-    let siblings: Vec<String> = map
-        .keys()
-        .filter_map(|k| k.as_str())
-        .filter(|k| *k != FROM_FILE_KEY)
-        .map(|k| format!("'{k}'"))
-        .collect();
-
-    if !siblings.is_empty() {
-        bail!(
-            "'{FROM_FILE_KEY}' replaces the value it stands in for, so it must be the only key, \
-             but this mapping also declares {}",
-            siblings.join(", ")
-        );
-    }
-
-    Ok(())
+    reject_siblings(map, FROM_FILE_KEY)
 }
 
 fn validate_lines(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
@@ -895,22 +838,7 @@ fn validate_lines(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
         }
     }
 
-    let siblings: Vec<String> = map
-        .keys()
-        .filter_map(|k| k.as_str())
-        .filter(|k| *k != LINES_KEY)
-        .map(|k| format!("'{k}'"))
-        .collect();
-
-    if !siblings.is_empty() {
-        bail!(
-            "'{LINES_KEY}' replaces the value it stands in for, so it must be the only key, but \
-             this mapping also declares {}. Move them up a level, or drop the matcher",
-            siblings.join(", ")
-        );
-    }
-
-    Ok(())
+    reject_siblings(map, LINES_KEY)
 }
 
 fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<AssertionSpec> {
