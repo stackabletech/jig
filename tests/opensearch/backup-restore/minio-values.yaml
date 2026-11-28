@@ -1,0 +1,30 @@
+# TLS with a certificate the chart generates. Its CA is the Secret `minio-ca-crt`, under `tls.crt`.
+global:
+  security:
+    allowInsecureImages: true # needed from chart 14.9.0 when overriding images
+image:
+  repository: bitnamilegacy/minio
+defaultInitContainers:
+  volumePermissions:
+    enabled: false
+    image:
+      repository: bitnamilegacy/os-shell
+console:
+  enabled: false
+  image:
+    repository: bitnamilegacy/minio-object-browser
+mode: standalone
+persistence:
+  enabled: false
+resources:
+  requests:
+    memory: 1Gi
+    cpu: 512m
+  limits:
+    memory: 1Gi
+    cpu: "1"
+auth:
+  existingSecret: s3-credentials
+defaultBuckets: {{ consts.bucket }}
+tls:
+  enabled: true

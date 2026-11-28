@@ -1,0 +1,160 @@
+{%- if dimensions.opensearch_version.custom_image %}
+{%- set opensearch_image = dimensions.opensearch_version.custom_image %}
+{%- else %}
+{%- set opensearch_image = "oci.stackable.tech/sdp/opensearch:" ~ dimensions.opensearch_version.version ~ "-stackable" ~ consts.release %}
+{%- endif %}
+# One node. The keystore holds the S3 credentials, and the JVM trust store, built by an init
+# container, MinIO's CA. The HTTP port trusts the self-signed admin certificate as a client CA next
+# to the `tls` CA, and `admin_dn` makes it the security plugin's super admin, which securityadmin.sh
+# authenticates as.
+apiVersion: opensearch.stackable.tech/v1alpha1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+spec:
+  image:
+    productVersion: "{{ dimensions.opensearch_version.version }}"
+{%- if dimensions.opensearch_version.custom_image %}
+    custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    keystore:
+      - key: s3.client.default.access_key
+        secretKeyRef:
+          name: s3-credentials
+          key: ACCESS_KEY
+      - key: s3.client.default.secret_key
+        secretKeyRef:
+          name: s3-credentials
+          key: SECRET_KEY
+    security:
+      settings:
+        config:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: config
+                config_version: 2
+              config:
+                dynamic:
+                  authc:
+                    basic_internal_auth_domain:
+                      description: Authenticate via HTTP Basic against internal users database
+                      http_enabled: true
+                      transport_enabled: true
+                      order: 1
+                      http_authenticator:
+                        type: basic
+                        challenge: true
+                      authentication_backend:
+                        type: intern
+                  authz: {}
+        internalUsers:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: internalusers
+                config_version: 2
+              admin:
+                hash: {{ consts.admin_hash }}
+                reserved: true
+                backend_roles:
+                  - admin
+                description: OpenSearch admin user
+        rolesMapping:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: rolesmapping
+                config_version: 2
+              all_access:
+                reserved: false
+                backend_roles:
+                  - admin
+  nodes:
+    roleGroups:
+      default:
+        replicas: 1
+    configOverrides:
+      opensearch.yml:
+        jsonMergePatch:
+          # Without it the node needs `vm.max_map_count` of at least 262144.
+          node.store.allow_mmap: false
+          # The disk usage of the node would decide whether the security index can be allocated.
+          cluster.routing.allocation.disk.threshold_enabled: false
+          plugins.security.authcz.admin_dn:
+            - CN={{ consts.admin_cn }}
+          # Lets `admin` create users through the REST API.
+          plugins.security.restapi.roles_enabled: all_access
+          plugins.security.ssl.http.pemtrustedcas_filepath: /stackable/opensearch/config/tls/concatenated/ca.crt
+          s3.client.default.endpoint: https://minio:9000/
+          s3.client.default.protocol: https
+          # Required, and not used by MinIO.
+          s3.client.default.region: unused
+          s3.client.default.path_style_access: true
+    podOverrides:
+      spec:
+        initContainers:
+          - name: init-system-keystore
+            image: "{{ opensearch_image }}"
+            command:
+              - update-ca-trust
+            args:
+              - extract
+              - --output
+              - /stackable/ca-trust
+            volumeMounts:
+              - name: system-trust-store
+                mountPath: /stackable/ca-trust
+              - name: s3-ca
+                mountPath: /etc/pki/ca-trust/source/anchors/s3-ca.crt
+                subPath: tls.crt
+                readOnly: true
+          - name: init-tls
+            image: "{{ opensearch_image }}"
+            command:
+              - /bin/bash
+              - -euo
+              - pipefail
+              - -c
+            args:
+              - |
+                cp /stackable/opensearch/config/tls/tls.* /stackable/opensearch/config/tls-concatenated
+                cat /stackable/opensearch/config/tls/ca.crt /stackable/opensearch/config/tls-admin/tls.crt \
+                  > /stackable/opensearch/config/tls-concatenated/ca.crt
+            volumeMounts:
+              - name: tls-server
+                mountPath: /stackable/opensearch/config/tls
+                readOnly: true
+              - name: admin-certificate
+                mountPath: /stackable/opensearch/config/tls-admin
+                readOnly: true
+              - name: tls-concatenated
+                mountPath: /stackable/opensearch/config/tls-concatenated
+        containers:
+          - name: opensearch
+            volumeMounts:
+              - name: system-trust-store
+                mountPath: /etc/pki/java/cacerts
+                subPath: java/cacerts
+                readOnly: true
+              - name: tls-concatenated
+                mountPath: /stackable/opensearch/config/tls/concatenated
+                readOnly: true
+        volumes:
+          - name: admin-certificate
+            secret:
+              secretName: admin-certificate
+          - name: s3-ca
+            secret:
+              secretName: minio-ca-crt
+          - name: system-trust-store
+            emptyDir:
+              sizeLimit: 10Mi
+          - name: tls-concatenated
+            emptyDir:
+              sizeLimit: 1Mi

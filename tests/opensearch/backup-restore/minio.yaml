@@ -1,0 +1,12 @@
+# MinIO's root credentials, which OpenSearch takes from its keystore as well. Test credentials, not
+# secrets.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: s3-credentials
+stringData:
+  ACCESS_KEY: {{ consts.s3_access_key }}
+  SECRET_KEY: {{ consts.s3_secret_key }}
+  # The names the Bitnami chart reads for `auth.existingSecret`.
+  root-user: {{ consts.s3_access_key }}
+  root-password: {{ consts.s3_secret_key }}

@@ -1,0 +1,201 @@
+# Ported from opensearch-operator tests/templates/kuttl/backup-restore: an index snapshotted to S3
+# and the security index backed up with securityadmin.sh, the cluster deleted, and both restored into
+# a new one.
+#
+# **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the keystore (#76) and the
+# security settings (#117). Run on 26.11.0 only.
+#
+# The claim: after the cluster and its data volume are gone, a new cluster starts without the index
+# and without `testuser`, and after the restore `testuser`, who existed only in the security index,
+# logs in and finds the documents written before the deletion.
+#
+# Not upstream's:
+# - The new cluster checked empty before the restore: no index, and `testuser` refused.
+# - The snapshot taken with `wait_for_completion` and asserted `SUCCESS` before the cluster is
+#   deleted. Upstream starts it and moves on (30-create-snapshot.yaml:107-112), so the cluster can
+#   be deleted while the snapshot runs.
+# - A search and the bulk update read back, where upstream fetches one document by id
+#   (70-test-opensearch-2.yaml:84-91).
+# - The same cluster name for both clusters, with the first one's data volume deleted, where
+#   upstream names them `opensearch-1` and `opensearch-2` and leaves the first volume behind.
+#
+# Changed:
+# - The security index backup stays in the emptyDir of a `security-admin` pod that outlives both
+#   clusters, instead of going to a second bucket through `mc` Jobs.
+# - One self-signed admin certificate for both clusters, made with openssl on the machine running
+#   jig, where upstream makes one per cluster in a Job with RBAC to create Secrets.
+# - MinIO's root user is OpenSearch's S3 user, where upstream provisions a service account for it.
+# - The restore names `movies`, where upstream restores everything but three system indices.
+#
+# Dropped: upstream's TrustStore, whose CA the `checks` and `security-admin` pods mount from the
+# SecretClass instead, its RBAC and the `VECTOR_AGGREGATOR` branches. `s3-use-tls` has one value
+# upstream, so MinIO speaks TLS unconditionally.
+#
+# opensearch_version: the whole case runs on it. Nothing reads it back.
+dimensions:
+  - opensearch_version
+
+consts:
+  s3_access_key: openSearchAccessKey
+  s3_secret_key: openSearchSecretKey
+  bucket: opensearch-data
+  admin_cn: opensearch-admin
+  # A user created through the REST API, so it exists only in the security index.
+  testuser_password: L9hUHtLVVEsrcLzZ
+  # The S3 client introduced in OpenSearch 3.3.0 does not work with MinIO behind TLS, and 3.8.0
+  # changed the default encryption to AES256, which MinIO refuses.
+  repository: '{"type": "s3", "settings": {"bucket": "opensearch-data", "s3_async_client_type": "netty", "server_side_encryption_type": "bucket_default"}}'
+
+tasks:
+  - id: install-minio
+    timeout: 10m
+    steps:
+      - manifests: minio.yaml
+      - helm:
+          release: minio
+          chart: oci://registry-1.docker.io/bitnamicharts/minio
+          version: "17.0.21"
+          values: minio-values.yaml
+      - manifests: minio-assert.yaml
+
+  # Self-signed, so the only certificate the security plugin takes as its super admin is this one.
+  - id: admin-certificate
+    steps:
+      - run: |
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN={{ consts.admin_cn }}" \
+            -keyout "$dir/tls.key" -out "$dir/tls.crt" 2>/dev/null
+          kubectl -n {{ namespace }} create secret generic admin-certificate \
+            --from-file="$dir/tls.crt" --from-file="$dir/tls.key"
+
+  - id: helpers
+    needs: [admin-certificate]
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+      - manifests: security-admin.yaml
+
+  - id: install-first-cluster
+    needs: [install-minio, admin-certificate]
+    timeout: 15m
+    steps:
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+
+  # `testuser` exists only in the security index, and the documents only in the index, so both have
+  # to come back from the backups.
+  - id: write-data
+    needs: [install-first-cluster, helpers]
+    timeout: 5m
+    vars: &url
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", nodes, admin, "{{ consts.admin_password }}", opensearch-nodes-default=dimr]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", send, admin, "{{ consts.admin_password }}", PUT, /_plugins/_security/api/internalusers/testuser, '{"password": "{{ consts.testuser_password }}", "opendistro_security_roles": ["all_access"]}']
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", write, testuser, "{{ consts.testuser_password }}", movies]
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", search, testuser, "{{ consts.testuser_password }}", movies]
+
+  - id: back-up
+    needs: [write-data]
+    timeout: 5m
+    vars:
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+      host: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTNAME}
+      port: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_PORT}
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", send, admin, "{{ consts.admin_password }}", PUT, /_snapshot/snapshot_repository, "{{ consts.repository }}"]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", send, admin, "{{ consts.admin_password }}", PUT, "/_snapshot/snapshot_repository/test_snapshot?wait_for_completion=true", '{"indices": "movies"}']
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, admin, "{{ consts.admin_password }}", GET, /_snapshot/snapshot_repository/test_snapshot, "200", '"state":"SUCCESS"']
+      - run:
+          program: security_admin.sh
+          pod: security-admin-0
+          args: [backup, "{{ vars.host }}", "{{ vars.port }}"]
+
+  # The cluster and its data volume, so nothing of the first cluster is left for the second to find.
+  - id: delete-first-cluster
+    needs: [back-up]
+    timeout: 5m
+    steps:
+      - delete: {apiVersion: opensearch.stackable.tech/v1alpha1, kind: OpenSearchCluster, metadata: {name: opensearch}}
+      - manifests: first-cluster-gone-assert.yaml
+      - delete: {apiVersion: v1, kind: PersistentVolumeClaim, metadata: {name: data-opensearch-nodes-default-0}}
+      - manifests: data-volume-gone-assert.yaml
+
+  - id: install-second-cluster
+    needs: [delete-first-cluster]
+    timeout: 15m
+    steps:
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+
+  # `run:`, because a refusal does not converge. Each follows a request that got through.
+  - id: check-empty
+    needs: [install-second-cluster]
+    timeout: 5m
+    vars: *url
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", nodes, admin, "{{ consts.admin_password }}", opensearch-nodes-default=dimr]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, admin, "{{ consts.admin_password }}", GET, /movies, "404", index_not_found_exception]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, testuser, "{{ consts.testuser_password }}", GET, /, "401"]
+
+  - id: restore
+    needs: [check-empty]
+    timeout: 5m
+    vars:
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+      host: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTNAME}
+      port: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_PORT}
+    steps:
+      - run:
+          program: security_admin.sh
+          pod: security-admin-0
+          args: [restore, "{{ vars.host }}", "{{ vars.port }}"]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", send, admin, "{{ consts.admin_password }}", PUT, /_snapshot/snapshot_repository, "{{ consts.repository }}"]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", send, admin, "{{ consts.admin_password }}", POST, "/_snapshot/snapshot_repository/test_snapshot/_restore?wait_for_completion=true", '{"indices": "movies"}']
+
+  - id: check-restored
+    needs: [restore]
+    timeout: 3m
+    vars: *url
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", search, testuser, "{{ consts.testuser_password }}", movies]

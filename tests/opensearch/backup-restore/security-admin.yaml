@@ -1,0 +1,75 @@
+{%- if dimensions.opensearch_version.custom_image %}
+{%- set opensearch_image = dimensions.opensearch_version.custom_image %}
+{%- else %}
+{%- set opensearch_image = "oci.stackable.tech/sdp/opensearch:" ~ dimensions.opensearch_version.version ~ "-stackable" ~ consts.release %}
+{%- endif %}
+# A pod with OpenSearch's image, which ships securityadmin.sh, the admin certificate and the `tls`
+# CA. The backup of the security index lives in its emptyDir, so it outlives the cluster it was
+# taken from. The Java policy of the image only lets the tool read below
+# /stackable/opensearch/config.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: security-admin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: security-admin
+  template:
+    metadata:
+      labels:
+        app: security-admin
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: security-admin
+          image: "{{ opensearch_image }}"
+          command: ["sleep", "infinity"]
+          resources:
+            requests:
+              # securityadmin.sh needs this much.
+              memory: 1Gi
+              cpu: 100m
+            limits:
+              memory: 1Gi
+              cpu: "1"
+          volumeMounts:
+            - name: tls
+              mountPath: /stackable/opensearch/config/tls
+            - name: admin-certificate
+              mountPath: /stackable/opensearch/config/tls-client
+            - name: backup
+              mountPath: /tmp/backup
+      terminationGracePeriodSeconds: 1
+      volumes:
+        - name: admin-certificate
+          secret:
+            secretName: admin-certificate
+        - name: backup
+          emptyDir:
+            sizeLimit: 1Mi
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: pod
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: security-admin
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

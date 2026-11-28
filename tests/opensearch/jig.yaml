@@ -32,7 +32,7 @@ dimensions:
   # Upstream's other dimensions are not dimensions here:
   # - `opensearch_home` is a const above, with its one value.
   # - `release` is a const above.
-  # - `s3-use-tls`, whose one value is `true`, belongs to `backup-restore`, not ported yet.
+  # - `s3-use-tls`, whose one value is `true`, is MinIO's TLS in `backup-restore`, always on.
 
 presets:
   # As upstream's nightly: the newest OpenSearch, every other dimension expanded.
