@@ -1,0 +1,14 @@
+# Upstream's two classes, each with an annotation only it sets: the stock `cluster-internal` and
+# `external-unstable` classes give the same Service types, so without it nothing would tell them
+# apart.
+{%- for class in [["test-cluster-internal", "ClusterIP"], ["test-external-unstable", "NodePort"]] %}
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: ListenerClass
+metadata:
+  name: {{ class[0] }}-{{ namespace }}
+spec:
+  serviceType: {{ class[1] }}
+  serviceAnnotations:
+    example.com/listener-class: {{ class[0] }}
+{%- endfor %}

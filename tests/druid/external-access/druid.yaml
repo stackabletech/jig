@@ -1,0 +1,98 @@
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+spec:
+  image:
+    productVersion: "{{ dimensions.druid_version.version }}"
+{%- if dimensions.druid_version.custom_image %}
+    custom: "{{ dimensions.druid_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    deepStorage:
+      s3:
+        bucket:
+          inline:
+            bucketName: druid
+            connection:
+              inline:
+                # The only name the `tls` SecretClass puts into Garage's certificate.
+                host: garage.{{ namespace }}.svc.cluster.local
+                port: 9000
+                region:
+                  name: region-1
+                accessStyle: Path
+                credentials:
+                  secretClass: s3-{{ namespace }}
+                tls:
+                  verification:
+                    server:
+                      caCert:
+                        secretClass: tls
+        baseKey: deep-storage
+    metadataDatabase:
+      derby: {}
+    zookeeperConfigMapName: druid-znode
+{%- for role in ["brokers", "coordinators", "historicals", "middleManagers", "routers"] %}
+  {{ role }}:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+{%- if role in ["brokers", "coordinators"] %}
+    roleConfig:
+      listenerClass: test-cluster-internal-{{ namespace }}
+{%- elif role == "routers" %}
+    roleConfig:
+      listenerClass: test-external-unstable-{{ namespace }}
+{%- endif %}
+    roleGroups:
+      default:
+        replicas: 1
+{%- endfor %}
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+{%- for listener in [["broker", "test-cluster-internal", "ClusterIP"], ["coordinator", "test-cluster-internal", "ClusterIP"], ["router", "test-external-unstable", "NodePort"]] %}
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: druid-{{ listener[0] }}
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  className: {{ listener[1] }}-{{ namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: druid-{{ listener[0] }}
+  labels:
+    jig.stackable.tech/assertion: match
+  annotations:
+    example.com/listener-class: {{ listener[1] }}
+spec:
+  type: {{ listener[2] }}
+{%- endfor %}
+{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: druid-{{ role }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: 1
+  currentHealthy: 1
+  disruptionsAllowed: 1
+{%- endfor %}

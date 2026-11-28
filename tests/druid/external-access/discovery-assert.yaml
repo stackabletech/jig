@@ -1,0 +1,13 @@
+# The discovery ConfigMap publishes the router's Listener address. The SQLAlchemy and Avatica URLs
+# say plain HTTP although the port speaks TLS, which is wrong and pinned here as it is.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: druid
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  $jig/exact: true
+  DRUID_ROUTER: "{{ vars.address }}:{{ vars.port }}"
+  DRUID_SQLALCHEMY: "druid://{{ vars.address }}:{{ vars.port }}/druid/v2/sql"
+  DRUID_AVATICA_JDBC: "jdbc:avatica:remote:url=http://{{ vars.address }}:{{ vars.port }}/druid/v2/sql/avatica/"
