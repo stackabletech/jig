@@ -1,0 +1,110 @@
+# Ported from opensearch-operator tests/templates/kuttl/ldap: the security plugin authenticates
+# users against an LDAP directory over LDAPS, and takes their roles from the directory's groups.
+#
+# **Needs opensearch-operator 26.3.0 or newer** by its changelog, which added the security settings
+# (#117). Run on 26.11.0 only.
+#
+# The claim: a directory user in `testgroup` gets `test-role` and may create an index and write to
+# it, and is refused a search `test-role` does not allow and a wrong password. A directory user in
+# no group gets in with no role, and may not create an index.
+#
+# Not upstream's:
+# - Every refusal. Upstream's Job creates an index and writes a document as the directory user
+#   (30-test-opensearch.yaml:84-99) and nothing else, so it passes with a directory that accepts any
+#   password, and with a role mapping that hands every authenticated user `test-role`.
+# - `outsider`, and the roles read back from `authinfo`.
+# - The document read back by `admin`, which shows the write landed.
+# - The directory checked before OpenSearch depends on it: both users bind over LDAPS with the CA
+#   OpenSearch uses, and only `integrationtest` is in `testgroup`.
+# - The directory is seeded from an LDIF with an explicit `groupOfNames`, where upstream relies on
+#   the image's `LDAP_USERS` and `LDAP_GROUP`, and on bitnamilegacy/openldap 2.5 as in the other
+#   suites, where upstream takes 2.6.
+# - `envsubst` for the namespace in the security settings is a template here.
+#
+# Dropped: upstream's `kibanaserver` user and its role mapping, which only a Dashboards connection
+# would use and nothing in the case makes; the DEBUG log levels, which nothing reads; the
+# `VECTOR_AGGREGATOR` branches.
+#
+# opensearch_version: the whole case runs on it. Nothing reads it back.
+dimensions:
+  - opensearch_version
+
+tasks:
+  - id: install-openldap
+    timeout: 5m
+    steps:
+      - manifests: openldap.yaml
+      # The fixture, before OpenSearch depends on it: both users bind over LDAPS with the CA and
+      # address OpenSearch uses, and only `integrationtest` is in `testgroup`.
+      - check:
+          program: check_bind.sh
+          pod: openldap-0
+          args: ["{{ namespace }}", integrationtest, member]
+      - check:
+          program: check_bind.sh
+          pod: openldap-0
+          args: ["{{ namespace }}", outsider, not-member]
+
+  - id: install-opensearch
+    needs: [install-openldap]
+    timeout: 15m
+    steps:
+      - manifests: security-config.yaml
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  # The directory user gets the roles of its group, which let it create an index and write to it.
+  - id: check-ldap-user
+    needs: [install-opensearch, checks]
+    timeout: 5m
+    vars: &url
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, integrationtest, integrationtest, GET, /_plugins/_security/authinfo, "200", '"roles":["test-role"]']
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", send, integrationtest, integrationtest, PUT, /test-index, "{}"]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", send, integrationtest, integrationtest, PUT, /test-index/_doc/1?refresh=true, '{"name": "Stackable"}']
+      # Written, as the internal admin reads it back.
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, admin, "{{ consts.admin_password }}", GET, /test-index/_search?q=name:stackable, "200", '"_id":"1"']
+
+  # `run:`, because a refusal does not converge. Each one follows a request of the same user, or by
+  # the same path, that got through.
+  - id: check-refusals
+    needs: [check-ldap-user]
+    timeout: 2m
+    vars: *url
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, integrationtest, wrong-password, GET, /_plugins/_security/authinfo, "401"]
+      # `test-role` may write and not read.
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, integrationtest, integrationtest, GET, /test-index/_search, "403", "no permissions for [indices:data/read/search]"]
+      # A directory user outside `testgroup` gets in, with no role.
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, outsider, outsider, GET, /_plugins/_security/authinfo, "200", '"roles":[]']
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, outsider, outsider, PUT, /outsider-index, "403", "no permissions for [indices:admin/create]"]

@@ -1,0 +1,177 @@
+# The directory, seeded at first start: `integrationtest` in `testgroup`, and `outsider` in no
+# group. Its certificate comes from the `tls` SecretClass, whose CA OpenSearch's nodes already hold.
+#
+# With LDAP_CUSTOM_LDIF_DIR set the image creates nothing of its own, so the base entry is here too.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openldap-ldifs
+data:
+  users.ldif: |
+    dn: dc=stackable,dc=tech
+    objectClass: dcObject
+    objectClass: organization
+    dc: stackable
+    o: stackable
+
+    dn: ou=users,dc=stackable,dc=tech
+    ou: users
+    objectClass: top
+    objectClass: organizationalUnit
+
+    dn: ou=groups,dc=stackable,dc=tech
+    ou: groups
+    objectClass: top
+    objectClass: organizationalUnit
+
+    dn: cn=integrationtest,ou=users,dc=stackable,dc=tech
+    objectClass: inetOrgPerson
+    cn: integrationtest
+    uid: integrationtest
+    sn: Integration-Test
+    userPassword: integrationtest
+
+    dn: cn=outsider,ou=users,dc=stackable,dc=tech
+    objectClass: inetOrgPerson
+    cn: outsider
+    uid: outsider
+    sn: Outsider
+    userPassword: outsider
+
+    dn: cn=testgroup,ou=groups,dc=stackable,dc=tech
+    objectClass: groupOfNames
+    cn: testgroup
+    member: cn=integrationtest,ou=users,dc=stackable,dc=tech
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ldap-sa
+{%- if facts.cluster.openshift %}
+---
+kind: Role
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: use-integration-tests-scc
+rules:
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+kind: RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: use-integration-tests-scc
+subjects:
+  - kind: ServiceAccount
+    name: ldap-sa
+roleRef:
+  kind: Role
+  name: use-integration-tests-scc
+  apiGroup: rbac.authorization.k8s.io
+{%- endif %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openldap
+  labels:
+    app.kubernetes.io/name: openldap
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openldap
+  serviceName: openldap
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: openldap
+    spec:
+      serviceAccountName: ldap-sa
+      # Without it, OpenShift refuses slappasswd: "Operation not permitted".
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: openldap
+          image: docker.io/bitnamilegacy/openldap:2.5
+          env:
+            - name: LDAP_ROOT
+              value: dc=stackable,dc=tech
+            - name: LDAP_ADMIN_USERNAME
+              value: admin
+            - name: LDAP_ADMIN_PASSWORD
+              value: admin
+            - name: LDAP_CUSTOM_LDIF_DIR
+              value: /ldifs
+            - name: LDAP_ENABLE_TLS
+              value: "yes"
+            - name: LDAP_TLS_CERT_FILE
+              value: /tls/tls.crt
+            - name: LDAP_TLS_KEY_FILE
+              value: /tls/tls.key
+            - name: LDAP_TLS_CA_FILE
+              value: /tls/ca.crt
+          ports:
+            - name: ldap
+              containerPort: 1389
+            - name: tls-ldap
+              containerPort: 1636
+          volumeMounts:
+            - name: ldifs
+              mountPath: /ldifs
+            - name: tls
+              mountPath: /tls
+          startupProbe:
+            tcpSocket:
+              port: 1389
+          readinessProbe:
+            tcpSocket:
+              port: 1389
+      volumes:
+        - name: ldifs
+          configMap:
+            name: openldap-ldifs
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: service=openldap
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openldap
+  labels:
+    app.kubernetes.io/name: openldap
+spec:
+  type: ClusterIP
+  ports:
+    - name: ldap
+      port: 1389
+      targetPort: ldap
+    - name: tls-ldap
+      port: 1636
+      targetPort: tls-ldap
+  selector:
+    app.kubernetes.io/name: openldap
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openldap
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

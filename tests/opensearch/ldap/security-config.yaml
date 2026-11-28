@@ -1,0 +1,108 @@
+# `internal_auth` comes first, so `admin` never reaches the directory. A directory user gets the
+# backend roles of its groups, and `testgroup` maps to `test-role`, which may create indices and
+# write to them but not read them.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: opensearch-security-config
+stringData:
+  config.yml: |
+    ---
+    _meta:
+      type: config
+      config_version: 2
+
+    config:
+      dynamic:
+        authc:
+          internal_auth:
+            order: 0
+            http_enabled: true
+            transport_enabled: true
+            http_authenticator:
+              type: basic
+              challenge: false
+            authentication_backend:
+              type: internal
+          ldap:
+            http_enabled: true
+            transport_enabled: true
+            order: 1
+            http_authenticator:
+              type: basic
+              challenge: false
+            authentication_backend:
+              type: ldap
+              config:
+                enable_ssl: true
+                hosts:
+                  - openldap.{{ namespace }}.svc.cluster.local:1636
+                pemtrustedcas_filepath: {{ consts.opensearch_home }}/config/tls/internal/ca.crt
+                userbase: ou=users,dc=stackable,dc=tech
+                username_attribute: uid
+                usersearch: (cn={0})
+                verify_hostnames: true
+        authz:
+          ldap:
+            http_enabled: true
+            transport_enabled: true
+            authorization_backend:
+              type: ldap
+              config:
+                enable_ssl: true
+                hosts:
+                  - openldap.{{ namespace }}.svc.cluster.local:1636
+                pemtrustedcas_filepath: {{ consts.opensearch_home }}/config/tls/internal/ca.crt
+                userbase: ou=users,dc=stackable,dc=tech
+                username_attribute: uid
+                usersearch: (cn={0})
+                verify_hostnames: true
+                rolesearch: (member={0})
+                rolebase: ou=groups,dc=stackable,dc=tech
+                rolename: cn
+  internal_users.yml: |
+    ---
+    _meta:
+      type: internalusers
+      config_version: 2
+
+    admin:
+      hash: {{ consts.admin_hash }}
+      reserved: true
+      backend_roles:
+        - admin
+      description: OpenSearch admin user
+  roles.yml: |
+    ---
+    _meta:
+      type: roles
+      config_version: 2
+
+    test-role:
+      reserved: false
+      cluster_permissions:
+        - indices:data/write/bulk*
+      index_permissions:
+        - index_patterns:
+            - "*"
+          allowed_actions:
+            - indices:admin/create
+            - indices:admin/delete
+            - indices:admin/mapping/put
+            - indices:data/write/bulk*
+            - indices:data/write/index
+  roles_mapping.yml: |
+    ---
+    _meta:
+      type: rolesmapping
+      config_version: 2
+
+    all_access:
+      reserved: false
+      backend_roles:
+        - admin
+
+    test-role:
+      reserved: false
+      backend_roles:
+        - testgroup
