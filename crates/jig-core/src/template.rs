@@ -91,6 +91,26 @@ impl TemplateRenderer {
     }
 }
 
+/// Each of the task's `vars:` as `<prefix Kind/name.field>`, the binding it would read, for rendering
+/// without a cluster.
+pub(crate) fn var_placeholders(
+    task: &crate::config::Task,
+    prefix: &str,
+) -> HashMap<String, String> {
+    task.vars
+        .iter()
+        .map(|(name, binding)| {
+            (
+                name.clone(),
+                format!(
+                    "<{prefix}{}/{}.{}>",
+                    binding.kind, binding.name, binding.field
+                ),
+            )
+        })
+        .collect()
+}
+
 /// Tera reports an undefined field with every field its parent has, which for `env` is the name of
 /// every variable in jig's environment. CI logs keep that list, and names alone say what a CI
 /// system has configured, so an unset variable is reported by its own name only.

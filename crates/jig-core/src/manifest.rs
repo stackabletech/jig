@@ -210,6 +210,64 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
     Ok(docs)
 }
 
+/// A `manifests:` file, read, rendered and parsed.
+pub struct ManifestFile {
+    /// The file as it is on disk, before rendering.
+    pub raw: String,
+    pub rendered: String,
+    pub documents: Vec<ManifestDocument>,
+}
+
+/// The stage at which [`read_manifest_file`] failed, so a caller can treat each differently.
+///
+/// Converts into the error the executor reports.
+pub enum ManifestFileError {
+    Read(anyhow::Error),
+    Render(anyhow::Error),
+    /// `rendered` is the text that did not parse, which is what explains the error.
+    Parse {
+        rendered: String,
+        error: anyhow::Error,
+    },
+}
+
+impl From<ManifestFileError> for anyhow::Error {
+    fn from(error: ManifestFileError) -> Self {
+        match error {
+            ManifestFileError::Read(error)
+            | ManifestFileError::Render(error)
+            | ManifestFileError::Parse { error, .. } => error,
+        }
+    }
+}
+
+/// Reads `path`, relative to `case_dir`, renders it with `template` and parses it.
+///
+/// The executor, `jig render`, `jig lint` and the preflight checks all read a `manifests:` file
+/// through this, so what is checked before a run is what the run applies. `$jig/fromFile` is not
+/// resolved here.
+pub fn read_manifest_file(
+    case_dir: &std::path::Path,
+    path: &str,
+    template: &crate::template::TemplateRenderer,
+) -> std::result::Result<ManifestFile, ManifestFileError> {
+    let file = case_dir.join(path);
+    let raw = std::fs::read_to_string(&file)
+        .with_context(|| format!("failed to read manifest file: {}", file.display()))
+        .map_err(ManifestFileError::Read)?;
+    let rendered = template
+        .render_string(&raw)
+        .map_err(ManifestFileError::Render)?;
+    match parse_manifest_documents(&rendered) {
+        Ok(documents) => Ok(ManifestFile {
+            raw,
+            rendered,
+            documents,
+        }),
+        Err(error) => Err(ManifestFileError::Parse { rendered, error }),
+    }
+}
+
 /// The assertion mode of this document, or `None` if it is a document to apply.
 ///
 /// An unrecognised label under the reserved prefix is an error, not an apply: a document meant as

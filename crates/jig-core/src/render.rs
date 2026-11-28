@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 
 use crate::{
     config::{Command, CommandLineValues, Scenario, Step, TestCase},
-    manifest::{ManifestDocument, parse_manifest_documents},
+    manifest::{ManifestDocument, ManifestFileError, read_manifest_file},
     template::TemplateRenderer,
 };
 
@@ -63,7 +63,7 @@ pub fn render(
                 binding.kind, binding.name, binding.field
             );
         }
-        let renderer = renderer.with_vars(&crate::lint::var_placeholders(task, ""));
+        let renderer = renderer.with_vars(&crate::template::var_placeholders(task, ""));
         for step in &task.steps {
             render_step(step, &renderer, &case.dir, out)?;
         }
@@ -80,19 +80,25 @@ fn render_step(
 ) -> Result<()> {
     match step {
         Step::Manifests(step) => {
-            let file = case_dir.join(&step.path);
-            let raw = std::fs::read_to_string(&file)
-                .with_context(|| format!("failed to read manifest file: {}", file.display()))?;
-            let manifest = renderer
-                .render_string(&raw)
-                .with_context(|| format!("in {}", step.path))?;
-            let _ = writeln!(out, "# manifests: {}", step.path);
-            let _ = writeln!(out, "{manifest}");
-
             // Parsed as well as templated: Tera accepting a file says nothing about whether jig
-            // will. The document is written first because it is what explains the error.
-            let mut docs =
-                parse_manifest_documents(&manifest).with_context(|| format!("in {}", step.path))?;
+            // will. A document that does not parse is written before the error, because it is
+            // what explains it.
+            let mut docs = match read_manifest_file(case_dir, &step.path, renderer) {
+                Ok(file) => {
+                    let _ = writeln!(out, "# manifests: {}", step.path);
+                    let _ = writeln!(out, "{}", file.rendered);
+                    file.documents
+                }
+                Err(ManifestFileError::Read(error)) => return Err(error),
+                Err(ManifestFileError::Render(error)) => {
+                    return Err(error.context(format!("in {}", step.path)));
+                }
+                Err(ManifestFileError::Parse { rendered, error }) => {
+                    let _ = writeln!(out, "# manifests: {}", step.path);
+                    let _ = writeln!(out, "{rendered}");
+                    return Err(error.context(format!("in {}", step.path)));
+                }
+            };
             // Resolved without being printed: the file is on disk already, and a 2KB fixture
             // inlined into the preview buries the document it belongs to.
             for doc in &mut docs {

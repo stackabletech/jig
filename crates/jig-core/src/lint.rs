@@ -18,8 +18,11 @@ use crate::{
     assertion::{FROM_FILE_KEY, REGEX_KEY},
     config::{Config, Scenario, Step, TestCase, resolve_dimensions},
     executor::MAX_CASE_NAME_LEN,
-    manifest::{ASSERTION_LABEL_KEY, Claim, ManifestDocument, parse_manifest_documents},
-    template::TemplateRenderer,
+    manifest::{
+        ASSERTION_LABEL_KEY, Claim, ManifestDocument, ManifestFileError, parse_manifest_documents,
+        read_manifest_file,
+    },
+    template::{TemplateRenderer, var_placeholders},
 };
 
 /// What `{{ namespace }}` renders to under lint, where there is no run.
@@ -288,21 +291,19 @@ fn check_step(
 
     match step {
         Step::Manifests(manifests) => {
-            let path = case_dir.join(&manifests.path);
-            let Ok(content) = std::fs::read_to_string(&path) else {
-                findings.push(Finding::error(
-                    at,
-                    format!(
-                        "task '{task}' applies '{}', which does not exist",
-                        manifests.path
-                    ),
-                ));
-                return findings;
-            };
-
-            let manifest = match renderer.render_string(&content) {
-                Ok(manifest) => manifest,
-                Err(error) => {
+            let file = match read_manifest_file(case_dir, &manifests.path, renderer) {
+                Ok(file) => file,
+                Err(ManifestFileError::Read(_)) => {
+                    findings.push(Finding::error(
+                        at,
+                        format!(
+                            "task '{task}' applies '{}', which does not exist",
+                            manifests.path
+                        ),
+                    ));
+                    return findings;
+                }
+                Err(ManifestFileError::Render(error) | ManifestFileError::Parse { error, .. }) => {
                     findings.push(Finding::error(
                         at,
                         format!("task '{task}', {}: {error:#}", manifests.path),
@@ -311,25 +312,21 @@ fn check_step(
                 }
             };
 
-            match parse_manifest_documents(&manifest) {
-                Err(error) => findings.push(Finding::error(
-                    at,
-                    format!("task '{task}', {}: {error:#}", manifests.path),
-                )),
-                Ok(documents) if documents.is_empty() => findings.push(Finding::error(
+            match file.documents {
+                documents if documents.is_empty() => findings.push(Finding::error(
                     at,
                     format!(
                         "task '{task}', {}",
                         crate::executor::no_documents(&manifests.path)
                     ),
                 )),
-                Ok(documents) => {
+                documents => {
                     findings.extend(check_from_files(
                         at,
                         task,
                         &manifests.path,
                         &documents,
-                        &content,
+                        &file.raw,
                         case_dir,
                         paths,
                     ));
@@ -462,25 +459,6 @@ fn program_of(command: &crate::config::Command) -> Option<&str> {
         crate::config::Command::Program(program) => Some(&program.program),
         crate::config::Command::Shell(_) => None,
     }
-}
-
-/// Each of the task's `vars:` as `<prefix Kind/name.field>`, the binding it would read.
-pub(crate) fn var_placeholders(
-    task: &crate::config::Task,
-    prefix: &str,
-) -> HashMap<String, String> {
-    task.vars
-        .iter()
-        .map(|(name, binding)| {
-            (
-                name.clone(),
-                format!(
-                    "<{prefix}{}/{}.{}>",
-                    binding.kind, binding.name, binding.field
-                ),
-            )
-        })
-        .collect()
 }
 
 /// The two renderings a templated path is checked under.

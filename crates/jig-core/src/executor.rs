@@ -26,7 +26,7 @@ use crate::{
     dag::TaskDag,
     events::{Event, StepOutcome},
     interrupt::Interrupted,
-    manifest::{Claim, ManifestDocument, parse_manifest_documents},
+    manifest::{Claim, ManifestDocument, read_manifest_file},
     poll::{hold_for, poll_until, poll_until_reporting},
     reactor::{
         CommandCutOff, CommandOutput, Instance, KindRef, PodStates, PodTrouble, Reactor,
@@ -1366,11 +1366,7 @@ impl Runner {
         let mut failures: Vec<String> = Vec::new();
         let mut stopped_early: Option<String> = None;
         let file_path = ctx.case_dir.join(path);
-        let raw_content = std::fs::read_to_string(&file_path)
-            .with_context(|| format!("failed to read manifest file: {}", file_path.display()))?;
-
-        let rendered = ctx.renderer.render_string(&raw_content)?;
-        let mut docs = parse_manifest_documents(&rendered)?;
+        let mut docs = read_manifest_file(ctx.case_dir, path, ctx.renderer)?.documents;
         if docs.is_empty() {
             anyhow::bail!("{}", no_documents(path));
         }

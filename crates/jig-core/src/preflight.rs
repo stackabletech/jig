@@ -12,10 +12,10 @@ use crate::{
         Config, Scenario, Step, Task, TestCase, matrix_combinations, merge_consts, run_combinations,
     },
     facts::ClusterFacts,
-    lint::{applied_status, var_placeholders},
-    manifest::{ManifestDocument, parse_manifest_documents},
+    lint::applied_status,
+    manifest::{ManifestDocument, ManifestFileError, read_manifest_file},
     reactor::{Reactor, ResourceScope},
-    template::TemplateRenderer,
+    template::{TemplateRenderer, var_placeholders},
 };
 
 /// A namespace value no real template would produce, rendered in place of `{{ namespace }}` so a
@@ -88,12 +88,12 @@ pub async fn check_cluster_scoped_names(
                     let Step::Manifests(manifests) = step else {
                         continue;
                     };
-                    let Ok(raw) = std::fs::read_to_string(case.dir.join(&manifests.path)) else {
-                        continue;
-                    };
-                    let yaml = match renderer.render_string(&raw) {
-                        Ok(yaml) => yaml,
-                        Err(e) => {
+                    let docs = match read_manifest_file(&case.dir, &manifests.path, &renderer) {
+                        Ok(file) => file.documents,
+                        Err(ManifestFileError::Read(_) | ManifestFileError::Parse { .. }) => {
+                            continue;
+                        }
+                        Err(ManifestFileError::Render(e)) => {
                             let key = format!("{}:{}", case.name, manifests.path);
                             if warned.insert(key) {
                                 report.warnings.push(format!(
@@ -106,9 +106,6 @@ pub async fn check_cluster_scoped_names(
                             }
                             continue;
                         }
-                    };
-                    let Ok(docs) = parse_manifest_documents(&yaml) else {
-                        continue;
                     };
                     for (index, doc) in docs.into_iter().enumerate() {
                         if let ManifestDocument::Apply(value) = doc {
@@ -359,11 +356,9 @@ pub async fn check_kinds_served(
                         }
                         Step::Patch(_) | Step::Delete(_) => continue,
                     };
-                    let docs = std::fs::read_to_string(case.dir.join(&manifests.path))
-                        .ok()
-                        .and_then(|raw| task_renderer.render_string(&raw).ok())
-                        .and_then(|yaml| parse_manifest_documents(&yaml).ok());
-                    let Some(docs) = docs else {
+                    let Ok(docs) = read_manifest_file(&case.dir, &manifests.path, &task_renderer)
+                        .map(|file| file.documents)
+                    else {
                         installers.push((at(0), Installer::Opaque));
                         continue;
                     };
