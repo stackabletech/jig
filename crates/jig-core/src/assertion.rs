@@ -1594,7 +1594,11 @@ fn contains_excerpt(text: &str, wanted: &str) -> String {
 ///
 /// Of several lines holding it, the shortest wins: in a metrics body or a config file the `# HELP`
 /// line or a comment mentions the key too, and the line with least else in it is the value.
+///
+/// Leading line breaks are skipped: a text pinning a whole line, `"\ncommand &\n"`, has an empty
+/// first line, which leaves nothing to look for.
 fn nearest_start(lines: &[&str], wanted: &str) -> Option<(usize, usize, usize)> {
+    let wanted = wanted.trim_start_matches(['\n', '\r']);
     let first_line = wanted.lines().next().unwrap_or(wanted);
     let length = first_line.chars().count();
     if length == 0 {

@@ -1075,7 +1075,7 @@ A mapping, a list or `null` fails.
 An empty text is an error, since every value contains it, and so is a text that is not a string: write `"8080"`, not `8080`.
 
 A failure shows one line of the value, not all of it: the line holding the longest start of the text, cut to about 100 characters around it, and where that line is.
-At least half the text's first line has to be there to count; when several lines hold it, the shortest is shown, which in a metrics body is the value rather than its `# HELP` line.
+At least half the text's first line, after any leading line breaks, has to be there to count; when several lines hold it, the shortest is shown, which in a metrics body is the value rather than its `# HELP` line.
 With no such line, the start of the value is shown.
 
 ```text

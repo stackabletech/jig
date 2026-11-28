@@ -105,6 +105,18 @@ fn a_failed_contains_prefers_the_value_line_to_a_comment_naming_it() {
     );
 }
 
+/// A text pinning a whole line starts with a line break, so its first line is empty.
+#[test]
+fn a_failed_contains_of_a_whole_line_finds_the_line() {
+    let expected = yaml(r#"body: {$jig/contains: "\nairflow api-server --proxy-headers &\n"}"#);
+    let actual = yaml(r#"body: "set -x\nprepare\nairflow api-server --proxy-headers\nwait\n""#);
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        diff.mismatches[0].actual,
+        "\"airflow api-server --proxy-headers\" (line 3 of 4, with the first 34 characters of the text)"
+    );
+}
+
 #[test]
 fn a_failed_contains_with_nothing_near_shows_the_start() {
     let body = "x".repeat(5000);
