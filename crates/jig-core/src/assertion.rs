@@ -141,21 +141,38 @@ impl Directive {
     }
 }
 
-/// The format a parse directive names, if this expected value is one.
+/// The matcher this expected value is, and the payload written after its key.
 ///
-/// A matcher is a mapping whose only key is the directive, as with every other one.
-pub fn embedded_format(expected: &Value) -> Option<(crate::embedded::Format, &Value)> {
+/// A matcher is a mapping whose *only* key is the directive; siblings are rejected at parse time.
+/// The payload is not checked here, since the parse-time guard did that. `$jig/exact` flags the
+/// mapping around it and `$jig/fromFile` builds a value, so neither stands in for one.
+pub fn matcher(expected: &Value) -> Option<(Directive, &Value)> {
     let map = expected.as_mapping().filter(|map| map.len() == 1)?;
-    for (key, format) in [
-        (XML_KEY, crate::embedded::Format::Xml),
-        (YAML_KEY, crate::embedded::Format::Yaml),
-        (JSON_KEY, crate::embedded::Format::Json),
-    ] {
-        if let Some(declared) = map.get(key) {
-            return Some((format, declared));
-        }
+    let (key, payload) = map.iter().next()?;
+    let directive = Directive::ALL
+        .into_iter()
+        .find(|directive| key.as_str() == Some(directive.key()))?;
+    match directive {
+        Directive::Regex
+        | Directive::Lines
+        | Directive::NotEmpty
+        | Directive::SameAs
+        | Directive::Absent
+        | Directive::Xml
+        | Directive::Yaml
+        | Directive::Json => Some((directive, payload)),
+        Directive::Exact | Directive::FromFile => None,
     }
-    None
+}
+
+/// The format a parse directive names, if this expected value is one.
+pub fn embedded_format(expected: &Value) -> Option<(crate::embedded::Format, &Value)> {
+    match matcher(expected)? {
+        (Directive::Xml, declared) => Some((crate::embedded::Format::Xml, declared)),
+        (Directive::Yaml, declared) => Some((crate::embedded::Format::Yaml, declared)),
+        (Directive::Json, declared) => Some((crate::embedded::Format::Json, declared)),
+        _ => None,
+    }
 }
 
 /// Whether this value is a matcher standing in for a scalar, rather than a mapping of fields.
@@ -163,13 +180,25 @@ pub fn embedded_format(expected: &Value) -> Option<(crate::embedded::Format, &Va
 /// Needed where a mapping on the right of a selector means "these child elements" but a matcher
 /// means "this element's text".
 pub fn is_matcher(value: &Value) -> bool {
-    let Some(map) = value.as_mapping() else {
-        return false;
-    };
-    map.len() == 1
-        && map.keys().filter_map(|key| key.as_str()).any(|key| {
-            [REGEX_KEY, LINES_KEY, NOT_EMPTY_KEY, SAME_AS_KEY, ABSENT_KEY].contains(&key)
-        })
+    match matcher(value) {
+        Some((
+            Directive::Regex
+            | Directive::Lines
+            | Directive::NotEmpty
+            | Directive::SameAs
+            | Directive::Absent,
+            _,
+        )) => true,
+        Some((
+            Directive::Xml
+            | Directive::Yaml
+            | Directive::Json
+            | Directive::Exact
+            | Directive::FromFile,
+            _,
+        ))
+        | None => false,
+    }
 }
 
 /// Compiles an assertion pattern, anchored at both ends: the pattern must describe the whole value.
@@ -178,18 +207,6 @@ pub fn is_matcher(value: &Value) -> bool {
 /// one anchoring and matches under another. Anchors written in the pattern stay harmless.
 pub fn compile_pattern(pattern: &str) -> Result<regex::Regex, regex::Error> {
     regex::Regex::new(&format!("^(?:{pattern})$"))
-}
-
-/// The pattern of a `$jig/regex` matcher, if that is what this expected value is.
-///
-/// A matcher is a mapping whose *only* key is the directive; siblings are rejected at parse time.
-/// Anything else falls through to ordinary comparison, which reports a mismatch rather than passing.
-fn regex_pattern(expected: &Value) -> Option<&str> {
-    expected
-        .as_mapping()
-        .filter(|map| map.len() == 1)
-        .and_then(|map| map.get(REGEX_KEY))
-        .and_then(|pattern| pattern.as_str())
 }
 
 #[derive(Debug, Clone)]
@@ -1050,32 +1067,41 @@ fn compare_values(
     mismatches: &mut Vec<Mismatch>,
     keys: &ListKeys,
 ) {
-    // Before the mapping arm: a matcher looks like a one-key mapping but stands for a scalar.
-    if let Some(pattern) = regex_pattern(expected) {
-        match_regex(pattern, actual, path, mismatches);
-        return;
-    }
-    if let Some(wanted) = expected_lines(expected) {
-        match_lines(&wanted, actual, path, mismatches);
-        return;
-    }
-    if is_not_empty_matcher(expected) {
-        match_not_empty(actual, path, mismatches);
-        return;
-    }
-    if let Some(reference) = same_as_path(expected) {
-        match_same_as(reference, root, actual, path, mismatches);
-        return;
-    }
-    if is_absent_matcher(expected) {
-        mismatches.push(Mismatch {
-            segments: path.clone(),
-            expected: "<absent>".to_string(),
-            actual: format_value(actual),
-            expected_block: None,
-            actual_block: block(actual),
-        });
-        return;
+    // Before the mapping arm: a matcher looks like a one-key mapping but stands for a scalar. A
+    // payload of the wrong type, which the parse-time guard rules out, falls through to ordinary
+    // comparison and reports a mismatch rather than passing.
+    match matcher(expected) {
+        Some((Directive::Regex, Value::String(pattern))) => {
+            match_regex(pattern, actual, path, mismatches);
+            return;
+        }
+        Some((Directive::Lines, Value::Sequence(lines))) => {
+            let wanted: Vec<String> = lines
+                .iter()
+                .map(|line| line.as_str().unwrap_or_default().to_string())
+                .collect();
+            match_lines(&wanted, actual, path, mismatches);
+            return;
+        }
+        Some((Directive::NotEmpty, _)) => {
+            match_not_empty(actual, path, mismatches);
+            return;
+        }
+        Some((Directive::SameAs, Value::String(reference))) => {
+            match_same_as(reference, root, actual, path, mismatches);
+            return;
+        }
+        Some((Directive::Absent, _)) => {
+            mismatches.push(Mismatch {
+                segments: path.clone(),
+                expected: "<absent>".to_string(),
+                actual: format_value(actual),
+                expected_block: None,
+                actual_block: block(actual),
+            });
+            return;
+        }
+        _ => {}
     }
     if let Some((format, declared)) = embedded_format(expected) {
         match_embedded(format, declared, actual, root, path, mismatches, keys);
@@ -1352,20 +1378,6 @@ fn match_embedded(
     };
 
     compare_values(&declared, &parsed, root, path, mismatches, &keys);
-}
-
-/// The wanted lines of a `$jig/lines` matcher, if that is what this expected value is.
-fn expected_lines(expected: &Value) -> Option<Vec<String>> {
-    expected
-        .as_mapping()
-        .filter(|map| map.len() == 1)
-        .and_then(|map| map.get(LINES_KEY))
-        .and_then(|v| v.as_sequence())
-        .map(|seq| {
-            seq.iter()
-                .map(|line| line.as_str().unwrap_or_default().to_string())
-                .collect()
-        })
 }
 
 fn match_lines(wanted: &[String], actual: &Value, path: &[String], mismatches: &mut Vec<Mismatch>) {
@@ -1653,26 +1665,17 @@ fn flow_string(s: &str) -> String {
 
 /// How a matcher mapping describes itself, if that is what this value is.
 fn matcher_summary(value: &Value) -> Option<String> {
-    let map = value.as_mapping().filter(|map| map.len() == 1)?;
-
-    if let Some(pattern) = map.get(REGEX_KEY).and_then(|v| v.as_str()) {
-        return Some(format!("=~ {pattern}"));
+    match matcher(value)? {
+        (Directive::Regex, Value::String(pattern)) => Some(format!("=~ {pattern}")),
+        (Directive::Lines, Value::Sequence(lines)) => {
+            let wanted: Vec<&str> = lines.iter().filter_map(|l| l.as_str()).collect();
+            Some(format!("lines: {}", wanted.join(", ")))
+        }
+        (Directive::NotEmpty, _) => Some("not empty".to_string()),
+        (Directive::SameAs, Value::String(reference)) => Some(format!("same as {reference}")),
+        (Directive::Absent, _) => Some("<absent>".to_string()),
+        _ => None,
     }
-    if let Some(lines) = map.get(LINES_KEY).and_then(|v| v.as_sequence()) {
-        let wanted: Vec<&str> = lines.iter().filter_map(|l| l.as_str()).collect();
-        return Some(format!("lines: {}", wanted.join(", ")));
-    }
-    if map.contains_key(NOT_EMPTY_KEY) {
-        return Some("not empty".to_string());
-    }
-    if let Some(reference) = map.get(SAME_AS_KEY).and_then(|v| v.as_str()) {
-        return Some(format!("same as {reference}"));
-    }
-    if map.contains_key(ABSENT_KEY) {
-        return Some("<absent>".to_string());
-    }
-
-    None
 }
 
 /// Read one field out of a resource, addressed the way jig's diffs print a path.
@@ -1831,16 +1834,6 @@ fn parse_bracket(inside: &str, path: &str) -> Result<PathStep, String> {
     }
 }
 
-/// Whether this expected value is a `$jig/notEmpty` matcher.
-///
-/// The payload is required to be `true` at parse time, so its value is not consulted here.
-fn is_not_empty_matcher(expected: &Value) -> bool {
-    expected
-        .as_mapping()
-        .filter(|map| map.len() == 1)
-        .is_some_and(|map| map.contains_key(NOT_EMPTY_KEY))
-}
-
 /// Present, and with something in it.
 ///
 /// Empty means: a string of only whitespace, an empty list or mapping, or `null`. A number or a
@@ -1870,9 +1863,11 @@ fn match_not_empty(actual: &Value, path: &[String], mismatches: &mut Vec<Mismatc
 /// A `$jig/sameAs` shows the value it was to equal, so a missing `readyReplicas` reads as missing
 /// against `3`, not against a path.
 fn missing(expected: &Value, root: &Value, path: &[String]) -> Mismatch {
-    let expected_text = match same_as_path(expected) {
-        Some(reference) => same_as_expected(reference, root, None),
-        None => format_value(expected),
+    let expected_text = match matcher(expected) {
+        Some((Directive::SameAs, Value::String(reference))) => {
+            same_as_expected(reference, root, None)
+        }
+        _ => format_value(expected),
     };
     Mismatch {
         segments: path.to_vec(),
@@ -1883,28 +1878,10 @@ fn missing(expected: &Value, root: &Value, path: &[String]) -> Mismatch {
     }
 }
 
-/// The path of a `$jig/sameAs` matcher, if that is what this expected value is.
-fn same_as_path(expected: &Value) -> Option<&str> {
-    expected
-        .as_mapping()
-        .filter(|map| map.len() == 1)
-        .and_then(|map| map.get(SAME_AS_KEY))
-        .and_then(Value::as_str)
-}
-
-/// Whether this expected value is a `$jig/absent` matcher. The payload is `true`, checked at parse
-/// time.
-fn is_absent_matcher(expected: &Value) -> bool {
-    expected
-        .as_mapping()
-        .filter(|map| map.len() == 1)
-        .is_some_and(|map| map.contains_key(ABSENT_KEY))
-}
-
 /// Whether a missing value satisfies everything declared for it: a `$jig/absent`, or a mapping of
 /// fields declaring nothing else. A config map that is not there has no key in it.
 fn satisfied_by_absence(expected: &Value) -> bool {
-    if is_absent_matcher(expected) {
+    if let Some((Directive::Absent, _)) = matcher(expected) {
         return true;
     }
     match expected.as_mapping() {

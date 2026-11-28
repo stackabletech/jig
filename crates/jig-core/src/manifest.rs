@@ -715,9 +715,7 @@ fn reject_absent_selected(key: &Value, val: &Value) -> Result<()> {
     let Some(name) = key.as_str() else {
         return Ok(());
     };
-    let absent = val
-        .as_mapping()
-        .is_some_and(|map| map.len() == 1 && map.contains_key(ABSENT_KEY));
+    let absent = matches!(crate::assertion::matcher(val), Some((Directive::Absent, _)));
     if absent && crate::embedded::parse_selector(name).is_ok_and(|s| s.is_some()) {
         bail!(
             "'{name}: {{{ABSENT_KEY}: true}}' would always pass: a selector names an element by \
@@ -736,10 +734,7 @@ fn reject_absent_selected(key: &Value, val: &Value) -> Result<()> {
 fn reject_same_as_itself(value: &Value, at: &mut Vec<String>) -> Result<()> {
     match value {
         Value::Mapping(map) => {
-            if let Some(path) = map
-                .get(SAME_AS_KEY)
-                .and_then(Value::as_str)
-                .filter(|_| map.len() == 1)
+            if let Some((Directive::SameAs, Value::String(path))) = crate::assertion::matcher(value)
                 && crate::assertion::names_field(at, path)
             {
                 bail!(

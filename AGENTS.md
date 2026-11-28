@@ -256,7 +256,10 @@ Two things are expected alongside the test itself:
 
 ### Adding a New Assertion Feature
 
-1. Modify `match_fields` / `compare_values` in `assertion.rs`
+1. Modify `match_fields` / `compare_values` in `assertion.rs`. A new matcher is a `Directive`, and
+   `matcher` and `is_matcher` match on it exhaustively, so the crate will not compile until both
+   say whether it stands in for a value. Its arms in `compare_values` and `matcher_summary` have a
+   catch-all and can be forgotten
 2. Add tests in `crates/jig-core/tests/assertion_tests.rs`.
    There is no `#[cfg(test)]` module in `assertion.rs`.
    Tests live in `tests/` and go through the public API.
