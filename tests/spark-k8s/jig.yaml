@@ -1,4 +1,4 @@
-# Level with stackabletech/spark-k8s-operator `tests/` at commit 10c3c4d25f (2026-11-17), so a sync
+# Level with stackabletech/spark-k8s-operator `tests/` at commit f79de016aa (2026-11-24), so a sync
 # with upstream starts from there.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.spark_version`).
