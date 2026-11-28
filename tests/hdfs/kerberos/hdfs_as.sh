@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Usage: hdfs_as.sh <user> allowed|denied <hdfs dfs args...>
+# Usage: hdfs_as.sh <user> dfs <hdfs dfs args...>
 #        hdfs_as.sh <user> reads-back <hdfs path> <local file>
 #        hdfs_as.sh <user> ha
 #
-# Runs `hdfs dfs` as <user>'s principal from the client's keytab. `denied` passes only on the OPA
-# authorizer's refusal, so a command failing for any other reason is not taken for one.
+# Runs `hdfs dfs` as <user>'s principal from the client's keytab. A refusal is claimed by the step's
+# `rejected:`, from the output of `dfs`.
 set -euo pipefail
 
 user=$1
@@ -30,21 +30,8 @@ hdfs() {
 }
 
 case $expect in
-  allowed)
+  dfs)
     hdfs dfs "$@"
-    ;;
-  denied)
-    if output=$(hdfs dfs "$@" 2>&1); then
-      echo "$principal was allowed: hdfs dfs $*" >&2
-      echo "$output" >&2
-      exit 1
-    fi
-    if ! grep -q 'OPA denied the request' <<<"$output"; then
-      echo "hdfs dfs $* failed for $principal, but not on authorization:" >&2
-      echo "$output" >&2
-      exit 1
-    fi
-    echo "refused: hdfs dfs $*"
     ;;
   reads-back)
     # The image has neither cmp nor diff.
