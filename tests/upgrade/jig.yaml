@@ -13,7 +13,7 @@
 # older step.
 
 consts:
-  from_release: "26.7"
+  from_release: "26.11"
   # `dev` is the 0.0.0-dev operators, defined in `releases.yaml`, which every stackablectl call
   # passes with `--release-file`; a published release name comes from stackablectl's own list.
   to_release: dev

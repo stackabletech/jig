@@ -34,6 +34,7 @@ consts:
   # shorten names, and a 55-character StatefulSet name is over the limit.
   zookeeper_versions:
     "26.7": "3.9.5"
+    "26.11": "3.9.6"
 
 tasks:
   - id: create-before-upgrade

@@ -1,21 +1,23 @@
 # Covers: stackabletech/spark-k8s-operator#775
 #
-# Red on the default 26.7 -> dev until #775 is fixed: a red run here is the operator, not jig. A red
-# run keeps the new operators and its Lease until `jig cleanup --run <id>`.
-#
 # 26.3 ran SparkApplications with names of up to 63 characters, the Kubernetes limit. 26.7 rejects
 # any name over 40 in the operator, not in the CRD, so the API server still accepts the object and
 # it stays without a status, with a `ValidateSparkApplication` Event saying `maximum length
-# exceeded`. A diff of the CRDs cannot see this.
+# exceeded`. A diff of the CRDs cannot see this. 26.11 accepts 63 again.
+#
+# 26.7 is a published release whose rejection will not change, so from 26.7 the case asserts the
+# rejection before the upgrade, and the after-upgrade tasks assert that the new operator runs the
+# application 26.7 rejected. From any other release the 63-character application has to run on
+# both sides.
 #
 # The 63-character tasks are not in the upgrade's `needs:`, so a release that rejects the name on
 # either side still runs the rest, and the 40-character applications show that the operator works
 # at all.
 #
 # What jig lacks for this case:
+# - An assertion on the Events about one object, so the 26.7 rejection is a `kubectl get events`.
 # - Failing early on a Warning Event. A rejected application holds its task to the deadline, though
 #   the failure then shows the operator's Event.
-# - Marking a case as expected to fail, or skipping it by default, while a known bug is open.
 
 exclusive: true
 
@@ -30,6 +32,7 @@ consts:
   spark_versions:
     "26.3": "4.1.1"
     "26.7": "4.1.2"
+    "26.11": "4.1.3"
 
 tasks:
   - id: create-before-upgrade
@@ -46,9 +49,17 @@ tasks:
 
   - id: sixty-three-before-upgrade
     needs: [forty-before-upgrade]
+    if: consts.from_release != "26.7"
     timeout: 5m
     steps:
       - manifests: sixty-three-before-upgrade-assert.yaml
+
+  - id: sixty-three-rejected-before-upgrade
+    needs: [forty-before-upgrade]
+    if: consts.from_release == "26.7"
+    timeout: 2m
+    steps:
+      - check: kubectl -n {{ namespace }} get events --field-selector type=Warning,reason=ValidateSparkApplication,involvedObject.name=before-upgrade-sixty-three-characters-the-kubernetes-name-limit -o jsonpath='{.items[*].message}' | grep 'maximum length exceeded'
 
   # The 26.7 operator cannot start while the cluster-scoped `sparkapptemplates` CRD of 26.3 exists,
   # so the Spark upgrade guide deletes it first. This case creates no templates to export.

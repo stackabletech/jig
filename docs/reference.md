@@ -2101,7 +2101,7 @@ It follows the [upgrade guide](https://docs.stackable.tech/home/nightly/guides/u
 
 ```yaml
 consts:
-  from_release: "26.7"
+  from_release: "26.11"
   to_release: dev
 ```
 
