@@ -1200,180 +1200,31 @@ async fn run_command() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
 
-    let cli = Cli::parse();
-
-    match cli.command {
-        Commands::Run(args) => run(args).await?,
-
-        Commands::List { what } => match what {
-            ListCommands::Cases {
-                test_directory,
-                config,
-                case,
-                expanded,
-                preset,
-            } => {
-                let (test_directory, found) = test_directory_or_search(test_directory);
-                refuse_wrong_test_directory(&test_directory, config.as_deref());
-                let cases = discover_test_cases(&test_directory)?;
-                if cases.is_empty() {
-                    errln!("No test cases found in {}", test_directory.display());
-                    std::process::exit(EXIT_REFUSED);
-                }
-
-                let filtered: Vec<_> = if let Some(ref name) = case {
-                    refuse_unknown_case(name, &cases, &test_directory);
-                    cases.into_iter().filter(|c| c.name == *name).collect()
-                } else {
-                    cases
-                };
-
-                if expanded {
-                    let mut config = Config::from_file(&config_path(config, &test_directory))?;
-
-                    // Every combination, as `--all` would run them, or the named preset's.
-                    let listed = select_run(
-                        &mut config,
-                        &[],
-                        &[],
-                        &[],
-                        preset.as_deref(),
-                        true,
-                        case.as_deref(),
-                    )?;
-                    // What the same command without `--all` picks, which is what "(default)" and
-                    // the example name. It refuses what that run refuses.
-                    let plain_run = select_run(
-                        &mut config,
-                        &[],
-                        &[],
-                        &[],
-                        preset.as_deref(),
-                        false,
-                        case.as_deref(),
-                    )?;
-
-                    let cases_to_show =
-                        selected_cases(filtered, case.as_deref(), &listed, &test_directory);
-
-                    let mut plan = jig_core::plan::plan_with_default(
-                        &config,
-                        &cases_to_show,
-                        &listed.overrides,
-                        listed.others.as_deref(),
-                        true,
-                        &plain_run.overrides,
-                        plain_run.others.as_deref(),
-                    )?;
-                    // A case the plain run leaves out has no combination it picks.
-                    for case in &mut plan.cases {
-                        if !plain_run.runs_case(&case.name) {
-                            for combination in &mut case.combinations {
-                                combination.is_default = false;
-                            }
-                        }
-                    }
-
-                    // A listed combination is space-separated `name=value` pairs and `--set` takes
-                    // exactly that, so the transformation is mechanical. Say it once, with a real
-                    // example instead of a placeholder nobody can paste.
-                    out!(
-                        "{}",
-                        run_hint(&plan, &test_directory_flag(&test_directory, found))
-                    );
-
-                    for case in &plan.cases {
-                        // The per-case count first: which case is expensive is the thing you are
-                        // usually here to find out, and counting rows by eye is what this replaces.
-                        outln!(
-                            "{} ({} {})",
-                            case.name,
-                            case.combinations.len(),
-                            if case.combinations.len() == 1 {
-                                "combination"
-                            } else {
-                                "combinations"
-                            }
-                        );
-                        for combination in &case.combinations {
-                            let marker = if combination.is_default {
-                                "  (default)"
-                            } else {
-                                ""
-                            };
-                            outln!("  {}{marker}", combination.label());
-                        }
-                    }
-                    outln!();
-                    outln!("{}", plan.summary());
-                } else {
-                    for tc in &filtered {
-                        outln!("{}", tc.name);
-                    }
-                    if let Some(first) = filtered.first() {
-                        outln!();
-                        outln!(
-                            "To run one:  jig run{} --case {}",
-                            test_directory_flag(&test_directory, found),
-                            first.name
-                        );
-                        outln!("Add --expanded to see each case's dimension combinations.");
-                    }
-                }
-            }
-            ListCommands::Dimensions {
-                test_directory,
-                config,
-            } => {
-                let (test_directory, _) = test_directory_or_search(test_directory);
-                refuse_wrong_test_directory(&test_directory, config.as_deref());
-                let config = Config::from_file(&config_path(config, &test_directory))?;
-                if config.dimensions.is_empty() {
-                    outln!("No dimensions declared in {}", test_directory.display());
-                    return Ok(());
-                }
-
-                // Which cases declare each dimension. A dimension nothing uses is dead weight in the
-                // config, and that is worth being able to see.
-                let mut users: HashMap<String, Vec<String>> = HashMap::new();
-                for tc in discover_test_cases(&test_directory).unwrap_or_default() {
-                    let Ok(scenario) = Scenario::from_file(&tc.scenario_file) else {
-                        continue;
-                    };
-                    for name in scenario.dimensions.iter().map(|d| &d.name) {
-                        users.entry(name.clone()).or_default().push(tc.name.clone());
-                    }
-                }
-
-                let mut names: Vec<&String> = config.dimensions.keys().collect();
-                names.sort();
-                for name in &names {
-                    let def = &config.dimensions[*name];
-                    outln!("{name}");
-                    for value in &def.values {
-                        let shown = describe_dimension_value(value);
-                        let marker = if value == &def.default {
-                            "  (default)"
-                        } else {
-                            ""
-                        };
-                        outln!("    {shown}{marker}");
-                    }
-                    match users.get(*name) {
-                        Some(cases) => outln!("  used by  {}", cases.join(", ")),
-                        None => outln!("  used by  no case"),
-                    }
-                }
-
-                outln!();
-                outln!(
-                    "{} dimension{}",
-                    names.len(),
-                    if names.len() == 1 { "" } else { "s" }
-                );
-            }
-        },
-
+    match Cli::parse().command {
+        Commands::Run(args) => run(args).await,
+        Commands::List {
+            what:
+                ListCommands::Cases {
+                    test_directory,
+                    config,
+                    case,
+                    expanded,
+                    preset,
+                },
+        } => list_cases(
+            test_directory,
+            config,
+            case.as_deref(),
+            expanded,
+            preset.as_deref(),
+        ),
+        Commands::List {
+            what:
+                ListCommands::Dimensions {
+                    test_directory,
+                    config,
+                },
+        } => list_dimensions(test_directory, config),
         // `--all` is the other half of the required group, so no `--run` means it.
         Commands::Cleanup {
             run,
@@ -1383,106 +1234,18 @@ async fn run_command() -> anyhow::Result<()> {
             cleanup_timeout,
             color,
         } => {
-            let target = match run {
-                Some(id) => {
-                    if !is_run_id(&id) {
-                        errln!(
-                            "{id:?} is not a run id: a run id is the hex string the startup block \
-                             prints as `run  jig.stackable.tech/run=<id>`"
-                        );
-                        std::process::exit(EXIT_REFUSED);
-                    }
-                    jig_core::cleanup::Target::Run(id)
-                }
-                None => jig_core::cleanup::Target::All,
-            };
-            // `--all` reaches namespaces of runs still going and of other people's runs on a shared
-            // cluster, so it is not something to get by leaving out `--run`.
-            if target == jig_core::cleanup::Target::All && !yes && !dry_run {
-                errln!(
-                    "--all removes everything jig created on this cluster, including what a run \
-                     still going uses. See what that is with `jig cleanup --all --dry-run`, then \
-                     confirm with --yes"
-                );
-                std::process::exit(EXIT_REFUSED);
-            }
+            let target = cleanup_target(run, yes, dry_run);
             let style = Style::new(color.into());
             let reactor = KubeReactor::new().await?;
             STARTED.store(true, Ordering::SeqCst);
-            cleanup_command(&reactor, &target, dry_run, cleanup_timeout, style).await?;
+            cleanup_command(&reactor, &target, dry_run, cleanup_timeout, style).await
         }
-
         Commands::Lint {
             test_directory,
             config,
             deny_warnings,
             color,
-        } => {
-            let (test_directory, _) = test_directory_or_search(test_directory);
-            refuse_wrong_test_directory(&test_directory, config.as_deref());
-            let config_file = config_path(config, &test_directory);
-            let cases = discover_test_cases(&test_directory)?;
-            if cases.is_empty() {
-                errln!("No test cases found in {}", test_directory.display());
-                std::process::exit(EXIT_REFUSED);
-            }
-
-            // A finding like a scenario that does not load, so one mistake has one exit code
-            // wherever it is made. No case can be checked without the config.
-            let findings = match Config::from_file(&config_file) {
-                Ok(config) => jig_core::lint::lint(&config, &cases),
-                Err(error) => vec![jig_core::lint::Finding::error(
-                    "jig.yaml",
-                    format!("{error:#}"),
-                )],
-            };
-            let style = Style::new(color.into());
-
-            let mut current = String::new();
-            for finding in &findings {
-                if finding.location != current {
-                    current.clone_from(&finding.location);
-                    outln!("{}", style.bold(&current));
-                }
-                let label = match finding.severity {
-                    jig_core::lint::Severity::Error => style.red("error"),
-                    jig_core::lint::Severity::Warning => style.yellow("warning"),
-                };
-                outln!("  {label}  {}", finding.message);
-            }
-
-            let errors = findings
-                .iter()
-                .filter(|f| f.severity == jig_core::lint::Severity::Error)
-                .count();
-            let warnings = findings.len() - errors;
-
-            if findings.is_empty() {
-                outln!(
-                    "{} case{} checked, nothing to report",
-                    cases.len(),
-                    if cases.len() == 1 { "" } else { "s" }
-                );
-            } else {
-                outln!();
-                outln!(
-                    "{} error{}, {} warning{} across {} case{}",
-                    errors,
-                    if errors == 1 { "" } else { "s" },
-                    warnings,
-                    if warnings == 1 { "" } else { "s" },
-                    cases.len(),
-                    if cases.len() == 1 { "" } else { "s" }
-                );
-            }
-
-            // Warnings do not fail by default: a suite that works is not broken because one pattern
-            // is lazy. CI can disagree with `--deny-warnings`.
-            if errors > 0 || (deny_warnings && warnings > 0) {
-                std::process::exit(1);
-            }
-        }
-
+        } => lint(test_directory, config, deny_warnings, color),
         Commands::Render {
             case,
             config,
@@ -1490,42 +1253,305 @@ async fn run_command() -> anyhow::Result<()> {
             sets,
             adds,
             images,
-        } => {
-            let (test_directory, _) = test_directory_or_search(test_directory);
-            refuse_wrong_test_directory(&test_directory, config.as_deref());
-            let mut config = Config::from_file(&config_path(config, &test_directory))?;
-            let cases = discover_test_cases(&test_directory)?;
-            refuse_unknown_case(&case, &cases, &test_directory);
-            let tc = cases
-                .iter()
-                .find(|c| c.name == case)
-                .context("an unknown case was refused above")?;
+        } => render(&case, config, test_directory, &sets, &adds, &images),
+    }
+}
 
-            let scenario = Scenario::from_file(&tc.scenario_file)?;
-            // The same resolution the run path uses, so `--set` means one thing across subcommands:
-            // `last` expands here too, and a key naming no dimension is an error rather than a
-            // preview of something else.
-            let overrides = command_line_overrides(&mut config, &sets, &adds, &images, None)?;
-            // Only for its refusals, such as an `--add` the rendered combination does not select.
-            jig_core::plan::plan(&config, std::slice::from_ref(tc), &overrides, None, false)?;
-            let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
-            let consts = jig_core::config::merge_consts(&config, &scenario)?;
+/// `jig list cases`.
+fn list_cases(
+    test_directory: Option<PathBuf>,
+    config: Option<PathBuf>,
+    case: Option<&str>,
+    expanded: bool,
+    preset: Option<&str>,
+) -> anyhow::Result<()> {
+    let (test_directory, found) = test_directory_or_search(test_directory);
+    refuse_wrong_test_directory(&test_directory, config.as_deref());
+    let cases = discover_test_cases(&test_directory)?;
+    if cases.is_empty() {
+        errln!("No test cases found in {}", test_directory.display());
+        std::process::exit(EXIT_REFUSED);
+    }
 
-            STARTED.store(true, Ordering::SeqCst);
-            let mut out = String::new();
-            let rendered = jig_core::render::render(
-                tc,
-                &scenario,
-                &consts,
-                &dims,
-                &config.command_line_for(&scenario),
-                &mut out,
+    let filtered: Vec<_> = if let Some(name) = case {
+        refuse_unknown_case(name, &cases, &test_directory);
+        cases.into_iter().filter(|c| c.name == name).collect()
+    } else {
+        cases
+    };
+
+    if expanded {
+        let mut config = Config::from_file(&config_path(config, &test_directory))?;
+
+        // Every combination, as `--all` would run them, or the named preset's.
+        let listed = select_run(&mut config, &[], &[], &[], preset, true, case)?;
+        // What the same command without `--all` picks, which is what "(default)" and
+        // the example name. It refuses what that run refuses.
+        let plain_run = select_run(&mut config, &[], &[], &[], preset, false, case)?;
+
+        let cases_to_show = selected_cases(filtered, case, &listed, &test_directory);
+
+        let mut plan = jig_core::plan::plan_with_default(
+            &config,
+            &cases_to_show,
+            &listed.overrides,
+            listed.others.as_deref(),
+            true,
+            &plain_run.overrides,
+            plain_run.others.as_deref(),
+        )?;
+        // A case the plain run leaves out has no combination it picks.
+        for case in &mut plan.cases {
+            if !plain_run.runs_case(&case.name) {
+                for combination in &mut case.combinations {
+                    combination.is_default = false;
+                }
+            }
+        }
+
+        // A listed combination is space-separated `name=value` pairs and `--set` takes
+        // exactly that, so the transformation is mechanical. Say it once, with a real
+        // example instead of a placeholder nobody can paste.
+        out!(
+            "{}",
+            run_hint(&plan, &test_directory_flag(&test_directory, found))
+        );
+
+        for case in &plan.cases {
+            // The per-case count first: which case is expensive is the thing you are
+            // usually here to find out, and counting rows by eye is what this replaces.
+            outln!(
+                "{} ({} {})",
+                case.name,
+                case.combinations.len(),
+                if case.combinations.len() == 1 {
+                    "combination"
+                } else {
+                    "combinations"
+                }
             );
-            out!("{out}");
-            rendered?;
+            for combination in &case.combinations {
+                let marker = if combination.is_default {
+                    "  (default)"
+                } else {
+                    ""
+                };
+                outln!("  {}{marker}", combination.label());
+            }
+        }
+        outln!();
+        outln!("{}", plan.summary());
+    } else {
+        for tc in &filtered {
+            outln!("{}", tc.name);
+        }
+        if let Some(first) = filtered.first() {
+            outln!();
+            outln!(
+                "To run one:  jig run{} --case {}",
+                test_directory_flag(&test_directory, found),
+                first.name
+            );
+            outln!("Add --expanded to see each case's dimension combinations.");
+        }
+    }
+    Ok(())
+}
+
+/// `jig list dimensions`.
+fn list_dimensions(test_directory: Option<PathBuf>, config: Option<PathBuf>) -> anyhow::Result<()> {
+    let (test_directory, _) = test_directory_or_search(test_directory);
+    refuse_wrong_test_directory(&test_directory, config.as_deref());
+    let config = Config::from_file(&config_path(config, &test_directory))?;
+    if config.dimensions.is_empty() {
+        outln!("No dimensions declared in {}", test_directory.display());
+        return Ok(());
+    }
+
+    // Which cases declare each dimension. A dimension nothing uses is dead weight in the
+    // config, and that is worth being able to see.
+    let mut users: HashMap<String, Vec<String>> = HashMap::new();
+    for tc in discover_test_cases(&test_directory).unwrap_or_default() {
+        let Ok(scenario) = Scenario::from_file(&tc.scenario_file) else {
+            continue;
+        };
+        for name in scenario.dimensions.iter().map(|d| &d.name) {
+            users.entry(name.clone()).or_default().push(tc.name.clone());
         }
     }
 
+    let mut names: Vec<&String> = config.dimensions.keys().collect();
+    names.sort();
+    for name in &names {
+        let def = &config.dimensions[*name];
+        outln!("{name}");
+        for value in &def.values {
+            let shown = describe_dimension_value(value);
+            let marker = if value == &def.default {
+                "  (default)"
+            } else {
+                ""
+            };
+            outln!("    {shown}{marker}");
+        }
+        match users.get(*name) {
+            Some(cases) => outln!("  used by  {}", cases.join(", ")),
+            None => outln!("  used by  no case"),
+        }
+    }
+
+    outln!();
+    outln!(
+        "{} dimension{}",
+        names.len(),
+        if names.len() == 1 { "" } else { "s" }
+    );
+    Ok(())
+}
+
+/// The run `--run` names, or every run. Exits refusing a malformed id, or `--all` without
+/// `--yes` or `--dry-run`.
+fn cleanup_target(run: Option<String>, yes: bool, dry_run: bool) -> jig_core::cleanup::Target {
+    let target = match run {
+        Some(id) => {
+            if !is_run_id(&id) {
+                errln!(
+                    "{id:?} is not a run id: a run id is the hex string the startup block \
+                     prints as `run  jig.stackable.tech/run=<id>`"
+                );
+                std::process::exit(EXIT_REFUSED);
+            }
+            jig_core::cleanup::Target::Run(id)
+        }
+        None => jig_core::cleanup::Target::All,
+    };
+    // `--all` reaches namespaces of runs still going and of other people's runs on a shared
+    // cluster, so it is not something to get by leaving out `--run`.
+    if target == jig_core::cleanup::Target::All && !yes && !dry_run {
+        errln!(
+            "--all removes everything jig created on this cluster, including what a run \
+             still going uses. See what that is with `jig cleanup --all --dry-run`, then \
+             confirm with --yes"
+        );
+        std::process::exit(EXIT_REFUSED);
+    }
+    target
+}
+
+/// `jig lint`. Exits 1 on an error, or on a warning under `--deny-warnings`.
+fn lint(
+    test_directory: Option<PathBuf>,
+    config: Option<PathBuf>,
+    deny_warnings: bool,
+    color: ColorArg,
+) -> anyhow::Result<()> {
+    let (test_directory, _) = test_directory_or_search(test_directory);
+    refuse_wrong_test_directory(&test_directory, config.as_deref());
+    let config_file = config_path(config, &test_directory);
+    let cases = discover_test_cases(&test_directory)?;
+    if cases.is_empty() {
+        errln!("No test cases found in {}", test_directory.display());
+        std::process::exit(EXIT_REFUSED);
+    }
+
+    // A finding like a scenario that does not load, so one mistake has one exit code
+    // wherever it is made. No case can be checked without the config.
+    let findings = match Config::from_file(&config_file) {
+        Ok(config) => jig_core::lint::lint(&config, &cases),
+        Err(error) => vec![jig_core::lint::Finding::error(
+            "jig.yaml",
+            format!("{error:#}"),
+        )],
+    };
+    let style = Style::new(color.into());
+
+    let mut current = String::new();
+    for finding in &findings {
+        if finding.location != current {
+            current.clone_from(&finding.location);
+            outln!("{}", style.bold(&current));
+        }
+        let label = match finding.severity {
+            jig_core::lint::Severity::Error => style.red("error"),
+            jig_core::lint::Severity::Warning => style.yellow("warning"),
+        };
+        outln!("  {label}  {}", finding.message);
+    }
+
+    let errors = findings
+        .iter()
+        .filter(|f| f.severity == jig_core::lint::Severity::Error)
+        .count();
+    let warnings = findings.len() - errors;
+
+    if findings.is_empty() {
+        outln!(
+            "{} case{} checked, nothing to report",
+            cases.len(),
+            if cases.len() == 1 { "" } else { "s" }
+        );
+    } else {
+        outln!();
+        outln!(
+            "{} error{}, {} warning{} across {} case{}",
+            errors,
+            if errors == 1 { "" } else { "s" },
+            warnings,
+            if warnings == 1 { "" } else { "s" },
+            cases.len(),
+            if cases.len() == 1 { "" } else { "s" }
+        );
+    }
+
+    // Warnings do not fail by default: a suite that works is not broken because one pattern
+    // is lazy. CI can disagree with `--deny-warnings`.
+    if errors > 0 || (deny_warnings && warnings > 0) {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// `jig render`.
+fn render(
+    case: &str,
+    config: Option<PathBuf>,
+    test_directory: Option<PathBuf>,
+    sets: &[(String, String)],
+    adds: &[(String, String)],
+    images: &[(String, String)],
+) -> anyhow::Result<()> {
+    let (test_directory, _) = test_directory_or_search(test_directory);
+    refuse_wrong_test_directory(&test_directory, config.as_deref());
+    let mut config = Config::from_file(&config_path(config, &test_directory))?;
+    let cases = discover_test_cases(&test_directory)?;
+    refuse_unknown_case(case, &cases, &test_directory);
+    let tc = cases
+        .iter()
+        .find(|c| c.name == case)
+        .context("an unknown case was refused above")?;
+
+    let scenario = Scenario::from_file(&tc.scenario_file)?;
+    // The same resolution the run path uses, so `--set` means one thing across subcommands:
+    // `last` expands here too, and a key naming no dimension is an error rather than a
+    // preview of something else.
+    let overrides = command_line_overrides(&mut config, sets, adds, images, None)?;
+    // Only for its refusals, such as an `--add` the rendered combination does not select.
+    jig_core::plan::plan(&config, std::slice::from_ref(tc), &overrides, None, false)?;
+    let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
+    let consts = jig_core::config::merge_consts(&config, &scenario)?;
+
+    STARTED.store(true, Ordering::SeqCst);
+    let mut out = String::new();
+    let rendered = jig_core::render::render(
+        tc,
+        &scenario,
+        &consts,
+        &dims,
+        &config.command_line_for(&scenario),
+        &mut out,
+    );
+    out!("{out}");
+    rendered?;
     Ok(())
 }
 
