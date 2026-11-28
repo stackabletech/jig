@@ -4,14 +4,15 @@
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, which added the security settings
 # (#117). Run on 26.11.0 only.
 #
-# The claim: a directory user in `testgroup` gets `test-role` and may create an index and write to
-# it, and is refused a search `test-role` does not allow and a wrong password. A directory user in
-# no group gets in with no role, and may not create an index.
+# The claim: a directory user in `testgroup` gets `test-role` and may create an index, write to it
+# and delete it, and is refused a search `test-role` does not allow and a wrong password. A
+# directory user in no group gets in with no role, and may not create an index.
 #
 # Not upstream's:
-# - Every refusal. Upstream's Job creates an index and writes a document as the directory user
-#   (30-test-opensearch.yaml:84-99) and nothing else, so it passes with a directory that accepts any
-#   password, and with a role mapping that hands every authenticated user `test-role`.
+# - Every refusal. Upstream's Job creates an index, writes a document and deletes the index as the
+#   directory user (30-test-opensearch.yaml:84-110) and nothing else, so it passes with a directory
+#   that accepts any password, and with a role mapping that hands every authenticated user
+#   `test-role`.
 # - `outsider`, and the roles read back from `authinfo`.
 # - The document read back by `admin`, which shows the write landed.
 # - The directory checked before OpenSearch depends on it: both users bind over LDAPS with the CA
@@ -108,3 +109,14 @@ tasks:
           program: ../opensearch_check.py
           pod: checks-0
           args: ["{{ vars.url }}", request, outsider, outsider, PUT, /outsider-index, "403", "no permissions for [indices:admin/create]"]
+
+  # Last, because the refusals need the index. `test-role` may delete it, as upstream's Job does.
+  - id: delete-index
+    needs: [check-refusals]
+    timeout: 1m
+    vars: *url
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, integrationtest, integrationtest, DELETE, /test-index, "200", '"acknowledged":true']
