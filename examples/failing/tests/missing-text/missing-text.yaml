@@ -1,0 +1,10 @@
+# Shows what a failed `$jig/contains` looks like on a value too long to print: one line of it, around
+# the longest start of the wanted text, and where that line is.
+#
+# Deliberately fails in ~15s. Needs a cluster but pulls no images and needs no CRDs: it applies a
+# ConfigMap and then asserts text it does not contain.
+tasks:
+  - id: missing
+    timeout: 15s
+    steps:
+      - manifests: scraped.yaml

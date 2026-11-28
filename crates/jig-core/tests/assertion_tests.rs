@@ -220,6 +220,95 @@ fn regex_on_a_missing_key_still_reports_missing() {
     assert_eq!(diff.mismatches[0].actual, "<missing>");
 }
 
+// `$jig/contains` is the literal search `$jig/regex` refuses to be: a presence check on a metrics
+// body or a refusal message, written without `(?s).*` around it.
+
+#[test]
+fn contains_matches_a_fixed_substring() {
+    let expected = yaml("data:\n  body: {$jig/contains: 'zk_server_state follower'}");
+    let actual = yaml(
+        "data:\n  body: \"zk_version 3.9.4\\nzk_server_state follower\\nzk_znode_count 5\\n\"",
+    );
+    assert!(match_fields(&expected, &actual).is_ok());
+}
+
+#[test]
+fn contains_reads_its_text_literally() {
+    // `.` and `[` mean nothing: a regex reading would pass `indices:data/read/search` here.
+    let expected =
+        yaml("data:\n  body: {$jig/contains: 'no permissions for [indices:data/read/search]'}");
+    let matching =
+        yaml("data:\n  body: 'error: no permissions for [indices:data/read/search] and User'");
+    assert!(match_fields(&expected, &matching).is_ok());
+
+    let expected = yaml("data:\n  body: {$jig/contains: 'a.c'}");
+    let actual = yaml("data:\n  body: abc");
+    assert!(match_fields(&expected, &actual).is_err());
+}
+
+#[test]
+fn contains_reports_the_text_it_wanted() {
+    let expected = yaml("data:\n  mode: {$jig/contains: leader}");
+    let actual = yaml("data:\n  mode: standalone");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(diff.mismatches.len(), 1);
+    assert_eq!(diff.mismatches[0].expected, "contains \"leader\"");
+    assert_eq!(diff.mismatches[0].actual, "standalone");
+}
+
+/// The same choice `$jig/regex` makes: a scalar is matched as its text.
+#[test]
+fn contains_matches_a_scalar_by_its_text() {
+    let expected = yaml("port: {$jig/contains: '44'}");
+    assert!(match_fields(&expected, &yaml("port: 8443")).is_ok());
+    let expected = yaml("enabled: {$jig/contains: ru}");
+    assert!(match_fields(&expected, &yaml("enabled: true")).is_ok());
+}
+
+#[rstest]
+#[case::mapping("key:\n  nested: value")]
+#[case::list("key: [value]")]
+#[case::null("key: null")]
+fn contains_against_a_non_scalar_does_not_pass(#[case] actual: &str) {
+    // `value` is in the YAML of each, so a match against its rendering would be a false pass.
+    let expected = yaml("key: {$jig/contains: value}");
+    let diff = match_fields(&expected, &yaml(actual)).unwrap_err();
+    assert_eq!(diff.mismatches[0].expected, "contains \"value\"");
+}
+
+#[test]
+fn contains_on_a_missing_key_reports_missing() {
+    let expected = yaml("data:\n  absent_key: {$jig/contains: x}");
+    let actual = yaml("data:\n  other: x");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(diff.mismatches[0].actual, "<missing>");
+    assert_eq!(diff.mismatches[0].expected, "contains \"x\"");
+}
+
+#[test]
+fn contains_works_inside_an_embedded_document() {
+    let expected =
+        yaml("body:\n  $jig/json:\n    error:\n      reason: {$jig/contains: 'no permissions'}");
+    let passing =
+        yaml("body: '{\"error\": {\"reason\": \"no permissions for [indices:data/read]\"}}'");
+    assert!(match_fields(&expected, &passing).is_ok());
+    let failing = yaml("body: '{\"error\": {\"reason\": \"index not found\"}}'");
+    let diff = match_fields(&expected, &failing).unwrap_err();
+    assert_eq!(diff.mismatches[0].path(), "body.error.reason");
+}
+
+#[test]
+fn contains_selects_the_text_of_an_xml_element() {
+    // A matcher on the right of a selector means the element's text, not its children.
+    let expected = yaml(
+        "$jig/xml:\n  configuration:\n    property[name=fs.defaultFS]:\n      value: {$jig/contains: '://hdfs'}",
+    );
+    let actual = Value::String(
+        "<configuration><property><name>fs.defaultFS</name><value>hdfs://hdfs</value></property></configuration>".into(),
+    );
+    assert!(match_fields(&expected, &actual).is_ok());
+}
+
 #[test]
 fn ignores_metadata_labels_assertion_label() {
     let expected = yaml(

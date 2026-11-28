@@ -1,0 +1,149 @@
+# Applied first: stands in for what a check scraped from a product, here ZooKeeper's metrics.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scraped
+data:
+  metrics: |
+    # HELP zk_server_state Current state of the server
+    # TYPE zk_server_state gauge
+    zk_server_state{state="standalone"} 1.0
+    zk_watch_count{path="/znode-000"} 0.0
+    zk_watch_count{path="/znode-001"} 1.0
+    zk_watch_count{path="/znode-002"} 2.0
+    zk_watch_count{path="/znode-003"} 3.0
+    zk_watch_count{path="/znode-004"} 4.0
+    zk_watch_count{path="/znode-005"} 5.0
+    zk_watch_count{path="/znode-006"} 6.0
+    zk_watch_count{path="/znode-007"} 0.0
+    zk_watch_count{path="/znode-008"} 1.0
+    zk_watch_count{path="/znode-009"} 2.0
+    zk_watch_count{path="/znode-010"} 3.0
+    zk_watch_count{path="/znode-011"} 4.0
+    zk_watch_count{path="/znode-012"} 5.0
+    zk_watch_count{path="/znode-013"} 6.0
+    zk_watch_count{path="/znode-014"} 0.0
+    zk_watch_count{path="/znode-015"} 1.0
+    zk_watch_count{path="/znode-016"} 2.0
+    zk_watch_count{path="/znode-017"} 3.0
+    zk_watch_count{path="/znode-018"} 4.0
+    zk_watch_count{path="/znode-019"} 5.0
+    zk_watch_count{path="/znode-020"} 6.0
+    zk_watch_count{path="/znode-021"} 0.0
+    zk_watch_count{path="/znode-022"} 1.0
+    zk_watch_count{path="/znode-023"} 2.0
+    zk_watch_count{path="/znode-024"} 3.0
+    zk_watch_count{path="/znode-025"} 4.0
+    zk_watch_count{path="/znode-026"} 5.0
+    zk_watch_count{path="/znode-027"} 6.0
+    zk_watch_count{path="/znode-028"} 0.0
+    zk_watch_count{path="/znode-029"} 1.0
+    zk_watch_count{path="/znode-030"} 2.0
+    zk_watch_count{path="/znode-031"} 3.0
+    zk_watch_count{path="/znode-032"} 4.0
+    zk_watch_count{path="/znode-033"} 5.0
+    zk_watch_count{path="/znode-034"} 6.0
+    zk_watch_count{path="/znode-035"} 0.0
+    zk_watch_count{path="/znode-036"} 1.0
+    zk_watch_count{path="/znode-037"} 2.0
+    zk_watch_count{path="/znode-038"} 3.0
+    zk_watch_count{path="/znode-039"} 4.0
+    zk_watch_count{path="/znode-040"} 5.0
+    zk_watch_count{path="/znode-041"} 6.0
+    zk_watch_count{path="/znode-042"} 0.0
+    zk_watch_count{path="/znode-043"} 1.0
+    zk_watch_count{path="/znode-044"} 2.0
+    zk_watch_count{path="/znode-045"} 3.0
+    zk_watch_count{path="/znode-046"} 4.0
+    zk_watch_count{path="/znode-047"} 5.0
+    zk_watch_count{path="/znode-048"} 6.0
+    zk_watch_count{path="/znode-049"} 0.0
+    zk_watch_count{path="/znode-050"} 1.0
+    zk_watch_count{path="/znode-051"} 2.0
+    zk_watch_count{path="/znode-052"} 3.0
+    zk_watch_count{path="/znode-053"} 4.0
+    zk_watch_count{path="/znode-054"} 5.0
+    zk_watch_count{path="/znode-055"} 6.0
+    zk_watch_count{path="/znode-056"} 0.0
+    zk_watch_count{path="/znode-057"} 1.0
+    zk_watch_count{path="/znode-058"} 2.0
+    zk_watch_count{path="/znode-059"} 3.0
+    # HELP zk_quorum_size Number of servers in the quorum
+    # TYPE zk_quorum_size gauge
+    zk_quorum_size 1.0
+    zk_outstanding_requests{server="000"} 0.0
+    zk_outstanding_requests{server="001"} 0.0
+    zk_outstanding_requests{server="002"} 0.0
+    zk_outstanding_requests{server="003"} 0.0
+    zk_outstanding_requests{server="004"} 0.0
+    zk_outstanding_requests{server="005"} 0.0
+    zk_outstanding_requests{server="006"} 0.0
+    zk_outstanding_requests{server="007"} 0.0
+    zk_outstanding_requests{server="008"} 0.0
+    zk_outstanding_requests{server="009"} 0.0
+    zk_outstanding_requests{server="010"} 0.0
+    zk_outstanding_requests{server="011"} 0.0
+    zk_outstanding_requests{server="012"} 0.0
+    zk_outstanding_requests{server="013"} 0.0
+    zk_outstanding_requests{server="014"} 0.0
+    zk_outstanding_requests{server="015"} 0.0
+    zk_outstanding_requests{server="016"} 0.0
+    zk_outstanding_requests{server="017"} 0.0
+    zk_outstanding_requests{server="018"} 0.0
+    zk_outstanding_requests{server="019"} 0.0
+    zk_outstanding_requests{server="020"} 0.0
+    zk_outstanding_requests{server="021"} 0.0
+    zk_outstanding_requests{server="022"} 0.0
+    zk_outstanding_requests{server="023"} 0.0
+    zk_outstanding_requests{server="024"} 0.0
+    zk_outstanding_requests{server="025"} 0.0
+    zk_outstanding_requests{server="026"} 0.0
+    zk_outstanding_requests{server="027"} 0.0
+    zk_outstanding_requests{server="028"} 0.0
+    zk_outstanding_requests{server="029"} 0.0
+    zk_outstanding_requests{server="030"} 0.0
+    zk_outstanding_requests{server="031"} 0.0
+    zk_outstanding_requests{server="032"} 0.0
+    zk_outstanding_requests{server="033"} 0.0
+    zk_outstanding_requests{server="034"} 0.0
+    zk_outstanding_requests{server="035"} 0.0
+    zk_outstanding_requests{server="036"} 0.0
+    zk_outstanding_requests{server="037"} 0.0
+    zk_outstanding_requests{server="038"} 0.0
+    zk_outstanding_requests{server="039"} 0.0
+    zk_outstanding_requests{server="040"} 0.0
+    zk_outstanding_requests{server="041"} 0.0
+    zk_outstanding_requests{server="042"} 0.0
+    zk_outstanding_requests{server="043"} 0.0
+    zk_outstanding_requests{server="044"} 0.0
+    zk_outstanding_requests{server="045"} 0.0
+    zk_outstanding_requests{server="046"} 0.0
+    zk_outstanding_requests{server="047"} 0.0
+    zk_outstanding_requests{server="048"} 0.0
+    zk_outstanding_requests{server="049"} 0.0
+    zk_outstanding_requests{server="050"} 0.0
+    zk_outstanding_requests{server="051"} 0.0
+    zk_outstanding_requests{server="052"} 0.0
+    zk_outstanding_requests{server="053"} 0.0
+    zk_outstanding_requests{server="054"} 0.0
+    zk_outstanding_requests{server="055"} 0.0
+    zk_outstanding_requests{server="056"} 0.0
+    zk_outstanding_requests{server="057"} 0.0
+    zk_outstanding_requests{server="058"} 0.0
+    zk_outstanding_requests{server="059"} 0.0
+  mode: standalone
+---
+# Asserted second. Two texts that are not there:
+#
+#   1. `metrics` — a near miss in a 126-line body. The diff shows the line holding `zk_quorum_size `,
+#      with `1.0` where `3` was wanted, not the whole body.
+#   2. `mode` — a short value, shown whole.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scraped
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  metrics: {$jig/contains: "zk_quorum_size 3"}
+  mode: {$jig/contains: leader}

@@ -9,8 +9,8 @@ use yaml_serde::Value;
 
 use crate::{
     assertion::{
-        ABSENT_KEY, Directive, EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY, NOT_EMPTY_KEY,
-        REGEX_KEY, SAME_AS_KEY, XML_KEY, YAML_KEY, compile_pattern,
+        ABSENT_KEY, CONTAINS_KEY, Directive, EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY,
+        NOT_EMPTY_KEY, REGEX_KEY, SAME_AS_KEY, XML_KEY, YAML_KEY, compile_pattern,
     },
     embedded::Format,
     reactor::ResourceScope,
@@ -457,7 +457,7 @@ fn reject_directive_string(text: &str, key: Option<&str>) -> Result<()> {
              that mapping"
         ),
         Directive::NotEmpty | Directive::Absent => format!("{{{key}: true}}"),
-        Directive::Regex | Directive::FromFile | Directive::SameAs => {
+        Directive::Regex | Directive::Contains | Directive::FromFile | Directive::SameAs => {
             format!("{{{key}: '{}'}}", argument.replace('\'', "''"))
         }
         Directive::Lines | Directive::Xml | Directive::Yaml | Directive::Json => {
@@ -510,6 +510,7 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                             }
                         }
                         Directive::Regex => validate_regex(map, val)?,
+                        Directive::Contains => validate_contains(map, val)?,
                         Directive::Lines => validate_lines(map, val)?,
                         Directive::FromFile => validate_from_file(map, val)?,
                         Directive::NotEmpty => validate_not_empty(map, val)?,
@@ -593,6 +594,21 @@ fn validate_regex(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
         .with_context(|| format!("'{REGEX_KEY}' pattern {pattern:?} does not compile"))?;
 
     reject_siblings(map, REGEX_KEY)
+}
+
+/// A `$jig/contains` stands in for one value. An empty text is contained in every value, so it would
+/// pass whatever the field holds.
+fn validate_contains(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
+    let Some(text) = val.as_str() else {
+        bail!(
+            "'{CONTAINS_KEY}' takes the text the value must contain, as a string, got {val:?} \
+             (quote a number to look for its digits)"
+        );
+    };
+    if text.is_empty() {
+        bail!("'{CONTAINS_KEY}' is empty, so every value contains it — say what the text is");
+    }
+    reject_siblings(map, CONTAINS_KEY)
 }
 
 /// Checks an embedded-document directive at load time.

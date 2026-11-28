@@ -21,6 +21,13 @@ pub const EXACT_KEY: &str = "$jig/exact";
 /// The pattern must match the value **whole** (see `compile_pattern`).
 pub const REGEX_KEY: &str = "$jig/regex";
 
+/// `$jig/contains: '<text>'`, written as a mapping's only key, asserts the value contains the text
+/// somewhere, read literally: no character in it has a regex meaning.
+///
+/// A number or a bool is matched as its text, as `$jig/regex` does. An empty text is rejected at
+/// parse time, since every value contains it.
+pub const CONTAINS_KEY: &str = "$jig/contains";
+
 /// `$jig/lines: [...]`, written as a mapping's only key, asserts that each entry appears as a
 /// complete line of the value.
 ///
@@ -85,6 +92,7 @@ pub enum DirectiveScope {
 pub enum Directive {
     Exact,
     Regex,
+    Contains,
     Lines,
     NotEmpty,
     SameAs,
@@ -97,9 +105,10 @@ pub enum Directive {
 
 impl Directive {
     /// Every directive there is. One missing here is rejected by the parser as unknown.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Exact,
         Self::Regex,
+        Self::Contains,
         Self::Lines,
         Self::NotEmpty,
         Self::SameAs,
@@ -114,6 +123,7 @@ impl Directive {
         match self {
             Self::Exact => EXACT_KEY,
             Self::Regex => REGEX_KEY,
+            Self::Contains => CONTAINS_KEY,
             Self::Lines => LINES_KEY,
             Self::NotEmpty => NOT_EMPTY_KEY,
             Self::SameAs => SAME_AS_KEY,
@@ -129,6 +139,7 @@ impl Directive {
         match self {
             Self::Exact
             | Self::Regex
+            | Self::Contains
             | Self::Lines
             | Self::NotEmpty
             | Self::SameAs
@@ -154,6 +165,7 @@ pub fn matcher(expected: &Value) -> Option<(Directive, &Value)> {
         .find(|directive| key.as_str() == Some(directive.key()))?;
     match directive {
         Directive::Regex
+        | Directive::Contains
         | Directive::Lines
         | Directive::NotEmpty
         | Directive::SameAs
@@ -183,6 +195,7 @@ pub fn is_matcher(value: &Value) -> bool {
     match matcher(value) {
         Some((
             Directive::Regex
+            | Directive::Contains
             | Directive::Lines
             | Directive::NotEmpty
             | Directive::SameAs
@@ -1075,6 +1088,10 @@ fn compare_values(
             match_regex(pattern, actual, path, mismatches);
             return;
         }
+        Some((Directive::Contains, Value::String(wanted))) => {
+            match_contains(wanted, actual, path, mismatches);
+            return;
+        }
         Some((Directive::Lines, Value::Sequence(lines))) => {
             let wanted: Vec<String> = lines
                 .iter()
@@ -1482,6 +1499,119 @@ fn match_regex(pattern: &str, actual: &Value, path: &[String], mismatches: &mut 
     }
 }
 
+/// Matches a live value against a fixed text it has to contain.
+///
+/// A mapping, sequence or null is a mismatch.
+fn match_contains(wanted: &str, actual: &Value, path: &[String], mismatches: &mut Vec<Mismatch>) {
+    let text = match actual {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => {
+            mismatches.push(Mismatch {
+                segments: path.to_vec(),
+                expected: contains_claim(wanted),
+                actual: format_value(actual),
+                expected_block: None,
+                actual_block: block(actual),
+            });
+            return;
+        }
+    };
+
+    if !text.contains(wanted) {
+        mismatches.push(Mismatch {
+            segments: path.to_vec(),
+            expected: contains_claim(wanted),
+            actual: contains_excerpt(&text, wanted),
+            expected_block: None,
+            actual_block: None,
+        });
+    }
+}
+
+/// Quoted, so a failure shows where the text starts and ends, spaces included.
+fn contains_claim(wanted: &str) -> String {
+    format!("contains {}", double_quoted(wanted))
+}
+
+/// What a failed `$jig/contains` shows of the value, always on one line: the whole value when it is
+/// one short line, or else a window of one line, around the longest start of the wanted text found.
+///
+/// The value is often a whole response body or config file, and printed whole it buries the one
+/// line that was nearly right.
+fn contains_excerpt(text: &str, wanted: &str) -> String {
+    const WIDTH: usize = 100;
+    const LEAD: usize = 30;
+
+    let total = text.chars().count();
+    if !text.contains('\n') && total <= WIDTH {
+        return text.to_string();
+    }
+
+    let window = |line: &str, start: usize| {
+        let mut out = String::new();
+        if start > 0 {
+            out.push('…');
+        }
+        out.extend(line.chars().skip(start).take(WIDTH));
+        if line.chars().count() > start + WIDTH {
+            out.push('…');
+        }
+        double_quoted(&out)
+    };
+
+    let lines: Vec<&str> = text.lines().collect();
+    let where_ = |index: usize| {
+        if lines.len() > 1 {
+            format!("line {} of {}", index + 1, lines.len())
+        } else {
+            format!("{total} characters")
+        }
+    };
+
+    if let Some((index, column, shared)) = nearest_start(&lines, wanted) {
+        return format!(
+            "{} ({}, with the first {shared} characters of the text)",
+            window(lines[index], column.saturating_sub(LEAD)),
+            where_(index)
+        );
+    }
+    let shape = if lines.len() > 1 {
+        format!("{} lines", lines.len())
+    } else {
+        format!("{total} characters")
+    };
+    format!(
+        "{} ({shape}, none holding the start of the text)",
+        window(lines.first().copied().unwrap_or(""), 0)
+    )
+}
+
+/// The line holding the longest start of `wanted`, the character column it begins at, and how many
+/// characters of `wanted` it shares. At least half of `wanted`'s first line has to be there, or the
+/// window would sit on a coincidence such as a shared first word.
+///
+/// Of several lines holding it, the shortest wins: in a metrics body or a config file the `# HELP`
+/// line or a comment mentions the key too, and the line with least else in it is the value.
+fn nearest_start(lines: &[&str], wanted: &str) -> Option<(usize, usize, usize)> {
+    let first_line = wanted.lines().next().unwrap_or(wanted);
+    let length = first_line.chars().count();
+    if length == 0 {
+        return None;
+    }
+    let shortest = (length / 2).max(4).min(length);
+    (shortest..=length).rev().find_map(|shared| {
+        let prefix: String = first_line.chars().take(shared).collect();
+        lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, line)| line.find(&prefix).map(|byte| (index, line, byte)))
+            .min_by_key(|(_, line, _)| line.len())
+            .map(|(index, line, byte)| (index, line[..byte].chars().count(), shared))
+    })
+}
+
 fn key_name(key: &Value) -> String {
     key.as_str()
         .map_or_else(|| flow(key), std::string::ToString::to_string)
@@ -1640,7 +1770,11 @@ fn flow_string(s: &str) -> String {
     if plain {
         return s.to_string();
     }
+    double_quoted(s)
+}
 
+/// `s` in YAML's double-quoted style, whatever it holds.
+fn double_quoted(s: &str) -> String {
     // YAML's escapes, not Rust's: `\u{1}` reads back as something else.
     let mut out = String::from('"');
     for c in s.chars() {
@@ -1667,6 +1801,7 @@ fn flow_string(s: &str) -> String {
 fn matcher_summary(value: &Value) -> Option<String> {
     match matcher(value)? {
         (Directive::Regex, Value::String(pattern)) => Some(format!("=~ {pattern}")),
+        (Directive::Contains, Value::String(wanted)) => Some(contains_claim(wanted)),
         (Directive::Lines, Value::Sequence(lines)) => {
             let wanted: Vec<&str> = lines.iter().filter_map(|l| l.as_str()).collect();
             Some(format!("lines: {}", wanted.join(", ")))

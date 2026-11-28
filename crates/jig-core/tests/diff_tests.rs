@@ -51,6 +51,75 @@ fn a_failed_regex_renders_as_a_pattern_beside_the_value() {
     );
 }
 
+/// A `$jig/contains` usually runs against a whole response body or config file. Printed whole, the
+/// diff buries the line that was nearly right, so it shows one line of it, around the longest start
+/// of the wanted text, and says where that line is.
+#[test]
+fn a_failed_contains_shows_the_line_nearest_the_text() {
+    let mut body = String::new();
+    for n in 0..200 {
+        let _ = writeln!(
+            body,
+            "padding line {n} with nothing of interest in it at all"
+        );
+    }
+    let _ = writeln!(
+        body,
+        "2026-11-28T10:00:00.000Z WARN {{\"error\":{{\"reason\":\"no permissions for [indices:data/write/index] and User [name=alice, backend_roles=[], requestedTenant=null]\"}}}}"
+    );
+    for n in 0..200 {
+        let _ = writeln!(body, "trailing line {n}");
+    }
+    let expected = yaml("body: {$jig/contains: 'no permissions for [indices:data/read/search]'}");
+    let actual = Value::Mapping([("body".into(), Value::String(body))].into_iter().collect());
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let output = render_diff("Response", "search", &diff);
+
+    assert_eq!(
+        output,
+        r#"Assertion failed: Response/search  (- actual, + expected)
+
+  -   body: "…000Z WARN {\"error\":{\"reason\":\"no permissions for [indices:data/write/index] and User [name=alice, ba…" (line 201 of 401, with the first 33 characters of the text)
+  +   body: contains "no permissions for [indices:data/read/search]"
+"#
+    );
+    let summary = summarise_diff("Response", "search", &diff);
+    assert!(
+        summary.lines().count() == 1 && summary.len() < 200,
+        "{summary}"
+    );
+}
+
+/// The `# HELP` line names the metric too, and comes first, but the value line is the near miss.
+#[test]
+fn a_failed_contains_prefers_the_value_line_to_a_comment_naming_it() {
+    let expected = yaml("body: {$jig/contains: 'zk_quorum_size 3'}");
+    let actual = yaml(
+        "body: \"# HELP zk_quorum_size Number of servers in the quorum\\nzk_quorum_size 1.0\\n\"",
+    );
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        diff.mismatches[0].actual,
+        "\"zk_quorum_size 1.0\" (line 2 of 2, with the first 15 characters of the text)"
+    );
+}
+
+#[test]
+fn a_failed_contains_with_nothing_near_shows_the_start() {
+    let body = "x".repeat(5000);
+    let expected = yaml("body: {$jig/contains: 'quorum_size'}");
+    let actual = Value::Mapping([("body".into(), Value::String(body))].into_iter().collect());
+
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    let actual = &diff.mismatches[0].actual;
+    assert!(
+        actual.ends_with("…\" (5000 characters, none holding the start of the text)"),
+        "{actual}"
+    );
+    assert!(actual.len() < 200, "{actual}");
+}
+
 // Kubernetes keys contain dots constantly — zoo.cfg, logback.xml, security.properties — so a
 // renderer that treats '.' as a path separator turns one key into two levels of nesting.
 
@@ -151,6 +220,7 @@ fn shared_path_prefixes_are_not_repeated() {
 #[rstest]
 #[case::not_empty("{$jig/notEmpty: true}", "not empty")]
 #[case::regex("{$jig/regex: 'v[0-9]+'}", "=~ v[0-9]+")]
+#[case::contains("{$jig/contains: 'v1'}", "contains \"v1\"")]
 #[case::lines("{$jig/lines: ['a', 'b']}", "lines: a, b")]
 fn a_matcher_on_a_missing_key_reads_as_its_claim(#[case] matcher: &str, #[case] wanted: &str) {
     let expected: yaml_serde::Value =

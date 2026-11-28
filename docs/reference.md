@@ -1056,6 +1056,35 @@ parse error, since `\.` is not a valid escape in a double-quoted scalar.
 The braces are plain YAML flow style, not jig syntax. An indented block mapping is the same
 document.
 
+### `$jig/contains` — the value must contain this text
+
+For a claim about one piece of a longer value, such as a metric in a scraped body or the reason in a refusal:
+
+```yaml
+data:
+  metrics: {$jig/contains: "zk_quorum_size 3"}
+  response: {$jig/contains: "no permissions for [indices:data/read/search]"}
+```
+
+The text is fixed, read as `grep --fixed-strings` reads it: `.`, `[` and `*` are themselves, so nothing needs escaping.
+It may appear anywhere, across line breaks included, which is the difference from `$jig/lines`.
+Quote the text: in the braces form, an unquoted `,`, `[`, `{` or `: ` is YAML syntax rather than part of it.
+
+A number or a bool is matched as its text, as `$jig/regex` does, so `{$jig/contains: "44"}` passes on `8443`.
+A mapping, a list or `null` fails.
+An empty text is an error, since every value contains it, and so is a text that is not a string: write `"8080"`, not `8080`.
+
+A failure shows one line of the value, not all of it: the line holding the longest start of the text, cut to about 100 characters around it, and where that line is.
+At least half the text's first line has to be there to count; when several lines hold it, the shortest is shown, which in a metrics body is the value rather than its `# HELP` line.
+With no such line, the start of the value is shown.
+
+```text
+-   metrics: "zk_quorum_size 1.0" (line 66 of 126, with the first 15 characters of the text)
++   metrics: contains "zk_quorum_size 3"
+```
+
+Not a substitute for `$jig/regex` where the claim is the shape of the whole value.
+
 ### `$jig/lines` — the value must contain these lines
 
 Each entry has to appear as a complete line of the value. For a generated config file where a
@@ -1233,7 +1262,7 @@ A selector in a `$jig/yaml` or `$jig/json` assertion is rejected at parse time i
 
 ### Where a matcher goes
 
-`$jig/regex`, `$jig/lines`, `$jig/notEmpty`, `$jig/sameAs`, `$jig/absent`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in
+`$jig/regex`, `$jig/contains`, `$jig/lines`, `$jig/notEmpty`, `$jig/sameAs`, `$jig/absent`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in
 the position the value would occupy, as the mapping's only key. Sibling keys are rejected at parse
 time, since there would be nothing for them to mean.
 Note the asymmetry with `$jig/exact`, which is a sibling key flagging the mapping around it.
@@ -1922,6 +1951,7 @@ They need a cluster but no CRDs, and they live outside `tests/` so a normal run 
 jig run --case broken      --test-directory examples/failing/tests   # report, skips, output
 jig run --case exact-drift --test-directory examples/failing/tests   # $jig/exact, two failures
 jig run --case regex-drift --test-directory examples/failing/tests   # $jig/regex diff
+jig run --case missing-text --test-directory examples/failing/tests  # $jig/contains on a long value
 jig run --case stuck-pod   --test-directory examples/failing/tests   # cluster diagnostics
 jig run --case missing-image --test-directory examples/failing/tests  # an image tag the registry does not have, stopped early
 jig run --case unschedulable --test-directory examples/failing/tests  # a pod no node has room for

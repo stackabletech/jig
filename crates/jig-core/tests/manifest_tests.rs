@@ -1437,6 +1437,7 @@ fn well_formed_field_matchers_parse() {
 fn every_directive_with_a_sibling_key_is_rejected_with_the_same_message() {
     let matchers = [
         "$jig/regex: \"a.*\"",
+        "$jig/contains: \"a\"",
         "$jig/lines: [a]",
         "$jig/notEmpty: true",
         "$jig/sameAs: data.other",
@@ -1467,6 +1468,52 @@ fn every_directive_with_a_sibling_key_is_rejected_with_the_same_message() {
     assert!(
         format!("{err:#}")
             .ends_with("also declares 'extra'. Move them up a level, or drop '$jig/fromFile'"),
+        "{err:#}"
+    );
+}
+
+/// Every value contains the empty string, so `{$jig/contains: ""}` would pass whatever the field
+/// holds.
+#[test]
+fn an_empty_contains_is_rejected() {
+    let err = parse_manifest_documents(&assertion_with("  f: {$jig/contains: \"\"}\n"))
+        .expect_err("an empty text should be rejected");
+    assert!(
+        format!("{err:#}").contains("'$jig/contains' is empty"),
+        "{err:#}"
+    );
+}
+
+/// An unquoted `8080` is a YAML number. Read as its digits it would work, but so would every other
+/// payload type nobody meant, so the parser asks for a string.
+#[rstest::rstest]
+#[case::number("{$jig/contains: 8080}")]
+#[case::list("{$jig/contains: [a, b]}")]
+#[case::null("{$jig/contains: null}")]
+fn contains_takes_a_string(#[case] matcher: &str) {
+    let err = parse_manifest_documents(&assertion_with(&format!("  f: {matcher}\n")))
+        .expect_err("a non-string text should be rejected");
+    assert!(format!("{err:#}").contains("as a string"), "{err:#}");
+}
+
+#[test]
+fn contains_inside_an_embedded_document_is_checked_too() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f:\n    $jig/json:\n      message: {$jig/contains: \"\"}\n",
+    ))
+    .expect_err("an empty text inside $jig/json should be rejected");
+    assert!(
+        format!("{err:#}").contains("'$jig/contains' is empty"),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn a_contains_written_as_a_string_names_the_mapping_form() {
+    let err = parse_manifest_documents(&assertion_with("  f: \"$jig/contains: abc\"\n"))
+        .expect_err("a directive in a string should be rejected");
+    assert!(
+        format!("{err:#}").contains("{$jig/contains: 'abc'}"),
         "{err:#}"
     );
 }
