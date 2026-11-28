@@ -22,6 +22,10 @@
 #
 # Left out: Keycloak's `KEYCLOAK_ADMIN`, which nothing logs in with.
 #
+# Not checked: `principalClaim`. The operator writes it as `druid.auth.pac4j.oidc.oidcClaim`, which
+# only Druid's `jwt` authenticator reads; the `pac4j` one it configures names a console user by the
+# token's `sub` (druid-operator#473), so a wrong claim changes nothing a check could see.
+#
 # What tells the `oidc_use_tls` values apart: the Keycloak URL the console redirects to, which
 # login.py compares with the one it is given.
 consts:
