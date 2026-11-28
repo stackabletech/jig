@@ -500,6 +500,109 @@ async fn a_control_without_its_answer_fails_the_step_naming_the_control() {
 }
 
 #[tokio::test]
+async fn a_password_from_a_secret_reaches_curl_on_stdin_only() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource(
+        "v1",
+        "Secret",
+        "creds",
+        // `s3cr3t-pa55word`
+        yaml_serde::from_str("data: {password: czNjcjN0LXBhNTV3b3Jk}").expect("valid YAML"),
+    );
+    reactor.answer_commands_containing(
+        " curl ",
+        &[(0, &answer(500, "bad password s3cr3t-pa55word"), "")],
+    );
+    let (passed, events) = run(
+        reactor.clone(),
+        &step(
+            "- run:\n    http: http://svc/private\n    pod: p\n    basic: {user: alice, password: \
+             {secret: creds, key: password}}\n    response: {status: 200}",
+        ),
+    )
+    .await;
+    assert!(!passed);
+    let config = &stdins(&reactor)[0];
+    assert!(
+        config.contains("user = \"alice:s3cr3t-pa55word\""),
+        "{config}"
+    );
+    for line in curl_lines(&reactor) {
+        assert!(!line.contains("s3cr3t"), "{line}");
+    }
+    let printed = format!("{events:?}");
+    assert!(!printed.contains("s3cr3t-pa55word"), "{printed}");
+    assert!(
+        printed.contains("bad password <secret creds/password>"),
+        "{printed}"
+    );
+}
+
+#[tokio::test]
+async fn a_secret_without_the_key_is_retried_by_a_check_and_named() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource(
+        "v1",
+        "Secret",
+        "creds",
+        yaml_serde::from_str("data: {user: YWxpY2U=}").expect("valid YAML"),
+    );
+    let (passed, events) = run(
+        reactor.clone(),
+        &step(
+            "- check:\n    http: http://svc/\n    pod: p\n    bearer: {secret: creds, key: token}\n    \
+             response: {status: 200}",
+        ),
+    )
+    .await;
+    assert!(!passed);
+    assert!(curl_lines(&reactor).is_empty());
+    let error = task_error(&events);
+    assert!(
+        error.contains("Secret 'creds' has no key 'token'"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_secret_binding_is_a_bearer_token_and_never_printed() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("./login.sh", 0, "tok-0123456789abcdef\n", "");
+    reactor.answer_commands_containing(
+        " curl ",
+        &[(0, &answer(200, r#"{"token":"tok-0123456789abcdef"}"#), "")],
+    );
+    let (passed, events) = run(
+        reactor.clone(),
+        "tasks:\n  - id: login\n    steps:\n      - run: ./login.sh\n        bind: {token: {from: \
+         stdout, secret: true}}\n  - id: call\n    needs: [login]\n    steps:\n      - run:\n          \
+         http: http://svc/api\n          pod: p\n          bearer: {var: token}\n          \
+         response: {status: 200}\n",
+    )
+    .await;
+    assert!(passed, "{events:#?}");
+    let config = stdins(&reactor)
+        .into_iter()
+        .find(|config| config.contains("authorization"))
+        .expect("the request's config");
+    assert!(
+        config.contains("header = \"authorization: Bearer tok-0123456789abcdef\""),
+        "{config}"
+    );
+    let printed = format!("{events:?}");
+    assert!(!printed.contains("tok-0123456789abcdef"), "{printed}");
+    assert!(printed.contains("<secret token>"), "{printed}");
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            Event::ValueCarried { name, from_task, value: None, .. }
+                if name == "token" && from_task == "login"
+        )),
+        "the task says where its token came from"
+    );
+}
+
+#[tokio::test]
 async fn an_http_url_drops_the_tls_keys_so_one_step_serves_both() {
     let reactor = Arc::new(MockReactor::new());
     reactor.answer_commands_containing(" curl ", &[(0, &answer(200, ""), "")]);
@@ -547,6 +650,10 @@ async fn an_http_url_drops_the_tls_keys_so_one_step_serves_both() {
 #[case::bad_matcher(
     "ca: /ca\n    response: {status: 200, body: {$jig/regex: '('}}",
     "'response':"
+)]
+#[case::secret_without_key(
+    "ca: /ca\n    bearer: {secret: creds}\n    response: {status: 200}",
+    "needs 'key:' too"
 )]
 #[case::basic_and_bearer(
     "ca: /ca\n    basic: {user: a, password: b}\n    bearer: c\n    response: {status: 200}",
@@ -650,4 +757,22 @@ async fn remains_keeps_sending_the_request_and_fails_when_the_answer_changes() {
     let error = task_error(&events);
     assert!(error.contains("then stopped matching"), "{error}");
     assert!(error.contains("-   status: 500"), "{error}");
+}
+
+#[test]
+fn a_credential_read_from_a_binding_nothing_makes_fails_parsing() {
+    let scenario = "tasks:\n  - id: call\n    steps:\n      - run:\n          http: http://svc/\n          \
+                    pod: p\n          bearer: {var: token}\n          response: {status: 200}\n";
+    let dir = std::env::temp_dir().join(format!("jig-http-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let path = dir.join("call.yaml");
+    std::fs::write(&path, scenario).expect("the scenario is written");
+    let error = format!(
+        "{:#}",
+        Scenario::from_file(&path).expect_err("must not parse")
+    );
+    assert!(
+        error.contains("'token' is read with {var: token}, and no 'bind:' of this case binds it"),
+        "{error}"
+    );
 }

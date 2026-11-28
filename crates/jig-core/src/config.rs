@@ -1523,22 +1523,52 @@ impl Scenario {
                     "'{name}' is a secret binding, and no template renders a secret"
                 ));
             }
-            if site.task == task_id && site.step >= before_step {
-                return Err(format!(
-                    "'{name}' is read before step {} of this task binds it",
-                    site.step + 1
-                ));
-            }
-            if site.task != task_id && !needed.contains(site.task) {
-                return Err(format!(
-                    "'{name}' is bound by task '{}', which this task does not need, directly or \
-                     through another task. Add it to 'needs:'",
-                    site.task
-                ));
-            }
+            site_visible(task_id, before_step, &name, site, &needed)?;
         }
         Ok(())
     }
+
+    /// Fails on a `{var: <name>}` credential of step `step` of task `task_id` that nothing binds,
+    /// or whose binding the step cannot see. A secret binding is what it is for.
+    pub fn check_bound_read(
+        &self,
+        task_id: &str,
+        step: usize,
+        name: &str,
+    ) -> std::result::Result<(), String> {
+        let sites = self.bind_sites();
+        let Some(site) = sites.get(name) else {
+            return Err(format!(
+                "'{name}' is read with {{var: {name}}}, and no 'bind:' of this case binds it"
+            ));
+        };
+        site_visible(task_id, step, name, site, &self.needed_tasks(task_id))
+    }
+}
+
+/// Fails when a read in step `before_step` of task `task_id` cannot see the binding at `site`: one
+/// later in the same task, or in a task this one does not need.
+fn site_visible(
+    task_id: &str,
+    before_step: usize,
+    name: &str,
+    site: &BindSite<'_>,
+    needed: &HashSet<&str>,
+) -> std::result::Result<(), String> {
+    if site.task == task_id && site.step >= before_step {
+        return Err(format!(
+            "'{name}' is read before step {} of this task binds it",
+            site.step + 1
+        ));
+    }
+    if site.task != task_id && !needed.contains(site.task) {
+        return Err(format!(
+            "'{name}' is bound by task '{}', which this task does not need, directly or \
+             through another task. Add it to 'needs:'",
+            site.task
+        ));
+    }
+    Ok(())
 }
 
 /// The task and step a `bind:` name comes from.
@@ -1616,6 +1646,13 @@ fn check_bindings(scenario: &Scenario) -> Result<()> {
             for text in step.templates() {
                 scenario
                     .check_reads(&task.id, index, &text)
+                    .map_err(|why| {
+                        anyhow::anyhow!("task '{}', {}: {why}", task.id, step.label())
+                    })?;
+            }
+            for name in step.bound_reads() {
+                scenario
+                    .check_bound_read(&task.id, index, &name)
                     .map_err(|why| {
                         anyhow::anyhow!("task '{}', {}: {why}", task.id, step.label())
                     })?;
@@ -2278,6 +2315,21 @@ impl Step {
                 OperatorsAction::Install { .. } => format!("operators install {}", step.release),
                 OperatorsAction::Upgrade => format!("operators upgrade {}", step.release),
             },
+        }
+    }
+
+    /// The `bind:` names an `http:` request reads as a credential, `{var: <name>}`.
+    pub fn bound_reads(&self) -> Vec<String> {
+        match self {
+            Self::Run(RunStep {
+                command: Command::Http(http),
+                ..
+            })
+            | Self::Check(CheckStep {
+                command: Command::Http(http),
+                ..
+            }) => http.bound_reads(),
+            _ => Vec::new(),
         }
     }
 

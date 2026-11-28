@@ -3514,7 +3514,7 @@ impl Runner {
         deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<crate::http::Exchange> {
-        let auth = resolve_auth(request.auth.as_ref());
+        let auth = self.resolve_auth(request.auth.as_ref(), ctx).await?;
         let call = crate::http::curl::call(request, auth.as_ref(), ctx.namespace);
         let output = self
             .reactor
@@ -3543,20 +3543,68 @@ impl Runner {
         }
         Ok(exchange)
     }
-}
 
-/// A request's credentials, as it sends them.
-fn resolve_auth(auth: Option<&crate::http::Auth>) -> Option<crate::http::ResolvedAuth> {
-    use crate::http::{Auth, Credential, ResolvedAuth};
-    match auth? {
-        Auth::Basic {
-            user,
-            password: Credential::Text(password),
-        } => Some(ResolvedAuth::Basic {
-            user: user.clone(),
-            password: password.clone(),
-        }),
-        Auth::Bearer(Credential::Text(token)) => Some(ResolvedAuth::Bearer(token.clone())),
+    /// A request's credentials, read for this attempt: a Secret can be created or rotated while a
+    /// check waits. A value read from a Secret is replaced in everything jig prints from then on.
+    async fn resolve_auth(
+        &self,
+        auth: Option<&crate::http::Auth>,
+        ctx: &RunContext<'_>,
+    ) -> Result<Option<crate::http::ResolvedAuth>> {
+        use crate::http::{Auth, ResolvedAuth};
+        Ok(match auth {
+            None => None,
+            Some(Auth::Basic { user, password }) => Some(ResolvedAuth::Basic {
+                user: user.clone(),
+                password: self.credential(password, ctx).await?,
+            }),
+            Some(Auth::Bearer(token)) => {
+                Some(ResolvedAuth::Bearer(self.credential(token, ctx).await?))
+            }
+        })
+    }
+
+    async fn credential(
+        &self,
+        credential: &crate::http::Credential,
+        ctx: &RunContext<'_>,
+    ) -> Result<String> {
+        use crate::http::Credential;
+        match credential {
+            Credential::Text(text) => Ok(text.clone()),
+            Credential::Bound(name) => ctx
+                .bound
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(name)
+                .map(|bound| bound.value.clone())
+                .ok_or_else(|| anyhow::anyhow!("'{name}' has not been bound")),
+            Credential::Secret { name, key } => {
+                let secret = self
+                    .reactor
+                    .get(ctx.namespace, "v1", "Secret", name)
+                    .await
+                    .with_context(|| format!("could not read Secret '{name}'"))?;
+                let Some(encoded) = secret.get("data").and_then(|data| data.get(key.as_str()))
+                else {
+                    anyhow::bail!("Secret '{name}' has no key '{key}'");
+                };
+                let decoded: k8s_openapi::ByteString = yaml_serde::from_value(encoded.clone())
+                    .with_context(|| format!("Secret '{name}', key '{key}' is not base64"))?;
+                let value = String::from_utf8(decoded.0)
+                    .with_context(|| format!("Secret '{name}', key '{key}' is not text"))?;
+                // A shorter value occurs in ordinary output, where replacing it gives it away, as
+                // for a secret `bind:`.
+                if value.trim().chars().count() >= MIN_SECRET_CHARS {
+                    ctx.event_tx.add_secret(&format!("{name}/{key}"), &value);
+                    let trimmed = value.trim();
+                    if trimmed != value {
+                        ctx.event_tx.add_secret(&format!("{name}/{key}"), trimmed);
+                    }
+                }
+                Ok(value)
+            }
+        }
     }
 }
 
@@ -3803,6 +3851,11 @@ fn task_reads(
     }
     for step in &task.steps {
         texts.extend(step.templates());
+        texts.extend(
+            step.bound_reads()
+                .into_iter()
+                .map(|name| format!("vars.{name}")),
+        );
         let file = match step {
             Step::Manifests(step) => Some(&step.path),
             Step::Helm(step) => step.values.as_ref(),

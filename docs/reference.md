@@ -536,7 +536,7 @@ bind:
 ```
 
 No template renders a secret, and `{{ vars.token }}` is an error.
-A secret is meant for `bearer:` and `password:` of an [`http:`](#http--a-request-from-a-pod) request, which cannot read one yet, so for now it can be bound and redacted, and nothing reads it.
+A secret is for `bearer:` and `password:` of an [`http:`](#http--a-request-from-a-pod) request, which read it as `{var: token}`.
 
 From the moment it is bound, jig replaces the value with `<secret token>` in everything it prints or keeps: the plain and live output, the failure report, `--report-json`, `--report-junit`, `--report-markdown`, `--otlp`, and the files under `--dump-dir`.
 That covers a command that prints the value later, with or without the whitespace around it, and the binding command's own output.
@@ -649,7 +649,7 @@ A third form of `run:` and `check:`: one HTTP request, sent from inside a pod, s
     http: https://test-opensearch.{{ namespace }}.svc.cluster.local:9200/_plugins/_security/authinfo
     pod: checks-0
     ca: /stackable/tls/ca.crt
-    basic: {user: integrationtest, password: integrationtest}
+    basic: {user: integrationtest, password: {secret: opensearch-credentials, key: password}}
     response:
       status: 200
       body: {$jig/json: {user_name: integrationtest}}
@@ -758,8 +758,14 @@ Beside a shell command or a `program:` it is an error, since jig cannot tell whe
 
 #### Credentials
 
-`password:` under `basic:` and `bearer:` take a string.
+`password:` under `basic:` and `bearer:` take a string, or:
+
+- `{secret: <name>, key: <key>}`, a key of a Secret in the run's namespace, read by jig on every attempt, so a Secret created or rotated while a `check:` waits is read as it is then. A missing Secret or key fails the attempt
+- `{var: <name>}`, a value a [`bind:`](#bind--a-value-a-command-printed) bound, typically a secret one, under the rules a `{{ vars.<name> }}` read follows, except that a secret is allowed
+
 Credentials, the headers and the body go to curl on stdin, as its config, so they are not on the command line jig prints, in the failure report or in the pod's process list.
+A value read from a Secret is replaced with `<secret <name>/<key>>` in everything jig prints or keeps from then on, as a [secret binding](#secrets) is, when it is at least 8 characters long; a shorter one is not, since replacing it would give it away.
+A literal `password:` in the scenario is not replaced: it is in the scenario already.
 
 #### How it is sent
 

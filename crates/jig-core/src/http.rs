@@ -235,6 +235,22 @@ impl HttpStep {
         }
         texts
     }
+
+    /// The names of the `bind:` values its credentials read, as `{var: <name>}`.
+    pub fn bound_reads(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for value in std::iter::once(&self.request).chain(&self.control) {
+            let password = value.get("basic").and_then(|basic| basic.get("password"));
+            for credential in [password, value.get("bearer")].into_iter().flatten() {
+                if let Some(name) = credential.get("var").and_then(Value::as_str) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        names.sort();
+        names.dedup();
+        names
+    }
 }
 
 fn method_of(request: &Value) -> String {
@@ -365,10 +381,17 @@ pub fn render(
     })
 }
 
-/// A credential, as the scenario writes it.
+/// A credential: written in the scenario, read from a Secret, or bound by `bind:`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Credential {
     Text(String),
+    /// A key of a Secret in the run's namespace.
+    Secret {
+        name: String,
+        key: String,
+    },
+    /// A value a `bind:` bound, by its name.
+    Bound(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -688,9 +711,33 @@ fn check_url(url: &str) -> Result<bool, String> {
 }
 
 fn parse_credential(what: &str, value: &Value) -> Result<Credential, String> {
+    let shape = || {
+        format!(
+            "'{what}' takes a string, {{secret: <name>, key: <key>}} for a key of a Secret in the \
+             run's namespace, or {{var: <name>}} for a value 'bind:' bound"
+        )
+    };
     match value {
         Value::String(text) => Ok(Credential::Text(text.clone())),
-        _ => Err(format!("'{what}' takes a string")),
+        Value::Mapping(map) => {
+            let field = |key: &str| map.get(key).and_then(Value::as_str).map(str::to_string);
+            let keys: Vec<&str> = map.keys().filter_map(Value::as_str).collect();
+            match keys.as_slice() {
+                ["var"] => Ok(Credential::Bound(field("var").ok_or_else(shape)?)),
+                ["secret", "key"] | ["key", "secret"] => Ok(Credential::Secret {
+                    name: field("secret").ok_or_else(shape)?,
+                    key: field("key").ok_or_else(shape)?,
+                }),
+                ["secret"] => Err(format!(
+                    "'{what}' names a Secret, and needs 'key:' too, the key of it to read"
+                )),
+                ["key"] => Err(format!(
+                    "'{what}' names a key, and needs 'secret:' too, the Secret to read it from"
+                )),
+                _ => Err(shape()),
+            }
+        }
+        _ => Err(shape()),
     }
 }
 
