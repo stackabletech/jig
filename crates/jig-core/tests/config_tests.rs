@@ -18,8 +18,8 @@ dimensions:
     assert_eq!(
         dim.values,
         vec![
-            yaml_serde::Value::Bool(true),
-            yaml_serde::Value::Bool(false)
+            yaml_serde::Value::Bool(false),
+            yaml_serde::Value::Bool(true)
         ]
     );
     assert_eq!(dim.default, yaml_serde::Value::Bool(false));

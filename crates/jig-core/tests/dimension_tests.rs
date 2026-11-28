@@ -92,6 +92,22 @@ fn a_case_pinned_to_last_gets_one_combination() {
 }
 
 #[test]
+fn a_case_pinning_a_bool_to_last_gets_true() {
+    let config = parity_config();
+    let dims = vec![jig_core::config::ScenarioDimension {
+        name: "use_server_tls".to_string(),
+        selector: Some("last".to_string()),
+    }];
+    let combos = expand_matrix_with_pins(&config.dimensions, &dims, &HashMap::new()).unwrap();
+
+    assert_eq!(combos.len(), 1);
+    assert_eq!(
+        combos[0].get("use_server_tls").unwrap(),
+        &yaml_serde::Value::Bool(true)
+    );
+}
+
+#[test]
 fn the_same_dimension_unpinned_still_gets_every_value() {
     // The control: without this, the test above would pass on a dimension that had one value.
     let config = parity_config();
@@ -273,8 +289,8 @@ fn preset_others_pins_every_unset_dimension() {
     .unwrap();
 
     assert_eq!(pins["zookeeper_version"], "3.9.5");
-    assert_eq!(pins["use_server_tls"], "false");
-    assert_eq!(pins["openshift"], "false");
+    assert_eq!(pins["use_server_tls"], "true");
+    assert_eq!(pins["openshift"], "true");
 }
 
 #[test]
@@ -435,7 +451,7 @@ dimensions:
 }
 
 #[test]
-fn resolve_overrides_last_bool_picks_false() {
+fn resolve_overrides_last_bool_picks_true() {
     let yaml = r"
 consts: {}
 dimensions:
@@ -447,7 +463,7 @@ dimensions:
     raw_overrides.insert("use_tls".to_string(), "last".to_string());
 
     let resolved = resolve_overrides(&config.dimensions, &raw_overrides).unwrap();
-    assert_eq!(resolved["use_tls"], "false");
+    assert_eq!(resolved["use_tls"], "true");
 }
 
 #[test]

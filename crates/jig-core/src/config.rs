@@ -285,10 +285,12 @@ impl<'de> Deserialize<'de> for DimensionDef {
                         ));
                     }
                 };
+                // False first, so `last` is true: the setting that exercises more, which is what
+                // a preset pinning everything to `last` is after.
                 Self {
                     values: vec![
-                        yaml_serde::Value::Bool(true),
                         yaml_serde::Value::Bool(false),
+                        yaml_serde::Value::Bool(true),
                     ],
                     default,
                 }

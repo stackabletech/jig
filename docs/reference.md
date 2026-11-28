@@ -154,7 +154,7 @@ What the run varies.
 
 | Form | For | Values |
 | --- | --- | --- |
-| `type: bool` | a flag | `true`, `false`; default `false`, or whatever `default:` declares |
+| `type: bool` | a flag | `false`, `true`, in that order, so `last` is `true`; default `false`, or whatever `default:` declares |
 | `type: image` | a product version | from `values:`; `default:` required |
 | `values:` alone | anything else | from `values:`; `default:` required |
 

@@ -68,13 +68,10 @@ presets:
       s3_use_tls: "true"
       openlineage_use_tls: "true"
       openlineage_use_auth: "true"
-  # Upstream's smoke-latest: one case, everything pinned to last. Upstream declares `s3-use-tls` as
-  # `false, true`, so its last is TLS on; a bool here is `true, false`, so it is pinned.
+  # Upstream's smoke-latest: one case, everything pinned to last.
   smoke_latest:
     cases:
       - smoke
-    set:
-      s3_use_tls: "true"
     others: last
   # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
   # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the

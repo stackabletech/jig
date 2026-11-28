@@ -22,8 +22,8 @@ dimensions:
     type: bool
 
 presets:
-  # Every dimension at `last`, as upstream's nightly. For `use_tls` that is false, so nightly runs
-  # without TLS.
+  # Every dimension at `last`, as upstream's nightly. For `use_tls` that is true, where upstream's is
+  # false because it lists `true` first.
   nightly:
     others: last
   # Mirrors upstream's smoke-latest: one case, everything pinned to last.
