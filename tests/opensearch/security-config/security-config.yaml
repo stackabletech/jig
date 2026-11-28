@@ -16,8 +16,9 @@
 # - The user created through the REST API, which an operator that writes every setting on each
 #   change would delete.
 # - The pods' UIDs and restart counts, read before the change and asserted after it. Upstream
-#   asserts the restarter's annotations on the StatefulSet (11-assert.yaml:16-31), which say what
-#   the restarter is told, not whether anything restarted.
+#   asserts only the restarter's annotations on the StatefulSet (11-assert.yaml:16-31), which say
+#   what the restarter is told, not whether anything restarted. They are kept for the Secret and
+#   the ConfigMap the case does not change.
 # - Requests verify the hostname as well as the CA.
 #
 # Not checked, here or upstream: that only one of the two `security-coord` pods applies the
@@ -41,6 +42,7 @@ tasks:
       - manifests: security-files.yaml
       - manifests: opensearch.yaml
       - manifests: rolled-out-assert.yaml
+      - manifests: restarter-assert.yaml
 
   - id: checks
     timeout: 5m

@@ -1,0 +1,22 @@
+# The restarter is told to ignore every source of the security settings, the Secret and the
+# ConfigMap the case gives as well as the operator's own. pods-kept-assert.yaml shows it for a change
+# of the operator's ConfigMap; for the other two, which the case does not change, this is the
+# evidence, as upstream asserts it (11-assert.yaml:16-31).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: opensearch-nodes-security-coord
+  labels:
+    jig.stackable.tech/assertion: match
+    restarter.stackable.tech/enabled: "true"
+  annotations:
+    restarter.stackable.tech/ignore-configmap.0: opensearch-security-config
+    restarter.stackable.tech/ignore-configmap.1: security-config
+    restarter.stackable.tech/ignore-secret.0: security-config-file-internal-users
+spec:
+  template:
+    metadata:
+      annotations:
+        configmap.restarter.stackable.tech/opensearch-security-config: changes-ignored
+        configmap.restarter.stackable.tech/security-config: changes-ignored
+        secret.restarter.stackable.tech/security-config-file-internal-users: changes-ignored
