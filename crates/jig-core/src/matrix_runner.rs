@@ -34,6 +34,10 @@ pub struct MatrixResult {
     pub total: usize,
     /// Why the run stopped early, when a combination failed for a reason outside the test.
     pub stopped: Option<String>,
+    /// The operators a combination's `operators:` installed and left, as
+    /// [`crate::executor::RunResult::kept_operators`]. A later combination's install refuses the
+    /// cluster they are on.
+    pub kept_operators: Vec<String>,
 }
 
 pub struct MatrixRunner;
@@ -78,6 +82,7 @@ impl MatrixRunner {
         let semaphore = Arc::new(Semaphore::new(matrix_opts.parallel));
         let cancel = Arc::new(AtomicBool::new(false));
         let stopped: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let kept_operators: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let fail_fast = opts.fail_fast;
 
         let mut handles = Vec::new();
@@ -96,6 +101,7 @@ impl MatrixRunner {
                 reactor: reactor.clone(),
                 cancel: cancel.clone(),
                 stopped: stopped.clone(),
+                kept_operators: kept_operators.clone(),
                 event_tx: event_tx.clone(),
             };
             let panic_tx = event_tx.clone();
@@ -137,12 +143,17 @@ impl MatrixRunner {
         }
 
         let stopped = lock(&stopped).clone();
+        let kept_operators = kept_operators
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone();
         Ok(MatrixResult {
             passed,
             failed,
             skipped,
             total: units.len(),
             stopped,
+            kept_operators,
         })
     }
 }
@@ -160,6 +171,7 @@ struct Combination {
     reactor: Arc<dyn Reactor>,
     cancel: Arc<AtomicBool>,
     stopped: Arc<Mutex<Option<String>>>,
+    kept_operators: Arc<Mutex<Vec<String>>>,
     event_tx: mpsc::UnboundedSender<MatrixEvent>,
 }
 
@@ -246,6 +258,15 @@ impl Combination {
             Ok(result) => {
                 if !result.passed && fail_fast {
                     cancel.store(true, Ordering::Relaxed);
+                }
+                if !result.kept_operators.is_empty() {
+                    let mut kept = self
+                        .kept_operators
+                        .lock()
+                        .expect("the lock must not be poisoned");
+                    if kept.is_empty() {
+                        kept.clone_from(&result.kept_operators);
+                    }
                 }
                 let _ = event_tx.send(MatrixEvent::CombinationFinished {
                     index,

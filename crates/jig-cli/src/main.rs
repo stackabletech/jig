@@ -1084,9 +1084,17 @@ async fn cleanup_command(
     );
     let counts = if found.leases.is_empty() {
         format!("{namespaces} and {objects}")
-    } else {
+    } else if found.operators.is_empty() {
         format!(
             "{namespaces}, {objects} and {} run Lease{}",
+            found.leases.len(),
+            plural(found.leases.len())
+        )
+    } else {
+        format!(
+            "{namespaces}, {objects}, {} operator{}, every Stackable CRD and {} run Lease{}",
+            found.operators.len(),
+            plural(found.operators.len()),
             found.leases.len(),
             plural(found.leases.len())
         )
@@ -1107,6 +1115,13 @@ async fn cleanup_command(
                 "  {}  {}/{lease}",
                 style.dim("lease    "),
                 jig_core::exclusive::NAMESPACE
+            );
+        }
+        if !found.operators.is_empty() {
+            outln!(
+                "  {}  {}, kept by a failed case, with every Stackable CRD",
+                style.dim("operators"),
+                found.operators.join(", ")
             );
         }
         let again = match target {
@@ -1154,6 +1169,19 @@ async fn cleanup_command(
             "  {}  {}",
             style.green("deleted"),
             sanitize(&object.to_string())
+        ),
+        Progress::OperatorsRemoved { operators, crds } => outln!(
+            "  {}  operators {} and {} Stackable CRD{}",
+            style.green("removed"),
+            operators.join(", "),
+            crds.len(),
+            plural(crds.len())
+        ),
+        Progress::OperatorsFailed { operators, error } => outln!(
+            "  {}   operators {}, so the Leases stay: {}",
+            style.red("FAILED"),
+            operators.join(", "),
+            sanitize(&error)
         ),
         Progress::LeaseDeleted(name) => outln!(
             "  {}  Lease {}/{name}",
@@ -2031,13 +2059,38 @@ async fn begin_exclusive(
     Some(reason)
 }
 
-async fn end_exclusive(lease: Option<&jig_core::exclusive::RunLease>, style: Style) {
-    let Some(lease) = lease else {
-        return;
-    };
-    if let Err(error) = lease.end_exclusive().await {
-        errln!("{} {error:#}", style.yellow("warning:"));
+/// Ends an exclusive case: keeps the Lease when the case left `kept_operators` installed, and
+/// unmarks it otherwise. Returns why the run has to stop, when the Lease lapsed while the case ran.
+async fn end_exclusive(
+    lease: Option<&jig_core::exclusive::RunLease>,
+    case: &str,
+    kept_operators: &[String],
+    run_id: &str,
+    style: Style,
+) -> Option<String> {
+    let lease = lease?;
+    let lapsed = lease.lapsed().await;
+    if kept_operators.is_empty() {
+        if let Err(error) = lease.end_exclusive().await {
+            errln!("{} {error:#}", style.yellow("warning:"));
+        }
+    } else {
+        match lease.keep(case, kept_operators).await {
+            Ok(()) => outln!(
+                "{} {case} left the operators {} installed, and no jig run starts until `jig \
+                 cleanup --run {run_id}` removes them",
+                style.yellow("lease kept"),
+                kept_operators.join(", "),
+            ),
+            Err(error) => errln!(
+                "{} {case} left the operators {} installed, and its Lease could not be kept, so \
+                 the next run is not refused: {error:#}",
+                style.yellow("warning:"),
+                kept_operators.join(", "),
+            ),
+        }
     }
+    lapsed
 }
 
 /// The notice for a run stopped because an exclusive case could not have the cluster.
@@ -2120,9 +2173,15 @@ async fn run_matrix_cases(
             tx,
         )
         .await;
-        if scenario.exclusive {
-            end_exclusive(lease, style).await;
-        }
+        let lapsed = if scenario.exclusive {
+            let kept = result
+                .as_ref()
+                .map(|result| result.kept_operators.clone())
+                .unwrap_or_default();
+            end_exclusive(lease, &tc.name, &kept, &setup.opts.run_id, style).await
+        } else {
+            None
+        };
         let result = result?;
 
         let report = printer.await?;
@@ -2141,7 +2200,7 @@ async fn run_matrix_cases(
             end.all_passed = false;
         }
 
-        if let Some(reason) = result.stopped {
+        if let Some(reason) = result.stopped.or(lapsed) {
             end.all_passed = false;
             let cases_left = &setup.cases[case_index + 1..];
             out!(
@@ -2219,9 +2278,15 @@ async fn run_single_cases(
                 tx,
             )
             .await;
-        if scenario.exclusive {
-            end_exclusive(lease, style).await;
-        }
+        let lapsed = if scenario.exclusive {
+            let kept = outcome
+                .as_ref()
+                .map(|result| result.kept_operators.clone())
+                .unwrap_or_default();
+            end_exclusive(lease, &tc.name, &kept, &setup.opts.run_id, style).await
+        } else {
+            None
+        };
 
         let mut report = printer.await?;
         let interrupted = jig_core::interrupt::is_interrupted();
@@ -2231,7 +2296,9 @@ async fn run_single_cases(
             end.reports.push(report);
             break;
         }
-        let stop = jig_core::environment::stop_reason(setup.reactor.as_ref(), &outcome).await;
+        let stop = jig_core::environment::stop_reason(setup.reactor.as_ref(), &outcome)
+            .await
+            .or(lapsed);
         // Recorded as an outcome rather than propagated: unwinding out of the subcommand happens
         // before the JSON report is written, which would leave the one run a retry harness most
         // needs to read about with no file at all.

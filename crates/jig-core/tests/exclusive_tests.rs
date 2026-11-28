@@ -3,7 +3,10 @@ use std::sync::Arc;
 use jig_core::{
     cleanup::{Target, find, remove},
     config::Scenario,
-    exclusive::{Conflict, EXCLUSIVE_KEY, NAMESPACE, RunLease, lease_name, parallel_refusal},
+    exclusive::{
+        Conflict, EXCLUSIVE_KEY, NAMESPACE, OPERATORS_KEY, RunLease, lapse, lease_name,
+        parallel_refusal,
+    },
     reactor::{MockReactor, Reactor, is_forbidden},
 };
 use yaml_serde::Value;
@@ -337,4 +340,151 @@ async fn cleanup_does_not_fail_on_leases_this_identity_may_not_read() {
 
     assert!(found.leases.is_empty());
     assert!(found.problems.is_empty(), "{:?}", found.problems);
+}
+
+/// A Lease kept after a failed `operators:` case, last renewed long ago.
+fn kept_lease(run_id: &str, case: &str, operators: &str) -> Value {
+    let mut lease = foreign_lease(run_id, Some(case), "2020-01-01T00:00:00.000000Z");
+    lease["metadata"]["annotations"][OPERATORS_KEY] = Value::from(operators);
+    lease
+}
+
+#[tokio::test]
+async fn a_lease_kept_for_a_failed_cases_operators_refuses_every_run_and_never_expires() {
+    let reactor = cluster_with(&[kept_lease("bbbb2222", "upgrade", "secret,zookeeper")]);
+
+    let conflict = RunLease::acquire(reactor.clone(), "aaaa1111", None)
+        .await
+        .unwrap()
+        .err()
+        .unwrap();
+
+    assert_eq!(
+        conflict,
+        Conflict::Kept {
+            run_id: "bbbb2222".to_string(),
+            case: "upgrade".to_string()
+        }
+    );
+    assert!(
+        conflict
+            .to_string()
+            .contains("`jig cleanup --run bbbb2222` removes them"),
+        "{conflict}"
+    );
+    assert_eq!(lease_names(&reactor).await, ["jig-run-bbbb2222"]);
+}
+
+#[tokio::test]
+async fn a_kept_lease_outlives_the_end_of_its_case_and_its_run() {
+    let reactor = cluster_with(&[]);
+    let (lease, _) = RunLease::acquire(reactor.clone(), "aaaa1111", Some("upgrade"))
+        .await
+        .unwrap()
+        .unwrap();
+
+    lease
+        .keep("upgrade", &["secret".to_string(), "zookeeper".to_string()])
+        .await
+        .unwrap();
+    lease.end_exclusive().await.unwrap();
+    lease.release().await;
+
+    assert_eq!(lease_names(&reactor).await, ["jig-run-aaaa1111"]);
+    assert_eq!(
+        exclusive_case_of(&reactor, "aaaa1111").await.as_deref(),
+        Some("upgrade")
+    );
+    let kept = reactor
+        .get(NAMESPACE, LEASES, "Lease", "jig-run-aaaa1111")
+        .await
+        .unwrap();
+    assert_eq!(
+        kept["metadata"]["annotations"][OPERATORS_KEY].as_str(),
+        Some("secret,zookeeper")
+    );
+}
+
+#[tokio::test]
+async fn cleanup_removes_the_kept_operators_before_their_lease() {
+    let reactor = cluster_with(&[kept_lease("bbbb2222", "upgrade", "secret,zookeeper")]);
+    reactor.set_command_result(
+        "stackablectl operator uninstall 'secret' 'zookeeper' --no-cache",
+        0,
+        "",
+        "",
+    );
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        "zookeeperclusters.zookeeper.stackable.tech",
+        yaml_serde::from_str(
+            "metadata: {name: zookeeperclusters.zookeeper.stackable.tech}\nspec: {group: zookeeper.stackable.tech}",
+        )
+        .unwrap(),
+    );
+
+    let found = find(reactor.as_ref(), &Target::Run("bbbb2222".to_string()))
+        .await
+        .unwrap();
+    assert_eq!(found.operators, ["secret", "zookeeper"]);
+    let failed = remove(
+        reactor.as_ref(),
+        &found,
+        std::time::Duration::from_secs(1),
+        std::time::Duration::from_millis(10),
+        &|_| {},
+    )
+    .await;
+
+    assert_eq!(failed, 0);
+    assert!(lease_names(&reactor).await.is_empty());
+    assert!(
+        reactor
+            .teardown_log()
+            .iter()
+            .any(|entry| entry.contains("CustomResourceDefinition/zookeeperclusters")),
+        "{:?}",
+        reactor.teardown_log()
+    );
+    assert_eq!(reactor.deleted_namespaces(), ["stackable-operators"]);
+}
+
+/// Deleting the Lease of operators that are still there would let the next run start on them.
+#[tokio::test]
+async fn a_kept_lease_stays_when_its_operators_could_not_be_removed() {
+    let reactor = cluster_with(&[kept_lease("bbbb2222", "upgrade", "zookeeper")]);
+    reactor.set_command_result(
+        "stackablectl operator uninstall 'zookeeper' --no-cache",
+        1,
+        "",
+        "no such release",
+    );
+
+    let found = find(reactor.as_ref(), &Target::Run("bbbb2222".to_string()))
+        .await
+        .unwrap();
+    let failed = remove(
+        reactor.as_ref(),
+        &found,
+        std::time::Duration::from_secs(1),
+        std::time::Duration::from_millis(10),
+        &|_| {},
+    )
+    .await;
+
+    assert_eq!(failed, 1);
+    assert_eq!(lease_names(&reactor).await, ["jig-run-bbbb2222"]);
+}
+
+#[test]
+fn a_lease_lapses_once_it_went_the_lease_duration_without_a_renewal() {
+    let written: k8s_openapi::jiff::Timestamp = "2026-11-28T20:00:00Z".parse().unwrap();
+    let at = |seconds: i64| written + k8s_openapi::jiff::SignedDuration::from_secs(seconds);
+
+    assert_eq!(lapse(written, at(59)), None);
+    assert_eq!(
+        lapse(written, at(66)),
+        Some(k8s_openapi::jiff::SignedDuration::from_secs(66))
+    );
 }

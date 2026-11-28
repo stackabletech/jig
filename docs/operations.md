@@ -231,16 +231,47 @@ lease took over the expired Lease kube-system/jig-run-4a4abc57 of run 4a4abc57, 
 
 Expiry is judged by the clock of the machine jig runs on, so a clock running ahead of the one that renewed the Lease takes it over that much early.
 A renewal that fails is printed as a warning and tried again at the next one, so another run takes the Lease over after four failures in a row although this run is still going, as it does after the machine running jig was suspended for a minute.
-The run does not stop for it: the first renewal that succeeds again writes the Lease back and warns that another run may have shared the cluster since, which makes the result of an exclusive case running at the time one to repeat.
+The first renewal that succeeds again writes the Lease back and warns that another run may have shared the cluster since.
+When an exclusive case was running, the run stops once that case has ended, with exit `3`, as [a failure that is not the test's](#a-failure-that-is-not-the-tests) does, since its result is one to repeat:
+
+```text
+run stopped: the Lease kube-system/jig-run-4a4abc57 of exclusive case zookeeper-statefulset went 66s without a renewal, so another run may have taken it over and shared the cluster with the case; repeat it
+```
+
+The case ends first, teardown included, since stopping it partway would leave its operators or namespace to the run that may have taken over.
+A run with no exclusive case at the time only warns.
 
 A run deletes its Lease when its last case has ended, after a failure and after a first Ctrl+C too.
 A second Ctrl+C and the forced exit after `--cleanup-timeout` leave the Lease to expire.
 
 The Lease is released when an exclusive case ends, whether it passed or not, so the next run starts even when the failed case kept its namespace and whatever it changed outside it, such as the operators a demo installed.
+The exception is a case whose [`operators:`](reference.md#operators) left its operators installed.
+
+### A failed case that installed operators
+
+A case with [`operators:`](reference.md#operators) that keeps its namespace, after a failure under the default `--cleanup on-success` or under `--cleanup never`, keeps the operators it installed too, so the stacklets and the operators that failed on them can be looked at together.
+Its run keeps its Lease when it ends, annotated `jig.stackable.tech/operators: <operator>,...`, and says so:
+
+```text
+lease kept zookeeper-statefulset left the operators commons, secret, listener, zookeeper installed, and no jig run starts until `jig cleanup --run 4a4abc57` removes them
+```
+
+The kept Lease does not expire, and every run refuses to start while it exists, with exit `2`:
+
+```text
+refused: run 4a4abc57 kept the SDP operators its failed case zookeeper-statefulset installed, to be looked at; `jig cleanup --run 4a4abc57` removes them and its Lease kube-system/jig-run-4a4abc57, and runs start again
+```
+
+Without it the next case's install would meet another release's operators and CRDs.
+Later cases of the same run still start; one with `operators:` fails its install, since Stackable CRDs exist.
+Under `--cleanup always` teardown removes the operators whatever the result, and nothing is kept.
 
 ### `jig cleanup` and the Lease
 
 `jig cleanup --run <id>` deletes that run's Lease beside its namespaces, and `--dry-run` lists it as `lease`.
+When the Lease [kept operators](#a-failed-case-that-installed-operators), it removes them first, after the namespaces and as a run's teardown does: `stackablectl operator uninstall`, every `*.stackable.tech` CRD, and `stackable-operators`, waiting for that to go.
+`--dry-run` lists them as `operators`.
+When that fails, the Lease stays, so no run starts on the operators, and the cleanup exits `1`.
 Use it for a run that was killed, so the next run does not wait up to 60 seconds for the Lease to expire.
 
 `jig cleanup --all` deletes every run's Lease, including one of a run still going, as it deletes that run's namespaces.
@@ -333,6 +364,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - The cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies.
 - `--parallel` is above 1 for a run that includes an [exclusive case](#an-exclusive-case).
 - Another run is in an exclusive case, or the run's first case is exclusive and another run is active.
+- Another run [kept the operators](#a-failed-case-that-installed-operators) of a failed case.
 - The run cannot write or read its [Lease](#an-exclusive-case) in `kube-system`, except for a 403 on a run with no exclusive case, which goes on without one.
 - A [cluster-scoped name](#cluster_scoped) does not vary per combination.
 - When the run starts, the kubeconfig's exec plugin or token file gives no credential.
@@ -342,6 +374,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 
 - `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests).
 - An [exclusive case](#an-exclusive-case) later in the run could not have the cluster to itself.
+- The Lease went 60 seconds without a renewal while an exclusive case ran, so another run [may have shared the cluster](#a-jig-that-was-killed) with it.
 - The API server did not answer when the run started.
 
 **`130`**: `jig run` was interrupted by Ctrl+C or SIGTERM.

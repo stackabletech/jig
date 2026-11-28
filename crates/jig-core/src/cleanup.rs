@@ -47,6 +47,8 @@ pub struct Found {
     /// The runs' Leases in [`exclusive::NAMESPACE`], by name. A run still going writes its own
     /// again at its next renewal.
     pub leases: Vec<String>,
+    /// The SDP operators those Leases kept after a failed case, as stackablectl names them.
+    pub operators: Vec<String>,
     /// What could not be listed. Something with the label may be there too.
     pub problems: Vec<String>,
 }
@@ -93,7 +95,14 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
         )
         .await
     {
-        Ok(leases) => found.leases = leases.iter().filter_map(object_name).collect(),
+        Ok(leases) => {
+            found.leases = leases.iter().filter_map(object_name).collect();
+            let operators: std::collections::BTreeSet<String> = leases
+                .iter()
+                .flat_map(exclusive::OtherRun::kept_operators_of)
+                .collect();
+            found.operators = operators.into_iter().collect();
+        }
         // A run under this identity could not have written one, and another's expires by itself.
         Err(error) if crate::reactor::is_forbidden(&error) => {}
         Err(error) => found
@@ -121,6 +130,16 @@ pub enum Progress {
         remaining: Option<Remaining>,
     },
     ObjectDeleted(ResourceRef),
+    /// The operators a Lease kept were uninstalled, and with them these Stackable CRDs.
+    OperatorsRemoved {
+        operators: Vec<String>,
+        crds: Vec<String>,
+    },
+    /// The operators a Lease kept could not be removed, so the Leases stay.
+    OperatorsFailed {
+        operators: Vec<String>,
+        error: String,
+    },
     /// A run's Lease in [`exclusive::NAMESPACE`], by name.
     LeaseDeleted(String),
     ObjectFailed {
@@ -132,7 +151,10 @@ pub enum Progress {
 }
 
 /// Tears down every namespace at once, the way a run's teardown does, waiting up to `timeout` for
-/// them, then deletes the cluster-scoped objects and the Leases without waiting for them.
+/// them, then deletes the cluster-scoped objects, removes the operators a Lease kept as a run's
+/// teardown does, and deletes the Leases. Only the operators are waited for.
+///
+/// The Leases stay when the operators could not be removed, so no run starts on them.
 ///
 /// Returns how many namespaces and objects could not be removed.
 pub async fn remove(
@@ -189,6 +211,22 @@ pub async fn remove(
                     object: object.clone(),
                     error: format!("{error:#}"),
                 });
+            }
+        }
+    }
+    if !found.operators.is_empty() {
+        let warn = |message: String| report(Progress::Warning(message));
+        match crate::release::remove(reactor, &found.operators, deadline, interval, &warn).await {
+            Ok(crds) => report(Progress::OperatorsRemoved {
+                operators: found.operators.clone(),
+                crds,
+            }),
+            Err(error) => {
+                report(Progress::OperatorsFailed {
+                    operators: found.operators.clone(),
+                    error: format!("{error:#}"),
+                });
+                return failed + 1;
             }
         }
     }
