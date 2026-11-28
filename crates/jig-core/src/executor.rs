@@ -2221,6 +2221,84 @@ impl Runner {
         error
     }
 
+    /// Keeps `command` exiting 0 for `window`, after it first did. A failure is reported with the
+    /// output of the attempt that failed, not of one that passed before it.
+    async fn hold_check(
+        &self,
+        task_id: &str,
+        command: &ResolvedCommand,
+        window: Duration,
+        deadline: Instant,
+        step_started: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let headline = crate::output::command_headline(&command.shown);
+        let _ = ctx.event_tx.send(Event::Holding {
+            task_id: task_id.to_string(),
+            what: headline.clone(),
+            window,
+        });
+
+        let holding = format!("check command '{headline}'");
+        // One that failed before running has no output.
+        let hold_attempt: std::sync::Mutex<Option<CommandOutput>> = std::sync::Mutex::new(None);
+        let outcome = hold_for(
+            window,
+            deadline,
+            ctx.opts.poll_interval,
+            &holding,
+            || async {
+                *hold_attempt.lock().expect("the lock must not be poisoned") = None;
+                let (line, stdin) = self.prepare_command(command, deadline, ctx).await?;
+                let output = self
+                    .reactor
+                    .run_command(&line, ctx.case_dir, stdin, None)
+                    .await?;
+                *hold_attempt.lock().expect("the lock must not be poisoned") = Some(output.clone());
+                if output.exit_code == 0 {
+                    Ok(())
+                } else {
+                    anyhow::bail!(exited(&output))
+                }
+            },
+        )
+        .await;
+
+        match outcome {
+            Ok(()) => {
+                let _ = ctx.event_tx.send(Event::Held {
+                    task_id: task_id.to_string(),
+                    what: headline,
+                    window,
+                });
+                Ok(())
+            }
+            Err(_) if crate::interrupt::is_interrupted() => Err(Interrupted(format!(
+                "interrupted while holding '{}'",
+                command.described
+            ))
+            .into()),
+            Err(e) => {
+                let (stdout, stderr) = hold_attempt
+                    .into_inner()
+                    .expect("the lock must not be poisoned")
+                    .map(|output| (output.stdout, output.stderr))
+                    .unwrap_or_default();
+                let error = self
+                    .report_check_failed(
+                        task_id,
+                        command.shown.clone(),
+                        &e,
+                        step_started,
+                        (&stdout, &stderr),
+                        ctx,
+                    )
+                    .await;
+                anyhow::bail!("{error}")
+            }
+        }
+    }
+
     /// Run a command until it exits 0 or the deadline passes.
     ///
     /// For a check that is legitimately false for the first seconds after a deploy, where running
@@ -2292,66 +2370,8 @@ impl Runner {
         match outcome {
             Ok(_) => {
                 if let Some(window) = remains {
-                    let _ = ctx.event_tx.send(Event::Holding {
-                        task_id: task_id.to_string(),
-                        what: crate::output::command_headline(&rendered_command),
-                        window,
-                    });
-
-                    let holding = format!(
-                        "check command '{}'",
-                        crate::output::command_headline(&rendered_command)
-                    );
-                    // A failure in the window is reported with its own output, not that of an
-                    // attempt that passed before it. One that failed before running has none.
-                    let hold_attempt: std::sync::Mutex<Option<CommandOutput>> =
-                        std::sync::Mutex::new(None);
-                    if let Err(e) = hold_for(window, deadline, interval, &holding, || async {
-                        *hold_attempt.lock().expect("the lock must not be poisoned") = None;
-                        let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
-                        let output = self
-                            .reactor
-                            .run_command(&line, ctx.case_dir, stdin, None)
-                            .await?;
-                        *hold_attempt.lock().expect("the lock must not be poisoned") =
-                            Some(output.clone());
-                        if output.exit_code == 0 {
-                            Ok(())
-                        } else {
-                            anyhow::bail!(exited(&output))
-                        }
-                    })
-                    .await
-                    {
-                        if crate::interrupt::is_interrupted() {
-                            return Err(Interrupted(format!(
-                                "interrupted while holding '{described}'"
-                            ))
-                            .into());
-                        }
-                        let (stdout, stderr) = hold_attempt
-                            .into_inner()
-                            .expect("the lock must not be poisoned")
-                            .map(|output| (output.stdout, output.stderr))
-                            .unwrap_or_default();
-                        let error = self
-                            .report_check_failed(
-                                task_id,
-                                rendered_command,
-                                &e,
-                                start,
-                                (&stdout, &stderr),
-                                ctx,
-                            )
-                            .await;
-                        anyhow::bail!("{error}");
-                    }
-
-                    let _ = ctx.event_tx.send(Event::Held {
-                        task_id: task_id.to_string(),
-                        what: crate::output::command_headline(&rendered_command),
-                        window,
-                    });
+                    self.hold_check(task_id, &command, window, deadline, start, ctx)
+                        .await?;
                 }
 
                 let _ = ctx.event_tx.send(Event::CheckPassed {
