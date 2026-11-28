@@ -10,15 +10,15 @@
 # there do not change between releases; this case fails when that stops.
 #
 # The upgrade follows the guide on docs.stackable.tech: pause reconciliation, replace the operators,
-# resume. A znode written before the upgrade has to be readable after it, which fails if the
-# StatefulSet or its volume were replaced.
+# resume. The StatefulSet has to keep the UID it had before the upgrade, and a znode written before
+# the upgrade has to be readable after it, which fails if its volume was replaced.
 #
 # What jig lacks for this case:
 # - An assertion on an object outside the run's namespace, so the upgraded operator's readiness is
 #   a `kubectl rollout status` in `upgrade`.
 # - `absent` for every object of a kind, so `uninstall` waits for the pods with a shell loop.
-# - Carrying a value from one task to the next. The StatefulSet's UID read before the upgrade would
-#   say directly that it was kept; the znode says it indirectly.
+# - A field read into a value that later tasks see, so the UID is a `kubectl get` with `bind:`
+#   rather than a `vars:` entry, which does not carry to another task.
 
 consts:
   operators: [commons, secret, listener, zookeeper]
@@ -48,6 +48,9 @@ tasks:
     vars:
       server: {apiVersion: v1, kind: ConfigMap, name: zookeeper-before-the-upgrade-forty-chars, field: data.ZOOKEEPER_HOSTS}
     steps:
+      - run: kubectl -n {{ namespace }} get statefulset zookeeper-before-the-upgrade-forty-chars-serv-81a23a -o jsonpath='{.metadata.uid}'
+        bind:
+          statefulset_uid: stdout
       - run:
           program: znode.sh
           pod: zookeeper-before-the-upgrade-forty-chars-serv-81a23a-0
@@ -95,6 +98,7 @@ tasks:
     vars:
       server: {apiVersion: v1, kind: ConfigMap, name: zookeeper-before-the-upgrade-forty-chars, field: data.ZOOKEEPER_HOSTS}
     steps:
+      - manifests: statefulset-kept-assert.yaml
       - run:
           program: znode.sh
           pod: zookeeper-before-the-upgrade-forty-chars-serv-81a23a-0

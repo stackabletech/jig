@@ -1,0 +1,9 @@
+# The StatefulSet `write-znode` saw, by its UID, so a release that deleted and recreated it under the
+# same name fails here. The znode says the data survived, which this does not.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zookeeper-before-the-upgrade-forty-chars-serv-81a23a
+  uid: "{{ vars.statefulset_uid }}"
+  labels:
+    jig.stackable.tech/assertion: match
