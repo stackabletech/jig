@@ -50,6 +50,10 @@ pub struct OperatorContainer {
     /// The `git_version` the process logged when it started, where it logs one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The `pkg_version` it logged, which is the operator version a release names. A build from
+    /// `main` logs `0.0.0-dev` here and a commit as its `git_version`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package_version: Option<String>,
 }
 
 impl RunOperators {
@@ -120,7 +124,11 @@ pub fn short_digest(image_id: &str) -> Option<String> {
 
 /// The first `git_version` a log line carries, quoted (`built_info.git_version="26.7.0"`) or bare.
 pub fn version_from_log(log: &str) -> Option<String> {
-    let (_, rest) = log.split_once("git_version=")?;
+    field_from_log(log, "git_version=")
+}
+
+fn field_from_log(log: &str, key: &str) -> Option<String> {
+    let (_, rest) = log.split_once(key)?;
     let value = match rest.strip_prefix('"') {
         Some(quoted) => quoted.split('"').next()?,
         None => rest.split_whitespace().next()?,
@@ -134,9 +142,7 @@ pub async fn find(
     reactor: &dyn Reactor,
     applied: &BTreeSet<(String, String)>,
 ) -> Result<RunOperators> {
-    let mut found = RunOperators::default();
-    let mut by_service: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-    let mut seen = BTreeSet::new();
+    let mut crds = Vec::new();
     // A CRD's group has a dot in it, so `v1` and `apps/v1` cannot be one. Each kind is one read of
     // its own CRD rather than a list of every CRD, which runs to megabytes on a busy cluster.
     for (api_version, kind) in applied {
@@ -146,13 +152,30 @@ pub async fn find(
         if !group.contains('.') {
             continue;
         }
-        let Some(crd) = reactor
+        if let Some(crd) = reactor
             .custom_resource_definition(api_version, kind)
             .await
             .with_context(|| format!("failed to read the CustomResourceDefinition of {kind}"))?
-        else {
-            continue;
-        };
+        {
+            crds.push(crd);
+        }
+    }
+    behind_webhooks(reactor, &crds).await
+}
+
+/// Finds the operators serving every CRD of a `*.stackable.tech` group. Lists every CRD, so it is
+/// for a cluster an exclusive case has to itself.
+pub async fn find_stackable(reactor: &dyn Reactor) -> Result<RunOperators> {
+    let crds = crate::release::stackable_crds(reactor).await?;
+    behind_webhooks(reactor, &crds).await
+}
+
+/// Groups `crds` by the Service their conversion webhook names, and reads the pods behind each.
+async fn behind_webhooks(reactor: &dyn Reactor, crds: &[Value]) -> Result<RunOperators> {
+    let mut found = RunOperators::default();
+    let mut by_service: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    for crd in crds {
         let spec = crd.get("spec");
         let name = crd
             .get("metadata")
@@ -249,11 +272,15 @@ async fn containers_behind(
             let field = |name: &str| status.get(name).and_then(Value::as_str).unwrap_or_default();
             let container = field("name");
             let image_id = Some(field("imageID")).filter(|id| !id.is_empty());
-            let version = reactor
+            let log = reactor
                 .log_head(namespace, pod_name, container, LOG_HEAD_BYTES)
                 .await
                 .ok()
-                .and_then(|log| version_from_log(&String::from_utf8_lossy(&log)));
+                .map(|log| String::from_utf8_lossy(&log).into_owned());
+            let version = log.as_deref().and_then(version_from_log);
+            let package_version = log
+                .as_deref()
+                .and_then(|log| field_from_log(log, "pkg_version="));
             containers.push(OperatorContainer {
                 namespace: namespace.to_string(),
                 pod: pod_name.to_string(),
@@ -261,6 +288,7 @@ async fn containers_behind(
                 image: spec_image(pod, container).unwrap_or_else(|| field("image").to_string()),
                 image_id: image_id.map(str::to_string),
                 version,
+                package_version,
             });
         }
     }
@@ -278,4 +306,41 @@ fn spec_image(pod: &Value, container: &str) -> Option<String> {
         .get("image")?
         .as_str()
         .map(str::to_string)
+}
+
+/// What keeps the operators from running the versions `expected` names, one line per operator, or
+/// nothing once each has a running pod and every container that logs a `pkg_version` logs the
+/// expected one. `expected` maps an operator as stackablectl names it to its version, and an
+/// operator is found by the Service its Helm chart names `<operator>-operator`.
+pub fn not_at(found: &RunOperators, expected: &BTreeMap<String, String>) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (name, version) in expected {
+        let service = format!("{name}-operator");
+        let Some(operator) = found
+            .operators
+            .iter()
+            .find(|operator| operator.service.rsplit('/').next() == Some(service.as_str()))
+        else {
+            lines.push(format!(
+                "{service}: serves no CRD yet, waiting for {version}"
+            ));
+            continue;
+        };
+        let logged: BTreeSet<&str> = operator
+            .containers
+            .iter()
+            .filter_map(|container| container.package_version.as_deref())
+            .collect();
+        if logged.is_empty() {
+            lines.push(format!(
+                "{service}: no running pod has logged its version, waiting for {version}"
+            ));
+        } else if logged.len() > 1 || !logged.contains(version.as_str()) {
+            lines.push(format!(
+                "{service}: {}, waiting for {version}",
+                logged.into_iter().collect::<Vec<_>>().join(" and ")
+            ));
+        }
+    }
+    lines
 }

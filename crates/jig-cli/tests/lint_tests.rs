@@ -460,3 +460,17 @@ fn an_exclusive_case_lints_clean() {
     let (out, ok) = lint("tests/fixtures/exclusive", &["--deny-warnings"]);
     assert!(ok, "{out}");
 }
+
+/// Installing operators replaces them for every other run on the cluster, so the case does not
+/// parse without `exclusive: true`.
+#[test]
+fn a_case_that_installs_operators_and_is_not_exclusive_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "'operators:' installs SDP operators cluster-wide, so the case needs 'exclusive: \
+             true'"
+        ),
+        "{out}"
+    );
+}

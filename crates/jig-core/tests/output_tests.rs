@@ -526,3 +526,38 @@ fn a_carried_value_names_the_task_that_bound_it() {
         "{output}"
     );
 }
+
+/// What the operators run is the first question about anything that fails after them.
+#[test]
+fn operators_ready_names_each_operator_and_its_version() {
+    let mut formatter = MatrixFormatter::new();
+    formatter.format(&MatrixEvent::Planned {
+        total: 1,
+        combinations: vec![Vec::new()],
+        attempts: vec![1],
+        repeat: 1,
+        parallel: 1,
+    });
+
+    let rendered = formatter.format(&MatrixEvent::Scenario {
+        index: 0,
+        event: Event::OperatorsReady {
+            task_id: "install-operators".to_string(),
+            release: "26.7".to_string(),
+            versions: [
+                ("secret".to_string(), "26.7.0".to_string()),
+                ("zookeeper".to_string(), "26.7.0".to_string()),
+            ]
+            .into(),
+            elapsed: std::time::Duration::from_secs(42),
+        },
+    });
+
+    assert!(
+        rendered.contains(
+            "[install-operators] operators: release 26.7 running (42.0s): secret 26.7.0, \
+             zookeeper 26.7.0"
+        ),
+        "{rendered}"
+    );
+}

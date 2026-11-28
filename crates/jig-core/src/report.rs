@@ -1648,6 +1648,21 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
                 crate::output::bound_value(value.as_deref())
             ),
         )),
+        // What the operators ran is the first question about a failure after an upgrade.
+        Event::OperatorsReady {
+            release, versions, ..
+        } => Some((
+            Detail::Output,
+            format!(
+                "operators at release {}: {}",
+                crate::output::sanitize(release),
+                versions
+                    .iter()
+                    .map(|(operator, version)| format!("{operator} {version}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )),
         _ => None,
     }
 }

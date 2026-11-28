@@ -299,7 +299,9 @@ fn check_file_reads(
     let path = match step {
         Step::Manifests(manifests) => manifests.path.clone(),
         Step::Helm(helm) => renderer.render_string(helm.values.as_ref()?).ok()?,
-        Step::Run(_) | Step::Check(_) | Step::Patch(_) | Step::Delete(_) => return None,
+        Step::Run(_) | Step::Check(_) | Step::Patch(_) | Step::Delete(_) | Step::Operators(_) => {
+            return None;
+        }
     };
     // A file that does not exist is check_step's finding.
     let text = std::fs::read_to_string(case_dir.join(&path)).ok()?;
@@ -444,6 +446,18 @@ fn check_step(
         // Nothing to check statically: the target is named in the document itself, and the objects
         // a patch or a delete acts on are created by earlier steps, which only a cluster can confirm.
         Step::Patch(_) | Step::Delete(_) => {}
+        // Whether the release exists and names these operators is stackablectl's answer.
+        Step::Operators(operators) => {
+            let crate::config::OperatorsAction::Install { release_file, .. } = &operators.action;
+            findings.extend(check_file_exists(
+                at,
+                task,
+                release_file.as_deref(),
+                "installs operators from release file",
+                case_dir,
+                paths,
+            ));
+        }
     }
 
     findings
@@ -478,6 +492,11 @@ fn render_step_strings(
         }
         Step::Delete(delete) => {
             renderer.render_string(&yaml_serde::to_string(&delete.target)?)?;
+        }
+        Step::Operators(_) => {
+            for text in step.templates() {
+                renderer.render_string(&text)?;
+            }
         }
     }
     Ok(())

@@ -28,6 +28,7 @@ pub mod plan;
 pub mod poll;
 pub mod preflight;
 pub mod reactor;
+pub mod release;
 pub mod render;
 pub mod report;
 pub mod stamp;

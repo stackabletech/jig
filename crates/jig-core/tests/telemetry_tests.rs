@@ -404,6 +404,15 @@ fn runner_actions_are_recorded_as_span_events() {
     );
     telemetry.record(
         None,
+        &Event::OperatorsReady {
+            task_id: "install".into(),
+            release: "26.7".into(),
+            versions: [("zookeeper".to_string(), "26.7.0".to_string())].into(),
+            elapsed: std::time::Duration::from_secs(40),
+        },
+    );
+    telemetry.record(
+        None,
         &Event::StepFinished {
             task_id: "install".into(),
             index: 0,
@@ -483,6 +492,10 @@ fn runner_actions_are_recorded_as_span_events() {
     assert_eq!(
         event_attribute("value.carried", "jig.var.value").as_deref(),
         Some("1234-abcd")
+    );
+    assert_eq!(
+        event_attribute("operators.ready", "jig.operators.versions").as_deref(),
+        Some("zookeeper=26.7.0")
     );
 }
 

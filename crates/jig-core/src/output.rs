@@ -620,6 +620,21 @@ impl EventFormatter {
                 "{ts} [{task_id}] helm: {release} installed ({:.1}s)",
                 elapsed.as_secs_f64()
             ),
+            Event::OperatorsReady {
+                task_id,
+                release,
+                versions,
+                elapsed,
+            } => format!(
+                "{ts} [{task_id}] operators: release {} running ({:.1}s): {}",
+                sanitize(release),
+                elapsed.as_secs_f64(),
+                versions
+                    .iter()
+                    .map(|(operator, version)| format!("{operator} {version}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Event::RunStarted { task_id, command } => {
                 format!("{ts} [{task_id}] Running: {}", command_headline(command))
             }

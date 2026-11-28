@@ -1171,24 +1171,111 @@ pub fn run_combinations(
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RawScenario")]
 pub struct Scenario {
-    #[serde(default)]
     pub dimensions: Vec<ScenarioDimension>,
     /// Data this case's templates read, in the same `consts.` namespace as `jig.yaml`'s.
     ///
     /// Case-scoped, and visible everywhere the renderer reaches, including `run:` steps. Tera can
     /// iterate a table here with `{% for row in consts.rolegroups %}`.
-    #[serde(default)]
     pub consts: HashMap<String, yaml_serde::Value>,
     /// Overrides `jig.yaml`'s `teardown:` for this case.
-    #[serde(default)]
     pub teardown: Option<TeardownPolicy>,
     /// The case changes cluster-wide state, so it runs with no other jig run on the cluster and one
     /// combination at a time. See [`crate::exclusive`].
-    #[serde(default)]
     pub exclusive: bool,
+    /// A case-level `operators:` is the first of these, [`INSTALL_OPERATORS_TASK`], which every task
+    /// without a `needs:` needs.
     pub tasks: Vec<Task>,
+}
+
+/// The task a case-level `operators:` becomes.
+pub const INSTALL_OPERATORS_TASK: &str = "install-operators";
+
+/// How long [`INSTALL_OPERATORS_TASK`] may take when the case gives no `timeout:`. Pulling four
+/// operator images into an empty node takes a few minutes.
+pub const INSTALL_OPERATORS_TIMEOUT: Duration = Duration::from_mins(10);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawScenario {
+    #[serde(default)]
+    dimensions: Vec<ScenarioDimension>,
+    #[serde(default)]
+    consts: HashMap<String, yaml_serde::Value>,
+    #[serde(default)]
+    teardown: Option<TeardownPolicy>,
+    #[serde(default)]
+    exclusive: bool,
+    operators: Option<CaseOperators>,
+    tasks: Vec<Task>,
+}
+
+/// A case's `operators:`: the SDP release the case starts on.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CaseOperators {
+    release: String,
+    install: Vec<String>,
+    release_file: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_duration")]
+    timeout: Option<Duration>,
+}
+
+impl TryFrom<RawScenario> for Scenario {
+    type Error = String;
+
+    fn try_from(raw: RawScenario) -> std::result::Result<Self, String> {
+        let mut tasks = raw.tasks;
+        if let Some(operators) = raw.operators {
+            if operators.install.is_empty() {
+                return Err("'operators.install' names no operator".to_string());
+            }
+            if !raw.exclusive {
+                return Err(
+                    "'operators:' installs SDP operators cluster-wide, so the case needs \
+                     'exclusive: true'"
+                        .to_string(),
+                );
+            }
+            if tasks.iter().any(|task| task.id == INSTALL_OPERATORS_TASK) {
+                return Err(format!(
+                    "task id '{INSTALL_OPERATORS_TASK}' is taken by the case's 'operators:', \
+                     which becomes a task of that name"
+                ));
+            }
+            for task in &mut tasks {
+                if task.needs.is_empty() {
+                    task.needs.push(INSTALL_OPERATORS_TASK.to_string());
+                }
+            }
+            tasks.insert(
+                0,
+                Task {
+                    id: INSTALL_OPERATORS_TASK.to_string(),
+                    needs: Vec::new(),
+                    timeout: Some(operators.timeout.unwrap_or(INSTALL_OPERATORS_TIMEOUT)),
+                    steps: vec![Step::Operators(OperatorsStep {
+                        release: operators.release,
+                        action: OperatorsAction::Install {
+                            operators: operators.install,
+                            release_file: operators.release_file,
+                        },
+                        timeout: None,
+                    })],
+                    if_condition: None,
+                    vars: HashMap::new(),
+                },
+            );
+        }
+        Ok(Self {
+            dimensions: raw.dimensions,
+            consts: raw.consts,
+            teardown: raw.teardown,
+            exclusive: raw.exclusive,
+            tasks,
+        })
+    }
 }
 
 /// The `consts` a case's templates see: `jig.yaml`'s, plus the case's own, with each const a
@@ -1344,6 +1431,19 @@ impl Scenario {
         check_bindings(&scenario)
             .with_context(|| format!("invalid scenario file: {}", path.display()))?;
         Ok(scenario)
+    }
+
+    /// Whether the case has an `operators:`.
+    pub fn installs_operators(&self) -> bool {
+        self.tasks.iter().flat_map(|task| &task.steps).any(|step| {
+            matches!(
+                step,
+                Step::Operators(OperatorsStep {
+                    action: OperatorsAction::Install { .. },
+                    ..
+                })
+            )
+        })
     }
 
     /// Every task `id` needs, directly or through another task. Excludes `id` itself, and an
@@ -1603,6 +1703,29 @@ pub enum Step {
     Patch(PatchStep),
     /// Delete every object a target document describes.
     Delete(DeleteStep),
+    /// Install the SDP operators of a release. Only the case-level `operators:` produces it.
+    Operators(OperatorsStep),
+}
+
+/// The case's `operators:`, as the step of its [`INSTALL_OPERATORS_TASK`].
+#[derive(Debug, Clone)]
+pub struct OperatorsStep {
+    /// A release name stackablectl knows, from its own list or the release file. Rendered.
+    pub release: String,
+    pub action: OperatorsAction,
+    pub timeout: Option<Duration>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OperatorsAction {
+    /// The case-level form: `stackablectl release install`, on a cluster without SDP operators.
+    Install {
+        /// As stackablectl names them: `zookeeper`, `spark-k8s`.
+        operators: Vec<String>,
+        /// Rendered, relative to the case directory. Every later stackablectl call of the case
+        /// passes it too.
+        release_file: Option<String>,
+    },
 }
 
 /// A document describing the objects to delete: `apiVersion`, `kind`, and a `metadata` holding
@@ -2056,7 +2179,11 @@ impl Step {
         match self {
             Self::Run(step) => &step.bind,
             Self::Check(step) => &step.bind,
-            Self::Manifests(_) | Self::Helm(_) | Self::Patch(_) | Self::Delete(_) => &[],
+            Self::Manifests(_)
+            | Self::Helm(_)
+            | Self::Patch(_)
+            | Self::Delete(_)
+            | Self::Operators(_) => &[],
         }
     }
 
@@ -2086,6 +2213,12 @@ impl Step {
                 .collect(),
             Self::Patch(step) => vec![yaml(&step.body)],
             Self::Delete(step) => vec![yaml(&step.target)],
+            Self::Operators(step) => match &step.action {
+                OperatorsAction::Install { release_file, .. } => std::iter::once(&step.release)
+                    .chain(release_file)
+                    .cloned()
+                    .collect(),
+            },
         }
     }
 
@@ -2099,6 +2232,9 @@ impl Step {
             Self::Helm(step) => format!("helm {}", step.release),
             Self::Patch(step) => format!("patch {}", step.target()),
             Self::Delete(step) => format!("delete {}", short_command(&step.target())),
+            Self::Operators(step) => match &step.action {
+                OperatorsAction::Install { .. } => format!("operators install {}", step.release),
+            },
         }
     }
 
@@ -2111,6 +2247,7 @@ impl Step {
             Self::Helm(step) => step.timeout,
             Self::Patch(step) => step.timeout,
             Self::Delete(step) => step.timeout,
+            Self::Operators(step) => step.timeout,
         }
     }
 }

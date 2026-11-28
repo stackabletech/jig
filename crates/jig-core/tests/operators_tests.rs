@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jig_core::{
     operators::{self, Operator, OperatorContainer, RunOperators, short_digest, version_from_log},
@@ -100,6 +100,7 @@ async fn an_operator_is_found_through_the_conversion_webhook_of_a_crd_the_run_ap
             image: "oci.stackable.tech/sdp/zookeeper-operator:0.0.0-dev".to_string(),
             image_id: Some("oci.stackable.tech/sdp/zookeeper-operator@sha256:51d2b4f64be6cb3dbdc1a63147c0691bc6a868a02aee78fa33bc6f40e2b4de58".to_string()),
             version: Some("26.7.0-dev-abc".to_string()),
+            package_version: Some("26.7.0".to_string()),
         }]
     );
     assert_eq!(
@@ -163,6 +164,7 @@ fn a_sidecar_that_logs_no_build_is_left_out_of_the_startup_line() {
         image: image.to_string(),
         image_id: None,
         version: version.map(str::to_string),
+        package_version: version.map(str::to_string),
     };
     let found = RunOperators {
         operators: vec![Operator {
@@ -268,4 +270,73 @@ fn a_digest_is_shortened_to_twelve_hex_digits() {
         Some("sha256:51d2b4f64be6")
     );
     assert_eq!(short_digest("docker://abc"), None);
+}
+
+fn expected(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(operator, version)| ((*operator).to_string(), (*version).to_string()))
+        .collect()
+}
+
+/// `find_stackable` lists the CRDs rather than reading those of applied kinds, because before the
+/// install nothing the case applies is served yet.
+#[tokio::test]
+async fn an_operator_is_at_its_release_once_every_pod_behind_it_logs_that_package_version() {
+    let reactor = MockReactor::new();
+    zookeeper_crd_and_service(&reactor, "{app: zk-op}");
+    operator_pod(&reactor, "zk-op-1", "Running");
+    reactor.set_log("zk-op-1", "zookeeper-operator", START_LINE);
+
+    let found = operators::find_stackable(&reactor)
+        .await
+        .expect("find answers");
+
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "26.7.0")])),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "0.0.0-dev")])),
+        vec!["zookeeper-operator: 26.7.0, waiting for 0.0.0-dev"]
+    );
+}
+
+/// The old pod of a rolling update is still Running beside the new one for a while, and until it is
+/// gone two builds answer the webhook.
+#[tokio::test]
+async fn an_operator_with_an_old_pod_still_running_is_not_at_the_release() {
+    let reactor = MockReactor::new();
+    zookeeper_crd_and_service(&reactor, "{app: zk-op}");
+    operator_pod(&reactor, "zk-op-old", "Running");
+    reactor.set_log("zk-op-old", "zookeeper-operator", START_LINE);
+    operator_pod(&reactor, "zk-op-new", "Running");
+    reactor.set_log(
+        "zk-op-new",
+        "zookeeper-operator",
+        &START_LINE.replace("26.7.0", "0.0.0-dev"),
+    );
+
+    let found = operators::find_stackable(&reactor)
+        .await
+        .expect("find answers");
+
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "0.0.0-dev")])),
+        vec!["zookeeper-operator: 0.0.0-dev and 26.7.0, waiting for 0.0.0-dev"]
+    );
+}
+
+#[tokio::test]
+async fn an_operator_whose_crds_are_not_there_yet_is_waited_for_by_name() {
+    let reactor = MockReactor::new();
+
+    let found = operators::find_stackable(&reactor)
+        .await
+        .expect("find answers");
+
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("spark-k8s", "26.7.0")])),
+        vec!["spark-k8s-operator: serves no CRD yet, waiting for 26.7.0"]
+    );
 }

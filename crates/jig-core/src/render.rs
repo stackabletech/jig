@@ -174,6 +174,24 @@ fn render_step(
             let raw = yaml_serde::to_string(&step.target)?;
             let _ = writeln!(out, "{}", renderer.render_string(&raw)?);
         }
+        Step::Operators(step) => {
+            let release = renderer.render_string(&step.release)?;
+            let command = match &step.action {
+                crate::config::OperatorsAction::Install {
+                    operators,
+                    release_file,
+                } => {
+                    let release_file = release_file
+                        .as_deref()
+                        .map(|file| renderer.render_string(file))
+                        .transpose()?
+                        .map(|file| case_dir.join(file));
+                    crate::release::install_command(&release, operators, release_file.as_deref())
+                }
+            };
+            let _ = writeln!(out, "# operators:");
+            let _ = writeln!(out, "{command}");
+        }
     }
     Ok(())
 }

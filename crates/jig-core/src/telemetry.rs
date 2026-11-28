@@ -51,6 +51,10 @@ mod attr {
         WAIT_LIMIT_MS = "jig.wait.limit_ms";
         HELM_RELEASE = "jig.helm.release";
         HELM_CHART = "jig.helm.chart";
+        /// The SDP release an `operators:` step installed or moved to.
+        OPERATORS_RELEASE = "jig.operators.release";
+        /// `<operator>=<version>`, comma-separated, as stackablectl names the operators.
+        OPERATORS_VERSIONS = "jig.operators.versions";
         SKIP_REASON = "jig.skip.reason";
         CANCEL_REASON = "jig.cancel.reason";
         CONDITION = "jig.condition";
@@ -107,6 +111,7 @@ mod event {
         KIND_SERVED = "kind.served";
         HELM_INSTALLING = "helm.installing";
         HELM_INSTALLED = "helm.installed";
+        OPERATORS_READY = "operators.ready";
         COMMAND_STARTED = "command.started";
         COMMAND_COMPLETED = "command.completed";
         COMMAND_FAILED = "command.failed";
@@ -808,6 +813,22 @@ impl State {
                     ],
                 );
             }
+            Event::OperatorsReady {
+                release,
+                versions,
+                elapsed,
+                ..
+            } => {
+                self.event(
+                    index,
+                    event::OPERATORS_READY,
+                    vec![
+                        KeyValue::new(attr::OPERATORS_RELEASE, release.clone()),
+                        KeyValue::new(attr::OPERATORS_VERSIONS, versions_text(versions)),
+                        KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
+                    ],
+                );
+            }
 
             Event::RunStarted { command, .. } | Event::CheckStarted { command, .. } => {
                 self.event(
@@ -1014,4 +1035,12 @@ fn span_exporter(endpoint: Option<&str>) -> Result<opentelemetry_otlp::SpanExpor
     builder
         .build()
         .context("failed to build the OTLP span exporter")
+}
+
+fn versions_text(versions: &std::collections::BTreeMap<String, String>) -> String {
+    versions
+        .iter()
+        .map(|(operator, version)| format!("{operator}={version}"))
+        .collect::<Vec<_>>()
+        .join(",")
 }

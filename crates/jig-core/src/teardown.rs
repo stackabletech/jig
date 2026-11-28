@@ -70,6 +70,9 @@ impl std::error::Error for StillTerminating {}
 pub enum Applied {
     Resource(ResourceRef),
     Release(String),
+    /// SDP operators, as stackablectl names them, installed cluster-wide by the case's
+    /// `operators:`. Removed by [`crate::release::remove`] once the namespace is gone, not here.
+    Operators(Vec<String>),
 }
 
 fn workload_kinds() -> Vec<KindRef> {
@@ -141,6 +144,9 @@ pub async fn ordered_teardown(
                     warn(format!("{e:#}"));
                 }
             }
+            // Removing them now would leave the stacklets' pods unable to unmount volumes that the
+            // secret and listener operators provide.
+            Applied::Operators(_) => {}
         }
     }
 

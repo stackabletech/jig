@@ -415,6 +415,9 @@ pub struct RunResult {
     /// Why a task failed for a reason outside the test, from the first task that did. See
     /// [`crate::environment`].
     pub environmental: Option<String>,
+    /// The operators the case's `operators:` installed and teardown did not remove, because the
+    /// namespace was kept or the removal failed. Empty when it installed none, or removed them.
+    pub kept_operators: Vec<String>,
 }
 
 impl Runner {
@@ -594,13 +597,23 @@ impl Runner {
             CleanupMode::Never => false,
         };
 
-        let (cleanup_elapsed, teardown_failed, discovery_failure) = if should_cleanup {
-            let (elapsed, failed, discovery_failure) =
-                self.tear_down(&namespace, &applied, opts, &event_tx).await;
-            (Some(elapsed), failed, discovery_failure)
-        } else {
-            (None, false, None)
-        };
+        let installed = applied.operators();
+        let (cleanup_elapsed, teardown_failed, discovery_failure, kept_operators) =
+            if should_cleanup {
+                let teardown = self.tear_down(&namespace, &applied, opts, &event_tx).await;
+                (
+                    Some(teardown.elapsed),
+                    teardown.failed,
+                    teardown.discovery_failure,
+                    if teardown.operators_removed {
+                        Vec::new()
+                    } else {
+                        installed
+                    },
+                )
+            } else {
+                (None, false, None, installed)
+            };
         let policy = crate::config::teardown_policy(&config.file, scenario);
         let teardown_fails_it =
             teardown_failed && policy == crate::config::TeardownPolicy::MustSucceed;
@@ -624,6 +637,7 @@ impl Runner {
             elapsed,
             cleanup_elapsed,
             environmental,
+            kept_operators,
         };
 
         let _ = event_tx.send(Event::ScenarioCompleted {
@@ -755,35 +769,68 @@ impl Runner {
     /// spent either way, since a teardown that failed still consumed the wall clock, whether it
     /// failed, and the message of an API group failing discovery when that is what held the
     /// namespace.
+    ///
+    /// The operators of the case's `operators:` are removed once the namespace is gone, and left
+    /// installed when it is not.
     async fn tear_down(
         &self,
         namespace: &str,
         applied: &AppliedLog,
         opts: &RunOptions,
         event_tx: &EventSink,
-    ) -> (Duration, bool, Option<String>) {
+    ) -> Teardown {
         let started = Instant::now();
         let _ = event_tx.send(Event::CleanupStarted);
         let deadline = crate::interrupt::teardown_deadline(opts.cleanup_timeout);
+        let interval = opts.poll_interval.min(TEARDOWN_INTERVAL);
         let warn = |message: String| {
             let _ = event_tx.send(Event::CleanupWarning { message });
         };
-        match ordered_teardown(
+        let result = ordered_teardown(
             self.reactor.as_ref(),
             namespace,
             &applied.in_apply_order(),
             deadline,
-            opts.poll_interval.min(TEARDOWN_INTERVAL),
+            interval,
             crate::teardown::DISCOVERY_FAILURE_GRACE,
             &warn,
         )
-        .await
-        {
-            Ok(()) => {
+        .await;
+        let operators = applied.operators();
+        let result = match result {
+            Ok(()) if !operators.is_empty() => {
+                crate::release::remove(self.reactor.as_ref(), &operators, deadline, interval, &warn)
+                    .await
+                    .map(|_| true)
+                    .with_context(|| {
+                        format!(
+                            "the namespace is gone, but the operators {} were not removed",
+                            operators.join(", ")
+                        )
+                    })
+            }
+            Ok(()) => Ok(false),
+            Err(e) => {
+                if !operators.is_empty() {
+                    warn(format!(
+                        "the operators {} stay installed, since the namespace did not go",
+                        operators.join(", ")
+                    ));
+                }
+                Err(e)
+            }
+        };
+        match result {
+            Ok(operators_removed) => {
                 let _ = event_tx.send(Event::CleanupCompleted {
                     elapsed: started.elapsed(),
                 });
-                (started.elapsed(), false, None)
+                Teardown {
+                    elapsed: started.elapsed(),
+                    failed: false,
+                    discovery_failure: None,
+                    operators_removed,
+                }
             }
             Err(e) => {
                 let still = e.downcast_ref::<StillTerminating>();
@@ -792,8 +839,12 @@ impl Runner {
                     terminating: still.map(|still| still.conditions.clone()),
                     remaining: still.map(|still| still.remaining.clone()),
                 });
-                let discovery_failure = still.and_then(|still| still.discovery_failure.clone());
-                (started.elapsed(), true, discovery_failure)
+                Teardown {
+                    elapsed: started.elapsed(),
+                    failed: true,
+                    discovery_failure: still.and_then(|still| still.discovery_failure.clone()),
+                    operators_removed: false,
+                }
             }
         }
     }
@@ -809,7 +860,8 @@ impl Runner {
         applied: &AppliedLog,
         event_tx: &EventSink,
     ) -> bool {
-        if applied.has_resources() {
+        // Operators installed by the case are kept with the namespace, to be looked at together.
+        if applied.has_resources() || !applied.operators().is_empty() {
             return false;
         }
         match self.reactor.namespace_contents(namespace).await {
@@ -1254,6 +1306,10 @@ impl Runner {
             Step::Patch(step) => self.execute_patch_step(task_id, step, deadline, ctx).await,
             Step::Delete(step) => {
                 self.execute_delete_step(task_id, step, index, deadline, ctx)
+                    .await
+            }
+            Step::Operators(step) => {
+                self.execute_operators_step(task_id, step, deadline, ctx)
                     .await
             }
         }
@@ -2443,6 +2499,104 @@ impl Runner {
         Ok(())
     }
 
+    /// Installs through stackablectl, then waits, within `deadline`, until each operator runs the
+    /// version the release names.
+    async fn execute_operators_step(
+        &self,
+        task_id: &str,
+        step: &crate::config::OperatorsStep,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        use crate::config::OperatorsAction;
+
+        let started = Instant::now();
+        let release = ctx
+            .renderer
+            .render_string(&step.release)
+            .context("failed to render the operators' release")?;
+        let (operators, release_file) = match &step.action {
+            OperatorsAction::Install {
+                operators,
+                release_file,
+            } => {
+                let present = crate::release::stackable_crd_names(self.reactor.as_ref()).await?;
+                if !present.is_empty() {
+                    anyhow::bail!(
+                        "the cluster has Stackable CRDs already ({}), and 'operators:' starts from \
+                         a cluster without SDP operators",
+                        present.join(", ")
+                    );
+                }
+                let release_file = release_file
+                    .as_deref()
+                    .map(|file| ctx.renderer.render_string(file))
+                    .transpose()
+                    .context("failed to render the release file")?
+                    .map(|file| ctx.case_dir.join(file));
+                (operators.clone(), release_file)
+            }
+        };
+
+        let expected = crate::release::release_versions(
+            self.reactor.as_ref(),
+            &release,
+            &operators,
+            release_file.as_deref(),
+            ctx.case_dir,
+            deadline,
+        )
+        .await?;
+        let command = match &step.action {
+            OperatorsAction::Install { .. } => {
+                ctx.applied.record_operators(&operators);
+                crate::release::install_command(&release, &operators, release_file.as_deref())
+            }
+        };
+        self.execute_run_step(
+            task_id,
+            &crate::config::Command::Shell(command),
+            None,
+            &[],
+            deadline,
+            ctx,
+        )
+        .await?;
+
+        let mut last = String::new();
+        poll_until_reporting(
+            deadline,
+            ctx.opts.poll_interval,
+            || async {
+                let found = crate::operators::find_stackable(self.reactor.as_ref()).await?;
+                let behind = crate::operators::not_at(&found, &expected);
+                if behind.is_empty() {
+                    return Ok(());
+                }
+                anyhow::bail!("operators not at release {release}: {}", behind.join("; "))
+            },
+            |error| {
+                let detail = format!("{error:#}");
+                if detail != last {
+                    let _ = ctx.event_tx.send(Event::AssertionRetrying {
+                        task_id: task_id.to_string(),
+                        detail: detail.clone(),
+                    });
+                    last = detail;
+                }
+            },
+        )
+        .await?;
+
+        let _ = ctx.event_tx.send(Event::OperatorsReady {
+            task_id: task_id.to_string(),
+            release,
+            versions: expected.into_iter().collect(),
+            elapsed: started.elapsed(),
+        });
+        Ok(())
+    }
+
     async fn execute_run_step(
         &self,
         task_id: &str,
@@ -3245,6 +3399,16 @@ fn interrupted_waiting(what: &str, last_seen: Option<&str>) -> anyhow::Error {
     Interrupted(reason).into()
 }
 
+/// What [`Runner::tear_down`] did.
+struct Teardown {
+    elapsed: Duration,
+    failed: bool,
+    /// The message of an API group failing discovery, when that is what held the namespace.
+    discovery_failure: Option<String>,
+    /// Whether it removed operators the case installed.
+    operators_removed: bool,
+}
+
 /// What a run applied, in order, so teardown can delete in reverse.
 ///
 /// Records only what jig itself applied. Resources created inside a `run:` step and
@@ -3281,6 +3445,28 @@ impl AppliedLog {
                 kind: KindRef::new(api_version, kind),
                 name: name.to_string(),
             }));
+    }
+
+    /// Recorded before stackablectl runs, as a helm release is, since an install that fails
+    /// partway has still installed something.
+    fn record_operators(&self, operators: &[String]) {
+        self.0
+            .lock()
+            .expect("the lock must not be poisoned")
+            .push(Applied::Operators(operators.to_vec()));
+    }
+
+    /// What the case's `operators:` installed, empty when it installed nothing.
+    fn operators(&self) -> Vec<String> {
+        self.0
+            .lock()
+            .expect("the lock must not be poisoned")
+            .iter()
+            .find_map(|item| match item {
+                Applied::Operators(operators) => Some(operators.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
     }
 
     /// Whether any object was applied. A helm release does not count: it is recorded before the

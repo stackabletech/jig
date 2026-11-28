@@ -283,7 +283,7 @@ tasks:
       - run: kubectl -n {{ namespace }} get pods
 ```
 
-Five top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:` and `tasks:`. An unknown key is an error.
+Six top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:`, `operators:` and `tasks:`. An unknown key is an error.
 `teardown:` overrides [`jig.yaml`'s](#teardown) for this case.
 
 ### `consts:`
@@ -371,6 +371,34 @@ The default is `false`.
 Both are enforced with a Lease per run in `kube-system`, which [An exclusive case](operations.md#an-exclusive-case) describes with the refusals and their exit codes.
 Every run needs [permission for its Lease](operations.md#the-leases-permissions), and one with an exclusive case is refused without it.
 Nothing stops a `kubectl` or `helm` command run by hand.
+
+### `operators:`
+
+```yaml
+exclusive: true
+operators:
+  release: "{{ consts.from_release }}"
+  install: [commons, secret, listener, zookeeper]
+  release_file: "{{ test_dir }}/releases.yaml"
+```
+
+Install the SDP operators of a release before the case's first task, for a case whose subject is the operators themselves, such as [an upgrade](#writing-an-upgrade-test).
+Teardown removes them again, so the cluster is left with no SDP operators and no Stackable CRDs.
+
+- **`release`** is a release stackablectl knows, from its own list or from the release file. It is rendered.
+- **`install`** names the operators as stackablectl does: `zookeeper`, `spark-k8s`.
+- **`release_file`** is optional, rendered, and relative to the case directory. It is passed to every stackablectl call of the case as `--release-file`, which is how a release that is not published, such as `dev`, is named.
+- **`timeout`** is optional and defaults to `10m`.
+
+It becomes a task named `install-operators`, which every task without a `needs:` needs, so a task of that name is an error.
+The task runs `stackablectl release install <release> -i <operator>... --no-cache`, then waits until each operator runs the version `stackablectl release describe` gives it: every running pod behind the Service its CRDs' conversion webhook names, `<operator>-operator`, has logged that `pkg_version`, which is the version a build from `main` logs as `0.0.0-dev`.
+A task that fails there names what each operator runs, such as `zookeeper-operator: 26.3.0, waiting for 26.7.0`.
+
+- **The cluster has to start without Stackable CRDs.** The install fails, before it runs stackablectl, while any `*.stackable.tech` CRD exists, and names them. Every Stackable CRD on the cluster is then the case's, which is what lets teardown delete them all.
+- **Teardown removes the operators after the namespace.** Once the namespace is gone, it runs `stackablectl operator uninstall`, deletes every `*.stackable.tech` CRD, and deletes `stackable-operators` and waits for it to go, so the next case's install does not meet it terminating. The pods go first because their volumes are unmounted by the secret and listener operators.
+- **A failed combination keeps its operators with its namespace**, under the default `--cleanup on-success` and under `--cleanup never`, to be looked at together. A failed combination whose namespace holds nothing still counts as holding the operators. A namespace that does not go leaves the operators installed too.
+- **The case has to be `exclusive: true`**, or it does not parse.
+- **The startup block cannot name these operators**, as [The operators a run used](operations.md#the-operators-a-run-used) does, since they are not installed when the run starts. The `install-operators` task's output names the version of each.
 
 ### `tasks:`
 

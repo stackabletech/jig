@@ -1,0 +1,8 @@
+operators:
+  release: "26.7"
+  install: [zookeeper]
+
+tasks:
+  - id: check
+    steps:
+      - run: "true"

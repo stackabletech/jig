@@ -233,6 +233,16 @@ pub enum Event {
         release: String,
         elapsed: Duration,
     },
+    /// An `operators:` step found each operator running the version its release names, after
+    /// running stackablectl, which `RunStarted` and `RunCompleted` report.
+    OperatorsReady {
+        task_id: String,
+        release: String,
+        /// By operator, as stackablectl names it.
+        versions: BTreeMap<String, String>,
+        /// Since the step started, the stackablectl call included.
+        elapsed: Duration,
+    },
     AssertionFailed {
         task_id: String,
         kind: String,
@@ -362,6 +372,7 @@ impl Event {
             | Self::Held { task_id, .. }
             | Self::HelmInstalling { task_id, .. }
             | Self::HelmInstalled { task_id, .. }
+            | Self::OperatorsReady { task_id, .. }
             | Self::RunStarted { task_id, .. }
             | Self::RunCompleted { task_id, .. }
             | Self::RunFailed { task_id, .. }
@@ -490,6 +501,9 @@ impl Event {
                 chart,
             } => all(&mut [task_id, release, chart]),
             Self::HelmInstalled {
+                task_id, release, ..
+            }
+            | Self::OperatorsReady {
                 task_id, release, ..
             } => all(&mut [task_id, release]),
             Self::AssertionFailed {
