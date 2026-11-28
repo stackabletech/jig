@@ -1231,7 +1231,7 @@ fn a_rejected_step_says_what_it_expects_and_then_rejected() {
         &mut u,
         &Event::RejectionAnswered {
             task_id: task.clone(),
-            object: "KafkaTopic/__consumer_offsets".to_string(),
+            object: Some("KafkaTopic/__consumer_offsets".to_string()),
             outcome: jig_core::events::RejectionOutcome::Rejected,
             message: Some("internal to Kafka".to_string()),
         },

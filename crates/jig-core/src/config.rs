@@ -1715,6 +1715,8 @@ fn parse_refusal(value: yaml_serde::Value) -> std::result::Result<Refusal, Strin
 pub struct RunStep {
     pub command: Command,
     pub timeout: Option<Duration>,
+    /// The command has to exit non-zero, with this text in its stdout or stderr.
+    pub rejected: Option<Refusal>,
 }
 
 /// What a `run:` or `check:` step executes.
@@ -1776,6 +1778,9 @@ pub struct CheckStep {
     pub timeout: Option<Duration>,
     /// How long the command must keep exiting 0 after it first does.
     pub remains: Option<Duration>,
+    /// An attempt has to exit non-zero, with this text in its stdout or stderr. Never set together
+    /// with `remains`.
+    pub rejected: Option<Refusal>,
 }
 
 impl Step {
@@ -1843,11 +1848,10 @@ impl<'de> Deserialize<'de> for Step {
             .map(parse_refusal)
             .transpose()
             .map_err(serde::de::Error::custom)?;
-        // Only jig's own requests to the API server have a refusal it can read.
-        if rejected.is_some() && raw.manifests.is_none() && raw.patch.is_none() {
+        // `helm:` and `delete:` are left out: neither has an answer jig reads as a refusal.
+        if rejected.is_some() && (raw.helm.is_some() || raw.delete.is_some()) {
             return Err(serde::de::Error::custom(
-                "'rejected' goes on a 'manifests' or 'patch' step, whose request the API server \
-                 answers",
+                "'rejected' goes on a 'manifests', 'patch', 'run' or 'check' step",
             ));
         }
 
@@ -1909,10 +1913,17 @@ impl<'de> Deserialize<'de> for Step {
         }
 
         if let Some(value) = raw.check {
+            if remains.is_some() && rejected.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'remains' and 'rejected' contradict each other: a check that has to be \
+                     refused has nothing to keep passing",
+                ));
+            }
             return Ok(Self::Check(CheckStep {
                 command: parse_command(value)?,
                 timeout,
                 remains,
+                rejected,
             }));
         }
 
@@ -1929,6 +1940,7 @@ impl<'de> Deserialize<'de> for Step {
             return Ok(Self::Run(RunStep {
                 command: parse_command(value)?,
                 timeout,
+                rejected,
             }));
         }
 

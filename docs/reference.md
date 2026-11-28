@@ -437,7 +437,7 @@ what you want anyway, since the pod in between may have been recreated.
 ## Steps
 
 A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:` or `delete:`, plus
-optional `timeout:` and `remains:`, `recreated:` on a `delete:`, and `rejected:` on a `manifests:` or `patch:`. Steps run in order.
+optional `timeout:` and `remains:`, `recreated:` on a `delete:`, and `rejected:` on any but a `helm:` or `delete:`. Steps run in order.
 
 ```yaml
 steps:
@@ -668,7 +668,7 @@ stayed.
 
 On a `manifests:` step it holds every assertion in the file at once: for the next 30 seconds, all of
 this stays true. On a `check:` step the command has to keep exiting 0. It is rejected on a `run:`
-step, which executes once, on a `helm:` or `patch:` step, which apply once, and on a `delete:` step, whose claim is `recreated:`.
+step, which executes once, on a `helm:` or `patch:` step, which apply once, on a `delete:` step, whose claim is `recreated:`, and beside `rejected:`.
 
 Running out of the task deadline mid-window is a failure, not a pass. The message says which
 happened: `held for 10.0s of 20.0s, then stopped matching` with the diff from the moment it broke,
@@ -688,6 +688,8 @@ operator could have acted. An operator ignoring `reconciliationPaused` entirely 
   rejected: topics starting with __ are internal to Kafka
 - patch: {apiVersion: kafka.stackable.tech/v1alpha1, kind: KafkaTopic, metadata: {name: orders}, spec: {topicName: null}}
   rejected: topicName is immutable
+- check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, -ls, /bob]}
+  rejected: OPA denied the request
 ```
 
 The step passes when the request is refused and the refusal shows the text.
@@ -697,8 +699,9 @@ Where the text is looked for depends on the step:
 | step | refused by | the text has to appear in |
 | --- | --- | --- |
 | `manifests:`, `patch:` | the API server: schema validation, a CEL rule or an admission webhook | the `message` of the `Status` it answered with |
+| `run:`, `check:` with a shell command or `program:` | the command, exiting non-zero | a line of its stdout or its stderr |
 
-A string is a fixed substring of that text.
+A string is a fixed substring of that text, as `grep --fixed-strings` reads it.
 `{$jig/regex: '<pattern>'}` has to match one whole line of it, as a [`$jig/regex`](#matchers-and-directives) matches a whole value, which is how alternatives such as `certificate_required|bad_certificate` are written.
 An empty text, and a pattern that does not compile, are parse errors.
 
@@ -707,15 +710,30 @@ An accepted object exists, so it fails the step and stays in the record teardown
 On `patch:`, the merge patch is what has to be refused, and a patch naming an object that does not exist fails as it does without `rejected:`.
 A request that gets no answer, such as one past the deadline, fails as it would without `rejected:` too.
 
+On `run:` the command runs once, and passes on a non-zero exit with the text.
+On `check:` an attempt that exits non-zero without the text is retried until the deadline, which is how a client waits out a server that is still starting.
+An attempt that exits 0 fails the step at once: what had to be refused got through and may have changed something, a deleted topic or a written file, so a later refusal proves nothing.
+Wait for a policy that is still loading with a check that has to pass before the refusal, not by retrying the refusal.
+A command the deadline ends is no refusal, whatever it printed.
+
 A failure says which way it went:
 
 ```text
 KafkaTopic/__consumer_offsets was accepted, where a rejection with "topics starting with __ are internal to Kafka" was expected
 KafkaTopic/__consumer_offsets was rejected, but not with "topics starting with __ are internal to Kafka":
 500 InternalError: Internal error occurred: failed calling webhook "kafkatopics.kafka.stackable.tech": … connection refused
+check command 'hdfs_as.sh alice -ls /bob' exited 0, so what it sent got through, where a rejection with "OPA denied the request" was expected
+failed without "OPA denied the request": exited with code 1: ls: Call From hdfs-client-0 to hdfs:8020 failed on connection exception: Connection refused
 ```
 
-`rejected:` is an error on `run:`, `check:`, `helm:` and `delete:`, and together with `remains:`.
+A command's failure carries its output, as any failed command's does.
+
+The text has to be one only this refusal prints.
+A client pointed at a dead port fails too, with its connection error, and a text that error contains passes the step for the wrong reason.
+`jig lint` warns about a `run:` or `check:` text shorter than 8 characters, and about `error`, `failed`, `exception`, `denied`, `refused` and `connection refused`.
+Whether a longer text is specific takes a run to tell: point the step at a closed port and see it fail.
+
+`rejected:` is an error on `helm:` and `delete:`, and together with `remains:`.
 `jig lint` reports all of these, a `manifests:` file of other than one document to apply included.
 
 ## Assertions
@@ -1803,6 +1821,7 @@ jig run --case slow-crash  --test-directory examples/failing/tests   # a crash l
 jig run --case wont-hold   --test-directory examples/failing/tests   # a remains: window
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
 jig run --case not-rejected --test-directory examples/failing/tests  # rejected: accepted, and refused for another reason
+jig run --case not-refused --test-directory examples/failing/tests  # rejected: on commands, exiting 0 and failing for another reason
 jig run --case failing-hook --test-directory examples/failing/tests  # a helm: whose post-install hook never succeeds, with its log
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends
 jig run --case failed-script --test-directory examples/failing/tests --all  # a script's reason, in the error and the end-of-run table

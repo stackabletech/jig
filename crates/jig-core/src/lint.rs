@@ -16,7 +16,7 @@ use yaml_serde::Value;
 
 use crate::{
     assertion::{FROM_FILE_KEY, REGEX_KEY},
-    config::{Config, Scenario, Step, TestCase, resolve_dimensions},
+    config::{Config, Refusal, Scenario, Step, TestCase, resolve_dimensions},
     executor::MAX_CASE_NAME_LEN,
     manifest::{
         ASSERTION_LABEL_KEY, Claim, ManifestDocument, ManifestFileError, parse_manifest_documents,
@@ -370,22 +370,33 @@ fn check_step(
         // A `program:` is copied into a pod and run, so a missing one fails the task at run time —
         // after a cluster, a namespace and whatever the task depended on. It is a stat call to know
         // sooner.
-        Step::Run(run) => findings.extend(check_file_exists(
-            at,
-            task,
-            program_of(&run.command),
-            "runs program",
-            case_dir,
-            paths,
-        )),
-        Step::Check(check) => findings.extend(check_file_exists(
-            at,
-            task,
-            program_of(&check.command),
-            "checks with program",
-            case_dir,
-            paths,
-        )),
+        Step::Run(run) => {
+            findings.extend(check_file_exists(
+                at,
+                task,
+                program_of(&run.command),
+                "runs program",
+                case_dir,
+                paths,
+            ));
+            findings.extend(check_command_refusal(at, task, step, run.rejected.as_ref()));
+        }
+        Step::Check(check) => {
+            findings.extend(check_file_exists(
+                at,
+                task,
+                program_of(&check.command),
+                "checks with program",
+                case_dir,
+                paths,
+            ));
+            findings.extend(check_command_refusal(
+                at,
+                task,
+                step,
+                check.rejected.as_ref(),
+            ));
+        }
         Step::Helm(helm) => findings.extend(check_file_exists(
             at,
             task,
@@ -618,6 +629,58 @@ fn from_file_paths(documents: &[ManifestDocument]) -> Vec<String> {
         }
     }
     found
+}
+
+/// Texts a failing client prints whatever the reason, a dead port included. Compared ignoring case.
+const GENERIC_REFUSALS: &[&str] = &[
+    "error",
+    "failed",
+    "exception",
+    "denied",
+    "refused",
+    "connection refused",
+];
+
+/// A refusal text shorter than this is likely in the output of any failure.
+const SHORTEST_SPECIFIC_REFUSAL: usize = 8;
+
+/// A `run:` or `check:` refusal text that a command failing for any other reason prints too.
+///
+/// Only a warning: whether a text is specific to the reason a test means takes a run to tell. Not
+/// for `manifests:` or `patch:`, whose answer comes from the API server and never from a dead port.
+/// A pattern is judged only when it is a literal between `.*`s.
+fn check_command_refusal(
+    at: &str,
+    task: &str,
+    step: &Step,
+    refusal: Option<&Refusal>,
+) -> Option<Finding> {
+    let text = match refusal? {
+        Refusal::Text(text) => text.trim(),
+        Refusal::Line { pattern, .. } => {
+            let core = pattern.strip_prefix(".*").unwrap_or(pattern);
+            let core = core.strip_suffix(".*").unwrap_or(core);
+            if core.contains(|c| "\\.+*?()|[]{}^$".contains(c)) {
+                return None;
+            }
+            core
+        }
+    };
+    let generic = text.chars().count() < SHORTEST_SPECIFIC_REFUSAL
+        || GENERIC_REFUSALS
+            .iter()
+            .any(|generic| generic.eq_ignore_ascii_case(text));
+    generic.then(|| {
+        Finding::warning(
+            at,
+            format!(
+                "task '{task}', {}: 'rejected' text {text:?} is short or generic enough for a \
+                 command failing for any reason to print, a dead port included, so the step can \
+                 pass for the wrong reason — use the text only this refusal prints",
+                step.label()
+            ),
+        )
+    })
 }
 
 /// Patterns that match any input, anywhere in an assertion's expected fields.

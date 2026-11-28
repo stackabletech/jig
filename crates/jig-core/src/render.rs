@@ -116,10 +116,16 @@ fn render_step(
         Step::Run(step) => {
             let _ = writeln!(out, "# run:");
             render_command(&step.command, renderer, case_dir, out)?;
+            if let Some(refusal) = &step.rejected {
+                let _ = writeln!(out, "# rejected: {}", refusal.describe());
+            }
         }
         Step::Check(step) => {
             let _ = writeln!(out, "# check:");
             render_command(&step.command, renderer, case_dir, out)?;
+            if let Some(refusal) = &step.rejected {
+                let _ = writeln!(out, "# rejected: {}", refusal.describe());
+            }
         }
         Step::Helm(step) => {
             let _ = writeln!(out, "# helm:");

@@ -17,6 +17,7 @@ fn run_step(command: &str) -> Step {
     Step::Run(RunStep {
         command: jig_core::config::Command::Shell(command.to_string()),
         timeout: None,
+        rejected: None,
     })
 }
 

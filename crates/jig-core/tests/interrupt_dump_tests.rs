@@ -21,6 +21,7 @@ fn task(id: &str, command: &str) -> Task {
         steps: vec![Step::Run(RunStep {
             command: jig_core::config::Command::Shell(command.to_string()),
             timeout: None,
+            rejected: None,
         })],
         if_condition: None,
         vars: HashMap::default(),

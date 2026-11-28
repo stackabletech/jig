@@ -466,12 +466,17 @@ impl EventFormatter {
                 request,
                 expected,
             } => {
-                let (verb, what) = request.split_once(' ').unwrap_or((request, ""));
-                format!(
-                    "{ts} [{task_id}] {} {what}, expecting a rejection with {}",
-                    s.cyan(&format!("{verb:<6}")),
-                    sanitize(&expected.describe())
-                )
+                let expected = sanitize(&expected.describe());
+                match request.split_once(' ').unwrap_or((request, "")) {
+                    // Under the `Running:` or `check:` line, which named the command.
+                    ("run" | "check", _) => {
+                        format!("{ts} [{task_id}]   expecting a rejection with {expected}")
+                    }
+                    (verb, what) => format!(
+                        "{ts} [{task_id}] {} {what}, expecting a rejection with {expected}",
+                        s.cyan(&format!("{verb:<6}")),
+                    ),
+                }
             }
             // Under the request's line. A failure is said again, in full, by the task's failure.
             Event::RejectionAnswered {
@@ -487,8 +492,9 @@ impl EventFormatter {
                         s.green("rejected as expected:")
                     ),
                     RejectionOutcome::Accepted => format!(
-                        "{ts} [{task_id}]   {} {object}, where a rejection was expected",
-                        s.red("accepted:")
+                        "{ts} [{task_id}]   {} {}, where a rejection was expected",
+                        s.red("accepted:"),
+                        object.as_deref().unwrap_or("exited 0")
                     ),
                     RejectionOutcome::RejectedOtherwise => format!(
                         "{ts} [{task_id}]   {} {message}",

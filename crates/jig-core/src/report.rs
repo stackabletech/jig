@@ -107,18 +107,19 @@ pub struct TaskRecord {
     pub rejections: Vec<RejectionSummary>,
 }
 
-/// A request a `rejected:` step sent, and how the API server answered it.
+/// A request a `rejected:` step sent, and how the API server answered it or the command exited.
 #[derive(Debug, Clone, Serialize)]
 pub struct RejectionSummary {
-    /// `apply <path>` or `patch Kind/name`.
+    /// `apply <path>`, `patch Kind/name`, or `run`/`check` and the command's first line.
     pub request: String,
     /// As [`crate::config::Refusal::declared`] puts it.
     pub expected: String,
     /// `rejected`, `accepted` or `rejected-otherwise`. `None` when no answer came, as when the
-    /// request timed out.
+    /// request or the command timed out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<&'static str>,
-    /// What the API server said, when it refused.
+    /// What the API server said when it refused, or for a command the line with the text, or how
+    /// it exited.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }

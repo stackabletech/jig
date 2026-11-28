@@ -31,6 +31,7 @@ fn run_step(command: &str) -> Step {
     Step::Run(RunStep {
         command: jig_core::config::Command::Shell(command.to_string()),
         timeout: None,
+        rejected: None,
     })
 }
 
@@ -39,6 +40,7 @@ fn check_step(command: &str) -> Step {
         command: jig_core::config::Command::Shell(command.to_string()),
         timeout: None,
         remains: None,
+        rejected: None,
     })
 }
 
@@ -47,6 +49,7 @@ fn check_step_remaining(command: &str, remains: Duration) -> Step {
         command: jig_core::config::Command::Shell(command.to_string()),
         timeout: None,
         remains: Some(remains),
+        rejected: None,
     })
 }
 
@@ -929,6 +932,7 @@ fn program_step() -> Step {
             args: vec![],
         }),
         timeout: None,
+        rejected: None,
     })
 }
 
@@ -3249,6 +3253,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
                     args: vec![],
                 }),
                 timeout: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),
@@ -3783,6 +3788,7 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
                     args: vec!["an arg".to_string()],
                 }),
                 timeout: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),
@@ -3858,6 +3864,7 @@ async fn run_program_step(reactor: MockReactor) -> (Arc<MockReactor>, Vec<Event>
                 }),
                 timeout: Some(Duration::from_millis(200)),
                 remains: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

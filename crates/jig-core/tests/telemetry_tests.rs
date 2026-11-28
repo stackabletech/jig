@@ -907,7 +907,7 @@ fn a_rejected_step_carries_the_expected_text_and_how_it_failed() {
     });
     step(Event::RejectionAnswered {
         task_id: "refuse".into(),
-        object: "KafkaTopic/__consumer_offsets".into(),
+        object: Some("KafkaTopic/__consumer_offsets".into()),
         outcome: jig_core::events::RejectionOutcome::Accepted,
         message: None,
     });

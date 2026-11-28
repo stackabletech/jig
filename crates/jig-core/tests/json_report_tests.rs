@@ -718,7 +718,7 @@ fn a_rejected_step_gives_its_expected_text_and_outcome() {
         &mut report,
         Event::RejectionAnswered {
             task_id: "refuse".to_string(),
-            object: "KafkaTopic/orders".to_string(),
+            object: Some("KafkaTopic/orders".to_string()),
             outcome: jig_core::events::RejectionOutcome::RejectedOtherwise,
             message: Some("connection refused".to_string()),
         },

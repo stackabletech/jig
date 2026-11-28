@@ -1000,12 +1000,25 @@ impl Runner {
                 }
             },
             Step::Run(step) => {
-                self.execute_run_step(task_id, &step.command, deadline, ctx)
-                    .await
+                self.execute_run_step(
+                    task_id,
+                    &step.command,
+                    step.rejected.as_ref(),
+                    deadline,
+                    ctx,
+                )
+                .await
             }
             Step::Check(step) => {
-                self.execute_check_step(task_id, &step.command, deadline, step.remains, ctx)
-                    .await
+                self.execute_check_step(
+                    task_id,
+                    &step.command,
+                    deadline,
+                    step.remains,
+                    step.rejected.as_ref(),
+                    ctx,
+                )
+                .await
             }
             Step::Helm(step) => self.execute_helm_step(task_id, step, deadline, ctx).await,
             Step::Patch(step) => self.execute_patch_step(task_id, step, deadline, ctx).await,
@@ -2170,6 +2183,7 @@ impl Runner {
         &self,
         task_id: &str,
         command: &crate::config::Command,
+        refusal: Option<&Refusal>,
         deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
@@ -2186,6 +2200,9 @@ impl Runner {
             task_id: task_id.to_string(),
             command: described.clone(),
         });
+        if let Some(refusal) = refusal {
+            expect_rejection(task_id, "run", &described, refusal, ctx);
+        }
 
         // Bounded by the task deadline, which is the only thing standing between a command that
         // never returns and a run that never ends.
@@ -2221,6 +2238,32 @@ impl Runner {
                 anyhow::bail!(error);
             }
         };
+
+        // A command the signal handler ended exited non-zero for that, which is no refusal.
+        if let Some(refusal) = refusal
+            && (output.exit_code == 0 || !crate::interrupt::is_interrupted())
+        {
+            let Err(why) = command_verdict(task_id, refusal, &output, ctx) else {
+                return Ok(());
+            };
+            // What the cluster says has nothing to do with a command that got through.
+            let complaints = if output.exit_code == 0 {
+                String::new()
+            } else {
+                self.cluster_complaints(ctx.namespace, started).await
+            };
+            let error = format!(
+                "command '{}' {why}{complaints}",
+                crate::output::command_headline(&rendered_command),
+            );
+            let _ = ctx.event_tx.send(Event::RunFailed {
+                task_id: task_id.to_string(),
+                error: error.clone(),
+                stdout: output.stdout,
+                stderr: output.stderr,
+            });
+            anyhow::bail!(error)
+        }
 
         if output.exit_code == 0 {
             let _ = ctx.event_tx.send(Event::RunCompleted {
@@ -2366,6 +2409,7 @@ impl Runner {
         command: &crate::config::Command,
         deadline: Instant,
         remains: Option<Duration>,
+        refusal: Option<&Refusal>,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         let interval = ctx.opts.poll_interval;
@@ -2378,6 +2422,9 @@ impl Runner {
             task_id: task_id.to_string(),
             command: described.clone(),
         });
+        if let Some(refusal) = refusal {
+            expect_rejection(task_id, "check", &described, refusal, ctx);
+        }
 
         // Remembers the last attempt so a failure can report what the command actually said,
         // not only that it kept exiting non-zero.
@@ -2398,10 +2445,14 @@ impl Runner {
 
                 *last_attempt.lock().expect("the lock must not be poisoned") = Some(output.clone());
 
-                if output.exit_code == 0 {
-                    Ok(output)
-                } else {
-                    anyhow::bail!(exited(&output))
+                // With `rejected:`, an attempt that exits 0 ends the polling too, and fails below.
+                match refusal {
+                    _ if output.exit_code == 0 => Ok(output),
+                    None => anyhow::bail!(exited(&output)),
+                    Some(refusal) if refusal_line(refusal, &output).is_some() => Ok(output),
+                    Some(refusal) => {
+                        anyhow::bail!("failed without {}: {}", refusal.describe(), exited(&output))
+                    }
                 }
             },
             |error| {
@@ -2418,13 +2469,36 @@ impl Runner {
         )
         .await;
 
-        let (stdout, stderr) = last_attempt
+        let last_attempt = last_attempt
             .into_inner()
-            .expect("the lock must not be poisoned")
+            .expect("the lock must not be poisoned");
+        // An attempt that exited non-zero without the text, if the polling ended on one.
+        let refused_otherwise = last_attempt.as_ref().map(exited);
+        let (stdout, stderr) = last_attempt
             .map(|output| (output.stdout, output.stderr))
             .unwrap_or_default();
 
         match outcome {
+            Ok(output) if let Some(refusal) = refusal => {
+                let Err(why) = command_verdict(task_id, refusal, &output, ctx) else {
+                    return Ok(());
+                };
+                let e = anyhow::anyhow!(
+                    "check command '{}' {why}",
+                    crate::output::command_headline(&rendered_command)
+                );
+                let error = self
+                    .report_check_failed(
+                        task_id,
+                        rendered_command,
+                        &e,
+                        start,
+                        (&stdout, &stderr),
+                        ctx,
+                    )
+                    .await;
+                anyhow::bail!(error)
+            }
             Ok(_) => {
                 if let Some(window) = remains {
                     self.hold_check(task_id, &command, window, deadline, start, ctx)
@@ -2445,6 +2519,16 @@ impl Runner {
                 last_reported.as_deref(),
             )),
             Err(e) => {
+                if refusal.is_some()
+                    && let Some(how) = refused_otherwise
+                {
+                    let _ = ctx.event_tx.send(Event::RejectionAnswered {
+                        task_id: task_id.to_string(),
+                        object: None,
+                        outcome: RejectionOutcome::RejectedOtherwise,
+                        message: Some(how),
+                    });
+                }
                 // An attempt the deadline ended is reported as such, with the reason the one before
                 // it failed, which may be a copy into the pod rather than the program. When it was
                 // the only attempt, its partial output is all there is.
@@ -2505,6 +2589,71 @@ fn exited(output: &CommandOutput) -> String {
         Some(reason) => format!("exited with code {}: {reason}", output.exit_code),
         None => format!("exited with code {}", output.exit_code),
     }
+}
+
+/// Says that a `run:` or `check:` step's command has to be refused, under its started line.
+fn expect_rejection(
+    task_id: &str,
+    verb: &str,
+    described: &str,
+    refusal: &Refusal,
+    ctx: &RunContext<'_>,
+) {
+    let _ = ctx.event_tx.send(Event::RejectionExpected {
+        task_id: task_id.to_string(),
+        request: format!("{verb} {}", crate::output::command_headline(described)),
+        expected: refusal.clone(),
+    });
+}
+
+/// The first line of a command's stdout, then its stderr, that has the refusal's text.
+///
+/// Line by line, as `grep --fixed-strings` reads its input, so a text never matches across the
+/// boundary of the two streams.
+fn refusal_line(refusal: &Refusal, output: &CommandOutput) -> Option<String> {
+    output
+        .stdout
+        .lines()
+        .chain(output.stderr.lines())
+        .find(|line| refusal.found_in(line))
+        .map(|line| crate::output::sanitize(line.trim()))
+}
+
+/// Turns how a command a `rejected:` step ran exited into the step's result, and says so.
+///
+/// Only for a command that exited: one the deadline ended is not a refusal. The error completes
+/// "command '...' ".
+fn command_verdict(
+    task_id: &str,
+    refusal: &Refusal,
+    output: &CommandOutput,
+    ctx: &RunContext<'_>,
+) -> std::result::Result<(), String> {
+    let answered = |outcome, message: Option<String>| {
+        let _ = ctx.event_tx.send(Event::RejectionAnswered {
+            task_id: task_id.to_string(),
+            object: None,
+            outcome,
+            message,
+        });
+    };
+    if output.exit_code == 0 {
+        answered(RejectionOutcome::Accepted, None);
+        return Err(format!(
+            "exited 0, so what it sent got through, where a rejection with {} was expected",
+            refusal.describe()
+        ));
+    }
+    if let Some(line) = refusal_line(refusal, output) {
+        answered(RejectionOutcome::Rejected, Some(line));
+        return Ok(());
+    }
+    let how = exited(output);
+    answered(RejectionOutcome::RejectedOtherwise, Some(how.clone()));
+    Err(format!(
+        "failed, but not with {}: {how}",
+        refusal.describe()
+    ))
 }
 
 /// A step's cancellation: what it waited for, and what was still wrong with it.
@@ -2669,7 +2818,7 @@ fn rejection_verdict(
     let answered = |outcome, message: Option<String>| {
         let _ = ctx.event_tx.send(Event::RejectionAnswered {
             task_id: task_id.to_string(),
-            object: object.to_string(),
+            object: Some(object.to_string()),
             outcome,
             message,
         });

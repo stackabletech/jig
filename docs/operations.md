@@ -487,7 +487,7 @@ The case root carries neither: it is the parent of every combination, so it belo
 
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `command.started`, `command.completed`, `check.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
 `command.failed` and `check.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
-A `rejected:` step's refusal is a `request.rejected` event carrying the API server's message in `jig.detail`; when the step fails instead, its span carries `error.type` `accepted` or `rejected-otherwise` and a `rejection.failed` event.
+A `rejected:` step's refusal is a `request.rejected` event carrying the API server's message, or the command's line with the text, in `jig.detail`; when the step fails instead, its span carries `error.type` `accepted` or `rejected-otherwise` and a `rejection.failed` event.
 A failed assertion span carries `error.type` `assertion_failed`, and a failed task span `task_failed`.
 
 To look at one:
@@ -565,7 +565,7 @@ jobs:
 - A k3d cluster works the same way: `k3d cluster create jig --image rancher/k3s:<version>` in place of the kind step.
 - Without a TTY the output is one line per event, which is what a CI log wants, so `--progress plain` is not needed.
 - A failed task in `--report-json` has its `error`, which names a command's exit code and the last line of its stderr, and its `output`, the same text the failure report prints under the task's error: the commands, what they wrote and the assertion diffs, with the middle elided past 80 events.
-  A task with [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) steps, passed or failed, lists them under `rejections`, each with its `request`, the `expected` text as the scenario declares it (a pattern as `{$jig/regex: '<pattern>'}`), the `outcome` (`rejected`, `accepted` or `rejected-otherwise`) and the API server's `message`.
+  A task with [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) steps, passed or failed, lists them under `rejections`, each with its `request`, the `expected` text as the scenario declares it (a pattern as `{$jig/regex: '<pattern>'}`), the `outcome` (`rejected`, `accepted` or `rejected-otherwise`) and the `message`: the API server's, or for a `run:` or `check:` the line of output with the text, or how the command exited.
 - The step fails on any exit code other than `0`. To retry only a run the environment broke, check for [`3`](#exit-codes) in a wrapper; a red result is `1`.
 - [The dump directory can hold credentials](#saving-a-failed-namespace), and an artifact can be downloaded by anyone who can read the repository.
 

@@ -634,7 +634,11 @@ impl State {
                 message,
                 ..
             } => {
-                let mut attributes = vec![KeyValue::new(attr::RESOURCE_NAME, object.clone())];
+                // A command's line is already on the span, from its `RunStarted` or `CheckStarted`.
+                let mut attributes: Vec<KeyValue> = object
+                    .iter()
+                    .map(|object| KeyValue::new(attr::RESOURCE_NAME, object.clone()))
+                    .collect();
                 if let Some(message) = message {
                     attributes.push(KeyValue::new(attr::DETAIL, message.clone()));
                 }
@@ -645,9 +649,12 @@ impl State {
                     let span = cx.span();
                     span.set_attribute(KeyValue::new(semconv::ERROR_TYPE, outcome.as_str()));
                     span.add_event(event::REJECTION_FAILED, attributes);
+                    let what = match object {
+                        Some(object) => format!("{object}: {}", outcome.as_str()),
+                        None => outcome.as_str().to_string(),
+                    };
                     span.set_status(Status::error(format!(
-                        "{object}: {}, where a rejection was expected",
-                        outcome.as_str()
+                        "{what}, where a rejection was expected"
                     )));
                 }
             }

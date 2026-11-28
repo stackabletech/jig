@@ -34,6 +34,7 @@ async fn a_terminated_command_cancels_the_step() {
             steps: vec![Step::Run(RunStep {
                 command: jig_core::config::Command::Shell("sleep 600".to_string()),
                 timeout: None,
+                rejected: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

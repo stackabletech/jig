@@ -1,0 +1,15 @@
+tasks:
+  - id: refuse
+    steps:
+      - run: ./client.sh alice
+        rejected: Connection refused
+      - check: ./client.sh bob
+        rejected: {$jig/regex: '.*denied.*'}
+      - run: ./client.sh carol
+        rejected: '403'
+      - check: ./client.sh dave
+        rejected: OPA denied the request
+      - check: ./client.sh erin
+        rejected: {$jig/regex: '.*(certificate_required|bad_certificate).*'}
+      - manifests: topic.yaml
+        rejected: invalid

@@ -446,7 +446,7 @@ fn a_rejected_step_says_what_it_expects_and_how_the_api_server_answered() {
     let answered = |outcome, message: Option<&str>| {
         format_event(&Event::RejectionAnswered {
             task_id: "refuse".to_string(),
-            object: "KafkaTopic/__consumer_offsets".to_string(),
+            object: Some("KafkaTopic/__consumer_offsets".to_string()),
             outcome,
             message: message.map(str::to_string),
         })
@@ -467,6 +467,32 @@ fn a_rejected_step_says_what_it_expects_and_how_the_api_server_answered() {
     );
     assert!(
         output.ends_with("rejected, with other text: connection refused"),
+        "{output}"
+    );
+}
+
+/// The `Running:` or `check:` line above already names the command, so the expectation goes under
+/// it rather than repeating it.
+#[test]
+fn a_rejected_command_says_what_it_expects_under_its_own_line() {
+    let output = format_event(&Event::RejectionExpected {
+        task_id: "refuse".to_string(),
+        request: "check ./as_user.sh alice -ls /bob".to_string(),
+        expected: jig_core::config::Refusal::Text("OPA denied the request".to_string()),
+    });
+    assert!(
+        output.ends_with("[refuse]   expecting a rejection with \"OPA denied the request\""),
+        "{output}"
+    );
+
+    let output = format_event(&Event::RejectionAnswered {
+        task_id: "refuse".to_string(),
+        object: None,
+        outcome: RejectionOutcome::Accepted,
+        message: None,
+    });
+    assert!(
+        output.ends_with("accepted: exited 0, where a rejection was expected"),
         "{output}"
     );
 }

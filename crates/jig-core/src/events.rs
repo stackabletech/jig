@@ -21,14 +21,15 @@ pub enum StepOutcome {
     Cancelled,
 }
 
-/// How the API server answered a request a `rejected:` step expected it to refuse.
+/// How the API server answered a request a `rejected:` step expected it to refuse, or how the
+/// step's command exited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RejectionOutcome {
     /// Refused, with the expected text. The step passes.
     Rejected,
-    /// The request went through.
+    /// The request went through, or the command exited 0.
     Accepted,
-    /// Refused, without the expected text.
+    /// Refused, or exited non-zero, without the expected text.
     RejectedOtherwise,
 }
 
@@ -118,20 +119,26 @@ pub enum Event {
         /// `Kind/name`, as the step labelled it.
         target: String,
     },
-    /// A step with `rejected:` is sending a request the API server has to refuse.
+    /// A step with `rejected:` is sending a request the API server has to refuse, or running a
+    /// command that has to fail. For a command it follows `RunStarted` or `CheckStarted`.
     RejectionExpected {
         task_id: String,
-        /// `apply <path>` or `patch Kind/name`.
+        /// `apply <path>`, `patch Kind/name`, or `run`/`check` and the command's first line.
         request: String,
         expected: crate::config::Refusal,
     },
-    /// The API server answered the request of a `RejectionExpected`.
+    /// The API server answered the request of a `RejectionExpected`, or the command exited.
+    ///
+    /// Never sent for a command the deadline ended, or for a request that got no answer: neither is
+    /// a refusal, nor an acceptance.
     RejectionAnswered {
         task_id: String,
-        /// `Kind/name` of the object the request was for.
-        object: String,
+        /// `Kind/name` of the object the request was for. `None` for a command, which its
+        /// `RunStarted` or `CheckStarted` named.
+        object: Option<String>,
         outcome: RejectionOutcome,
-        /// The API server's answer, `None` when it accepted the request.
+        /// The API server's answer, or for a command the first line of its output that has the
+        /// text, or else how it exited. `None` when the request went through.
         message: Option<String>,
     },
     /// A `delete:` step deleted these objects of one kind. `window` is how long each has to come

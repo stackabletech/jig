@@ -1,0 +1,37 @@
+# Shows what `rejected:` on a command says when the command gets through, and when it fails for
+# another reason than the one declared.
+#
+# The real use is a client run in a pod as a user an authorizer has to refuse. Shell commands on
+# jig's host stand in, so it needs no CRDs and pulls no images. The passing task is here to prove
+# `rejected:` passes when it should and is not simply always red.
+#
+# Deliberately fails in about 5s.
+tasks:
+  - id: refused-as-expected
+    steps:
+      - run: |
+          echo "ls: Permission denied: user=alice, access=READ_EXECUTE, inode=/bob" >&2
+          echo "org.apache.hadoop.security.AccessControlException: OPA denied the request" >&2
+          exit 1
+        rejected: OPA denied the request
+      - check: |
+          echo "SSL routines::tlsv13 alert certificate required: certificate_required" >&2
+          exit 1
+        rejected: {$jig/regex: '.*(certificate_required|bad_certificate).*'}
+
+  # Retried until the deadline, since a server that is still starting refuses connections too.
+  - id: refused-otherwise
+    timeout: 5s
+    steps:
+      - check: |
+          echo "ls: Call From hdfs-client-0 to hdfs:8020 failed on connection exception: Connection refused" >&2
+          exit 1
+        rejected: OPA denied the request
+
+  # Fails on the first attempt: what had to be refused may already have changed something.
+  - id: got-through
+    steps:
+      - check: |
+          echo "Found 1 items"
+          echo "drwxr-xr-x   - bob supergroup          0 2026-11-28 10:00 /bob/private"
+        rejected: OPA denied the request

@@ -401,13 +401,40 @@ fn a_rejected_file_of_other_than_one_document_to_apply_is_an_error() {
 }
 
 #[test]
-fn rejected_on_a_step_the_api_server_does_not_answer_is_an_error() {
+fn rejected_on_a_step_without_an_answer_to_read_is_an_error() {
     let (out, _) = lint(BROKEN, &[]);
     assert!(
-        out.contains(
-            "'rejected' goes on a 'manifests' or 'patch' step, whose request the API server \
-             answers"
-        ),
+        out.contains("'rejected' goes on a 'manifests', 'patch', 'run' or 'check' step"),
         "{out}"
     );
+}
+
+/// A dead port prints these too, so a refusal claimed with one passes for the wrong reason. The API
+/// server's answer cannot come from a dead port, so `manifests:` is left alone.
+#[test]
+fn a_refusal_text_any_failure_prints_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    for (step, text) in [
+        ("run ./client.sh alice", "Connection refused"),
+        ("check ./client.sh bob", "denied"),
+        ("run ./client.sh carol", "403"),
+    ] {
+        assert!(
+            out.contains(&format!(
+                "task 'refuse', {step}: 'rejected' text {text:?} is short or generic enough"
+            )),
+            "{step}: {out}"
+        );
+    }
+    for step in [
+        "./client.sh dave",
+        "./client.sh erin",
+        "topic.yaml: 'rejected'",
+    ] {
+        assert!(
+            !out.lines()
+                .any(|line| line.contains(step) && line.contains("short or generic")),
+            "{step}: {out}"
+        );
+    }
 }

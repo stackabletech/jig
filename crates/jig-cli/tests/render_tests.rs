@@ -128,6 +128,10 @@ fn render_says_what_a_rejected_step_expects() {
         stdout.contains("# rejected: a line matching '.*topicName is immutable.*'"),
         "{stdout}"
     );
+    assert!(
+        stdout.contains("./as_user.sh alice -ls /bob\n# rejected: \"OPA denied the request\""),
+        "{stdout}"
+    );
 }
 
 #[test]
