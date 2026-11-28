@@ -49,6 +49,30 @@ impl Report {
     }
 }
 
+/// What [`check_cluster_scoped_names`] has warned about, so each is said once across combinations.
+#[derive(PartialEq, Eq, Hash)]
+enum Warned {
+    Unrenderable {
+        case: String,
+        path: String,
+    },
+    AppliedStatus {
+        case: String,
+        path: String,
+        index: usize,
+    },
+    /// Keyed by document, not by name, which differs per combination when it carries a dimension.
+    ClusterScopedNamespace {
+        case: String,
+        path: String,
+        index: usize,
+    },
+    UnresolvedKind {
+        api_version: String,
+        kind: String,
+    },
+}
+
 /// Finds every cluster-scoped object in `cases` whose name does not carry `{{ namespace }}`.
 ///
 /// Walks every combination each case expands to under `overrides` and `preset_others`, even when
@@ -67,7 +91,7 @@ pub async fn check_cluster_scoped_names(
 ) -> Result<Report> {
     let mut report = Report::default();
     let mut seen: HashSet<Violation> = HashSet::new();
-    let mut warned: HashSet<String> = HashSet::new();
+    let mut warned: HashSet<Warned> = HashSet::new();
 
     for case in cases {
         let scenario = Scenario::from_file(&case.scenario_file)?;
@@ -94,8 +118,10 @@ pub async fn check_cluster_scoped_names(
                             continue;
                         }
                         Err(ManifestFileError::Render(e)) => {
-                            let key = format!("{}:{}", case.name, manifests.path);
-                            if warned.insert(key) {
+                            if warned.insert(Warned::Unrenderable {
+                                case: case.name.clone(),
+                                path: manifests.path.clone(),
+                            }) {
                                 report.warnings.push(format!(
                                     "{} in case {} could not be rendered before the run ({e:#}), \
                                      so its objects were not checked. A cluster-scoped object in \
@@ -109,18 +135,20 @@ pub async fn check_cluster_scoped_names(
                     };
                     for (index, doc) in docs.into_iter().enumerate() {
                         if let ManifestDocument::Apply(value) = doc {
-                            if let Some(why) = applied_status(&value, index) {
-                                let key =
-                                    format!("status:{}:{}:{index}", case.name, manifests.path);
-                                if warned.insert(key) {
-                                    report.warnings.push(format!(
-                                        "{} (case {}, task {}): {}",
-                                        manifests.path,
-                                        case.name,
-                                        task.id,
-                                        why.replace(SENTINEL, "{{ namespace }}")
-                                    ));
-                                }
+                            if let Some(why) = applied_status(&value, index)
+                                && warned.insert(Warned::AppliedStatus {
+                                    case: case.name.clone(),
+                                    path: manifests.path.clone(),
+                                    index,
+                                })
+                            {
+                                report.warnings.push(format!(
+                                    "{} (case {}, task {}): {}",
+                                    manifests.path,
+                                    case.name,
+                                    task.id,
+                                    why.replace(SENTINEL, "{{ namespace }}")
+                                ));
                             }
                             documents.push((&task.id, &manifests.path, index, value));
                         }
@@ -155,46 +183,26 @@ pub async fn check_cluster_scoped_names(
                 let declared = documents
                     .iter()
                     .find_map(|(_, _, _, crd)| crd_scope(crd, api_version, kind));
-                let scope = match declared {
-                    Some(scope) => scope,
-                    None if warned.contains(&format!("{api_version}/{kind}")) => continue,
-                    None => {
-                        // `serves` first, because it tells a kind that is not served from any
-                        // other failure, and kube's error for the former is a 404 dump that says
-                        // nothing the kind name does not. A served kind's discovery is cached, so
-                        // `scope_of` after it asks the cluster nothing.
-                        let resolved = match reactor.serves(api_version, kind).await {
-                            Ok(true) => reactor.scope_of(api_version, kind).await.map_err(|e| {
-                                format!("could not be resolved against the cluster ({e:#})")
-                            }),
-                            Ok(false)
-                                if config
-                                    .unserved_kinds
-                                    .allow
-                                    .iter()
-                                    .any(|entry| entry.matches(api_version, kind)) =>
-                            {
-                                Err("is not served yet, which unserved_kinds.allow permits"
-                                    .to_string())
-                            }
-                            Ok(false) => Err("is not served yet".to_string()),
-                            Err(e) => {
-                                Err(format!("could not be resolved against the cluster ({e:#})"))
-                            }
-                        };
-                        match resolved {
-                            Ok(scope) => scope,
-                            Err(why) => {
-                                let key = format!("{api_version}/{kind}");
-                                if warned.insert(key.clone()) {
-                                    report.warnings.push(format!(
-                                        "{key} {why}, so its scope was not checked. If it is \
-                                         cluster-scoped, its name must carry {{{{ namespace }}}} \
-                                         or be listed under cluster_scoped.allow."
-                                    ));
-                                }
-                                continue;
-                            }
+                let scope = if let Some(scope) = declared {
+                    scope
+                } else {
+                    let unresolved = Warned::UnresolvedKind {
+                        api_version: api_version.to_string(),
+                        kind: kind.to_string(),
+                    };
+                    if warned.contains(&unresolved) {
+                        continue;
+                    }
+                    match served_scope(config, reactor, api_version, kind).await {
+                        Ok(scope) => scope,
+                        Err(why) => {
+                            warned.insert(unresolved);
+                            report.warnings.push(format!(
+                                "{api_version}/{kind} {why}, so its scope was not checked. If it \
+                                 is cluster-scoped, its name must carry {{{{ namespace }}}} or be \
+                                 listed under cluster_scoped.allow."
+                            ));
+                            continue;
                         }
                     }
                 };
@@ -208,9 +216,11 @@ pub async fn check_cluster_scoped_names(
                         None => yaml_serde::to_string(namespace)
                             .map_or_else(|_| "?".to_string(), |s| s.trim_end().to_string()),
                     };
-                    // Not the name, which differs per combination when it carries a dimension.
-                    let key = format!("namespace:{}:{path}:{index}", case.name);
-                    if warned.insert(key) {
+                    if warned.insert(Warned::ClusterScopedNamespace {
+                        case: case.name.clone(),
+                        path: (*path).to_string(),
+                        index: *index,
+                    }) {
                         report.warnings.push(format!(
                             "{kind}/{} in {path} (case {}, task {task}) declares metadata.namespace \
                              {namespace}, which the API server discards because {kind} is \
@@ -238,6 +248,35 @@ pub async fn check_cluster_scoped_names(
     }
 
     Ok(report)
+}
+
+/// The scope the cluster serves `kind` at, or why it cannot say.
+async fn served_scope(
+    config: &Config,
+    reactor: &dyn Reactor,
+    api_version: &str,
+    kind: &str,
+) -> std::result::Result<ResourceScope, String> {
+    // `serves` first, because it tells a kind that is not served from any other failure, and kube's
+    // error for the former is a 404 dump that says nothing the kind name does not. A served kind's
+    // discovery is cached, so `scope_of` after it asks the cluster nothing.
+    match reactor.serves(api_version, kind).await {
+        Ok(true) => reactor
+            .scope_of(api_version, kind)
+            .await
+            .map_err(|e| format!("could not be resolved against the cluster ({e:#})")),
+        Ok(false)
+            if config
+                .unserved_kinds
+                .allow
+                .iter()
+                .any(|entry| entry.matches(api_version, kind)) =>
+        {
+            Err("is not served yet, which unserved_kinds.allow permits".to_string())
+        }
+        Ok(false) => Err("is not served yet".to_string()),
+        Err(e) => Err(format!("could not be resolved against the cluster ({e:#})")),
+    }
 }
 
 /// A kind a case applies that the cluster does not serve, with nothing earlier in the case that
