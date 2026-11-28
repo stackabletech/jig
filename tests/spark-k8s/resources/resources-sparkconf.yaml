@@ -91,7 +91,7 @@ spec:
 {%- if dimensions.spark_version.custom_image %}
           image: "{{ dimensions.spark_version.custom_image }}"
 {%- else %}
-          image: {$jig/regex: '.*/spark-k8s:{{ dimensions.spark_version.version }}-stackable.*'}
+          image: {$jig/contains: '/spark-k8s:{{ dimensions.spark_version.version }}-stackable'}
 {%- endif %}
           resources:
             limits:

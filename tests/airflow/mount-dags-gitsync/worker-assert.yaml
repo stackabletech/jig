@@ -19,7 +19,7 @@ spec:
   initContainers:
     - name: git-sync-0-init
       args:
-        - {$jig/regex: '(?s).* --one-time=true --period=5s --ref=main --repo={{ repo }} .*'}
+        - {$jig/contains: ' --one-time=true --period=5s --ref=main --repo={{ repo }} '}
       env:
         - name: AIRFLOW_TEST_VAR
           value: test
@@ -46,7 +46,7 @@ spec:
   containers:
     - name: git-sync-0
       args:
-        - {$jig/regex: '(?s).* --one-time=false --period=5s --ref=main --repo={{ repo }} .*'}
+        - {$jig/contains: ' --one-time=false --period=5s --ref=main --repo={{ repo }} '}
       env:
         - name: AIRFLOW_TEST_VAR
           value: test

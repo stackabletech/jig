@@ -67,7 +67,7 @@ spec:
   containers:
     - name: superset
       image:
-        $jig/regex: '.*/superset:{{ consts.upgrade_from }}-stackable.*'
+        $jig/contains: '/superset:{{ consts.upgrade_from }}-stackable'
 status:
   conditions[type=Ready]:
     status: "True"

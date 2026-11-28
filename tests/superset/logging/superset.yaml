@@ -93,7 +93,7 @@ spec:
         # Which Superset runs. Nothing else here tells the `superset_version` values apart.
         - name: superset
           image:
-            $jig/regex: '.*/superset:{{ dimensions.superset_version.version | replace(from=".", to="[.]") }}-stackable.*'
+            $jig/contains: '/superset:{{ dimensions.superset_version.version }}-stackable'
         - name: vector
           env:
             # The sidecar finds the aggregator through the ConfigMap named in

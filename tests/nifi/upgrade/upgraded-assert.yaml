@@ -19,7 +19,7 @@ spec:
       image: "{{ dimensions.nifi_version.custom_image }}"
 {%- else %}
       image:
-        $jig/regex: '.*/nifi:{{ dimensions.nifi_version.version }}-stackable.*'
+        $jig/contains: '/nifi:{{ dimensions.nifi_version.version }}-stackable'
 {%- endif %}
 {% endfor %}
 ---

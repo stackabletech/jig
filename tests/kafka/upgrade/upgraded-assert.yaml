@@ -19,7 +19,7 @@ spec:
       image: "{{ dimensions.kafka_kraft_version.custom_image }}"
 {%- else %}
       image:
-        $jig/regex: '.*/kafka:{{ dimensions.kafka_kraft_version.version | replace(from=".", to="[.]") }}-stackable.*'
+        $jig/contains: '/kafka:{{ dimensions.kafka_kraft_version.version }}-stackable'
 {%- endif %}
 ---
 apiVersion: apps/v1

@@ -59,7 +59,7 @@ spec:
 {%- if dimensions.druid_version.custom_image %}
           image: "{{ dimensions.druid_version.custom_image }}"
 {%- else %}
-          image: {$jig/regex: '.*/druid:{{ dimensions.druid_version.version }}-stackable.*'}
+          image: {$jig/contains: '/druid:{{ dimensions.druid_version.version }}-stackable'}
 {%- endif %}
           ports:
             - containerPort: {{ r.port }}

@@ -100,7 +100,7 @@ spec:
       containers:
         - name: airflow
           args:
-            - $jig/regex: '(?s).*\nairflow api-server --proxy-headers &\n.*'
+            - $jig/contains: "\nairflow api-server --proxy-headers &\n"
           env:
             - name: FORWARDED_ALLOW_IPS
               value: "*"

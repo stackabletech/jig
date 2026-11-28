@@ -16,7 +16,7 @@ spec:
       image: "{{ dimensions.superset_version.custom_image }}"
 {%- else %}
       image:
-        $jig/regex: '.*/superset:{{ dimensions.superset_version.version }}-stackable.*'
+        $jig/contains: '/superset:{{ dimensions.superset_version.version }}-stackable'
 {%- endif %}
 status:
   conditions[type=Ready]:

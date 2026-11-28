@@ -17,7 +17,7 @@ spec:
       image: "{{ dimensions.hive_version.custom_image }}"
 {%- else %}
       image:
-        $jig/regex: '.*/hive:{{ dimensions.hive_version.version }}-stackable.*'
+        $jig/contains: '/hive:{{ dimensions.hive_version.version }}-stackable'
 {%- endif %}
 ---
 apiVersion: apps/v1

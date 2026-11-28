@@ -104,7 +104,7 @@ spec:
 {%- if dimensions.hbase_version.custom_image %}
           image: "{{ dimensions.hbase_version.custom_image }}"
 {%- else %}
-          image: {$jig/regex: '.*/hbase:{{ dimensions.hbase_version.version }}-stackable.*'}
+          image: {$jig/contains: '/hbase:{{ dimensions.hbase_version.version }}-stackable'}
 {%- endif %}
         - name: vector
           env:

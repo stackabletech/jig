@@ -154,7 +154,7 @@ spec:
         # Which OPA runs. Nothing else here tells the `opa_version` values apart.
         - name: opa
           image:
-            $jig/regex: '.*/opa:{{ dimensions.opa_version.version | replace(from=".", to="[.]") }}-stackable.*'
+            $jig/contains: '/opa:{{ dimensions.opa_version.version }}-stackable'
         - name: vector
           env:
             # The sidecar finds the aggregator through the ConfigMap named in

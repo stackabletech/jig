@@ -78,7 +78,7 @@ spec:
   containers:
     - name: kafka
       image:
-        $jig/regex: '.*/kafka:{{ consts.upgrade_from | replace(from=".", to="[.]") }}-stackable.*'
+        $jig/contains: '/kafka:{{ consts.upgrade_from }}-stackable'
 ---
 apiVersion: apps/v1
 kind: StatefulSet
