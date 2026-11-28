@@ -1,0 +1,112 @@
+# Ported from opensearch-operator tests/templates/kuttl/opensearch-dashboards: OpenSearch Dashboards,
+# from the upstream Helm chart with the Stackable image, connects to the cluster through the
+# discovery ConfigMap and works for a user logged in through the security plugin.
+#
+# **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the discovery ConfigMap's
+# `OPENSEARCH_HOSTS`. Run on 26.11.0 only. The image tag takes `consts.release`.
+#
+# The claim: `admin` logs in, the overall state and every bundled plugin are green, sample data
+# installed through OpenSearch Dashboards is found by a search in OpenSearch, and a wrong password
+# and a request without a session are refused.
+#
+# Not upstream's:
+# - The search in OpenSearch for a sample document. Upstream stops at the index patterns
+#   OpenSearch Dashboards saved.
+# - The refusals. Upstream logs in once and refuses nothing.
+# - The index patterns are compared as a set. Upstream takes them by position
+#   (30-test-opensearch-dashboards.yaml:151, :156), in an order the API does not promise.
+# - `helm --wait` is an assertion on the Deployment.
+#
+# Dropped: upstream's TrustStore, whose CA the `checks` pod mounts from the SecretClass instead, its
+# RBAC for the Job, and the `VECTOR_AGGREGATOR` branches.
+#
+# What tells each dimension's values apart:
+# - opensearch_version: the chart version, the image, and the version prefix of every plugin's
+#   status id, which `status` strips by the version OpenSearch Dashboards reports.
+# - use_server_tls: OpenSearch Dashboards reaches OpenSearch over HTTPS, verifying its certificate,
+#   or over HTTP. A green state needs the connection, either way.
+dimensions:
+  - opensearch_version
+  - use_server_tls
+
+consts:
+  # The plugins the Stackable image of OpenSearch Dashboards ships, which have to come up green.
+  plugins:
+    - alertingDashboards
+    - anomalyDetectionDashboards
+    - assistantDashboards
+    - customImportMapDashboards
+    - flowFrameworkDashboards
+    - indexManagementDashboards
+    - mlCommonsDashboards
+    - notificationsDashboards
+    - observabilityDashboards
+    - queryInsightsDashboards
+    - queryWorkbenchDashboards
+    - reportsDashboards
+    - searchRelevanceDashboards
+    - securityAnalyticsDashboards
+    - securityDashboards
+
+tasks:
+  - id: install-opensearch
+    timeout: 15m
+    steps:
+      - manifests: credentials.yaml
+      - manifests: opensearch.yaml
+
+  # The chart version is the OpenSearch version, as upstream pins it.
+  - id: install-dashboards
+    needs: [install-opensearch]
+    timeout: 10m
+    steps:
+      - helm:
+          release: opensearch-dashboards
+          chart: opensearch-dashboards
+          repo: https://opensearch-project.github.io/helm-charts
+          version: "{{ dimensions.opensearch_version.version }}"
+          values: dashboards-values.yaml
+      - manifests: dashboards-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  # OpenSearch Dashboards reached OpenSearch as `kibanaserver`, through the address in the discovery
+  # ConfigMap, verifying its certificate under `use_server_tls`: otherwise neither the login nor the
+  # plugins would be green.
+  - id: check-status
+    needs: [install-dashboards, checks]
+    timeout: 5m
+    steps:
+      - check:
+          program: dashboards_check.py
+          pod: checks-0
+          args: ["https://opensearch-dashboards.{{ namespace }}.svc.cluster.local:5601", status, admin, "{{ consts.admin_password }}", "{{ consts.plugins | join(sep=',') }}"]
+
+  # Installed through OpenSearch Dashboards, found in OpenSearch.
+  - id: check-sample-data
+    needs: [check-status]
+    timeout: 5m
+    vars:
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - run:
+          program: dashboards_check.py
+          pod: checks-0
+          args: ["https://opensearch-dashboards.{{ namespace }}.svc.cluster.local:5601", sample-data, admin, "{{ consts.admin_password }}"]
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, admin, "{{ consts.admin_password }}", GET, "/opensearch_dashboards_sample_data_flights/_search?q=DestCountry:IT&size=1", "200", '"DestCountry":"IT"']
+
+  # After a login that got through, so the refusal is the password's.
+  - id: check-refusal
+    needs: [check-status]
+    timeout: 1m
+    steps:
+      - run:
+          program: dashboards_check.py
+          pod: checks-0
+          args: ["https://opensearch-dashboards.{{ namespace }}.svc.cluster.local:5601", refused, admin, wrong-password]

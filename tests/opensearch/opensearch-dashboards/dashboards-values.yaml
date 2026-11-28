@@ -1,0 +1,70 @@
+# Rendered as a Tera template by the `helm:` step that names it, then piped to helm on stdin.
+image:
+  repository: oci.stackable.tech/sdp/opensearch-dashboards
+  tag: {{ dimensions.opensearch_version.version }}-stackable{{ consts.release }}
+service:
+  type: NodePort
+serviceAccount:
+  create: false
+  # OpenSearch's, whose permissions already work on OpenShift.
+  name: opensearch-serviceaccount
+# The chart refuses OPENSEARCH_HOSTS in extraEnvs while this is set.
+opensearchHosts: ""
+resources:
+  requests:
+    cpu: 500m
+  limits:
+    cpu: "1"
+extraEnvs:
+  - name: OPENSEARCH_HOSTS
+    valueFrom:
+      configMapKeyRef:
+        name: opensearch
+        key: OPENSEARCH_HOSTS
+  - name: OPENSEARCH_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: opensearch-credentials
+        key: kibanaserver
+config:
+  opensearch_dashboards.yml:
+    server:
+      ssl:
+        enabled: true
+        certificate: /stackable/opensearch-dashboards/config/tls/tls.crt
+        key: /stackable/opensearch-dashboards/config/tls/tls.key
+    opensearch:
+      username: kibanaserver
+{%- if dimensions.use_server_tls %}
+      ssl:
+        verificationMode: full
+        certificateAuthorities: [/stackable/opensearch-dashboards/config/tls/ca.crt]
+{%- endif %}
+    opensearch_security:
+      cookie:
+        secure: true
+extraVolumes:
+  - name: tls
+    ephemeral:
+      volumeClaimTemplate:
+        metadata:
+          annotations:
+            secrets.stackable.tech/class: tls
+            secrets.stackable.tech/scope: service=opensearch-dashboards
+        spec:
+          storageClassName: secrets.stackable.tech
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: "1"
+# The chart mounts its config at /usr/share/opensearch-dashboards/config, and the Stackable image
+# reads it from /stackable/opensearch-dashboards/config.
+extraVolumeMounts:
+  - mountPath: /stackable/opensearch-dashboards/config/tls
+    name: tls
+  - mountPath: /stackable/opensearch-dashboards/config/opensearch_dashboards.yml
+    name: config
+    subPath: opensearch_dashboards.yml
+podSecurityContext:
+  fsGroup: 1000
