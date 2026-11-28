@@ -15,8 +15,6 @@
 #   no request the security plugin should refuse, so it passes with no hits and with the security
 #   plugin letting everyone in.
 # - The internal user `reader`, which no role maps.
-# - Hostname verification. Upstream's client verifies the certificate only through the CA
-#   (20-test-opensearch.yaml.j2:86-93); `requests` checks the hostname too.
 # - The documents searched again after the sweep.
 #
 # Upstream's sweep (30-delete-owned-resources.yaml) passes only because it deletes kinds in
