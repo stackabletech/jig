@@ -1,0 +1,107 @@
+# Azurite, Microsoft's emulator of Azure Blob Storage, behind TLS with a certificate of the `tls`
+# SecretClass. The account is the emulator's built-in one, so the case needs no Azure account.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: azurite-credentials
+stringData:
+  AZURITE_ACCOUNT_NAME: {{ consts.azurite_account }}
+  AZURITE_ACCOUNT_KEY: {{ consts.azurite_key }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: azurite
+spec:
+  selector:
+    app.kubernetes.io/name: azurite
+  ports:
+    - port: 10000
+      targetPort: 10000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: azurite
+  labels:
+    app.kubernetes.io/name: azurite
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: azurite
+  serviceName: azurite
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: azurite
+    spec:
+      containers:
+        - name: azurite
+          image: mcr.microsoft.com/azure-storage/azurite:3.37.0
+          command:
+            - azurite-blob
+            - --location
+            - /data
+            - --disableTelemetry
+            # The account name is in the URL path, not in the hostname.
+            - --disableProductStyleUrl
+            - --blobHost
+            - 0.0.0.0
+            - --cert
+            - /tls/tls.crt
+            - --key
+            - /tls/tls.key
+          ports:
+            - containerPort: 10000
+              name: blobs
+          securityContext:
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 100m
+            limits:
+              memory: 256Mi
+              cpu: 500m
+          volumeMounts:
+            - name: storage
+              mountPath: /data
+            - name: tls
+              mountPath: /tls
+      securityContext:
+        runAsNonRoot: true
+        runAsGroup: 1000
+        runAsUser: 1000
+        fsGroup: 1000
+      volumes:
+        - name: storage
+          emptyDir: {}
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: tls
+                  secrets.stackable.tech/scope: service=azurite
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: azurite
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

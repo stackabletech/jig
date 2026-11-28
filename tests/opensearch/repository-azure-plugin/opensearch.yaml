@@ -1,0 +1,183 @@
+# Remote-backed storage: every shard's segments and translog, and the cluster state, go to the
+# repository `azurite`, which the nodes register from their attributes at start. The repository-azure
+# plugin takes the account and key from the keystore, and trusts Azurite's certificate through the
+# JVM trust store, which an init container builds with the `tls` CA added.
+---
+# The `tls` CA as a ConfigMap, for the trust store.
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: TrustStore
+metadata:
+  name: truststore-pem
+spec:
+  secretClassName: tls
+  format: tls-pem
+  targetKind: ConfigMap
+---
+# The rolegroups are upstream's.
+apiVersion: opensearch.stackable.tech/v1alpha1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+spec:
+  image:
+    productVersion: "{{ dimensions.opensearch_version.version }}"
+{%- if dimensions.opensearch_version.custom_image %}
+    custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    keystore:
+      - key: azure.client.azurite.account
+        secretKeyRef:
+          name: azurite-credentials
+          key: AZURITE_ACCOUNT_NAME
+      - key: azure.client.azurite.key
+        secretKeyRef:
+          name: azurite-credentials
+          key: AZURITE_ACCOUNT_KEY
+    security:
+      settings:
+        config:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: config
+                config_version: 2
+              config:
+                dynamic:
+                  authc:
+                    basic_internal_auth_domain:
+                      description: Authenticate via HTTP Basic against internal users database
+                      http_enabled: true
+                      transport_enabled: true
+                      order: 1
+                      http_authenticator:
+                        type: basic
+                        challenge: true
+                      authentication_backend:
+                        type: intern
+                  authz: {}
+        internalUsers:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: internalusers
+                config_version: 2
+              admin:
+                hash: {{ consts.admin_hash }}
+                reserved: true
+                backend_roles:
+                  - admin
+                description: OpenSearch admin user
+        rolesMapping:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: rolesmapping
+                config_version: 2
+              all_access:
+                reserved: false
+                backend_roles:
+                  - admin
+  nodes:
+    roleGroups:
+      cluster-manager:
+        config:
+          nodeRoles:
+            - cluster_manager
+          resources:
+            storage:
+              data:
+                capacity: 100Mi
+        replicas: 3
+      data:
+        config:
+          discoveryServiceExposed: false
+          nodeRoles:
+            - ingest
+            - data
+            - remote_cluster_client
+          resources:
+            storage:
+              data:
+                capacity: 200Mi
+        replicas: 2
+    podOverrides:
+      spec:
+        initContainers:
+          - name: init-system-keystore
+{%- if dimensions.opensearch_version.custom_image %}
+            image: "{{ dimensions.opensearch_version.custom_image }}"
+{%- else %}
+            image: oci.stackable.tech/sdp/opensearch:{{ dimensions.opensearch_version.version }}-stackable{{ consts.release }}
+{%- endif %}
+            command:
+              - update-ca-trust
+            args:
+              - extract
+              - --output
+              - /stackable/ca-trust
+            volumeMounts:
+              - name: system-trust-store
+                mountPath: /stackable/ca-trust
+              - name: azurite-ca
+                mountPath: /etc/pki/ca-trust/source/anchors/azurite-ca.crt
+                subPath: ca.crt
+                readOnly: true
+        containers:
+          - name: opensearch
+            volumeMounts:
+              - name: system-trust-store
+                mountPath: /etc/pki/java/cacerts
+                subPath: java/cacerts
+                readOnly: true
+        volumes:
+          - name: azurite-ca
+            configMap:
+              name: truststore-pem
+          - name: system-trust-store
+            emptyDir:
+              sizeLimit: 10Mi
+    configOverrides:
+      opensearch.yml:
+        jsonMergePatch:
+          azure:
+            client:
+              azurite:
+                # The plugin appends this to the Azure SDK's connection string as
+                # `;EndpointSuffix=<value>` and has no setting for an endpoint URL, so `BlobEndpoint`
+                # rides along. `ignored` ends `EndpointSuffix=`; an explicit `BlobEndpoint` wins
+                # over one derived from the suffix.
+                endpoint_suffix: "ignored;BlobEndpoint=https://azurite.{{ namespace }}.svc.cluster.local:10000/{{ consts.azurite_account }}"
+          node:
+            attr:
+              remote_store:
+                segment:
+                  repository: azurite
+                translog:
+                  repository: azurite
+                state:
+                  repository: azurite
+                repository:
+                  azurite:
+                    type: azure
+                    settings:
+                      client: azurite
+                      container: {{ consts.container }}
+                      base_path: remote-store
+            # Without it the node needs `vm.max_map_count` of at least 262144.
+            store:
+              allow_mmap: false
+          cluster:
+            indices:
+              replication:
+                # Remote-backed storage requires segment replication.
+                strategy: SEGMENT
+            remote_store:
+              state:
+                enabled: true
+            # The disk usage of the node would decide whether the security index can be allocated.
+            routing.allocation.disk.threshold_enabled: false

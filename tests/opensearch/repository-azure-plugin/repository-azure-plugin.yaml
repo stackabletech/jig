@@ -1,0 +1,103 @@
+# Ported from opensearch-operator tests/templates/kuttl/repository-azure-plugin: remote-backed storage
+# in Azure Blob Storage through the repository-azure plugin, with the account key in the keystore.
+# Azure is Azurite, Microsoft's emulator, so the case needs no Azure account and no credentials.
+#
+# **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the keystore (#76) and the
+# security settings (#117). Run on 26.11.0 only.
+#
+# The claim: the nodes start with the repository registered from their attributes, and the segments
+# of an index written to the cluster are in the container, under that index's UUID, for every
+# primary shard.
+#
+# Not upstream's:
+# - The container listed. Upstream asserts that OpenSearch's own upload statistics grew
+#   (30-test-opensearch.yaml:126-144), which is the cluster's word for it; Azurite is never asked.
+# - Every primary of a four-shard index, where upstream writes one document to a default index.
+#
+# Dropped:
+# - The Azure CLI Job creating the container, and its 1 GB image. azure_check.py signs the two
+#   requests the case needs with the account key itself.
+# - Security settings from a Secret and a ConfigMap, and anonymous access with no role, which the
+#   case never uses; the settings are inline, as in `smoke`. The security-config case covers the
+#   sources.
+# - The CPU minimum of 500m on both rolegroups, the ServiceAccount the pods ran under, the
+#   `opensearch-credentials` Secret only the Job read, and the `VECTOR_AGGREGATOR` branches.
+#
+# opensearch_version: the whole case runs on it. Nothing reads it back.
+dimensions:
+  - opensearch_version
+
+consts:
+  # Azurite's built-in account, https://github.com/Azure/Azurite#default-storage-account. Public, and
+  # accepted by no Azure endpoint.
+  azurite_account: devstoreaccount1
+  azurite_key: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+  container: opensearch-remote
+
+tasks:
+  - id: install-azurite
+    timeout: 5m
+    steps:
+      - manifests: azurite.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  # Before the nodes that write to it, as upstream.
+  - id: create-container
+    needs: [install-azurite, checks]
+    timeout: 2m
+    steps:
+      - check:
+          program: azure_check.py
+          pod: checks-0
+          args:
+            - "https://azurite.{{ namespace }}.svc.cluster.local:10000/{{ consts.azurite_account }}"
+            - "{{ consts.azurite_account }}"
+            - "{{ consts.azurite_key }}"
+            - create
+            - "{{ consts.container }}"
+
+  - id: install-opensearch
+    needs: [create-container]
+    timeout: 15m
+    steps:
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+
+  - id: write-documents
+    needs: [install-opensearch]
+    timeout: 5m
+    vars: &url
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", nodes, admin, "{{ consts.admin_password }}", opensearch-nodes-cluster-manager=m, opensearch-nodes-data=dir]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", write, admin, "{{ consts.admin_password }}", movies]
+
+  - id: check-remote-store
+    needs: [write-documents]
+    timeout: 3m
+    vars: *url
+    steps:
+      - check:
+          program: azure_check.py
+          pod: checks-0
+          args:
+            - "https://azurite.{{ namespace }}.svc.cluster.local:10000/{{ consts.azurite_account }}"
+            - "{{ consts.azurite_account }}"
+            - "{{ consts.azurite_key }}"
+            - segments
+            - "{{ consts.container }}"
+            - "{{ vars.url }}"
+            - admin
+            - "{{ consts.admin_password }}"
+            - movies
+            - "4"
