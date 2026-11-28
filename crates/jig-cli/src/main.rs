@@ -1848,7 +1848,8 @@ async fn run_command() -> anyhow::Result<()> {
                                     }
                                 }
                                 // Only task-level status is set here. A step's own row and detail
-                                // come from `apply_step_event` above, which both loops share.
+                                // come from `apply_step_event` above; the matrix loop uses
+                                // `apply_task_event` instead.
                                 _ => {}
                             }
 

@@ -459,9 +459,10 @@ pub fn short_label(dims: &[(String, String)], varying: &[String]) -> String {
     chosen.join(" ")
 }
 
-/// Apply an event to a unit's step list. The whole of the second level, in one place.
+/// Apply an event to a unit's step list, the second level of a single-case run.
 ///
-/// One function, not an arm in each of the CLI's two event loops, so the two cannot diverge.
+/// Only the single-case loop calls this. The matrix loop calls `apply_task_event`, which repeats
+/// part of the running-detail mapping here, so an event that changes a row needs both.
 pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
     use crate::events::{Event, StepOutcome};
     match event {
