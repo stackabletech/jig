@@ -12,7 +12,9 @@
 # Not upstream's:
 # - The search in OpenSearch for a sample document. Upstream stops at the index patterns
 #   OpenSearch Dashboards saved.
-# - The refusals. Upstream logs in once and refuses nothing.
+# - The refusals. Upstream logs in once and refuses nothing. The security plugin answers 401 to
+#   every failed login, also when OpenSearch does not answer, so the refused login has to name
+#   OpenSearch's refusal as its cause.
 # - The index patterns are compared as a set. Upstream takes them by position
 #   (30-test-opensearch-dashboards.yaml:151, :156), in an order the API does not promise.
 # - `helm --wait` is an assertion on the Deployment.

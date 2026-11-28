@@ -11,7 +11,7 @@ reason.
 
 `status` logs in and wants the overall state and every plugin named green. `sample-data` logs in,
 installs the web logs and flights sample data, and wants both index patterns saved. `refused`
-wants the login refused, and the status page refused to a session without one.
+wants the login refused by OpenSearch, and the status page refused to a session without one.
 """
 
 import sys
@@ -70,9 +70,14 @@ def refused(url, user, password):
     session.verify = CA
     session.headers.update({"osd-xsrf": "true"})
     response = session.post(f"{url}/auth/login", json={"username": user, "password": password}, timeout=30)
-    print(f"login as {user}: {response.status_code} {response.text[:200]}")
+    reason = response.headers.get("www-authenticate")
+    print(f"login as {user}: {response.status_code} {reason!r} {response.text[:200]}")
     if response.status_code != 401:
         sys.exit(f"expected the login to be refused with 401, got {response.status_code}")
+    # The security plugin answers 401 to every failed login, a timeout reaching OpenSearch included,
+    # and names the cause only in this header.
+    if reason != "Authentication Exception":
+        sys.exit(f"expected OpenSearch to refuse the credentials, the login failed with {reason!r}")
     response = session.get(f"{url}/api/status", timeout=30)
     print(f"/api/status without a login: {response.status_code} {response.text[:200]}")
     if response.status_code != 401:
