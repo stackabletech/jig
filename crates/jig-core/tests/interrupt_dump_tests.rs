@@ -81,7 +81,8 @@ async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
         .await
         .unwrap();
 
-    assert!(result.cancelled);
+    // The failure came before the signal, so it is the verdict, and the dump is still skipped.
+    assert!(!result.cancelled && !result.passed);
     assert_eq!(result.tasks_failed, 1, "the first task did fail");
     let mut events = Vec::new();
     while let Ok(event) = rx.try_recv() {

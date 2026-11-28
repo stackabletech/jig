@@ -1877,7 +1877,9 @@ async fn run_command() -> anyhow::Result<()> {
                         .await;
 
                     let mut report = printer.await?;
-                    if jig_core::interrupt::is_interrupted() {
+                    let interrupted = jig_core::interrupt::is_interrupted();
+                    // A scenario that failed before the signal keeps its verdict.
+                    if interrupted && !matches!(&outcome, Ok(result) if !result.cancelled) {
                         report.skip(0, "interrupted".to_string());
                         reports.push(report);
                         break;
@@ -1897,6 +1899,11 @@ async fn run_command() -> anyhow::Result<()> {
                             None
                         }
                     };
+                    // An interrupted run names its namespaces in `finish_run` instead.
+                    if interrupted {
+                        reports.push(report);
+                        break;
+                    }
                     // The live record above lists the same tasks with the same outcomes.
                     out!(
                         "{}",

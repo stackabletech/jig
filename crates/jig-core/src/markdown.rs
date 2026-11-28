@@ -242,6 +242,17 @@ fn failure(report: &RunReport, combination: &CombinationReport, several_cases: b
             let _ = write!(out, "\nLast diff:\n\n{}", error_block(&diff));
         }
     }
+    // A combination that failed before an interrupt is failed, and only these say the signal came.
+    for task in &combination.tasks {
+        if let TaskOutcome::Cancelled(reason) = &task.outcome {
+            let _ = writeln!(
+                out,
+                "\n{} cancelled: {}",
+                code_span(&task.id),
+                code_span(first_line(reason))
+            );
+        }
+    }
     let _ = write!(
         out,
         "\nReproduce:\n\n{}\n</details>\n",

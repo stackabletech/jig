@@ -208,6 +208,7 @@ If the run has not ended by itself 10 seconds after `--cleanup-timeout` has pass
 An interrupted run prints no failure report and exits with 130.
 Its last lines name each namespace the signal stopped a combination in, `(deleted)` or what to do about it, and each other namespace the run left behind, each with any warning its teardown gave.
 It still writes `--report-json`, `--report-junit` and `--report-markdown`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`, and `namespace_kept` when its namespace is still there.
+A combination in which a task had failed before the signal is not abandoned: those reports record it `failed`, with its failure section, and the task the signal stopped in it as `cancelled`.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
 The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.
 A step in which an assertion had already failed before the signal stays failed, and its failures are the task's `reason`.

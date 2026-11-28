@@ -239,6 +239,37 @@ fn every_failed_task_of_a_combination_is_shown() {
     assert!(document.paragraphs.contains(&"check-b failed:".to_string()));
 }
 
+/// The interrupt that stopped the rest of a failed combination is in its section.
+#[test]
+fn a_task_the_interrupt_cancelled_is_named_in_the_failure() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, dims("3.9.5"));
+    task(&mut report, 0, "check-a", Some("a is wrong"));
+    report.observe(
+        0,
+        &Event::TaskStarted {
+            task_id: "slow".to_string(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskCancelled {
+            task_id: "slow".to_string(),
+            reason: "interrupted while running 'sleep 300'".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(3));
+
+    let document = parse(&markdown::render(&[report], None, &context()));
+
+    assert!(
+        document
+            .paragraphs
+            .contains(&"slow cancelled: interrupted while running 'sleep 300'".to_string()),
+        "{document:#?}"
+    );
+}
+
 #[test]
 fn a_long_error_is_cut_to_its_first_lines() {
     let mut report = RunReport::new("znode", Path::new("tests"), false);

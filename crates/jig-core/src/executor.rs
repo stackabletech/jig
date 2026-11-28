@@ -281,7 +281,8 @@ pub enum CleanupMode {
 #[derive(Debug)]
 pub struct RunResult {
     pub passed: bool,
-    /// Ctrl+C arrived while this scenario was mid-DAG, so it stopped early.
+    /// Ctrl+C arrived while this scenario was mid-DAG, so it stopped early, and no task had failed.
+    /// A scenario with a failed task is failed, interrupted or not.
     ///
     /// Separate from `passed`, which stays false: an abandoned run neither passed nor failed, so
     /// `!any_failed` alone would call it a success.
@@ -488,7 +489,9 @@ impl Runner {
             );
         }
 
-        let cancelled = crate::interrupt::is_interrupted();
+        // A task that failed before the signal is the verdict, so only a scenario with no failure
+        // counts as abandoned.
+        let cancelled = crate::interrupt::is_interrupted() && !any_failed;
         let result = RunResult {
             passed: !any_failed && !cancelled && !teardown_fails_it,
             cancelled,
