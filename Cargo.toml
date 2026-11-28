@@ -42,7 +42,9 @@ rstest = "0.26"
 rustls = { version = "0.23", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tera = "2"
+# `preserve_order`, so a template looping over a map literal renders it in the order it is written
+# rather than in hash order, which differs on every run.
+tera = { version = "2", features = ["preserve_order"] }
 # Only jig-core uses this, but it lives here with everything else: a version in a crate manifest
 # is the one nobody looks at when bumping.
 terminal_size = "0.4"

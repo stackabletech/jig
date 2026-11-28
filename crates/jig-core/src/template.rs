@@ -2,7 +2,10 @@
 //!
 //! A template can read the namespace, the case's consts, its dimension values, the cluster facts,
 //! `test_dir` and the process environment. Nothing else.
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+};
 
 use anyhow::{Context, Result};
 use tera::{Context as TeraContext, Tera};
@@ -32,13 +35,13 @@ impl TemplateRenderer {
             names: Vec::new(),
         };
         renderer.bind("namespace", namespace);
-        renderer.bind("consts", consts);
+        renderer.bind("consts", &sorted(consts));
         renderer.bind("test_dir", &test_dir_of(case_dir).to_string_lossy());
 
-        let env_vars: HashMap<String, String> = std::env::vars().collect();
+        let env_vars: BTreeMap<String, String> = std::env::vars().collect();
         renderer.bind("env", &env_vars);
 
-        renderer.bind("dimensions", dimensions);
+        renderer.bind("dimensions", &sorted(dimensions));
         // Facts about the target cluster, as `facts.cluster.<name>`. Separate from `dimensions`
         // (what this run varies) and from `env` (process environment), because it is neither: it is
         // what jig found when it looked.
@@ -66,7 +69,7 @@ impl TemplateRenderer {
     /// Per task, so two tasks reading the same field at different times get different answers.
     pub fn with_vars(&self, vars: &std::collections::HashMap<String, String>) -> Self {
         let mut next = self.clone();
-        next.bind("vars", vars);
+        next.bind("vars", &sorted(vars));
         next
     }
 
@@ -89,6 +92,13 @@ impl TemplateRenderer {
         let verdict = self.render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))?;
         Ok(verdict.trim() == "true")
     }
+}
+
+/// Tera keeps a map in the order it is given, so a template looping over a `HashMap` would render
+/// its entries in a different order on every run. Every map jig binds goes through this or is a
+/// `BTreeMap` already.
+fn sorted<V>(map: &HashMap<String, V>) -> BTreeMap<&String, &V> {
+    map.iter().collect()
 }
 
 /// Each of the task's `vars:` as `<prefix Kind/name.field>`, the binding it would read, for rendering

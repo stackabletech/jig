@@ -373,3 +373,33 @@ fn exactly_one_of_two_custom_image_conditions_holds(
         !with_image
     );
 }
+
+/// A manifest built by looping over a map has to come out the same on every run, or `jig render`
+/// and a strict list assertion see a different document each time.
+#[test]
+fn a_loop_over_a_map_follows_the_map_literal_and_sorts_the_context() {
+    let consts: HashMap<String, yaml_serde::Value> = ["h", "c", "f", "a", "g", "d", "b", "e"]
+        .into_iter()
+        .map(|name| (name.to_string(), yaml_serde::Value::from(name)))
+        .collect();
+    let renderer = TemplateRenderer::new(
+        "ns",
+        &consts,
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    );
+
+    let literal = renderer
+        .render_string(
+            "{%- set env = {\"h\": 1, \"c\": 2, \"f\": 3, \"a\": 4, \"g\": 5, \"d\": 6, \"b\": 7, \
+             \"e\": 8} %}{% for name, _ in env %}{{ name }}{% endfor %}",
+        )
+        .unwrap();
+    assert_eq!(literal, "hcfagdbe");
+
+    let context = renderer
+        .render_string("{% for name, _ in consts %}{{ name }}{% endfor %}")
+        .unwrap();
+    assert_eq!(context, "abcdefgh");
+}

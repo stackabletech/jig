@@ -1176,6 +1176,8 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 A const, dimension or `vars:` name takes letters, digits and underscores, and does not start with a digit, because the templates read it as `consts.<name>`, `dimensions.<name>` or `vars.<name>`.
 Tera reads `consts.coordinator-heap` as `consts.coordinator` minus `heap`, so a hyphenated name is an error when the file is loaded, and the error names the underscore form.
 
+A `{% for key, value in ... %}` loop over a map runs in the order the map is written in the template or the YAML file it came from, and over `consts`, `dimensions`, `vars` and `env` themselves in key order, so a rendered manifest is the same on every run.
+
 Scenario files are parsed as YAML **before** templating, the opposite way round from manifests. Each
 step's strings are rendered individually, so a template only works where it sits inside a value:
 
