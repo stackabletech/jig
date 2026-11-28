@@ -1,0 +1,857 @@
+//! The `http:` form of `run:` and `check:`: one request, sent from inside a pod, and what came back.
+//!
+//! The step's syntax is jig's own. How the request is sent is not: today it is `curl` in the pod through `kubectl exec`, and every
+//! line that knows that is under [`curl`], so another client changes this file and no test.
+use std::{collections::BTreeMap, fmt::Write as _};
+
+use yaml_serde::Value;
+
+use crate::{config::Refusal, reactor::shell_quote};
+
+/// How long a request has to get its answer, connecting included.
+pub const REQUEST_TIMEOUT_SECS: u64 = 10;
+
+/// How much of a body an event carries. A Prometheus page is thousands of lines.
+pub const BODY_PREVIEW_CHARS: usize = 300;
+
+const REQUEST_KEYS: &[&str] = &[
+    "http",
+    "pod",
+    "container",
+    "method",
+    "headers",
+    "json",
+    "form",
+    "body",
+    "basic",
+    "bearer",
+    "ca",
+    "cert",
+    "key",
+    "insecure",
+    "response",
+];
+
+/// An `http:` step as written, held unrendered: each string is rendered when the step runs.
+#[derive(Debug, Clone)]
+pub struct HttpStep {
+    pub request: Value,
+}
+
+impl HttpStep {
+    /// Checks everything a template cannot change, so a mistake fails before the run starts.
+    pub fn parse(request: Value, rejected: Option<&Refusal>) -> Result<Self, String> {
+        let parsed = Request::parse(&request, Stage::Written)?;
+        if rejected.is_some() {
+            return Err(
+                "'rejected' does not go on an 'http' request: an answer, such as a 401, \
+                 is a 'response:'"
+                    .to_string(),
+            );
+        }
+        if parsed.response.is_none() {
+            return Err(
+                "an 'http' request needs 'response:', what the answer has to be".to_string(),
+            );
+        }
+        Ok(Self { request })
+    }
+
+    /// `GET <url>`, unrendered.
+    pub fn describe(&self) -> String {
+        format!(
+            "{} {}",
+            method_of(&self.request),
+            text_of(&self.request, "http")
+        )
+    }
+
+    /// The method and the URL's path, for a step's row: the host is usually a template.
+    pub fn label(&self) -> String {
+        format!(
+            "{} {}",
+            method_of(&self.request),
+            url_tail(&text_of(&self.request, "http"))
+        )
+    }
+
+    /// Every string the step renders, as written.
+    pub fn templates(&self) -> Vec<String> {
+        let mut texts = Vec::new();
+        collect_strings(&self.request, &mut texts);
+        texts
+    }
+}
+
+fn method_of(request: &Value) -> String {
+    request
+        .get("method")
+        .and_then(Value::as_str)
+        .map_or_else(|| "GET".to_string(), str::to_ascii_uppercase)
+}
+
+fn text_of(request: &Value, key: &str) -> String {
+    request
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("?")
+        .to_string()
+}
+
+/// The URL without its scheme, or from its path on when that is too long or the host is a template,
+/// or what follows a template the URL starts with, such as `{{ vars.url }}/x`. Cut to its last 40
+/// characters.
+fn url_tail(url: &str) -> String {
+    const MAX: usize = 40;
+    let tail = match url.find("://") {
+        Some(at) => {
+            let rest = &url[at + 3..];
+            let host = rest.split('/').next().unwrap_or_default();
+            match rest.find('/') {
+                Some(at) if rest.chars().count() > MAX || is_template(host) => &rest[at..],
+                _ => rest,
+            }
+        }
+        None => url.rfind("}}").map_or(url, |at| &url[at + 2..]),
+    };
+    let count = tail.chars().count();
+    if count <= MAX {
+        return tail.to_string();
+    }
+    let kept: String = tail.chars().skip(count - MAX).collect();
+    format!("…{kept}")
+}
+
+/// A key for a message: `'name'`, or as YAML has it when it is not a string.
+fn quoted(key: &Value) -> String {
+    key.as_str()
+        .map_or_else(|| format!("{key:?}"), |key| format!("'{key}'"))
+}
+
+fn collect_strings(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) => out.push(text.clone()),
+        Value::Sequence(items) => items.iter().for_each(|item| collect_strings(item, out)),
+        Value::Mapping(map) => {
+            for (key, value) in map {
+                if let Some(key) = key.as_str() {
+                    out.push(key.to_string());
+                }
+                collect_strings(value, out);
+            }
+        }
+        Value::Tagged(tagged) => collect_strings(&tagged.value, out),
+        _ => {}
+    }
+}
+
+/// Each string of `value` rendered on its own, so a rendered value never becomes YAML syntax.
+pub fn render(
+    value: &Value,
+    renderer: &crate::template::TemplateRenderer,
+) -> anyhow::Result<Value> {
+    Ok(match value {
+        Value::String(text) => Value::String(renderer.render_string(text)?),
+        Value::Sequence(items) => Value::Sequence(
+            items
+                .iter()
+                .map(|item| render(item, renderer))
+                .collect::<anyhow::Result<_>>()?,
+        ),
+        Value::Mapping(map) => {
+            let mut out = yaml_serde::Mapping::new();
+            for (key, value) in map {
+                let key = match key {
+                    Value::String(text) => Value::String(renderer.render_string(text)?),
+                    other => other.clone(),
+                };
+                out.insert(key, render(value, renderer)?);
+            }
+            Value::Mapping(out)
+        }
+        other => other.clone(),
+    })
+}
+
+/// A credential, as the scenario writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Credential {
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Auth {
+    Basic { user: String, password: Credential },
+    Bearer(Credential),
+}
+
+/// A credential's value, read for one request.
+#[derive(Debug, Clone)]
+pub enum ResolvedAuth {
+    Basic { user: String, password: String },
+    Bearer(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Body {
+    Json(String),
+    Form(String),
+    Text(String),
+}
+
+/// One request, parsed.
+#[derive(Debug, Clone)]
+pub struct Request {
+    pub url: String,
+    pub pod: String,
+    pub container: Option<String>,
+    /// Upper case.
+    pub method: String,
+    /// Names lower case, in the order written.
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Body>,
+    pub auth: Option<Auth>,
+    /// `None` for an `http` URL, which sends no certificate and verifies none.
+    pub ca: Option<String>,
+    pub cert: Option<(String, String)>,
+    pub insecure: bool,
+    /// `status` an integer where it was written as one or as its digits, header names lower case.
+    pub response: Option<Value>,
+}
+
+fn is_template(text: &str) -> bool {
+    text.contains("{{") || text.contains("{%")
+}
+
+fn has_template(value: &Value) -> bool {
+    let mut texts = Vec::new();
+    collect_strings(value, &mut texts);
+    texts.iter().any(|text| is_template(text))
+}
+
+/// How far a request has come, which decides what of it can be checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// As written: a string holding a template is checked no further than its type.
+    Written,
+    /// Rendered by `jig lint`, without a cluster: a URL built from a `vars:` or `bind:` placeholder
+    /// is not checked.
+    Linted,
+    /// Rendered for the request jig sends.
+    Sent,
+}
+
+impl Request {
+    pub fn parse(value: &Value, stage: Stage) -> Result<Self, String> {
+        let rendered = stage != Stage::Written;
+        let Some(map) = value.as_mapping() else {
+            return Err("'http' takes the URL beside the request's other keys".to_string());
+        };
+        for key in map.keys() {
+            if !key.as_str().is_some_and(|key| REQUEST_KEYS.contains(&key)) {
+                return Err(format!(
+                    "an 'http' request takes {}, not {}",
+                    REQUEST_KEYS.join(", "),
+                    quoted(key)
+                ));
+            }
+        }
+        let text = |key: &str| -> Result<Option<String>, String> {
+            match map.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(text)) => Ok(Some(text.clone())),
+                Some(other) => Err(format!("'{key}' takes a string, got {other:?}")),
+            }
+        };
+
+        let url = text("http")?.ok_or("'http' takes the URL to send the request to")?;
+        let pod = text("pod")?.ok_or(
+            "an 'http' request needs 'pod:', the pod it is sent from, or a workload such as \
+             'daemonset/<name>'",
+        )?;
+        let container = text("container")?;
+        let method = match text("method")? {
+            Some(method)
+                if !method.is_empty() && method.chars().all(|c| c.is_ascii_alphabetic()) =>
+            {
+                method.to_ascii_uppercase()
+            }
+            Some(method) if is_template(&method) && !rendered => method,
+            Some(method) => {
+                return Err(format!(
+                    "'method' takes a method such as POST, not {method:?}"
+                ));
+            }
+            None => "GET".to_string(),
+        };
+
+        let checked_url = match stage {
+            Stage::Written => !is_template(&url),
+            Stage::Linted => !url.contains('<'),
+            Stage::Sent => true,
+        };
+        let https = if checked_url {
+            Some(check_url(&url)?)
+        } else {
+            None
+        };
+
+        let headers = match map.get("headers") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Mapping(headers)) => {
+                let mut parsed = Vec::new();
+                for (name, value) in headers {
+                    let Some(name) = name.as_str() else {
+                        return Err(format!("'headers' takes names as strings, not {name:?}"));
+                    };
+                    let value = match value {
+                        Value::String(text) => text.clone(),
+                        Value::Number(number) => number.to_string(),
+                        Value::Bool(flag) => flag.to_string(),
+                        other => {
+                            return Err(format!("header '{name}' takes a string, got {other:?}"));
+                        }
+                    };
+                    if !is_template(name)
+                        && (name.is_empty()
+                            || !name.chars().all(|c| {
+                                c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c)
+                            }))
+                    {
+                        return Err(format!("{name:?} is not a header name"));
+                    }
+                    if value.contains(['\n', '\r']) {
+                        return Err(format!("header '{name}' takes one line"));
+                    }
+                    parsed.push((name.to_ascii_lowercase(), value));
+                }
+                parsed
+            }
+            Some(other) => return Err(format!("'headers' takes a mapping, got {other:?}")),
+        };
+
+        let bodies: Vec<&str> = ["json", "form", "body"]
+            .into_iter()
+            .filter(|key| map.get(*key).is_some_and(|value| !value.is_null()))
+            .collect();
+        if bodies.len() > 1 {
+            return Err(format!(
+                "an 'http' request sends one body, so it takes one of 'json', 'form' and 'body', \
+                 not {}",
+                bodies.join(" and ")
+            ));
+        }
+        let body = match bodies.first().copied() {
+            Some("json") => {
+                let json = serde_json::to_string(&map["json"])
+                    .map_err(|e| format!("'json' cannot be written as JSON: {e}"))?;
+                Some(Body::Json(json))
+            }
+            Some("form") => Some(Body::Form(form_body(&map["form"])?)),
+            Some(_) => Some(Body::Text(
+                text("body")?.ok_or("'body' takes the body as a string")?,
+            )),
+            None => None,
+        };
+
+        let auth = match (map.get("basic"), map.get("bearer")) {
+            (Some(basic), Some(bearer)) if !basic.is_null() && !bearer.is_null() => {
+                return Err("an 'http' request takes 'basic' or 'bearer', not both".to_string());
+            }
+            (Some(basic), _) if !basic.is_null() => {
+                let Some(basic) = basic.as_mapping() else {
+                    return Err("'basic' takes {user, password}".to_string());
+                };
+                for key in basic.keys() {
+                    if !matches!(key.as_str(), Some("user" | "password")) {
+                        return Err(format!("'basic' takes 'user' and 'password', not {key:?}"));
+                    }
+                }
+                let user = match basic.get("user") {
+                    Some(Value::String(user)) => user.clone(),
+                    _ => return Err("'basic' needs 'user' as a string".to_string()),
+                };
+                if user.contains(':') {
+                    return Err(
+                        "'basic' takes a 'user' without ':', which separates it from the password"
+                            .to_string(),
+                    );
+                }
+                let password = basic.get("password").ok_or("'basic' needs a 'password'")?;
+                Some(Auth::Basic {
+                    user,
+                    password: parse_credential("password", password)?,
+                })
+            }
+            (_, Some(bearer)) if !bearer.is_null() => {
+                Some(Auth::Bearer(parse_credential("bearer", bearer)?))
+            }
+            _ => None,
+        };
+
+        let ca = text("ca")?;
+        let cert = text("cert")?;
+        let key = text("key")?;
+        let insecure = match map.get("insecure") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(insecure)) => *insecure,
+            Some(other) => return Err(format!("'insecure' takes true or false, got {other:?}")),
+        };
+        if ca.is_some() && insecure {
+            return Err(
+                "'ca' verifies the server and 'insecure: true' does not, so a request takes one"
+                    .to_string(),
+            );
+        }
+        let cert = match (cert, key) {
+            (Some(cert), Some(key)) => Some((cert, key)),
+            (None, None) => None,
+            (Some(_), None) => return Err("'cert' needs 'key', the certificate's key".to_string()),
+            (None, Some(_)) => {
+                return Err("'key' needs 'cert', the certificate it is the key of".to_string());
+            }
+        };
+        if https == Some(true) && ca.is_none() && !insecure {
+            return Err(
+                "an 'https' request needs 'ca:', a CA file in the pod to verify the server \
+                 against, or 'insecure: true'"
+                    .to_string(),
+            );
+        }
+
+        let response = match map.get("response") {
+            None | Some(Value::Null) => None,
+            Some(response) => Some(parse_response(response, rendered)?),
+        };
+
+        // An `http` URL sends no certificate and verifies none, so one step serves a TLS dimension.
+        let plain = https == Some(false);
+        Ok(Self {
+            url,
+            pod,
+            container,
+            method,
+            headers,
+            body,
+            auth,
+            ca: if plain { None } else { ca },
+            cert: if plain { None } else { cert },
+            insecure: insecure && !plain,
+            response,
+        })
+    }
+
+    /// `GET <url> (in <pod>)`.
+    pub fn describe(&self) -> String {
+        format!("{} {} (in {})", self.method, self.url, self.pod)
+    }
+
+    pub fn is_https(&self) -> bool {
+        self.url.starts_with("https://")
+    }
+}
+
+/// The host and port `url` names, the port defaulted by its scheme. Empty and 80 for a URL that
+/// does not parse.
+pub fn server(url: &str) -> (String, u16) {
+    let uri: Option<http::Uri> = url.parse().ok();
+    let host = uri
+        .as_ref()
+        .and_then(http::Uri::host)
+        .unwrap_or_default()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
+    let default = if url.starts_with("https://") { 443 } else { 80 };
+    let port = uri
+        .as_ref()
+        .and_then(http::Uri::port_u16)
+        .unwrap_or(default);
+    (host, port)
+}
+
+/// Whether the URL is `https`. Fails on any other scheme, and on credentials in it.
+fn check_url(url: &str) -> Result<bool, String> {
+    let uri: http::Uri = url
+        .parse()
+        .map_err(|e| format!("'http' takes a URL, and {url:?} is not one: {e}"))?;
+    let https = match uri.scheme_str() {
+        Some("https") => true,
+        Some("http") => false,
+        _ => {
+            return Err(format!(
+                "'http' takes an http:// or https:// URL, not {url:?}"
+            ));
+        }
+    };
+    let Some(authority) = uri.authority() else {
+        return Err(format!("{url:?} names no host"));
+    };
+    if authority.as_str().contains('@') {
+        return Err(format!(
+            "{url:?} carries credentials, which would be printed with it. Use 'basic:' instead"
+        ));
+    }
+    Ok(https)
+}
+
+fn parse_credential(what: &str, value: &Value) -> Result<Credential, String> {
+    match value {
+        Value::String(text) => Ok(Credential::Text(text.clone())),
+        _ => Err(format!("'{what}' takes a string")),
+    }
+}
+
+/// The form body, `name=value&...`, in the order written.
+fn form_body(value: &Value) -> Result<String, String> {
+    let Some(map) = value.as_mapping() else {
+        return Err("'form' takes a mapping of field names to values".to_string());
+    };
+    let mut fields = Vec::new();
+    for (name, value) in map {
+        let scalar = |value: &Value| match value {
+            Value::String(text) => Some(text.clone()),
+            Value::Number(number) => Some(number.to_string()),
+            Value::Bool(flag) => Some(flag.to_string()),
+            _ => None,
+        };
+        let (Some(name), Some(value)) = (scalar(name), scalar(value)) else {
+            return Err(format!(
+                "'form' takes fields as name: value, each a string, got {name:?}: {value:?}"
+            ));
+        };
+        fields.push(format!("{}={}", form_encode(&name), form_encode(&value)));
+    }
+    Ok(fields.join("&"))
+}
+
+/// `application/x-www-form-urlencoded`, as the WHATWG URL standard encodes it.
+fn form_encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => {
+                out.push(char::from(byte));
+            }
+            b' ' => out.push('+'),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
+        }
+    }
+    out
+}
+
+fn parse_response(value: &Value, rendered: bool) -> Result<Value, String> {
+    let Some(map) = value.as_mapping() else {
+        return Err(
+            "'response' takes a mapping of 'status', 'headers' and 'body', each matched as an \
+             assertion matches"
+                .to_string(),
+        );
+    };
+    let mut parsed = yaml_serde::Mapping::new();
+    for (key, value) in map {
+        match key.as_str() {
+            Some("status") => {
+                let status = match value {
+                    Value::String(text) if text.parse::<u16>().is_ok() => {
+                        Value::Number(text.parse::<u16>().unwrap_or_default().into())
+                    }
+                    Value::String(text) if is_template(text) && !rendered => value.clone(),
+                    Value::Number(number)
+                        if number
+                            .as_u64()
+                            .is_some_and(|code| (100..600).contains(&code)) =>
+                    {
+                        value.clone()
+                    }
+                    Value::Mapping(_) if crate::assertion::is_matcher(value) => value.clone(),
+                    other => {
+                        return Err(format!(
+                            "'response.status' takes a status code such as 200, or a matcher, \
+                             got {other:?}"
+                        ));
+                    }
+                };
+                parsed.insert(key.clone(), status);
+            }
+            Some("headers") => {
+                let Some(headers) = value.as_mapping() else {
+                    return Err("'response.headers' takes a mapping of names to values".to_string());
+                };
+                let mut lower = yaml_serde::Mapping::new();
+                for (name, value) in headers {
+                    let Some(name) = name.as_str() else {
+                        return Err(format!(
+                            "'response.headers' takes names as strings, not {name:?}"
+                        ));
+                    };
+                    lower.insert(Value::String(name.to_ascii_lowercase()), value.clone());
+                }
+                parsed.insert(key.clone(), Value::Mapping(lower));
+            }
+            Some("body") => {
+                parsed.insert(key.clone(), value.clone());
+            }
+            _ => {
+                return Err(format!(
+                    "'response' takes 'status', 'headers' and 'body', not {key:?}"
+                ));
+            }
+        }
+    }
+    if !parsed.contains_key("status") {
+        return Err("'response' needs 'status', which every answer has".to_string());
+    }
+    let parsed = Value::Mapping(parsed);
+    if rendered || !has_template(&parsed) {
+        crate::manifest::validate_matchers(&parsed).map_err(|e| format!("'response': {e:#}"))?;
+    }
+    Ok(parsed)
+}
+
+/// What came back from a request.
+#[derive(Debug, Clone)]
+pub enum Exchange {
+    Answered(Answer),
+    /// No HTTP answer, as the client said.
+    NoAnswer {
+        raw: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct Answer {
+    pub status: u16,
+    /// Names lower case. A header sent more than once is its values joined by `, `.
+    pub headers: BTreeMap<String, String>,
+    pub body: String,
+}
+
+impl Answer {
+    /// `{status, headers, body}`, what `response:` is matched against.
+    pub fn as_value(&self) -> Value {
+        let mut headers = yaml_serde::Mapping::new();
+        for (name, value) in &self.headers {
+            headers.insert(Value::String(name.clone()), Value::String(value.clone()));
+        }
+        let mut map = yaml_serde::Mapping::new();
+        map.insert("status".into(), Value::Number(self.status.into()));
+        map.insert("headers".into(), Value::Mapping(headers));
+        map.insert("body".into(), Value::String(self.body.clone()));
+        Value::Mapping(map)
+    }
+}
+
+/// The first [`BODY_PREVIEW_CHARS`] characters of a body, and `…` when there was more.
+pub fn body_preview(body: &str) -> String {
+    let mut preview: String = body.chars().take(BODY_PREVIEW_CHARS).collect();
+    if body.chars().count() > BODY_PREVIEW_CHARS {
+        preview.push('…');
+    }
+    preview
+}
+
+/// Sending a request with `curl` in the pod, and reading what it wrote.
+///
+/// Every curl-specific line is here.
+pub mod curl {
+    use super::{Answer, Body, Exchange, REQUEST_TIMEOUT_SECS, Request, ResolvedAuth, shell_quote};
+    use crate::reactor::CommandOutput;
+
+    /// Ends the body on stdout, followed by the status and the headers as JSON.
+    const MARKER: &str = "\n--jig-http-answer--\n";
+
+    /// The line jig runs, and the config curl reads from its stdin. Everything that can hold a
+    /// credential, and the body, goes into the config, so neither the pod's process list nor jig's
+    /// output shows it.
+    #[derive(Debug, Clone)]
+    pub struct Call {
+        pub line: String,
+        pub config: String,
+    }
+
+    fn exec(request: &Request, namespace: &str) -> String {
+        let container = match &request.container {
+            Some(container) => format!(" --container={}", shell_quote(container)),
+            None => String::new(),
+        };
+        format!(
+            "kubectl exec -i -n {} {}{container} --",
+            shell_quote(namespace),
+            shell_quote(&request.pod)
+        )
+    }
+
+    pub fn call(request: &Request, auth: Option<&ResolvedAuth>, namespace: &str) -> Call {
+        // `-q` has to come first, and keeps the image's `.curlrc` out.
+        let mut line = vec![exec(request, namespace), "curl -q --config -".to_string()];
+        if request.method == "HEAD" {
+            line.push("--head".to_string());
+        } else {
+            line.push(format!("--request {}", shell_quote(&request.method)));
+        }
+        if let Some(ca) = &request.ca {
+            line.push(format!("--cacert {}", shell_quote(ca)));
+        }
+        if let Some((cert, key)) = &request.cert {
+            line.push(format!(
+                "--cert {} --key {}",
+                shell_quote(cert),
+                shell_quote(key)
+            ));
+        }
+        if request.insecure {
+            line.push("--insecure".to_string());
+        }
+        line.push(shell_quote(&request.url));
+        let line = line.join(" ");
+
+        let mut config = vec![
+            "silent".to_string(),
+            "show-error".to_string(),
+            "globoff".to_string(),
+            format!("max-time = {REQUEST_TIMEOUT_SECS}"),
+            format!(
+                "write-out = {}",
+                quote(&format!("{MARKER}%{{http_code}}\n%{{header_json}}"))
+            ),
+        ];
+        if request.method == "HEAD" {
+            config.push("output = \"/dev/null\"".to_string());
+        }
+        for (name, value) in &request.headers {
+            // `name:` with nothing after it removes the header, and `name;` sends it empty.
+            let header = if value.is_empty() {
+                format!("{name};")
+            } else {
+                format!("{name}: {value}")
+            };
+            config.push(format!("header = {}", quote(&header)));
+        }
+        let has_content_type = request
+            .headers
+            .iter()
+            .any(|(name, _)| name == "content-type");
+        match &request.body {
+            Some(Body::Json(json)) => {
+                if !has_content_type {
+                    config.push(format!(
+                        "header = {}",
+                        quote("content-type: application/json")
+                    ));
+                }
+                config.push(format!("data-raw = {}", quote(json)));
+            }
+            // curl sends `application/x-www-form-urlencoded` for data on its own.
+            Some(Body::Form(form)) => config.push(format!("data-raw = {}", quote(form))),
+            Some(Body::Text(text)) => config.push(format!("data-raw = {}", quote(text))),
+            None => {}
+        }
+        match auth {
+            Some(ResolvedAuth::Basic { user, password }) => {
+                config.push("basic".to_string());
+                config.push(format!("user = {}", quote(&format!("{user}:{password}"))));
+            }
+            Some(ResolvedAuth::Bearer(token)) => {
+                config.push(format!(
+                    "header = {}",
+                    quote(&format!("authorization: Bearer {token}"))
+                ));
+            }
+            None => {}
+        }
+        let mut config = config.join("\n");
+        config.push('\n');
+        Call { line, config }
+    }
+
+    /// A value in curl's config syntax: in double quotes, with `\\`, `\"` and the control
+    /// characters it knows escaped.
+    fn quote(text: &str) -> String {
+        let mut out = String::from("\"");
+        for c in text.chars() {
+            match c {
+                '\\' => out.push_str("\\\\"),
+                '"' => out.push_str("\\\""),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                '\u{b}' => out.push_str("\\v"),
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+        out
+    }
+
+    /// What curl's run says came back. `Err` when curl did not run, such as for a pod that does
+    /// not exist or an image without curl, with what `kubectl exec` said.
+    pub fn read(output: &CommandOutput) -> Result<Exchange, String> {
+        if output.exit_code == 0 {
+            return answer(&output.stdout).map(Exchange::Answered);
+        }
+        let Some(raw) = output
+            .stderr
+            .lines()
+            .map(str::trim)
+            .find(|line| line.starts_with("curl: ("))
+        else {
+            let said = crate::output::sanitize(output.stderr.trim());
+            return Err(if said.is_empty() {
+                format!("curl did not run: exited with code {}", output.exit_code)
+            } else {
+                format!("curl did not run: {said}")
+            });
+        };
+        Ok(Exchange::NoAnswer {
+            raw: crate::output::sanitize(raw),
+        })
+    }
+
+    fn answer(stdout: &str) -> Result<Answer, String> {
+        let Some(at) = stdout.rfind(MARKER) else {
+            return Err("curl exited 0 without saying what came back".to_string());
+        };
+        let body = stdout[..at].to_string();
+        let rest = &stdout[at + MARKER.len()..];
+        let (status, headers) = rest.split_once('\n').unwrap_or((rest, "{}"));
+        let status: u16 = status
+            .trim()
+            .parse()
+            .map_err(|_| format!("curl gave no status code, but {status:?}"))?;
+        if status == 0 {
+            return Err("curl exited 0 and got no answer".to_string());
+        }
+        let headers: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(headers.trim()).unwrap_or_default();
+        let headers = headers
+            .into_iter()
+            .map(|(name, values)| {
+                let joined = match values {
+                    serde_json::Value::Array(values) => values
+                        .iter()
+                        .map(|value| value.as_str().unwrap_or_default().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    other => other.as_str().unwrap_or_default().to_string(),
+                };
+                (name.to_ascii_lowercase(), joined)
+            })
+            .collect();
+        Ok(Answer {
+            status,
+            headers,
+            body,
+        })
+    }
+}
+
+/// The step's answer as a one-line verdict for `not yet:` and the live view.
+pub fn summary(exchange: &Exchange) -> String {
+    match exchange {
+        Exchange::Answered(answer) => format!("HTTP {}", answer.status),
+        Exchange::NoAnswer { raw } => format!("no answer: {raw}"),
+    }
+}

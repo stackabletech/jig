@@ -1,0 +1,16 @@
+consts:
+  scheme: https
+tasks:
+  - id: probe
+    steps:
+      - check:
+          http: "{{ consts.scheme }}://broker:8282/status"
+          pod: checks-0
+          insecure: true
+          response:
+            status: 200
+            body: {$jig/regex: '({{ consts.scheme }}'}
+      - check:
+          http: "{{ consts.scheme }}://broker:8282/unverified"
+          pod: checks-0
+          response: {status: 200}

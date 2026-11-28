@@ -981,3 +981,50 @@ fn a_rejected_step_carries_the_expected_text_and_how_it_failed() {
         span.events
     );
 }
+
+/// The request is on the step span under OpenTelemetry's HTTP client names.
+#[test]
+fn an_http_step_carries_its_request_under_the_http_client_names() {
+    let (telemetry, exporter) = sink("health");
+    let step = |event: Event| telemetry.record(None, &event);
+    step(Event::TaskStarted {
+        task_id: "probe".into(),
+    });
+    step(Event::StepStarted {
+        task_id: "probe".into(),
+        index: 0,
+        label: "run GET /a".into(),
+    });
+    step(Event::HttpAnswered {
+        task_id: "probe".into(),
+        method: "GET".into(),
+        url: "https://broker.ns.svc:8282/status/health".into(),
+        answer: jig_core::events::HttpAnswer::Status {
+            code: 401,
+            body: String::new(),
+        },
+    });
+    step(Event::StepFinished {
+        task_id: "probe".into(),
+        index: 0,
+        outcome: jig_core::events::StepOutcome::Passed,
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let span = named(&spans, "step run GET /a");
+    for (key, value) in [
+        ("http.request.method", "GET"),
+        ("url.full", "https://broker.ns.svc:8282/status/health"),
+        ("server.address", "broker.ns.svc"),
+        ("server.port", "8282"),
+        ("http.response.status_code", "401"),
+    ] {
+        assert_eq!(attribute(span, key).as_deref(), Some(value), "{key}");
+    }
+    assert!(
+        span.events
+            .iter()
+            .any(|event| event.name == "http.answered")
+    );
+}

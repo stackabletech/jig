@@ -518,6 +518,11 @@ fn render_command(
                 renderer.render_string(text)?;
             }
         }
+        crate::config::Command::Http(http) => {
+            let stage = crate::http::Stage::Linted;
+            let request = crate::http::render(&http.request, renderer)?;
+            crate::http::Request::parse(&request, stage).map_err(anyhow::Error::msg)?;
+        }
     }
     Ok(())
 }
@@ -526,7 +531,7 @@ fn render_command(
 fn program_of(command: &crate::config::Command) -> Option<&str> {
     match command {
         crate::config::Command::Program(program) => Some(&program.program),
-        crate::config::Command::Shell(_) => None,
+        crate::config::Command::Shell(_) | crate::config::Command::Http(_) => None,
     }
 }
 
@@ -713,6 +718,17 @@ fn check_command_refusal(
     step: &Step,
     refusal: Option<&Refusal>,
 ) -> Option<Finding> {
+    if let Step::Run(crate::config::RunStep {
+        command: crate::config::Command::Http(_),
+        ..
+    })
+    | Step::Check(crate::config::CheckStep {
+        command: crate::config::Command::Http(_),
+        ..
+    }) = step
+    {
+        return None;
+    }
     let text = match refusal? {
         Refusal::Text(text) => text.trim(),
         Refusal::Line { pattern, .. } => {

@@ -599,6 +599,10 @@ fn running_detail(event: &crate::events::Event) -> Option<String> {
         Event::AssertionRetrying { detail, .. } => Some(detail.clone()),
         Event::HelmInstalling { release, .. } => Some(format!("installing {release}")),
         Event::OperatorsReady { release, .. } => Some(format!("operators at release {release}")),
+        Event::HttpAnswered { answer, .. } => Some(match answer {
+            crate::events::HttpAnswer::Status { code, .. } => format!("HTTP {code}"),
+            crate::events::HttpAnswer::NoAnswer { raw } => format!("no answer: {raw}"),
+        }),
         Event::RejectionExpected { expected, .. } => Some(format!(
             "expecting a rejection with {}",
             expected.describe()

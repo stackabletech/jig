@@ -44,6 +44,21 @@ impl RejectionOutcome {
     }
 }
 
+/// What an `http:` step's request got back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HttpAnswer {
+    Status {
+        code: u16,
+        /// The first [`crate::http::BODY_PREVIEW_CHARS`] characters.
+        body: String,
+    },
+    /// No HTTP answer.
+    NoAnswer {
+        /// What the client said.
+        raw: String,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     ScenarioStarted {
@@ -138,7 +153,9 @@ pub enum Event {
         object: Option<String>,
         outcome: RejectionOutcome,
         /// The API server's answer, or for a command the first line of its output that has the
-        /// text, or else how it exited. `None` when the request went through.
+        /// text, or else how it exited. For an `http:` request, jig's name for how it got no
+        /// answer, or the `HTTP <status>` it got. `None` when an API request or a command went
+        /// through.
         message: Option<String>,
     },
     /// A `delete:` step deleted these objects of one kind. `window` is how long each has to come
@@ -248,6 +265,16 @@ pub enum Event {
         kind: String,
         name: String,
         diff: String,
+    },
+    /// An `http:` step's request was answered, or got no answer. Follows its `RunStarted` or
+    /// `CheckStarted`, and for a `check:` covers only the attempt that ended it: the attempts before
+    /// are its `AssertionRetrying`.
+    HttpAnswered {
+        task_id: String,
+        method: String,
+        /// As rendered. jig refuses a URL carrying credentials.
+        url: String,
+        answer: HttpAnswer,
     },
     RunStarted {
         task_id: String,
@@ -373,6 +400,7 @@ impl Event {
             | Self::HelmInstalling { task_id, .. }
             | Self::HelmInstalled { task_id, .. }
             | Self::OperatorsReady { task_id, .. }
+            | Self::HttpAnswered { task_id, .. }
             | Self::RunStarted { task_id, .. }
             | Self::RunCompleted { task_id, .. }
             | Self::RunFailed { task_id, .. }
@@ -512,6 +540,19 @@ impl Event {
                 name,
                 diff,
             } => all(&mut [task_id, kind, name, diff]),
+            Self::HttpAnswered {
+                task_id,
+                method,
+                url,
+                answer,
+                ..
+            } => {
+                all(&mut [task_id, method, url]);
+                match answer {
+                    HttpAnswer::Status { body, .. } => replace(body),
+                    HttpAnswer::NoAnswer { raw } => replace(raw),
+                }
+            }
             Self::RunStarted { task_id, command } | Self::CheckStarted { task_id, command } => {
                 all(&mut [task_id, command]);
             }

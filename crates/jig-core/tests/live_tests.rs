@@ -1278,3 +1278,30 @@ fn a_carried_value_names_its_task_on_the_row() {
 
     assert_eq!(u.steps[0].detail, "read queued from queue");
 }
+
+/// A `run:` request's answer is what its step is doing until the step finishes.
+#[test]
+fn an_http_answer_is_the_running_steps_detail() {
+    let mut u = unit("a", UnitStatus::Running, "login");
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "login".to_string(),
+            index: 0,
+            label: "run GET /health".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::HttpAnswered {
+            task_id: "login".to_string(),
+            method: "GET".to_string(),
+            url: "http://svc/health".to_string(),
+            answer: jig_core::events::HttpAnswer::NoAnswer {
+                raw: "curl: (28) Operation timed out".to_string(),
+            },
+        },
+    );
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(lines[1].contains("no answer: curl: (28)"), "{lines:?}");
+}

@@ -632,8 +632,13 @@ const MAX_DIFF_LINES: usize = 20;
 /// Reaches the one-per-task list in the failure report and the `FAILED:` line in a plain run, so it
 /// must say something the diff beneath it does not.
 pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
+    format!("{kind}/{name}: {}", summarise_mismatches(diff))
+}
+
+/// [`summarise_diff`] without the object it names, for a value that is not one.
+pub fn summarise_mismatches(diff: &FieldDiff) -> String {
     match diff.mismatches.as_slice() {
-        [only] => format!("{kind}/{name}: {}", describe(only)),
+        [only] => describe(only),
         // Every mismatch says what it is, rather than the fields being named and the claims left
         // to the diff. jig knows more than "these did not match": a matcher carries its claim, so
         // `is <empty>, expected not empty` is available, and it is why anyone reads this line.
@@ -645,7 +650,7 @@ pub fn summarise_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
                 lines.push(format!("and {} more", many.len() - listed));
             }
             format!(
-                "{kind}/{name}: {} fields do not match:\n    {}",
+                "{} fields do not match:\n    {}",
                 many.len(),
                 lines.join("\n    ")
             )
@@ -780,7 +785,12 @@ fn short_value(value: &str) -> String {
 const DIFF_LEGEND: &str = "(- actual, + expected)";
 
 pub fn render_diff(kind: &str, name: &str, diff: &FieldDiff) -> String {
-    let mut output = format!("Assertion failed: {kind}/{name}  {DIFF_LEGEND}\n\n");
+    render_titled_diff(&format!("Assertion failed: {kind}/{name}"), diff)
+}
+
+/// A diff under a heading of its own, for a value that is not an object.
+pub fn render_titled_diff(title: &str, diff: &FieldDiff) -> String {
+    let mut output = format!("{title}  {DIFF_LEGEND}\n\n");
     write_mismatches(&mut output, diff);
     output
 }

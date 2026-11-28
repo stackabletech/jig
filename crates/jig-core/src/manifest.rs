@@ -210,6 +210,14 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
     Ok(docs)
 }
 
+/// Checks the matchers in an expected value outside a manifest, such as an `http:` step's
+/// `response:`, by the rules an assertion document's are checked by.
+pub fn validate_matchers(value: &Value) -> Result<()> {
+    validate_directives(value, true)?;
+    validate_list_selectors(value)?;
+    reject_same_as_itself(value, &mut Vec::new())
+}
+
 /// A `manifests:` file, read, rendered and parsed.
 pub(crate) struct ManifestFile {
     /// The file as it is on disk, before rendering.

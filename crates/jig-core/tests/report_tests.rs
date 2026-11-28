@@ -1701,3 +1701,38 @@ fn a_failed_task_keeps_the_values_it_read_and_where_from() {
         "{rendered}"
     );
 }
+
+/// A failed `http:` step keeps what its request got: the status and the start of the body, or how
+/// it got none.
+#[test]
+fn a_failed_tasks_http_answer_is_kept() {
+    let mut report = RunReport::new("opa-smoke", Path::new("tests"), false);
+    report.plan(0, dims());
+    report.observe(0, &started("decide"));
+    report.observe(
+        0,
+        &Event::HttpAnswered {
+            task_id: "decide".to_string(),
+            method: "POST".to_string(),
+            url: "http://opa:8081/v1/data/test/allow".to_string(),
+            answer: jig_core::events::HttpAnswer::Status {
+                code: 200,
+                body: "{\"result\":false}".to_string(),
+            },
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "decide".to_string(),
+            error: "Response to POST ...".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(5));
+    let rendered = report.render(&Style::plain(), false, true);
+    assert!(
+        rendered.contains("POST http://opa:8081/v1/data/test/allow: HTTP 200"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("body | {\"result\":false}"), "{rendered}");
+}

@@ -250,6 +250,17 @@ fn render_command(
                 renderer.render_string(&spec.pod)?,
             );
         }
+        Command::Http(http) => {
+            let filled = crate::http::render(&http.request, renderer)?;
+            let request = crate::http::Request::parse(&filled, crate::http::Stage::Linted)
+                .map_err(anyhow::Error::msg)?;
+            let _ = writeln!(out, "{}", request.describe());
+            if let Some(response) = &request.response {
+                for line in yaml_serde::to_string(response)?.lines() {
+                    let _ = writeln!(out, "#   {line}");
+                }
+            }
+        }
     }
     Ok(())
 }

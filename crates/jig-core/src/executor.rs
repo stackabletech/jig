@@ -98,6 +98,7 @@ fn resolve_command(
             });
         }
         Command::Program(spec) => spec,
+        Command::Http(_) => unreachable!("an 'http' request is sent by execute_http_step"),
     };
 
     let program = ctx.renderer.render_string(&spec.program)?;
@@ -2713,6 +2714,11 @@ impl Runner {
         deadline: Instant,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
+        if let crate::config::Command::Http(http) = command {
+            return self
+                .execute_http_step(task_id, http, None, false, deadline, ctx)
+                .await;
+        }
         let started = Instant::now();
         let command = resolve_command(command, ctx)?;
         let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
@@ -2960,6 +2966,11 @@ impl Runner {
             ..
         } = step;
         let (remains, refusal) = (*remains, rejected.as_ref());
+        if let crate::config::Command::Http(http) = command {
+            return self
+                .execute_http_step(task_id, http, remains, true, deadline, ctx)
+                .await;
+        }
         let interval = ctx.opts.poll_interval;
         let command = resolve_command(command, ctx)?;
         let rendered_command = command.shown.clone();
@@ -3180,6 +3191,374 @@ impl Runner {
             }
         }
     }
+
+    /// An `http:` step: `run:` sends its request once, `check:` until it gets its answer.
+    async fn execute_http_step(
+        &self,
+        task_id: &str,
+        http: &crate::http::HttpStep,
+        remains: Option<Duration>,
+        polled: bool,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let start = Instant::now();
+        let call = resolve_http(http, ctx)?;
+        let described = call.request.describe();
+        // What failure messages quote. Credentials and the body go to curl on stdin, not here.
+        let line = crate::http::curl::call(&call.request, None, ctx.namespace).line;
+        let _ = ctx.event_tx.send(if polled {
+            Event::CheckStarted {
+                task_id: task_id.to_string(),
+                command: described.clone(),
+            }
+        } else {
+            Event::RunStarted {
+                task_id: task_id.to_string(),
+                command: described.clone(),
+            }
+        });
+
+        // The exchanges of the latest attempt, sent once the step knows which attempt was its last.
+        let answered: std::sync::Mutex<Vec<Event>> = std::sync::Mutex::new(Vec::new());
+        let attempt = || self.http_attempt(task_id, &call, deadline, &answered, ctx);
+        let outcome = if polled {
+            let failed_before = self.failed_jobs_now(ctx.namespace).await;
+            let mut last_reported: Option<String> = None;
+            let outcome = poll_until_reporting(
+                deadline,
+                ctx.opts.poll_interval,
+                || async {
+                    let gave_up = match &failed_before {
+                        Some(known) => self.newly_failed_job(ctx.namespace, known).await,
+                        None => None,
+                    };
+                    match (attempt().await, gave_up) {
+                        (Ok(()), _) => Ok(HttpOutcome::Done),
+                        (Err(e), Some(job)) if !crate::interrupt::is_interrupted() => {
+                            Ok(HttpOutcome::JobFailed(job, e))
+                        }
+                        (Err(e), _) => Err(e),
+                    }
+                },
+                |error| {
+                    let detail = error.to_string();
+                    if last_reported.as_deref() == Some(detail.as_str()) {
+                        return;
+                    }
+                    last_reported = Some(detail.clone());
+                    let _ = ctx.event_tx.send(Event::AssertionRetrying {
+                        task_id: task_id.to_string(),
+                        detail,
+                    });
+                },
+            )
+            .await;
+            if outcome.is_err() && crate::interrupt::is_interrupted() {
+                return Err(interrupted_waiting(
+                    &format!("'{described}'"),
+                    last_reported.as_deref(),
+                ));
+            }
+            outcome
+        } else {
+            attempt().await.map(|()| HttpOutcome::Done)
+        };
+
+        let answered = std::mem::take(
+            &mut *answered
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        for event in answered {
+            let _ = ctx.event_tx.send(event);
+        }
+        let error = match outcome {
+            Ok(HttpOutcome::Done) => {
+                if let Some(window) = remains {
+                    self.hold_http(task_id, &call, &line, window, deadline, start, ctx)
+                        .await?;
+                }
+                if polled {
+                    let _ = ctx.event_tx.send(Event::CheckPassed {
+                        task_id: task_id.to_string(),
+                        command: line,
+                        elapsed: start.elapsed(),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    });
+                }
+                return Ok(());
+            }
+            Ok(HttpOutcome::JobFailed(job, e)) => {
+                let remaining = crate::live::format_duration(
+                    deadline.saturating_duration_since(Instant::now()),
+                );
+                anyhow::anyhow!(
+                    "stopped {remaining} before the deadline: {job}\n{}",
+                    http_failure(&e)
+                )
+            }
+            Err(_) if crate::interrupt::is_interrupted() => {
+                return Err(Interrupted(format!("interrupted while sending '{described}'")).into());
+            }
+            Err(e) => anyhow::anyhow!(http_failure(&e)),
+        };
+        if polled {
+            let error = self
+                .report_check_failed(task_id, line, &error, start, ("", ""), ctx)
+                .await;
+            anyhow::bail!(error)
+        }
+        let error = format!(
+            "{error:#}{}",
+            self.cluster_complaints(ctx.namespace, start).await
+        );
+        let _ = ctx.event_tx.send(Event::RunFailed {
+            task_id: task_id.to_string(),
+            error: error.clone(),
+            stdout: String::new(),
+            stderr: String::new(),
+        });
+        anyhow::bail!(error)
+    }
+
+    /// Keeps an `http:` check getting its answer for `window`, after it first did.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "hold_check's parameters, with the request in place of the command"
+    )]
+    async fn hold_http(
+        &self,
+        task_id: &str,
+        call: &HttpCall,
+        line: &str,
+        window: Duration,
+        deadline: Instant,
+        step_started: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let what = call.request.describe();
+        let _ = ctx.event_tx.send(Event::Holding {
+            task_id: task_id.to_string(),
+            what: what.clone(),
+            window,
+        });
+        let answered = std::sync::Mutex::new(Vec::new());
+        let outcome = hold_for(
+            window,
+            deadline,
+            ctx.opts.poll_interval,
+            &format!("sending '{what}'"),
+            || async {
+                match self
+                    .http_attempt(task_id, call, deadline, &answered, ctx)
+                    .await
+                {
+                    Ok(()) => Ok(()),
+                    Err(e) => Err(anyhow::anyhow!(http_failure(&e))),
+                }
+            },
+        )
+        .await;
+        match outcome {
+            Ok(()) => {
+                let _ = ctx.event_tx.send(Event::Held {
+                    task_id: task_id.to_string(),
+                    what,
+                    window,
+                });
+                Ok(())
+            }
+            Err(_) if crate::interrupt::is_interrupted() => {
+                Err(Interrupted(format!("interrupted while holding '{what}'")).into())
+            }
+            Err(e) => {
+                let answered = answered
+                    .into_inner()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                for event in answered {
+                    let _ = ctx.event_tx.send(event);
+                }
+                let error = self
+                    .report_check_failed(task_id, line.to_string(), &e, step_started, ("", ""), ctx)
+                    .await;
+                anyhow::bail!("{error}")
+            }
+        }
+    }
+
+    /// One attempt. Fails with an [`HttpNotYet`] for an attempt worth repeating, and with anything
+    /// else for one that could not be made.
+    async fn http_attempt(
+        &self,
+        task_id: &str,
+        call: &HttpCall,
+        deadline: Instant,
+        answered: &std::sync::Mutex<Vec<Event>>,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        answered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        let request = &call.request;
+        let exchange = self.send_http(request, deadline, ctx).await?;
+        answered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(http_answered(task_id, request, &exchange));
+        response_verdict(request, &exchange, ctx).map_err(Into::into)
+    }
+
+    /// Sends one request from its pod, its credentials read first.
+    async fn send_http(
+        &self,
+        request: &crate::http::Request,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<crate::http::Exchange> {
+        let auth = resolve_auth(request.auth.as_ref());
+        let call = crate::http::curl::call(request, auth.as_ref(), ctx.namespace);
+        let output = self
+            .reactor
+            .run_command(
+                &call.line,
+                ctx.case_dir,
+                Stdin::Text(call.config),
+                Some(deadline),
+            )
+            .await?;
+        let exchange = crate::http::curl::read(&output)
+            .map_err(|why| anyhow::anyhow!("{}: {why}", request.describe()))?;
+        Ok(exchange)
+    }
+}
+
+/// A request's credentials, as it sends them.
+fn resolve_auth(auth: Option<&crate::http::Auth>) -> Option<crate::http::ResolvedAuth> {
+    use crate::http::{Auth, Credential, ResolvedAuth};
+    match auth? {
+        Auth::Basic {
+            user,
+            password: Credential::Text(password),
+        } => Some(ResolvedAuth::Basic {
+            user: user.clone(),
+            password: password.clone(),
+        }),
+        Auth::Bearer(Credential::Text(token)) => Some(ResolvedAuth::Bearer(token.clone())),
+    }
+}
+
+/// An `http:` step's request, rendered and checked.
+struct HttpCall {
+    request: crate::http::Request,
+}
+
+fn resolve_http(http: &crate::http::HttpStep, ctx: &RunContext<'_>) -> Result<HttpCall> {
+    let rendered =
+        crate::http::render(&http.request, ctx.renderer).context("failed to render the request")?;
+    let request = crate::http::Request::parse(&rendered, crate::http::Stage::Sent)
+        .map_err(|why| anyhow::anyhow!("the request: {why}"))?;
+    Ok(HttpCall { request })
+}
+
+enum HttpOutcome {
+    /// The answer matched.
+    Done,
+    /// The attempt failed with the error, after the Job had failed.
+    JobFailed(FailedJob, anyhow::Error),
+}
+
+/// Why an attempt of an `http:` step did not pass, which the next one may.
+#[derive(Debug)]
+struct HttpNotYet {
+    /// One line, for `not yet:` and the live view.
+    summary: String,
+    /// The whole of it, a response's diff included, for the step's failure.
+    detail: String,
+}
+
+impl std::fmt::Display for HttpNotYet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.summary)
+    }
+}
+
+impl std::error::Error for HttpNotYet {}
+
+/// An attempt's failure in full: an [`HttpNotYet`]'s detail, or the error.
+fn http_failure(error: &anyhow::Error) -> String {
+    match error.downcast_ref::<HttpNotYet>() {
+        Some(not_yet) => not_yet.detail.clone(),
+        None => format!("{error:#}"),
+    }
+}
+
+fn http_answered(
+    task_id: &str,
+    request: &crate::http::Request,
+    exchange: &crate::http::Exchange,
+) -> Event {
+    use crate::{events::HttpAnswer, http::Exchange};
+    Event::HttpAnswered {
+        task_id: task_id.to_string(),
+        method: request.method.clone(),
+        url: request.url.clone(),
+        answer: match exchange {
+            Exchange::Answered(answer) => HttpAnswer::Status {
+                code: answer.status,
+                body: crate::http::body_preview(&answer.body),
+            },
+            Exchange::NoAnswer { raw } => HttpAnswer::NoAnswer { raw: raw.clone() },
+        },
+    }
+}
+
+/// Whether `exchange` is the answer `request.response` declares.
+fn response_verdict(
+    request: &crate::http::Request,
+    exchange: &crate::http::Exchange,
+    ctx: &RunContext<'_>,
+) -> std::result::Result<(), HttpNotYet> {
+    use crate::http::Exchange;
+    let short = format!("{} {}", request.method, request.url);
+    let answer = match exchange {
+        Exchange::Answered(answer) => answer,
+        Exchange::NoAnswer { raw } => {
+            return Err(HttpNotYet {
+                summary: format!("{short}: {}", crate::http::summary(exchange)),
+                detail: format!("{} got no answer: {raw}", request.describe()),
+            });
+        }
+    };
+    let Some(expected) = &request.response else {
+        return Ok(());
+    };
+    let Err(diff) = crate::assertion::match_fields(expected, &answer.as_value()) else {
+        return Ok(());
+    };
+    let diff = redact_diff(diff, ctx.event_tx);
+    let mut detail =
+        crate::assertion::render_titled_diff(&format!("Response to {}", request.describe()), &diff);
+    if !diff.mismatches.iter().any(|mismatch| {
+        mismatch
+            .segments
+            .first()
+            .is_some_and(|first| first == "body")
+    }) {
+        let _ = writeln!(
+            detail,
+            "  body: {}",
+            ctx.event_tx.redact(&crate::http::body_preview(
+                &answer.body.split_whitespace().collect::<Vec<_>>().join(" ")
+            ))
+        );
+    }
+    Err(HttpNotYet {
+        summary: format!("{short}: {}", crate::assertion::summarise_mismatches(&diff)),
+        detail: detail.trim_end().to_string(),
+    })
 }
 
 /// `exited with code N`, and the last line the command wrote to stderr, which is where a script

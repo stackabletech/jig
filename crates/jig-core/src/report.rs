@@ -1616,6 +1616,32 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
         Event::AssertionFailed { diff, .. } => {
             Some((Detail::Diff, crate::output::sanitize(diff.trim_end())))
         }
+        Event::HttpAnswered {
+            method,
+            url,
+            answer,
+            ..
+        } => {
+            let request = crate::output::sanitize(&format!("{method} {url}"));
+            Some((
+                Detail::Output,
+                match answer {
+                    crate::events::HttpAnswer::Status { code, body } if body.is_empty() => {
+                        format!("{request}: HTTP {code}")
+                    }
+                    crate::events::HttpAnswer::Status { code, body } => format!(
+                        "{request}: HTTP {code}\nbody | {}",
+                        crate::output::sanitize(body)
+                            .lines()
+                            .collect::<Vec<_>>()
+                            .join("\nbody | ")
+                    ),
+                    crate::events::HttpAnswer::NoAnswer { raw } => {
+                        format!("{request}: no answer: {}", crate::output::sanitize(raw))
+                    }
+                },
+            ))
+        }
         Event::RunStarted { command, .. } => Some((Detail::Output, whole_command("$ ", command))),
         Event::CheckStarted { command, .. } => {
             Some((Detail::Output, whole_command("check: ", command)))

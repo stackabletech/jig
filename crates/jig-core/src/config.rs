@@ -2139,11 +2139,13 @@ fn parse_bind(value: &yaml_serde::Value) -> std::result::Result<Vec<Bind>, Strin
 /// What a `run:` or `check:` step executes.
 ///
 /// A string is a shell command on jig's host. A mapping is a program copied into a pod and run
-/// there. Either way `run:` runs once and `check:` retries.
+/// there, or, with `http:`, a request sent from a pod. Either way `run:` runs once and `check:`
+/// retries.
 #[derive(Debug, Clone)]
 pub enum Command {
     Shell(String),
     Program(ProgramSpec),
+    Http(crate::http::HttpStep),
 }
 
 impl Command {
@@ -2151,7 +2153,7 @@ impl Command {
     pub fn as_shell(&self) -> Option<&str> {
         match self {
             Self::Shell(command) => Some(command),
-            Self::Program(_) => None,
+            Self::Program(_) | Self::Http(_) => None,
         }
     }
 
@@ -2167,6 +2169,7 @@ impl Command {
                 }
                 format!("{out} (in {})", spec.pod)
             }
+            Self::Http(http) => http.describe(),
         }
     }
 }
@@ -2227,6 +2230,7 @@ impl Step {
                 .chain(&spec.args)
                 .cloned()
                 .collect(),
+            Command::Http(http) => http.templates(),
         };
         let yaml = |value: &yaml_serde::Value| yaml_serde::to_string(value).unwrap_or_default();
         match self {
@@ -2256,6 +2260,14 @@ impl Step {
     /// step can be listed before it runs — which is the point of listing them at all.
     pub fn label(&self) -> String {
         match self {
+            Self::Run(RunStep {
+                command: Command::Http(http),
+                ..
+            }) => format!("run {}", http.label()),
+            Self::Check(CheckStep {
+                command: Command::Http(http),
+                ..
+            }) => format!("check {}", http.label()),
             Self::Manifests(step) => format!("manifests {}", step.path),
             Self::Run(step) => format!("run {}", short_command(&step.command.describe())),
             Self::Check(step) => format!("check {}", short_command(&step.command.describe())),
@@ -2360,6 +2372,24 @@ impl<'de> Deserialize<'de> for Step {
             }
         }
 
+        let command = match raw.run.as_ref().or(raw.check.as_ref()) {
+            Some(value) => Some(parse_command(value.clone(), rejected.as_ref())?),
+            None => None,
+        };
+        if let Some(Command::Http(_)) = &command {
+            if !bind.is_empty() {
+                return Err(serde::de::Error::custom(
+                    "'bind' binds a command's stdout, and an 'http' request has none",
+                ));
+            }
+            if remains.is_some() && rejected.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'remains' and 'rejected' contradict each other: a request that gets no \
+                     answer has nothing to keep matching",
+                ));
+            }
+        }
+
         // Counted rather than matched as a tuple: the tuple arms would outnumber the cases they
         // describe, and what the reader needs is the "exactly one" rule.
         let kinds = [
@@ -2446,7 +2476,7 @@ impl<'de> Deserialize<'de> for Step {
             }));
         }
 
-        if let Some(value) = raw.check {
+        if raw.check.is_some() {
             if remains.is_some() && rejected.is_some() {
                 return Err(serde::de::Error::custom(
                     "'remains' and 'rejected' contradict each other: a check that has to be \
@@ -2454,7 +2484,7 @@ impl<'de> Deserialize<'de> for Step {
                 ));
             }
             return Ok(Self::Check(CheckStep {
-                command: parse_command(value)?,
+                command: command.expect("a 'check' step has its command parsed above"),
                 timeout,
                 remains,
                 rejected,
@@ -2465,7 +2495,7 @@ impl<'de> Deserialize<'de> for Step {
         // `run:` executes once and reports, so there is nothing to keep being true. Rejected rather
         // than ignored: a `remains:` that silently does nothing is the vacuous assertion this whole
         // feature exists to remove. Same for `helm:`, which installs once.
-        if let Some(value) = raw.run {
+        if raw.run.is_some() {
             if remains.is_some() {
                 return Err(serde::de::Error::custom(
                     "'remains' is not valid on a 'run' step, which executes once — use 'check' if \
@@ -2473,7 +2503,7 @@ impl<'de> Deserialize<'de> for Step {
                 ));
             }
             return Ok(Self::Run(RunStep {
-                command: parse_command(value)?,
+                command: command.expect("a 'run' step has its command parsed above"),
                 timeout,
                 rejected,
                 bind,
@@ -2553,8 +2583,16 @@ impl<'de> Deserialize<'de> for Step {
     }
 }
 
-/// A string is a shell command; a mapping is a program in a pod.
-fn parse_command<E: serde::de::Error>(value: yaml_serde::Value) -> std::result::Result<Command, E> {
+/// A string is a shell command; a mapping is a program in a pod, or with `http:` a request.
+fn parse_command<E: serde::de::Error>(
+    value: yaml_serde::Value,
+    rejected: Option<&Refusal>,
+) -> std::result::Result<Command, E> {
+    if value.get("http").is_some() {
+        return crate::http::HttpStep::parse(value, rejected)
+            .map(Command::Http)
+            .map_err(serde::de::Error::custom);
+    }
     match value {
         yaml_serde::Value::String(command) => Ok(Command::Shell(command)),
         mapping @ yaml_serde::Value::Mapping(_) => yaml_serde::from_value(mapping)
@@ -2562,7 +2600,7 @@ fn parse_command<E: serde::de::Error>(value: yaml_serde::Value) -> std::result::
             .map_err(|e| {
                 serde::de::Error::custom(format!(
                     "a mapping under 'run'/'check' is a program in a pod and needs 'program' and \
-                     'pod' (optionally 'container' and 'args'): {e}"
+                     'pod' (optionally 'container' and 'args'), or a request with 'http': {e}"
                 ))
             }),
         other => Err(serde::de::Error::custom(format!(

@@ -4,7 +4,7 @@
 use std::{fmt::Write, time::Instant};
 
 use crate::{
-    events::{Event, MatrixEvent, RejectionOutcome},
+    events::{Event, HttpAnswer, MatrixEvent, RejectionOutcome},
     plan::NO_DIMENSIONS,
     style::Style,
 };
@@ -530,7 +530,12 @@ impl EventFormatter {
                     RejectionOutcome::Accepted => format!(
                         "{ts} [{task_id}]   {} {}, where a rejection was expected",
                         s.red("accepted:"),
-                        object.as_deref().unwrap_or("exited 0")
+                        // An `http:` request's answer, or a command that exited 0.
+                        object.as_deref().unwrap_or(if message.is_empty() {
+                            "exited 0"
+                        } else {
+                            &message
+                        })
                     ),
                     RejectionOutcome::RejectedOtherwise => format!(
                         "{ts} [{task_id}]   {} {message}",
@@ -635,6 +640,17 @@ impl EventFormatter {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            // Under the `Running:` or `check:` line, which named the request.
+            Event::HttpAnswered {
+                task_id, answer, ..
+            } => match answer {
+                HttpAnswer::Status { code, .. } => {
+                    format!("{ts} [{task_id}]   answered HTTP {code}")
+                }
+                HttpAnswer::NoAnswer { raw } => {
+                    format!("{ts} [{task_id}]   no answer: {}", sanitize(raw))
+                }
+            },
             Event::RunStarted { task_id, command } => {
                 format!("{ts} [{task_id}] Running: {}", command_headline(command))
             }

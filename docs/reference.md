@@ -520,7 +520,7 @@ Each of these is an error when the scenario is parsed, or under `jig lint` for a
 
 - a name bound twice in a case, or bound by `bind:` and declared under `vars:`
 - a read in a task that does not need the binding task, or in the binding step or one before it
-- `bind:` on a step other than `run:` and `check:`, or with `remains:` or `rejected:`
+- `bind:` on a step other than `run:` and `check:`, or with `remains:` or `rejected:`, or on an `http:` request, which has no stdout
 
 A task skipped by its `if:` binds nothing.
 A task that reads the value then fails, naming the skipped task; one that does not read it runs as usual.
@@ -536,7 +536,7 @@ bind:
 ```
 
 No template renders a secret, and `{{ vars.token }}` is an error.
-A secret is meant for `bearer:` and `password:` of an `http:` step, which jig does not have yet, so for now it can be bound and redacted, and nothing reads it.
+A secret is meant for `bearer:` and `password:` of an [`http:`](#http--a-request-from-a-pod) request, which cannot read one yet, so for now it can be bound and redacted, and nothing reads it.
 
 From the moment it is bound, jig replaces the value with `<secret token>` in everything it prints or keeps: the plain and live output, the failure report, `--report-json`, `--report-junit`, `--report-markdown`, `--otlp`, and the files under `--dump-dir`.
 That covers a command that prints the value later, with or without the whitespace around it, and the binding command's own output.
@@ -639,6 +639,86 @@ itself.
 A resource's condition is an assertion, not a `kubectl wait`: `status.conditions[type=Available]` [selects it](#selecting-a-list-element).
 A `kubectl wait` kept for something no assertion can say takes `--timeout=0`.
 `check:` already owns the retrying and the deadline, and two deadlines can disagree.
+
+### `http:` — a request from a pod
+
+A third form of `run:` and `check:`: one HTTP request, sent from inside a pod, so it reaches what the pod reaches and uses the certificates mounted there.
+
+```yaml
+- check:
+    http: https://test-opensearch.{{ namespace }}.svc.cluster.local:9200/_plugins/_security/authinfo
+    pod: checks-0
+    ca: /stackable/tls/ca.crt
+    basic: {user: integrationtest, password: integrationtest}
+    response:
+      status: 200
+      body: {$jig/json: {user_name: integrationtest}}
+```
+
+`run:` sends the request once and passes when the answer matches `response:`.
+`check:` sends it until the answer matches or the deadline passes, printing `not yet:` with what came back, such as `GET https://…/authinfo: status is 503, expected 200` or `GET https://…/authinfo: no answer: curl: (7) …`, and stops early when a Job fails, as a command's `check:` does.
+`remains:` on a `check:` keeps sending it for the window, each answer having to match.
+
+| Key | |
+| --- | --- |
+| `http:` | the URL, `http://` or `https://`, rendered. One with credentials in it, `user:password@`, is an error, since the URL is printed |
+| `pod:` | required. Also takes a workload, `daemonset/<name>`, `deployment/<name>` or any other form `kubectl exec` resolves, since nothing is copied into it |
+| `container:` | only when the pod has more than one |
+| `method:` | default `GET` |
+| `headers:` | a mapping. Names are sent lower case |
+| `json:`, `form:`, `body:` | at most one: a value sent as JSON with `content-type: application/json` unless `headers:` sets one, a mapping sent form-encoded, or a string sent as it is |
+| `basic:` | `{user, password}` |
+| `bearer:` | a token, sent as `authorization: Bearer <token>` |
+| `ca:` | a CA file in the pod to verify an `https` server against |
+| `cert:`, `key:` | a client certificate and its key, files in the pod, both or neither |
+| `insecure: true` | an `https` request that verifies nothing. Not together with `ca:` |
+| `response:` | what the answer has to be, required |
+
+An `https` URL needs `ca:` or `insecure: true`.
+`ca:`, `cert:`, `key:` and `insecure:` are ignored for an `http` URL, so one step serves a dimension that switches TLS on and off.
+Every string is rendered, so the URL, the headers, the body and every value in `response:` can read `{{ namespace }}`, `{{ dimensions.* }}` and `{{ vars.* }}`.
+The request gets 10 seconds to be answered, connecting included, within the step's deadline.
+Redirects are not followed, so a 302 is matched as `status: 302` with its `location` header.
+
+#### `response:`
+
+```yaml
+response:
+  status: 403
+  headers:
+    www-authenticate: {$jig/regex: 'Negotiate.*'}
+  body: {$jig/contains: "no permissions for [indices:data/read/search]"}
+```
+
+The answer is a document of three keys, `status`, `headers` and `body`, matched as an [assertion](#assertions) matches: only what is declared, with every [matcher](#matchers-and-directives).
+`status` is required.
+Header names are lower case, and a header sent more than once is its values joined by `, `.
+`body` is the body as a string, so `$jig/json`, `$jig/yaml`, `$jig/xml`, `$jig/lines`, `$jig/contains` and `$jig/regex` apply to it as they apply to a ConfigMap value, and a plain string has to be the whole body.
+
+An answer is a `response:`, however much it refuses: a 401 is `status: 401`.
+A request that gets no answer fails the attempt with curl's own line, and `rejected:` on an `http:` request is an error.
+A failed match prints the answer as an assertion diff, with the start of the body when the body is not what differs:
+
+```text
+Response to GET https://test-opensearch…:9200/test-index/_search (in checks-0)  (- actual, + expected)
+
+  -   status: 200
+  +   status: 403
+  body: {"took":3,"timed_out":false,"hits":{"total":{"value":1}…
+```
+
+#### Credentials
+
+`password:` under `basic:` and `bearer:` take a string.
+Credentials, the headers and the body go to curl on stdin, as its config, so they are not on the command line jig prints, in the failure report or in the pod's process list.
+
+#### How it is sent
+
+jig runs `curl -q --config -` in the pod with `kubectl exec -i`, and reads the status, the headers and the body back from curl's output.
+`-q` keeps an image's `.curlrc` out.
+The image needs `curl`: `oci.stackable.tech/sdp/testing-tools` has it, and so do the Airflow webserver and the OPA user-info-fetcher images.
+A pod curl cannot run in, such as one that does not exist yet, fails the attempt with what `kubectl exec` said.
+`jig render` prints each request with the `response:` it has to get.
 
 ### `helm:`
 
@@ -2028,6 +2108,7 @@ jig run --case wont-hold   --test-directory examples/failing/tests   # a remains
 jig run --case not-recreated --test-directory examples/failing/tests  # a delete: whose object stays gone
 jig run --case not-rejected --test-directory examples/failing/tests  # rejected: accepted, and refused for another reason
 jig run --case not-refused --test-directory examples/failing/tests  # rejected: on commands, exiting 0 and failing for another reason
+jig run --case wrong-answer --test-directory examples/failing/tests  # http: a response that does not match, and rejected: answered and failing another way
 jig run --case stale-value --test-directory examples/failing/tests  # bind: a carried value and a redacted secret in a failure, and an empty value
 jig run --case failing-hook --test-directory examples/failing/tests  # a helm: whose post-install hook never succeeds, with its log
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends

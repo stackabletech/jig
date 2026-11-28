@@ -1,0 +1,9 @@
+# What `kubectl exec` printed, on the host, failing before curl in
+# oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev ran.
+not_run:
+  - case: a pod that does not exist
+    exit: 1
+    stderr: "Error from server (NotFound): pods \"nope\" not found"
+  - case: a command the image does not have
+    exit: 1
+    stderr: "error: Internal error occurred: Internal error occurred: error executing command in container: failed to exec in container: failed to start exec \"9c0581f0e9736d869c4f7a7e3e2c4e7df3db3791f9b6c55a73e575f69c2a89c0\": OCI runtime exec failed: exec failed: unable to start container process: exec: \"nocurl\": executable file not found in $PATH"

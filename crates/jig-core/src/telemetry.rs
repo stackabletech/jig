@@ -112,6 +112,9 @@ mod event {
         HELM_INSTALLING = "helm.installing";
         HELM_INSTALLED = "helm.installed";
         OPERATORS_READY = "operators.ready";
+        /// An `http:` step's request was answered or got no answer, with its HTTP client
+        /// attributes.
+        HTTP_ANSWERED = "http.answered";
         COMMAND_STARTED = "command.started";
         COMMAND_COMPLETED = "command.completed";
         COMMAND_FAILED = "command.failed";
@@ -830,6 +833,40 @@ impl State {
                 );
             }
 
+            // The request goes onto the step span too, so a query for a URL or a status code finds
+            // the step.
+            Event::HttpAnswered {
+                method,
+                url,
+                answer,
+                ..
+            } => {
+                let (host, port) = crate::http::server(url);
+                let mut attributes = vec![
+                    KeyValue::new(semconv::HTTP_REQUEST_METHOD, method.clone()),
+                    KeyValue::new(semconv::URL_FULL, url.clone()),
+                    KeyValue::new(semconv::SERVER_ADDRESS, host),
+                ];
+                attributes.push(KeyValue::new(semconv::SERVER_PORT, i64::from(port)));
+                match answer {
+                    crate::events::HttpAnswer::Status { code, .. } => attributes.push(
+                        KeyValue::new(semconv::HTTP_RESPONSE_STATUS_CODE, i64::from(*code)),
+                    ),
+                    crate::events::HttpAnswer::NoAnswer { raw } => {
+                        // `_OTHER` is the convention's value for an error it has no name for.
+                        attributes.push(KeyValue::new(semconv::ERROR_TYPE, "_OTHER"));
+                        attributes.push(KeyValue::new(attr::DETAIL, raw.clone()));
+                    }
+                }
+                let cx = self.innermost(index);
+                let span = cx.span();
+                for attribute in &attributes {
+                    if attribute.key.as_str() != attr::DETAIL {
+                        span.set_attribute(attribute.clone());
+                    }
+                }
+                span.add_event(event::HTTP_ANSWERED, attributes);
+            }
             Event::RunStarted { command, .. } | Event::CheckStarted { command, .. } => {
                 self.event(
                     index,

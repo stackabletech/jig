@@ -561,3 +561,28 @@ fn operators_ready_names_each_operator_and_its_version() {
         "{rendered}"
     );
 }
+
+/// Under the `Running:` or `check:` line that named the request: the status, or what curl said.
+#[test]
+fn an_http_answer_is_printed_under_its_request() {
+    let answered = |answer: jig_core::events::HttpAnswer| {
+        format_event(&Event::HttpAnswered {
+            task_id: "login".to_string(),
+            method: "GET".to_string(),
+            url: "https://svc/health".to_string(),
+            answer,
+        })
+    };
+    let output = answered(jig_core::events::HttpAnswer::Status {
+        code: 200,
+        body: "true".to_string(),
+    });
+    assert!(output.ends_with("[login]   answered HTTP 200"), "{output}");
+    let output = answered(jig_core::events::HttpAnswer::NoAnswer {
+        raw: "curl: (7) Failed to connect".to_string(),
+    });
+    assert!(
+        output.ends_with("[login]   no answer: curl: (7) Failed to connect"),
+        "{output}"
+    );
+}

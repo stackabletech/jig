@@ -1,0 +1,30 @@
+# Shows what an `http:` request says when its answer does not match `response:`.
+#
+# A Python HTTP server in a testing-tools pod stands in for a product, so it needs no CRDs. The
+# passing task proves the request gets through when it should.
+#
+# Deliberately fails in about 15s, most of it pulling and starting the pod.
+tasks:
+  - id: server
+    steps:
+      - manifests: server.yaml
+
+  - id: answered-as-expected
+    needs: [server]
+    steps:
+      - run:
+          http: http://localhost:8080/
+          pod: server
+          response: {status: 200, body: {$jig/contains: Directory listing}}
+
+  # Retried until the deadline: the server answers, with something else.
+  - id: wrong-answer
+    needs: [server]
+    timeout: 5s
+    steps:
+      - check:
+          http: http://localhost:8080/no-such-file
+          pod: server
+          response:
+            status: 200
+            headers: {content-type: application/json}

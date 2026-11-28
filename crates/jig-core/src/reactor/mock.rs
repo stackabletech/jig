@@ -72,6 +72,8 @@ struct MockState {
     /// Stdin each command was given, in call order. A `helm:` step's rendered values arrive this
     /// way, so this is how a test reads them back.
     command_stdins: Vec<Stdin>,
+    /// Each command run, in call order.
+    command_log: Vec<String>,
     /// Working directory each command was given, in call order. Recorded rather than acted on: the
     /// mock spawns nothing, so this is the only way to test that the executor anchors a `run:` step
     /// to the case directory.
@@ -121,6 +123,9 @@ struct MockState {
     /// How long `dump_namespace` takes, and what it reports as not written.
     dump: (Duration, Vec<String>),
     dump_files: Vec<(String, Vec<u8>)>,
+    /// Commands containing the text get each answer in turn, then the last one again. The first
+    /// text a command contains decides.
+    containing_results: Vec<(String, std::collections::VecDeque<CommandOutput>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -164,6 +169,7 @@ impl MockReactor {
                 command_attempts: HashMap::new(),
                 command_dirs: Vec::new(),
                 command_stdins: Vec::new(),
+                command_log: Vec::new(),
                 delayed_resources: HashMap::new(),
                 changing_resources: HashMap::new(),
                 recreations: HashMap::new(),
@@ -191,6 +197,7 @@ impl MockReactor {
                 remaining: None,
                 dump: (Duration::ZERO, Vec::new()),
                 dump_files: Vec::new(),
+                containing_results: Vec::new(),
             }),
         }
     }
@@ -597,6 +604,11 @@ impl MockReactor {
     /// Every command the run tried, in no particular order.
     ///
     /// For asserting on a command jig builds, whose exact string the test cannot know in advance.
+    /// Every command run, in call order, repeats included.
+    pub fn command_log(&self) -> Vec<String> {
+        self.state().command_log.clone()
+    }
+
     pub fn commands(&self) -> Vec<String> {
         self.state().command_attempts.keys().cloned().collect()
     }
@@ -669,6 +681,23 @@ impl MockReactor {
                 stderr: stderr.to_string(),
             },
         ));
+    }
+
+    /// Answers every command containing `text` with each of `answers` in turn, `(exit code, stdout,
+    /// stderr)`, and with the last one from then on. Checked after exact, prefix and suffix
+    /// results.
+    pub fn answer_commands_containing(&self, text: &str, answers: &[(i32, &str, &str)]) {
+        let answers = answers
+            .iter()
+            .map(|(exit_code, stdout, stderr)| CommandOutput {
+                exit_code: *exit_code,
+                stdout: (*stdout).to_string(),
+                stderr: (*stderr).to_string(),
+            })
+            .collect();
+        self.state()
+            .containing_results
+            .push((text.to_string(), answers));
     }
 
     pub fn applied_resources(&self) -> Vec<Value> {
@@ -1354,6 +1383,7 @@ impl Reactor for MockReactor {
         let hangs_with = {
             let mut state = self.state();
             state.command_stdins.push(stdin);
+            state.command_log.push(command.to_string());
             state.command_dirs.push(cwd.to_path_buf());
             *state
                 .command_attempts
@@ -1456,6 +1486,21 @@ impl Reactor for MockReactor {
             .find(|(suffix, _)| command.ends_with(suffix.as_str()))
         {
             return Ok(result.clone());
+        }
+
+        if let Some((_, answers)) = state
+            .containing_results
+            .iter_mut()
+            .find(|(text, _)| command.contains(text.as_str()))
+        {
+            let answer = if answers.len() > 1 {
+                answers.pop_front()
+            } else {
+                answers.front().cloned()
+            };
+            if let Some(answer) = answer {
+                return Ok(answer);
+            }
         }
 
         if state.unknown_commands_pass {

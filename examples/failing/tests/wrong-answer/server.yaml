@@ -1,0 +1,25 @@
+# A helper pod answering on 8080 as an HTTP server and refusing connections on every other port.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: server
+spec:
+  containers:
+    - name: server
+      image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+      command: [python3, -m, http.server, "8080"]
+      workingDir: /tmp
+      readinessProbe:
+        tcpSocket: {port: 8080}
+        periodSeconds: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: server
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions:
+    - type: Ready
+      status: "True"
