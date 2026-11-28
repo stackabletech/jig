@@ -37,27 +37,20 @@ tasks:
       - manifests: orders.yaml
       - manifests: defaults.yaml
 
-  # The API server refuses these through the CRD's validation, before the agent sees anything. jig has
-  # no step for "this request is refused with this message", hence the script.
+  # The API server refuses these through the CRD's validation, before the agent sees anything. A
+  # merge patch's null removes the field.
   - id: reject-invalid-topics
     needs: [create-topics]
     timeout: 1m
     steps:
-      - run: >-
-          ./expect-rejected.sh "topics starting with __ are internal to Kafka"
-          kubectl apply --namespace {{ namespace }} --filename internal-topic.yaml
-      - run: >-
-          ./expect-rejected.sh "topicName is immutable"
-          kubectl patch kafkatopic orders --namespace {{ namespace }} --type merge
-          --patch '{"spec": {"topicName": "renamed"}}'
-      - run: >-
-          ./expect-rejected.sh "topicName is immutable"
-          kubectl patch kafkatopic orders --namespace {{ namespace }} --type json
-          --patch '[{"op": "remove", "path": "/spec/topicName"}]'
-      - run: >-
-          ./expect-rejected.sh "topicName is immutable"
-          kubectl patch kafkatopic defaults --namespace {{ namespace }} --type merge
-          --patch '{"spec": {"topicName": "defaults"}}'
+      - manifests: internal-topic.yaml
+        rejected: topics starting with __ are internal to Kafka
+      - patch: {apiVersion: kafka.stackable.tech/v1alpha1, kind: KafkaTopic, metadata: {name: orders}, spec: {topicName: renamed}}
+        rejected: topicName is immutable
+      - patch: {apiVersion: kafka.stackable.tech/v1alpha1, kind: KafkaTopic, metadata: {name: orders}, spec: {topicName: null}}
+        rejected: topicName is immutable
+      - patch: {apiVersion: kafka.stackable.tech/v1alpha1, kind: KafkaTopic, metadata: {name: defaults}, spec: {topicName: defaults}}
+        rejected: topicName is immutable
       # An explicit null means the same as no topicName, so it is accepted. A JSON patch, because a
       # merge patch's null removes the field instead of sending it.
       - run: >-
