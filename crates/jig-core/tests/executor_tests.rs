@@ -1297,6 +1297,28 @@ async fn a_failed_check_skips_the_exit_code_line_kubectl_exec_appends() {
 }
 
 #[tokio::test]
+async fn a_failed_check_skips_the_stack_trace_a_java_client_ends_with() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        "check",
+        1,
+        "",
+        "Exception in thread \"main\" java.lang.RuntimeException: core-site.xml not found\n\
+         \tat org.apache.hadoop.conf.Configuration.loadResource(Configuration.java:3108)\n\
+         \tat org.apache.hadoop.fs.FsShell.main(FsShell.java:390)\n\
+         \t... 3 more\n\
+         command terminated with exit code 1\n",
+    );
+
+    let events = run_under_short_deadline(reactor, check_step("check")).await;
+    assert_eq!(
+        task_error(&events),
+        "exited with code 1: Exception in thread \"main\" java.lang.RuntimeException: \
+         core-site.xml not found"
+    );
+}
+
+#[tokio::test]
 async fn a_failed_command_with_nothing_on_stderr_names_only_its_exit_code() {
     let reactor = MockReactor::new();
     reactor.set_command_result("check", 2, "everything is fine\n", "\n");

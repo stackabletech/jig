@@ -2578,17 +2578,29 @@ impl Runner {
 /// says what went wrong. The command's whole output travels in the step's failure event, so an
 /// error never repeats it.
 fn exited(output: &CommandOutput) -> String {
-    // `kubectl exec` closes with this line, which repeats the exit code.
+    // `kubectl exec` closes with this line, which repeats the exit code. A Java client closes with
+    // its stack trace, whose frames say where it failed and not why.
     let reason = crate::output::sanitize(&output.stderr)
         .lines()
         .rev()
         .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with("command terminated with exit code "))
+        .find(|line| {
+            !line.is_empty()
+                && !line.starts_with("command terminated with exit code ")
+                && !is_java_stack_frame(line)
+        })
         .map(str::to_string);
     match reason {
         Some(reason) => format!("exited with code {}: {reason}", output.exit_code),
         None => format!("exited with code {}", output.exit_code),
     }
+}
+
+/// `at org.apache.hadoop.fs.FsShell.main(FsShell.java:390)` or `... 12 more`, already trimmed.
+fn is_java_stack_frame(line: &str) -> bool {
+    let frame = line.starts_with("at ") && line.ends_with(')');
+    let elided = line.starts_with("... ") && line.ends_with(" more");
+    frame || elided
 }
 
 /// Says that a `run:` or `check:` step's command has to be refused, under its started line.
