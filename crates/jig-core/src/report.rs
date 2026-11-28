@@ -112,6 +112,7 @@ pub struct TaskRecord {
 pub struct RejectionSummary {
     /// `apply <path>` or `patch Kind/name`.
     pub request: String,
+    /// As [`crate::config::Refusal::declared`] puts it.
     pub expected: String,
     /// `rejected`, `accepted` or `rejected-otherwise`. `None` when no answer came, as when the
     /// request timed out.
@@ -498,7 +499,7 @@ impl RunReport {
                 if let Some(task) = find_task(entry, task_id) {
                     task.rejections.push(RejectionSummary {
                         request: request.clone(),
-                        expected: crate::output::sanitize(expected),
+                        expected: crate::output::sanitize(&expected.declared()),
                         outcome: None,
                         message: None,
                     });

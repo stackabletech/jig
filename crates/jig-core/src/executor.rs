@@ -1510,7 +1510,7 @@ impl Runner {
         let _ = ctx.event_tx.send(Event::RejectionExpected {
             task_id: task_id.to_string(),
             request: format!("apply {path}"),
-            expected: refusal.describe(),
+            expected: refusal.clone(),
         });
         let answer = crate::poll::with_deadline(
             deadline,
@@ -1767,7 +1767,7 @@ impl Runner {
             let _ = ctx.event_tx.send(Event::RejectionExpected {
                 task_id: task_id.to_string(),
                 request: format!("patch {target}"),
-                expected: refusal.describe(),
+                expected: refusal.clone(),
             });
             let answer = crate::poll::with_deadline(
                 deadline,

@@ -565,7 +565,7 @@ jobs:
 - A k3d cluster works the same way: `k3d cluster create jig --image rancher/k3s:<version>` in place of the kind step.
 - Without a TTY the output is one line per event, which is what a CI log wants, so `--progress plain` is not needed.
 - A failed task in `--report-json` has its `error`, which names a command's exit code and the last line of its stderr, and its `output`, the same text the failure report prints under the task's error: the commands, what they wrote and the assertion diffs, with the middle elided past 80 events.
-  A task with [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) steps, passed or failed, lists them under `rejections`, each with its `request`, the `expected` text, the `outcome` (`rejected`, `accepted` or `rejected-otherwise`) and the API server's `message`.
+  A task with [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) steps, passed or failed, lists them under `rejections`, each with its `request`, the `expected` text as the scenario declares it (a pattern as `{$jig/regex: '<pattern>'}`), the `outcome` (`rejected`, `accepted` or `rejected-otherwise`) and the API server's `message`.
 - The step fails on any exit code other than `0`. To retry only a run the environment broke, check for [`3`](#exit-codes) in a wrapper; a red result is `1`.
 - [The dump directory can hold credentials](#saving-a-failed-namespace), and an artifact can be downloaded by anyone who can read the repository.
 

@@ -903,7 +903,7 @@ fn a_rejected_step_carries_the_expected_text_and_how_it_failed() {
     step(Event::RejectionExpected {
         task_id: "refuse".into(),
         request: "apply internal-topic.yaml".into(),
-        expected: "\"internal to Kafka\"".into(),
+        expected: jig_core::config::Refusal::Text("internal to Kafka".into()),
     });
     step(Event::RejectionAnswered {
         task_id: "refuse".into(),
@@ -922,7 +922,7 @@ fn a_rejected_step_carries_the_expected_text_and_how_it_failed() {
     let span = named(&spans, "step manifests internal-topic.yaml");
     assert_eq!(
         attribute(span, "jig.rejected").as_deref(),
-        Some("\"internal to Kafka\"")
+        Some("internal to Kafka")
     );
     assert_eq!(attribute(span, "error.type").as_deref(), Some("accepted"));
     assert!(matches!(span.status, Status::Error { .. }));

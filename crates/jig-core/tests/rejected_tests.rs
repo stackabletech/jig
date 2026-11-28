@@ -232,6 +232,7 @@ fn the_text_and_the_pattern_parse() {
     };
     let refusal = step.rejected.as_ref().expect("rejected must be set");
     assert_eq!(refusal.describe(), "a line matching 'a|b'");
+    assert_eq!(refusal.declared(), "{$jig/regex: 'a|b'}");
     assert!(refusal.found_in("x\nb\ny"));
     assert!(!refusal.found_in("ab"));
 }

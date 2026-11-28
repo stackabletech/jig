@@ -598,9 +598,10 @@ fn running_detail(event: &crate::events::Event) -> Option<String> {
         // reader learns *why* it has not matched before the deadline expires.
         Event::AssertionRetrying { detail, .. } => Some(detail.clone()),
         Event::HelmInstalling { release, .. } => Some(format!("installing {release}")),
-        Event::RejectionExpected { expected, .. } => {
-            Some(format!("expecting a rejection with {expected}"))
-        }
+        Event::RejectionExpected { expected, .. } => Some(format!(
+            "expecting a rejection with {}",
+            expected.describe()
+        )),
         Event::KindWaiting { kind, limit, .. } => {
             Some(format!("waiting up to {limit:.0?} for {kind} to be served"))
         }

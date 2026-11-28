@@ -470,7 +470,7 @@ impl EventFormatter {
                 format!(
                     "{ts} [{task_id}] {} {what}, expecting a rejection with {}",
                     s.cyan(&format!("{verb:<6}")),
-                    sanitize(expected)
+                    sanitize(&expected.describe())
                 )
             }
             // Under the request's line. A failure is said again, in full, by the task's failure.

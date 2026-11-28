@@ -1667,6 +1667,17 @@ impl Refusal {
             Self::Line { pattern, .. } => format!("a line matching '{pattern}'"),
         }
     }
+
+    /// As the scenario declares it, for `--report-json` and `--otlp`: the text unquoted, or the
+    /// pattern as `{$jig/regex: '<pattern>'}`.
+    pub fn declared(&self) -> String {
+        match self {
+            Self::Text(text) => text.clone(),
+            Self::Line { pattern, .. } => {
+                format!("{{{}: '{pattern}'}}", crate::assertion::REGEX_KEY)
+            }
+        }
+    }
 }
 
 fn parse_refusal(value: yaml_serde::Value) -> std::result::Result<Refusal, String> {

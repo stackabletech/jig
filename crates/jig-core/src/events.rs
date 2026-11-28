@@ -118,13 +118,12 @@ pub enum Event {
         /// `Kind/name`, as the step labelled it.
         target: String,
     },
-    /// A step with `rejected:` is sending a request the API server has to refuse. `expected` is
-    /// the text as [`crate::config::Refusal::describe`] puts it.
+    /// A step with `rejected:` is sending a request the API server has to refuse.
     RejectionExpected {
         task_id: String,
         /// `apply <path>` or `patch Kind/name`.
         request: String,
-        expected: String,
+        expected: crate::config::Refusal,
     },
     /// The API server answered the request of a `RejectionExpected`.
     RejectionAnswered {

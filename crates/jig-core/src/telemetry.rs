@@ -626,7 +626,7 @@ impl State {
             Event::RejectionExpected { expected, .. } => {
                 let cx = self.innermost(index);
                 cx.span()
-                    .set_attribute(KeyValue::new(attr::REJECTED, expected.clone()));
+                    .set_attribute(KeyValue::new(attr::REJECTED, expected.declared()));
             }
             Event::RejectionAnswered {
                 object,

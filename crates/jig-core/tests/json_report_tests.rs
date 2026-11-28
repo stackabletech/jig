@@ -711,7 +711,7 @@ fn a_rejected_step_gives_its_expected_text_and_outcome() {
         Event::RejectionExpected {
             task_id: "refuse".to_string(),
             request: "patch KafkaTopic/orders".to_string(),
-            expected: "\"topicName is immutable\"".to_string(),
+            expected: jig_core::config::Refusal::Text("topicName is immutable".to_string()),
         },
     );
     observe(
@@ -740,7 +740,7 @@ fn a_rejected_step_gives_its_expected_text_and_outcome() {
         json["cases"][0]["combinations"][0]["tasks"][0]["rejections"],
         serde_json::json!([{
             "request": "patch KafkaTopic/orders",
-            "expected": "\"topicName is immutable\"",
+            "expected": "topicName is immutable",
             "outcome": "rejected-otherwise",
             "message": "connection refused",
         }])

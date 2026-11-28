@@ -1217,7 +1217,7 @@ fn a_rejected_step_says_what_it_expects_and_then_rejected() {
         &Event::RejectionExpected {
             task_id: task.clone(),
             request: "apply internal-topic.yaml".to_string(),
-            expected: "\"internal to Kafka\"".to_string(),
+            expected: jig_core::config::Refusal::Text("internal to Kafka".to_string()),
         },
     );
     let lines = compose_block(&[u.clone()], None, 200, 100, &Style::plain());
