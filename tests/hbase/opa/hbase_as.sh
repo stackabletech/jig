@@ -5,7 +5,8 @@
 # developer, public and readonlyuser, and checks one claim about what the policy in
 # opa-cluster.yaml lets that user do. The shell runs with `--noninteractive`, so it stops at the
 # first command that fails and exits non-zero: an allowed claim passes only when every command
-# succeeded, and a refusal only when the shell failed with the authorizer's message.
+# succeeded. A refused claim runs the shell as it is, and the step's `rejected:` says what the
+# refusal has to show.
 #
 # The shell's `exists` asks whether a table exists, so a row's existence, which is what reaches the
 # authorizer's preExists, is asked through the Java client the shell runs on.
@@ -39,18 +40,9 @@ allowed() {
   fi
 }
 
-# Runs the commands on stdin and fails unless the authorizer refused them.
-denied() {
-  if out=$(/stackable/hbase/bin/hbase shell --noninteractive 2>&1); then
-    echo "$out" | tail -20 >&2
-    echo "$user: allowed, expected a refusal by OPA" >&2
-    exit 1
-  fi
-  if ! grep --quiet 'OPA denied the request' <<<"$out"; then
-    echo "$out" | grep -vE '^\s+(\S+ )?at ' | tail -20 >&2
-    echo "$user: failed, but not with OPA's refusal" >&2
-    exit 1
-  fi
+# Runs the commands on stdin, for a claim the authorizer has to refuse.
+refused() {
+  /stackable/hbase/bin/hbase shell --noninteractive
 }
 
 # Fails unless the last output holds a line matching the pattern.
@@ -166,23 +158,23 @@ EOF
     expect 'value=42extra' "row2"
     expect '^true$' "exists on row2"
     ;;
-  denied-put-public)
-    denied <<'EOF'
+  put-public)
+    refused <<'EOF'
 put 'public:test', 'rowX', 'cf1', 'unauthorized'
 EOF
     ;;
-  denied-put)
-    denied <<'EOF'
+  put)
+    refused <<'EOF'
 put 'developers:test', 'row4', 'cf1', 'unauthorized'
 EOF
     ;;
-  denied-describe-public)
-    denied <<'EOF'
+  describe-public)
+    refused <<'EOF'
 describe_namespace 'public'
 EOF
     ;;
-  denied-create-public)
-    denied <<'EOF'
+  create-public)
+    refused <<'EOF'
 create 'public:developer_table', 'cf1'
 EOF
     ;;

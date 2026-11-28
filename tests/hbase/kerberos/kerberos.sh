@@ -37,20 +37,6 @@ allowed() {
   fi
 }
 
-# Runs the commands on stdin and fails unless the shell failed with a line matching the pattern.
-refused() {
-  if out=$(/stackable/hbase/bin/hbase shell --noninteractive 2>&1); then
-    echo "$out" | tail -20 >&2
-    echo "$claim: allowed, expected a refusal" >&2
-    exit 1
-  fi
-  if ! grep --quiet --extended-regexp -- "$1" <<<"$out"; then
-    echo "$out" | grep -vE '^\s+(\S+ )?at ' | tail -20 >&2
-    echo "$claim: failed, but with no line matching '$1'" >&2
-    exit 1
-  fi
-}
-
 # Fails unless the last output holds a line matching the pattern.
 expect() {
   if ! grep --quiet --extended-regexp -- "$1" <<<"$out"; then
@@ -96,9 +82,10 @@ SHELL
     expect "^testuser/access-hbase\.$namespace\.svc\.cluster\.local@$realm \(auth:KERBEROS\)$" "whoami"
     ;;
   no-grant)
-    # An authenticated principal without the grant testuser has.
+    # An authenticated principal without the grant testuser has. The step's `rejected:` says what
+    # the refusal has to show.
     kinit_as stranger
-    refused 'AccessDeniedException: Insufficient permissions' <<'SHELL'
+    /stackable/hbase/bin/hbase shell --noninteractive <<'SHELL'
 create 'stranger', 'cf1'
 SHELL
     ;;

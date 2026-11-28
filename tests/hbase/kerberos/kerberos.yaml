@@ -108,5 +108,6 @@ tasks:
       - run: {program: grant.sh, pod: test-hbase-master-default-0, container: hbase}
       # After the grant, so a grant that reaches beyond testuser fails here.
       - run: {program: kerberos.sh, pod: access-hbase-0, args: [no-grant]}
+        rejected: 'AccessDeniedException: Insufficient permissions'
       - run: {program: kerberos.sh, pod: access-hbase-0, args: [round-trip]}
       - run: {program: kerberos.sh, pod: access-hbase-0, args: [rest]}
