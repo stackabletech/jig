@@ -73,6 +73,24 @@ impl TemplateRenderer {
         next
     }
 
+    /// A copy of this renderer with `{{ operators.version }}`, the operator version the case's
+    /// `operators:` installed or its latest `operators:` step moved to.
+    pub fn with_operators(&self, version: &str) -> Self {
+        let mut next = self.clone();
+        next.bind("operators", &BTreeMap::from([("version", version)]));
+        next
+    }
+
+    /// A copy with `{{ operators.version }}` as a placeholder when `scenario` installs operators,
+    /// for rendering without a cluster.
+    pub(crate) fn with_operators_placeholder(&self, scenario: &crate::config::Scenario) -> Self {
+        if scenario.installs_operators() {
+            self.with_operators("<operators.version>")
+        } else {
+            self.clone()
+        }
+    }
+
     /// The top-level names a template can read.
     ///
     /// Recorded as each is bound rather than listed separately, so the check that each one is

@@ -236,9 +236,10 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         &dimensions,
         &crate::facts::ClusterFacts::detect(&[]),
         &case.dir,
-    );
+    )
+    .with_operators_placeholder(&scenario);
     let other_cluster = match other_cluster_renderer(&consts, &dimensions, &case.dir) {
-        Ok(renderer) => renderer,
+        Ok(renderer) => renderer.with_operators_placeholder(&scenario),
         Err(error) => {
             findings.push(Finding::error(at, format!("{error:#}")));
             return findings;
@@ -448,15 +449,17 @@ fn check_step(
         Step::Patch(_) | Step::Delete(_) => {}
         // Whether the release exists and names these operators is stackablectl's answer.
         Step::Operators(operators) => {
-            let crate::config::OperatorsAction::Install { release_file, .. } = &operators.action;
-            findings.extend(check_file_exists(
-                at,
-                task,
-                release_file.as_deref(),
-                "installs operators from release file",
-                case_dir,
-                paths,
-            ));
+            if let crate::config::OperatorsAction::Install { release_file, .. } = &operators.action
+            {
+                findings.extend(check_file_exists(
+                    at,
+                    task,
+                    release_file.as_deref(),
+                    "installs operators from release file",
+                    case_dir,
+                    paths,
+                ));
+            }
         }
     }
 

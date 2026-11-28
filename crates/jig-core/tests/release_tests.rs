@@ -283,3 +283,121 @@ async fn an_operator_that_never_runs_the_release_fails_the_install_naming_what_i
         "{error}"
     );
 }
+
+const DESCRIBE_DEV: &str = "stackablectl release describe 'dev' -o json --no-cache";
+const UPGRADE_DEV: &str = "stackablectl release upgrade 'dev' --no-cache";
+
+/// What `stackablectl release upgrade dev` leaves: the 26.7 pod gone after `swap`, and one logging
+/// `0.0.0-dev` in its place.
+fn upgrade_to_dev(reactor: &MockReactor, swap: Duration) {
+    reactor.set_command_result(
+        DESCRIBE_DEV,
+        0,
+        r#"{"products":{"zookeeper":{"operatorVersion":"0.0.0-dev"}}}"#,
+        "",
+    );
+    reactor.set_command_result(UPGRADE_DEV, 0, "", "");
+    reactor.change_resource_after(
+        "v1",
+        "Pod",
+        "zk-op-1",
+        swap,
+        yaml("metadata: {name: zk-op-1, labels: {app: zk-op}}\nstatus: {phase: Succeeded}"),
+    );
+    reactor.set_resource_after(
+        "v1",
+        "Pod",
+        "zk-op-2",
+        swap,
+        yaml(
+            "metadata: {name: zk-op-2, labels: {app: zk-op}}
+spec: {containers: [{name: zookeeper-operator, image: zookeeper-operator}]}
+status:
+  phase: Running
+  containerStatuses: [{name: zookeeper-operator, image: zookeeper-operator}]",
+        ),
+    );
+    reactor.set_log(
+        "zk-op-2",
+        "zookeeper-operator",
+        "INFO Starting built_info.pkg_version=\"0.0.0-dev\" built_info.git_version=\"e1c8707\"\n",
+    );
+}
+
+#[tokio::test]
+async fn an_operators_step_upgrades_and_sets_the_version_for_what_comes_after_it() {
+    let reactor = Arc::new(MockReactor::new());
+    cluster_with_26_7(&reactor);
+    upgrade_to_dev(&reactor, Duration::from_millis(800));
+    reactor.pass_unknown_commands();
+    let scenario: Scenario = yaml_serde::from_str(
+        "exclusive: true
+operators: {release: \"26.7\", install: [zookeeper]}
+tasks:
+  - id: before
+    steps:
+      - run: echo before {{ operators.version }}
+  - id: upgrade
+    needs: [before]
+    steps:
+      - operators: {release: dev}
+      - run: echo in the step's task {{ operators.version }}
+  - id: after
+    needs: [upgrade]
+    steps:
+      - run: echo after {{ operators.version }}",
+    )
+    .expect("the scenario parses");
+
+    let (result, events) = run(&reactor, &scenario, CleanupMode::Always).await;
+
+    assert!(result.passed, "{events:#?}");
+    let commands = reactor.commands();
+    for command in [
+        "echo before 26.7.0",
+        UPGRADE_DEV,
+        "echo in the step's task 0.0.0-dev",
+        "echo after 0.0.0-dev",
+    ] {
+        assert!(
+            commands.iter().any(|c| c == command),
+            "{command} in {commands:?}"
+        );
+    }
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::OperatorsReady { task_id, release, .. } if task_id == "upgrade" && release == "dev"
+    )));
+}
+
+#[test]
+fn an_operators_step_in_a_case_that_installs_none_does_not_parse() {
+    let error = yaml_serde::from_str::<Scenario>(
+        "tasks: [{id: upgrade, steps: [{operators: {release: dev}}]}]",
+    )
+    .expect_err("there is nothing to upgrade")
+    .to_string();
+
+    assert!(
+        error.contains(
+            "task 'upgrade' has an 'operators:' step, which moves the operators the case installed"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_operators_step_cannot_install() {
+    let error = yaml_serde::from_str::<Scenario>(
+        "exclusive: true
+operators: {release: \"26.7\", install: [zookeeper]}
+tasks: [{id: upgrade, steps: [{operators: {release: dev, install: [kafka]}}]}]",
+    )
+    .expect_err("the step only moves what is installed")
+    .to_string();
+
+    assert!(
+        error.contains("'install' goes on the case's 'operators:'"),
+        "{error}"
+    );
+}

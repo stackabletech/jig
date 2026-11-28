@@ -50,6 +50,18 @@ pub fn install_command(release: &str, operators: &[String], release_file: Option
     stackablectl(&args, release_file)
 }
 
+/// Upgrades the operators that are installed, and only those.
+pub fn upgrade_command(release: &str, release_file: Option<&Path>) -> String {
+    stackablectl(
+        &[
+            "release".to_string(),
+            "upgrade".to_string(),
+            shell_quote(release),
+        ],
+        release_file,
+    )
+}
+
 pub fn describe_command(release: &str, release_file: Option<&Path>) -> String {
     stackablectl(
         &[

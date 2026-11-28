@@ -249,6 +249,17 @@ struct RunContext<'a> {
     event_tx: &'a EventSink,
     /// Every value a `bind:` has bound so far, by name. A name is bound once per case.
     bound: &'a std::sync::Mutex<HashMap<String, BoundValue>>,
+    operators: &'a std::sync::Mutex<OperatorsState>,
+}
+
+/// What the case's `operators:` and its `operators:` steps have done so far.
+#[derive(Debug, Default)]
+struct OperatorsState {
+    /// Rendered and resolved against the case directory, for every stackablectl call after the
+    /// install.
+    release_file: Option<std::path::PathBuf>,
+    /// `{{ operators.version }}`. Unset while the release names more than one operator version.
+    version: Option<String>,
 }
 
 /// What a `bind:` bound, and where.
@@ -486,6 +497,7 @@ impl Runner {
         let applied = AppliedLog::default();
         let installed_kinds = std::sync::Mutex::new(Vec::new());
         let bound = std::sync::Mutex::new(HashMap::new());
+        let operators = std::sync::Mutex::new(OperatorsState::default());
         let ctx = RunContext {
             case_dir,
             stamp: &stamp,
@@ -499,6 +511,7 @@ impl Runner {
             applied: &applied,
             event_tx: &event_tx,
             bound: &bound,
+            operators: &operators,
         };
         let mut reported_skips: std::collections::HashSet<String> =
             std::collections::HashSet::new();
@@ -670,10 +683,15 @@ impl Runner {
                 _ => None,
             })
             .collect();
+        let operators_renderer;
         let carried_renderer;
         let mut task_ctx = *ctx;
+        if let Some(version) = lock_operators(ctx).version.clone() {
+            operators_renderer = ctx.renderer.with_operators(&version);
+            task_ctx.renderer = &operators_renderer;
+        }
         if !values.is_empty() {
-            carried_renderer = ctx.renderer.with_vars(&values);
+            carried_renderer = task_ctx.renderer.with_vars(&values);
             task_ctx.renderer = &carried_renderer;
         }
 
@@ -1257,8 +1275,16 @@ impl Runner {
                 }
             }
             drop(bound);
-            if added {
-                renderer = Some(ctx.renderer.with_vars(&values));
+            // An `operators:` step changes `{{ operators.version }}` for the steps after it.
+            let version = matches!(step, Step::Operators(_))
+                .then(|| lock_operators(ctx).version.clone())
+                .flatten();
+            if added || version.is_some() {
+                let mut next = ctx.renderer.with_vars(&values);
+                if let Some(version) = version {
+                    next = next.with_operators(&version);
+                }
+                renderer = Some(next);
             }
         }
         Ok(())
@@ -2499,8 +2525,8 @@ impl Runner {
         Ok(())
     }
 
-    /// Installs through stackablectl, then waits, within `deadline`, until each operator runs the
-    /// version the release names.
+    /// Installs or upgrades through stackablectl, then waits, within `deadline`, until each
+    /// operator the case installed runs the version the release names.
     async fn execute_operators_step(
         &self,
         task_id: &str,
@@ -2534,8 +2560,14 @@ impl Runner {
                     .transpose()
                     .context("failed to render the release file")?
                     .map(|file| ctx.case_dir.join(file));
+                lock_operators(ctx).release_file.clone_from(&release_file);
                 (operators.clone(), release_file)
             }
+            // A case without an install fails to parse with an `operators:` step.
+            OperatorsAction::Upgrade => (
+                ctx.applied.operators(),
+                lock_operators(ctx).release_file.clone(),
+            ),
         };
 
         let expected = crate::release::release_versions(
@@ -2551,6 +2583,9 @@ impl Runner {
             OperatorsAction::Install { .. } => {
                 ctx.applied.record_operators(&operators);
                 crate::release::install_command(&release, &operators, release_file.as_deref())
+            }
+            OperatorsAction::Upgrade => {
+                crate::release::upgrade_command(&release, release_file.as_deref())
             }
         };
         self.execute_run_step(
@@ -2588,6 +2623,11 @@ impl Runner {
         )
         .await?;
 
+        let versions: HashSet<&String> = expected.values().collect();
+        lock_operators(ctx).version = match versions.into_iter().collect::<Vec<_>>()[..] {
+            [version] => Some(version.clone()),
+            _ => None,
+        };
         let _ = ctx.event_tx.send(Event::OperatorsReady {
             task_id: task_id.to_string(),
             release,
@@ -3397,6 +3437,10 @@ fn interrupted_waiting(what: &str, last_seen: Option<&str>) -> anyhow::Error {
         None => format!("interrupted while waiting for {what}"),
     };
     Interrupted(reason).into()
+}
+
+fn lock_operators<'a>(ctx: &RunContext<'a>) -> std::sync::MutexGuard<'a, OperatorsState> {
+    ctx.operators.lock().expect("the lock must not be poisoned")
 }
 
 /// What [`Runner::tear_down`] did.

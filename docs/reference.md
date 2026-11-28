@@ -549,8 +549,8 @@ The binding step prints `bound token (secret)`.
 
 ## Steps
 
-A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:` or `delete:`, plus
-optional `timeout:` and `remains:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:` or `delete:`, and [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`. Steps run in order.
+A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:` or `operators:`, plus
+optional `timeout:` and `remains:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:` or `operators:`, and [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`. Steps run in order.
 
 ```yaml
 steps:
@@ -764,6 +764,28 @@ Checks run every second, or at `--poll-interval` when that is shorter.
 A task deadline that ends inside the window fails the step and says so, since the claim was never tested in full.
 A failure names each object that did not come back and what is there instead: nothing, the object that was deleted, with its deletion pending or not, or a new one with a diff against the target.
 `recreated:` is an error on any other step, and `remains:` is an error on a `delete:`.
+
+### `operators:`
+
+```yaml
+- id: upgrade
+  needs: [pause]
+  timeout: 10m
+  steps:
+    - operators:
+        release: "{{ consts.to_release }}"
+```
+
+Move the operators the case's [`operators:`](#operators) installed to another release, with `stackablectl release upgrade <release> --no-cache`, passing the case's `release_file`.
+`release` is rendered, and is the only key.
+A case without a case-level `operators:` does not parse with this step, since there would be nothing to move.
+
+The step then waits, within its deadline, until each operator runs the version the release names, as the install does, and fails naming what each one runs, such as `zookeeper-operator: 26.7.0, waiting for 0.0.0-dev`.
+An operator whose old pod is still running beside the new one is not there yet.
+
+`{{ operators.version }}` is the version the operators run: the install sets it, and each `operators:` step sets it again, for the steps after it in its task and for every task that starts after it.
+Tasks run one at a time, so a task that does not need the step's task reads whichever value was set when it started; one that reads the version should need the step's task.
+A release that names more than one operator version among the installed ones leaves it unset, and a template reading it fails.
 
 ### `timeout:`
 
@@ -1374,6 +1396,7 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | `{{ dimensions.<key> }}` | this combination's value; `.version` and `.custom_image` for an image dimension |
 | `{{ facts.cluster.<key> }}` | detected properties of the cluster |
 | `{{ vars.<name> }}` | this task's `vars:` bindings |
+| `{{ operators.version }}` | the operator version the case's [`operators:`](#operators) installed, or its latest [`operators:` step](#operators-1) moved to, such as `0.0.0-dev`; `jig render` and `jig lint` show `<operators.version>` |
 | `{{ test_dir }}` | absolute path to the test directory, for files shared between cases |
 | `{{ env.<VAR> }}` | the environment jig runs in; an unset variable is a render error, falsy in an `{% if %}`, and `{{ env.VAR \| default(value='x') }}` supplies a fallback |
 

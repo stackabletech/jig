@@ -1227,6 +1227,26 @@ impl TryFrom<RawScenario> for Scenario {
 
     fn try_from(raw: RawScenario) -> std::result::Result<Self, String> {
         let mut tasks = raw.tasks;
+        let upgrades = tasks.iter().find(|task| {
+            task.steps.iter().any(|step| {
+                matches!(
+                    step,
+                    Step::Operators(OperatorsStep {
+                        action: OperatorsAction::Upgrade,
+                        ..
+                    })
+                )
+            })
+        });
+        if let Some(task) = upgrades
+            && raw.operators.is_none()
+        {
+            return Err(format!(
+                "task '{}' has an 'operators:' step, which moves the operators the case \
+                 installed, and the case has no 'operators:' installing any",
+                task.id
+            ));
+        }
         if let Some(operators) = raw.operators {
             if operators.install.is_empty() {
                 return Err("'operators.install' names no operator".to_string());
@@ -1433,7 +1453,7 @@ impl Scenario {
         Ok(scenario)
     }
 
-    /// Whether the case has an `operators:`.
+    /// Whether the case has an `operators:`, which makes `{{ operators.version }}` readable.
     pub fn installs_operators(&self) -> bool {
         self.tasks.iter().flat_map(|task| &task.steps).any(|step| {
             matches!(
@@ -1703,17 +1723,24 @@ pub enum Step {
     Patch(PatchStep),
     /// Delete every object a target document describes.
     Delete(DeleteStep),
-    /// Install the SDP operators of a release. Only the case-level `operators:` produces it.
+    /// Install the SDP operators of a release, or move the installed ones to another release.
     Operators(OperatorsStep),
 }
 
-/// The case's `operators:`, as the step of its [`INSTALL_OPERATORS_TASK`].
+/// `operators:`, as a step and as the case's [`INSTALL_OPERATORS_TASK`].
 #[derive(Debug, Clone)]
 pub struct OperatorsStep {
     /// A release name stackablectl knows, from its own list or the release file. Rendered.
     pub release: String,
     pub action: OperatorsAction,
     pub timeout: Option<Duration>,
+}
+
+/// The step form's mapping.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOperatorsStep {
+    release: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1726,6 +1753,8 @@ pub enum OperatorsAction {
         /// passes it too.
         release_file: Option<String>,
     },
+    /// The step form: `stackablectl release upgrade` of what the case installed.
+    Upgrade,
 }
 
 /// A document describing the objects to delete: `apiVersion`, `kind`, and a `metadata` holding
@@ -2218,6 +2247,7 @@ impl Step {
                     .chain(release_file)
                     .cloned()
                     .collect(),
+                OperatorsAction::Upgrade => vec![step.release.clone()],
             },
         }
     }
@@ -2234,6 +2264,7 @@ impl Step {
             Self::Delete(step) => format!("delete {}", short_command(&step.target())),
             Self::Operators(step) => match &step.action {
                 OperatorsAction::Install { .. } => format!("operators install {}", step.release),
+                OperatorsAction::Upgrade => format!("operators upgrade {}", step.release),
             },
         }
     }
@@ -2268,6 +2299,7 @@ impl<'de> Deserialize<'de> for Step {
             helm: Option<yaml_serde::Value>,
             patch: Option<yaml_serde::Value>,
             delete: Option<yaml_serde::Value>,
+            operators: Option<yaml_serde::Value>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             timeout: Option<Duration>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
@@ -2291,8 +2323,11 @@ impl<'de> Deserialize<'de> for Step {
             .map(parse_refusal)
             .transpose()
             .map_err(serde::de::Error::custom)?;
-        // `helm:` and `delete:` are left out: neither has an answer jig reads as a refusal.
-        if rejected.is_some() && (raw.helm.is_some() || raw.delete.is_some()) {
+        // `helm:`, `delete:` and `operators:` are left out: none has an answer jig reads as a
+        // refusal.
+        if rejected.is_some()
+            && (raw.helm.is_some() || raw.delete.is_some() || raw.operators.is_some())
+        {
             return Err(serde::de::Error::custom(
                 "'rejected' goes on a 'manifests', 'patch', 'run' or 'check' step",
             ));
@@ -2334,12 +2369,41 @@ impl<'de> Deserialize<'de> for Step {
             raw.helm.is_some(),
             raw.patch.is_some(),
             raw.delete.is_some(),
+            raw.operators.is_some(),
         ];
         if kinds.iter().filter(|present| **present).count() != 1 {
             return Err(serde::de::Error::custom(
-                "a step must have exactly one of 'manifests', 'run', 'check', 'helm', 'patch' or \
-                 'delete'",
+                "a step must have exactly one of 'manifests', 'run', 'check', 'helm', 'patch', \
+                 'delete' or 'operators'",
             ));
+        }
+
+        if let Some(value) = raw.operators {
+            if remains.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'remains' is not valid on an 'operators' step, which changes the operators \
+                     once",
+                ));
+            }
+            if raw.recreated.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'recreated' is only valid on a 'delete' step, which records what it deleted",
+                ));
+            }
+            if value.get("install").is_some() {
+                return Err(serde::de::Error::custom(
+                    "'install' goes on the case's 'operators:'. The step moves the operators the \
+                     case installed to another release",
+                ));
+            }
+            let parsed: RawOperatorsStep = yaml_serde::from_value(value).map_err(|e| {
+                serde::de::Error::custom(format!("an 'operators' step needs 'release': {e}"))
+            })?;
+            return Ok(Self::Operators(OperatorsStep {
+                release: parsed.release,
+                action: OperatorsAction::Upgrade,
+                timeout,
+            }));
         }
 
         if let Some(target) = raw.delete {

@@ -36,7 +36,8 @@ pub fn render(
         dimensions,
         &crate::facts::ClusterFacts::detect(&[]),
         &case.dir,
-    );
+    )
+    .with_operators_placeholder(scenario);
 
     let _ = writeln!(out, "# Scenario: {}", case.name);
     let _ = writeln!(out, "# Tasks: {}", scenario.tasks.len());
@@ -187,6 +188,10 @@ fn render_step(
                         .transpose()?
                         .map(|file| case_dir.join(file));
                     crate::release::install_command(&release, operators, release_file.as_deref())
+                }
+                // The release file is the case's, which this step does not hold.
+                crate::config::OperatorsAction::Upgrade => {
+                    crate::release::upgrade_command(&release, None)
                 }
             };
             let _ = writeln!(out, "# operators:");

@@ -111,7 +111,8 @@ fn every_template_variable_is_documented() {
         &jig_core::facts::ClusterFacts::detect(&[]),
         std::path::Path::new("."),
     )
-    .with_vars(&HashMap::default());
+    .with_vars(&HashMap::default())
+    .with_operators("0.0.0-dev");
 
     for name in renderer.variable_names() {
         assert!(
