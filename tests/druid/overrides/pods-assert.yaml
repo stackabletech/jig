@@ -1,0 +1,31 @@
+# The running pods, not the StatefulSets' templates, which a pod started before the change would
+# not have.
+{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: druid-{{ role }}-default-0
+  labels:
+    jig.stackable.tech/assertion: match
+{%- if role == "broker" %}
+    level: role
+{%- elif role == "coordinator" %}
+    level: role-group
+{%- else %}
+    level: {$jig/absent: true}
+{%- endif %}
+spec:
+  containers:
+    - name: druid
+      env:
+        - name: COMMON_VAR
+          value: group-value
+        - name: GROUP_VAR
+          value: group-value
+        - name: ROLE_VAR
+          value: role-value
+status:
+  conditions[type=Ready]:
+    status: "True"
+{%- endfor %}

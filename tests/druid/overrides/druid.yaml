@@ -1,0 +1,85 @@
+# Each role sets an environment variable and a runtime property that its rolegroup sets too, and one
+# of each that only it sets; the rolegroup adds one of each of its own. The broker's pods get a
+# label from the role and the coordinator's from both, where the rolegroup's has to win.
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+spec:
+  image:
+    productVersion: "{{ dimensions.druid_version.version }}"
+{%- if dimensions.druid_version.custom_image %}
+    custom: "{{ dimensions.druid_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    deepStorage:
+      s3:
+        bucket:
+          inline:
+            bucketName: druid
+            connection:
+              inline:
+                # The only name the `tls` SecretClass puts into Garage's certificate.
+                host: garage.{{ namespace }}.svc.cluster.local
+                port: 9000
+                region:
+                  name: region-1
+                accessStyle: Path
+                credentials:
+                  secretClass: s3-{{ namespace }}
+                tls:
+                  verification:
+                    server:
+                      caCert:
+                        secretClass: tls
+        baseKey: deep-storage
+    metadataDatabase:
+      derby: {}
+    zookeeperConfigMapName: druid-znode
+{%- for role in ["brokers", "coordinators", "historicals", "middleManagers", "routers"] %}
+  {{ role }}:
+    config:
+      gracefulShutdownTimeout: 1s
+      logging:
+        enableVectorAgent: false
+    envOverrides:
+      ROLE_VAR: role-value
+      COMMON_VAR: role-value
+    configOverrides:
+      runtime.properties:
+        prop.common: role-value
+        prop.role: role-value
+{%- if role in ["brokers", "coordinators"] %}
+    podOverrides:
+      metadata:
+        labels:
+          level: role
+{%- endif %}
+    roleGroups:
+      default:
+        replicas: 1
+        envOverrides:
+          GROUP_VAR: group-value
+          COMMON_VAR: group-value
+        configOverrides:
+          runtime.properties:
+            prop.common: group-value
+            prop.group: group-value
+{%- if role == "coordinators" %}
+        podOverrides:
+          metadata:
+            labels:
+              level: role-group
+{%- endif %}
+{%- endfor %}
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
