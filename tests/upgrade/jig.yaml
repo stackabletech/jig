@@ -3,9 +3,10 @@
 # docs.stackable.tech does, and checks that the existing objects are still reconciled and that the
 # same objects can still be created.
 #
-# The operators go into `stackable-operators`, cluster-wide, and their CRDs stay after the
-# uninstall, so the cluster has to start without Stackable operators and run nothing else. Every
-# case is `exclusive: true` for that reason. stackablectl must be on PATH.
+# Each case's `operators:` installs into `stackable-operators`, cluster-wide, so the cluster has to
+# start without Stackable CRDs, and every case is `exclusive: true`. Teardown removes the operators
+# and their CRDs again; a failed case keeps them, and its run's Lease keeps every other run off the
+# cluster until `jig cleanup --run <id>`. stackablectl must be on PATH.
 #
 # Skipping a release is not supported, so `from_release` is always the release before `to_release`.
 # `jig run --test-directory tests/upgrade --set from_release=26.3,to_release=26.7` replays an

@@ -13,17 +13,22 @@
 # resume. The StatefulSet has to keep the UID it had before the upgrade, and a znode written before
 # the upgrade has to be readable after it, which fails if its volume was replaced.
 #
+# That the new operator reconciled the stacklet rests on the pod image, whose suffix only the new
+# operator writes, and on the `operators:` step failing on a Warning Event about the stacklet after
+# the swap. The `Available` condition is no proof: the status does not say which operator wrote it.
+#
 # What jig lacks for this case:
-# - An assertion on an object outside the run's namespace, so the upgraded operator's readiness is
-#   a `kubectl rollout status` in `upgrade`.
-# - `absent` for every object of a kind, so `uninstall` waits for the pods with a shell loop.
 # - A field read into a value that later tasks see, so the UID is a `kubectl get` with `bind:`
 #   rather than a `vars:` entry, which does not carry to another task.
 
 exclusive: true
 
+operators:
+  release: "{{ consts.from_release }}"
+  install: [commons, secret, listener, zookeeper]
+  release_file: "{{ test_dir }}/releases.yaml"
+
 consts:
-  operators: [commons, secret, listener, zookeeper]
   # A version both sides of the upgrade ship, keyed by `from_release`, because the upgrade guide
   # moves every stacklet to one before the operators are replaced. 26.3 has no row: it does not
   # shorten names, and a 55-character StatefulSet name is over the limit.
@@ -31,13 +36,7 @@ consts:
     "26.7": "3.9.5"
 
 tasks:
-  - id: install
-    timeout: 10m
-    steps:
-      - run: stackablectl release install {{ consts.from_release }} --no-cache --release-file {{ test_dir }}/releases.yaml{% for operator in consts.operators %} -i {{ operator }}{% endfor %}
-
   - id: create-before-upgrade
-    needs: [install]
     timeout: 10m
     steps:
       - manifests: before-upgrade.yaml
@@ -77,8 +76,8 @@ tasks:
     needs: [pause]
     timeout: 10m
     steps:
-      - run: stackablectl release upgrade {{ consts.to_release }} --no-cache --release-file {{ test_dir }}/releases.yaml
-      - check: kubectl -n stackable-operators rollout status deployment/zookeeper-operator-deployment --timeout=1s
+      - operators:
+          release: "{{ consts.to_release }}"
 
   - id: resume
     needs: [upgrade]
@@ -112,15 +111,3 @@ tasks:
     timeout: 10m
     steps:
       - manifests: after-upgrade.yaml
-
-  # A task rather than teardown, because customers run it too. After a failure it does not run, and
-  # the operators stay on the cluster to be looked at. The pods go first, since unmounting their
-  # volumes needs the secret and listener operators.
-  - id: uninstall
-    needs: [read-znode, create-after-upgrade]
-    timeout: 10m
-    steps:
-      - delete: {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zookeeper-before-the-upgrade-forty-chars}}
-      - delete: {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zookeeper-after-upgrade-forty-characters}}
-      - check: out=$(kubectl -n {{ namespace }} get pods -o name) && { test -z "$out" || { echo "$out"; false; }; }
-      - run: stackablectl operator uninstall{% for operator in consts.operators %} {{ operator }}{% endfor %}
