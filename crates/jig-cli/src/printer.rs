@@ -371,3 +371,51 @@ impl SinglePrinter {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use jig_core::style::ColorChoice;
+
+    use super::*;
+
+    /// With `--parallel`, a combination that starts late must count from its own start. Setting
+    /// its row from the case's start on every scenario event showed the case's elapsed time on a
+    /// row that had just started, and kept it on an errored row's final line.
+    #[test]
+    fn a_combination_row_counts_from_its_own_start_not_the_case_s() {
+        let case_started = Instant::now()
+            .checked_sub(Duration::from_mins(1))
+            .expect("the clock is more than a minute past its epoch");
+        let mut printer = MatrixPrinter::new(
+            "case",
+            RunReport::new("case", std::path::Path::new("tests"), false),
+            None,
+            vec!["install".to_string()],
+            false,
+            Style::new(ColorChoice::Never),
+            case_started,
+        );
+        let combination = |value: &str| vec![("version".to_string(), value.to_string())];
+        printer.handle(&MatrixEvent::Planned {
+            total: 2,
+            combinations: vec![combination("a"), combination("b")],
+            attempts: vec![1, 1],
+            repeat: 1,
+            parallel: 1,
+        });
+        printer.handle(&MatrixEvent::CombinationStarted { index: 1 });
+        printer.handle(&MatrixEvent::Scenario {
+            index: 1,
+            event: Event::TaskStarted {
+                task_id: "install".to_string(),
+            },
+        });
+
+        let elapsed = printer.live.units()[1].elapsed;
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "a combination started just now shows {elapsed:?}"
+        );
+    }
+}
