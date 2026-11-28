@@ -7,8 +7,10 @@
 # Upstream asserts only that the application succeeded (10-assert.yaml:12). MinIO's default policy
 # is what makes the bucket private, and nothing checks it: an operator that dropped the
 # credentials would pass against a bucket left open. Here prepare-bucket reads the policy back, and
-# `refused-without-credentials` requires spark-submit's log to name MinIO's `AccessDenied`, so the
-# upload fails for want of credentials and not for a host or bucket that is not there.
+# `refused-without-credentials` requires spark-submit's log to name MinIO's `AccessDenied` on
+# `s3a://my-bucket`, so the upload fails for want of credentials and not for a host that is not
+# there. The bucket is part of the match because MinIO refuses an anonymous request for a bucket that
+# does not exist with the same AccessDenied.
 #
 # With the 26.7.0 operators, run `--set spark_version=4.1.2`: only Spark 4.1.2 has a 26.7.0 image.
 #
@@ -55,4 +57,4 @@ tasks:
       - manifests: anonymous.yaml
       - manifests: anonymous-failed-assert.yaml
       # A gap: no assertion reads a container's log.
-      - run: ./submit_refused.sh {{ namespace }} spark-pi-anonymous
+      - run: ./submit_refused.sh {{ namespace }} spark-pi-anonymous my-bucket
