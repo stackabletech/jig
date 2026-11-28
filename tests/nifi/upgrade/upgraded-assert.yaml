@@ -1,8 +1,9 @@
-# Upstream asserts `readyReplicas: 3` and `deployed_version`, after a 15-second sleep so the rotation
-# has started. Neither can see the upgrade: the operator writes `deployed_version` from the spec in
-# the same reconcile that changes the StatefulSet, and `readyReplicas` is 3 before the rotation and
-# after it. Each pod's image is what changes, so each pod is asserted, and then readiness, which
-# from that point can only be the new pods'.
+# Upstream asserts `readyReplicas: 3`, `updatedReplicas: 3` and `deployed_version`, after a 15-second
+# sleep so the rotation has started. The operator writes `deployed_version` from the spec in the
+# same reconcile that changes the StatefulSet, so it cannot see the upgrade, and both replica counts
+# are 3 before the rotation too, so they see it only if the sleep was long enough. Each pod's image
+# is what changes, so each pod is asserted, and then readiness, which from that point can only be
+# the new pods'.
 {% for ordinal in [0, 1, 2] %}
 ---
 apiVersion: v1
