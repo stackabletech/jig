@@ -13,9 +13,8 @@
 # pass that sees `late`, and `late` finally rolling for a change of its own.
 #
 # Left out: a change to a referenced ConfigMap's labels or annotations alone. It restarts the pods
-# on 26.7.0, because the restarter compares resourceVersions, which any metadata write bumps
-# (findings/2026-11-28-commons-operator-restarter-restarts-on-metadata-only-changes.md). A claim
-# that fails on every release would keep the case red.
+# on 26.7.0, because the restarter compares resourceVersions, which any metadata write bumps. A
+# claim that fails on every release would keep the case red.
 tasks:
   - id: setup
     timeout: 1m
