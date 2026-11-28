@@ -83,11 +83,44 @@ tasks:
     needs: [install-superset, test-helper]
     timeout: 5m
     steps:
-      # A program only because jig cannot send an HTTP request from inside the cluster and match the
-      # status and body it gets back.
+      # A program because the names and the role are read after a form login, which takes the
+      # session and CSRF token of the requests before it.
       - check:
           program: login.py
           pod: python-0
+      # Each refusal has the directory user's login as its control, since Superset answers an
+      # unreachable directory with the same 401 as a wrong password.
+      - run:
+          http: http://superset-node:8088/api/v1/security/login
+          pod: python-0
+          method: POST
+          json: {username: integrationtest, password: not-the-password, provider: ldap, refresh: true}
+          response: &not-authorized
+            status: 401
+            body: {$jig/json: {$jig/exact: true, message: Not authorized}}
+        control: &directory-login
+          json: {username: integrationtest, password: integrationtest, provider: ldap, refresh: true}
+          response: {status: 200}
+      # The admin from `credentialsSecret` is in Superset's database, not in the directory.
+      - run:
+          http: http://superset-node:8088/api/v1/security/login
+          pod: python-0
+          method: POST
+          json: {username: admin, password: admin, provider: ldap, refresh: true}
+          response: *not-authorized
+        control: *directory-login
+      - run:
+          http: http://superset-node:8088/api/v1/security/login
+          pod: python-0
+          method: POST
+          json: {username: admin, password: admin, provider: db, refresh: true}
+          response:
+            status: 400
+            body:
+              $jig/json:
+                $jig/exact: true
+                message: {$jig/exact: true, provider: [Alternative authentication provider is not allowed]}
+        control: *directory-login
 
   # Last, because it takes the directory away from Superset. The bind check shows the restarted
   # directory answers over LDAPS, so the refusal is not an unreachable server, and Superset's log
@@ -128,9 +161,15 @@ tasks:
           program: check_bind.sh
           pod: openldap-0
           args: ["{{ namespace }}", integrationtest]
+      # The directory's user with the right password, against a directory whose certificate
+      # Superset must not trust. Superset answers an unreachable directory with the same 401, so the
+      # step after it reads the reason from Superset's log.
       - check:
-          program: login_refused.py
+          http: http://superset-node:8088/api/v1/security/login
           pod: python-0
+          method: POST
+          json: {username: integrationtest, password: integrationtest, provider: ldap, refresh: true}
+          response: *not-authorized
       - check: |
           if ! kubectl -n {{ namespace }} logs superset-node-default-0 -c superset | grep --fixed-strings 'certificate verify failed'; then
             echo "Superset's log names no failed certificate verification for the refused login" >&2
