@@ -130,9 +130,10 @@ tasks:
       # A kind the operator starts making fails here until it has a `delete:` step below.
       - check: |
           objects=$({{ test_dir }}/owned_objects.sh {{ namespace }} app.kubernetes.io/instance=derby-druid,app.kubernetes.io/managed-by=druid.stackable.tech_druidcluster)
-          diff <(printf '%s\n' ConfigMap Listener PodDisruptionBudget RoleBinding Secret Service ServiceAccount StatefulSet) \
-            <(awk '$3 == "DruidCluster" { sub("/.*", "", $1); print $1 }' <<<"$objects" | LC_ALL=C sort -u) \
-            || { echo "the DruidCluster controls objects of other kinds than the ones swept (< swept, > found)" >&2; exit 1; }
+          # comm, because jig's container image has no diff.
+          different=$(LC_ALL=C comm -3 <(printf '%s\n' ConfigMap Listener PodDisruptionBudget RoleBinding Secret Service ServiceAccount StatefulSet) \
+            <(awk '$3 == "DruidCluster" { sub("/.*", "", $1); print $1 }' <<<"$objects" | LC_ALL=C sort -u))
+          [ -z "$different" ] || { echo "$different"; echo "the DruidCluster controls objects of other kinds than the ones swept (left swept, indented found)" >&2; exit 1; }
         timeout: 1m
       - &settle
         manifests: rolled-out-assert.yaml

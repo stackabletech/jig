@@ -114,8 +114,9 @@ tasks:
       - run: |
           before=$(kubectl -n {{ namespace }} get configmap role-level-objects -o jsonpath='{.data.objects}')
           objects=$({{ test_dir }}/owned_objects.sh {{ namespace }} 'app.kubernetes.io/instance=derby-druid,!app.kubernetes.io/role-group')
-          diff <(echo "$before") <(awk '$3 == "DruidCluster"' <<<"$objects") \
-            || { echo "role-level objects changed since record-role-level (< before, > now)" >&2; exit 1; }
+          now=$(awk '$3 == "DruidCluster"' <<<"$objects")
+          [ "$before" = "$now" ] \
+            || { printf 'before:\n%s\nnow:\n%s\n' "$before" "$now"; echo "role-level objects changed since record-role-level" >&2; exit 1; }
 
   - id: check-servers-newrg
     needs: [replace-rolegroups]

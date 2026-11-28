@@ -64,9 +64,9 @@ tasks:
     steps:
       - check: |
           {% for row in consts.roles %}
-          kubectl -n {{ namespace }} exec druid-resources-{{ row.role }}-default-0 -c druid -- cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max \
-            | diff <(printf '%s\n' {{ row.cgroup_memory }} "{{ row.cgroup_cpu }}") - \
-            || { echo "{{ row.role }}: memory.max and cpu.max are not {{ row.cgroup_memory }} and {{ row.cgroup_cpu }}" >&2; exit 1; }
+          actual=$(kubectl -n {{ namespace }} exec druid-resources-{{ row.role }}-default-0 -c druid -- cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max)
+          [ "$actual" = "$(printf '%s\n' {{ row.cgroup_memory }} "{{ row.cgroup_cpu }}")" ] \
+            || { echo "{{ row.role }}: memory.max and cpu.max are $(echo $actual), expected {{ row.cgroup_memory }} and {{ row.cgroup_cpu }}" >&2; exit 1; }
           {% endfor %}
 
   - id: checks
