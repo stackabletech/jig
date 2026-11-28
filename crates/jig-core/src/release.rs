@@ -6,6 +6,8 @@
 
 use std::{
     collections::BTreeMap,
+    ffi::OsStr,
+    os::unix::fs::PermissionsExt,
     path::Path,
     time::{Duration, Instant},
 };
@@ -79,6 +81,31 @@ pub fn uninstall_command(operators: &[String]) -> String {
     let mut args = vec!["operator".to_string(), "uninstall".to_string()];
     args.extend(operators.iter().map(|operator| shell_quote(operator)));
     stackablectl(&args, None)
+}
+
+/// Why the run cannot start, or `None` when it can. `installing` names the selected cases with an
+/// `operators:`, and `path` is the `PATH` the commands run with.
+pub fn stackablectl_refusal(installing: &[String], path: Option<&OsStr>) -> Option<String> {
+    if installing.is_empty() || path.is_some_and(stackablectl_on) {
+        return None;
+    }
+    let (cases, install) = if installing.len() == 1 {
+        ("case", "installs")
+    } else {
+        ("cases", "install")
+    };
+    Some(format!(
+        "{cases} {} {install} SDP operators with 'operators:', which runs stackablectl, and \
+         stackablectl is not an executable file on PATH",
+        installing.join(", "),
+    ))
+}
+
+fn stackablectl_on(path: &OsStr) -> bool {
+    std::env::split_paths(path).any(|dir| {
+        std::fs::metadata(dir.join("stackablectl"))
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    })
 }
 
 /// The operator version `release` names for each of `operators`, from the output of

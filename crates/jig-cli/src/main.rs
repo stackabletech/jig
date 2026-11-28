@@ -1726,6 +1726,12 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     if let Some(refusal) = jig_core::exclusive::parallel_refusal(&exclusive_cases, parallel) {
         anyhow::bail!(refusal);
     }
+    if let Some(refusal) = jig_core::release::stackablectl_refusal(
+        &operators_cases(&cases)?,
+        std::env::var_os("PATH").as_deref(),
+    ) {
+        anyhow::bail!(refusal);
+    }
 
     let style = Style::new(color.into());
     let reactor = Arc::new(KubeReactor::new().await?);
@@ -1965,6 +1971,16 @@ fn exclusive_cases(cases: &[TestCase]) -> anyhow::Result<Vec<String>> {
         }
     }
     Ok(exclusive)
+}
+
+fn operators_cases(cases: &[TestCase]) -> anyhow::Result<Vec<String>> {
+    let mut installing = Vec::new();
+    for tc in cases {
+        if Scenario::from_file(&tc.scenario_file)?.installs_operators() {
+            installing.push(tc.name.clone());
+        }
+    }
+    Ok(installing)
 }
 
 /// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run

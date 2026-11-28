@@ -572,3 +572,32 @@ webhooks:
         "{log:?}"
     );
 }
+
+#[test]
+fn a_run_with_an_operators_case_is_refused_without_an_executable_stackablectl_on_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use jig_core::release::stackablectl_refusal;
+
+    let dir = std::env::temp_dir().join(format!("jig-stackablectl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the PATH directory");
+    let path = std::env::join_paths([Path::new("/nonexistent"), &dir]).expect("a valid PATH");
+    let installing = vec!["upgrade".to_string()];
+
+    assert_eq!(stackablectl_refusal(&[], None), None);
+    let refusal = stackablectl_refusal(&installing, Some(&path)).expect("no stackablectl");
+    assert!(refusal.contains("case upgrade installs"), "{refusal}");
+    assert!(stackablectl_refusal(&installing, None).is_some());
+
+    let binary = dir.join("stackablectl");
+    std::fs::write(&binary, "").expect("write stackablectl");
+    assert!(
+        stackablectl_refusal(&installing, Some(&path)).is_some(),
+        "a file that is not executable is no stackablectl"
+    );
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755))
+        .expect("make stackablectl executable");
+    assert_eq!(stackablectl_refusal(&installing, Some(&path)), None);
+
+    std::fs::remove_dir_all(&dir).expect("remove the PATH directory");
+}

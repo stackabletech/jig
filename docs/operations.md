@@ -360,6 +360,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - A `--set` names a dimension or value that is not declared, or an `--add` or `--image` a dimension that is not.
 - `jig cleanup --run` is given something other than a run id, or `jig cleanup --all` has neither `--yes` nor `--dry-run`.
 - The case does not exist, or there are no cases.
+- A case with [`operators:`](reference.md#operators) is selected and stackablectl is not on `PATH`.
 - The kubeconfig cannot be read.
 - The cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies.
 - `--parallel` is above 1 for a run that includes an [exclusive case](#an-exclusive-case).

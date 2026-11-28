@@ -399,6 +399,7 @@ A task that fails there names what each operator runs, such as `zookeeper-operat
 - **A failed combination keeps its operators with its namespace**, under the default `--cleanup on-success` and under `--cleanup never`, to be looked at together. A failed combination whose namespace holds nothing still counts as holding the operators. A namespace that does not go leaves the operators installed too.
 - **Kept operators keep the run's Lease**, so no jig run starts on the cluster until `jig cleanup --run <id>` has removed the namespace, the operators, the CRDs and the Lease; see [A failed case that installed operators](operations.md#a-failed-case-that-installed-operators).
 - **The case has to be `exclusive: true`**, or it does not parse.
+- **stackablectl has to be an executable file on `PATH`.** A run that selects such a case is refused before it connects to the cluster, with [exit code 2](operations.md#exit-codes), rather than failing the install with 127.
 - **The startup block cannot name these operators**, as [The operators a run used](operations.md#the-operators-a-run-used) does, since they are not installed when the run starts. The `install-operators` task's output names the version of each.
 
 ### `tasks:`
