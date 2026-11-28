@@ -191,6 +191,31 @@ pub fn with_attempt(label: &str, attempt: usize, repeat: usize) -> String {
 }
 
 impl CombinationReport {
+    /// A combination that has not started.
+    fn new(
+        index: usize,
+        dimensions: Vec<(String, String)>,
+        custom_images: BTreeMap<String, String>,
+    ) -> Self {
+        Self {
+            index,
+            dimensions,
+            namespace: None,
+            tasks: Vec::new(),
+            outcome: CombinationOutcome::Running,
+            elapsed: None,
+            namespace_deleted_empty: false,
+            namespace_found_empty: false,
+            teardown: Teardown::NotRun,
+            state_dump: None,
+            cleanup_warnings: Vec::new(),
+            teardown_error: None,
+            custom_images,
+            pod_images: BTreeMap::new(),
+            attempt: None,
+        }
+    }
+
     /// The dimension values, with a dimension given a custom image marked, because the version
     /// alone reads as the released image, and the attempt under `--repeat`.
     pub fn label(&self) -> String {
@@ -369,23 +394,7 @@ impl RunReport {
         let custom_images = self.command_line.images_for(&dimensions);
         self.combinations.insert(
             index,
-            CombinationReport {
-                index,
-                dimensions,
-                namespace: None,
-                tasks: Vec::new(),
-                outcome: CombinationOutcome::Running,
-                elapsed: None,
-                namespace_deleted_empty: false,
-                namespace_found_empty: false,
-                teardown: Teardown::NotRun,
-                state_dump: None,
-                cleanup_warnings: Vec::new(),
-                teardown_error: None,
-                custom_images,
-                pod_images: BTreeMap::new(),
-                attempt: None,
-            },
+            CombinationReport::new(index, dimensions, custom_images),
         );
     }
 
@@ -400,23 +409,10 @@ impl RunReport {
     }
 
     pub fn observe(&mut self, index: usize, event: &Event) {
-        let entry = self.combinations.entry(index).or_insert(CombinationReport {
-            index,
-            dimensions: Vec::new(),
-            namespace: None,
-            tasks: Vec::new(),
-            outcome: CombinationOutcome::Running,
-            elapsed: None,
-            namespace_deleted_empty: false,
-            namespace_found_empty: false,
-            teardown: Teardown::NotRun,
-            state_dump: None,
-            cleanup_warnings: Vec::new(),
-            teardown_error: None,
-            custom_images: BTreeMap::new(),
-            pod_images: BTreeMap::new(),
-            attempt: None,
-        });
+        let entry = self
+            .combinations
+            .entry(index)
+            .or_insert_with(|| CombinationReport::new(index, Vec::new(), BTreeMap::new()));
 
         match event {
             Event::ScenarioStarted { namespace, .. } => {
