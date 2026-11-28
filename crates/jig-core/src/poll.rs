@@ -121,11 +121,17 @@ where
         }
 
         // Clamped so a long interval cannot overshoot the window and charge the run for time it
-        // did not need.
-        let nap = interval.min(window - held);
+        // did not need, or overshoot the deadline.
+        let nap = interval
+            .min(window - held)
+            .min(deadline.saturating_duration_since(Instant::now()));
         tokio::time::sleep(nap).await;
         if crate::interrupt::is_interrupted() {
             anyhow::bail!("interrupted while holding");
+        }
+        // An attempt started now would be cut off at once and reported as the claim breaking.
+        if Instant::now() >= deadline {
+            continue;
         }
 
         if let Err(error) = with_deadline(deadline, what, attempt()).await {

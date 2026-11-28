@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jig_core::poll::{poll_until, with_deadline};
+use jig_core::poll::{hold_for, poll_until, with_deadline};
 
 const INTERVAL: Duration = Duration::from_millis(5);
 
@@ -117,5 +117,37 @@ async fn with_deadline_gives_up_on_a_hanging_operation() {
     assert!(
         err.to_string().contains("kubectl exec"),
         "error should name the operation: {err}"
+    );
+}
+
+/// A hold the deadline cuts off says so, rather than blaming a claim that never broke, and ends at
+/// the deadline rather than a nap after it.
+#[tokio::test]
+async fn a_hold_cut_off_by_the_deadline_says_the_deadline_ended_it() {
+    let started = Instant::now();
+    let deadline = started + Duration::from_millis(300);
+
+    let error = hold_for(
+        Duration::from_secs(10),
+        deadline,
+        Duration::from_millis(200),
+        "assertion",
+        // Takes a moment, as a call to the API server does.
+        || async {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            Ok(())
+        },
+    )
+    .await
+    .unwrap_err();
+
+    assert!(
+        format!("{error:#}").contains("the task deadline passed"),
+        "{error:#}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(380),
+        "overran the deadline: {:?}",
+        started.elapsed()
     );
 }
