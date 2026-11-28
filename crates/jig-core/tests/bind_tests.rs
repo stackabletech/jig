@@ -45,6 +45,15 @@ fn parse(yaml: &str) -> anyhow::Result<Scenario> {
 }
 
 async fn run_with(reactor: Arc<MockReactor>, yaml: &str, opts: &RunOptions) -> (bool, Vec<Event>) {
+    run_in(reactor, yaml, opts, Path::new(".")).await
+}
+
+async fn run_in(
+    reactor: Arc<MockReactor>,
+    yaml: &str,
+    opts: &RunOptions,
+    case_dir: &Path,
+) -> (bool, Vec<Event>) {
     let scenario = parse(yaml).expect("the scenario must parse");
     let config: Config = yaml_serde::from_str("{}").expect("an empty config must parse");
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -53,7 +62,7 @@ async fn run_with(reactor: Arc<MockReactor>, yaml: &str, opts: &RunOptions) -> (
             "test",
             &scenario,
             &RunConfig::from(config),
-            Path::new("."),
+            case_dir,
             opts,
             &HashMap::new(),
             &jig_core::facts::ClusterFacts::detect(&[]),
@@ -549,4 +558,124 @@ async fn a_secret_is_redacted_without_its_padding() {
     let everything = format!("{events:?}");
     assert!(!everything.contains(SECRET), "{events:#?}");
     assert!(everything.contains("token=<secret token>;"), "{events:#?}");
+}
+
+/// A failed step bound nothing, but what it printed on stdout is the secret all the same, and a
+/// script traced with `set -x` repeats it on stderr, whose last line is also the step's error.
+#[rstest]
+#[case::run("run")]
+#[case::check("check")]
+#[tokio::test]
+async fn a_failed_binding_step_redacts_its_stdout_from_its_stderr(#[case] kind: &str) {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result(
+        "./login.sh",
+        1,
+        &format!("{SECRET}\n"),
+        &format!("+ curl -s https://idp/token\n+ echo {SECRET}\n"),
+    );
+    let yaml = SECRET_SCENARIO.replace("- run: ./login.sh", &format!("- {kind}: ./login.sh"));
+    let opts = RunOptions {
+        timeout: Duration::from_millis(300),
+        ..opts()
+    };
+
+    let (passed, events) = run_with(reactor, &yaml, &opts).await;
+
+    assert!(!passed);
+    let everything = format!("{events:?}");
+    assert!(!everything.contains(SECRET), "{events:#?}");
+    assert!(everything.contains("+ echo <secret token>"), "{events:#?}");
+}
+
+/// A pod log in the dump quotes what the failed binding step printed, and one that is not UTF-8
+/// quotes a bound secret all the same.
+#[rstest]
+#[case::producer_failed(1, b"token issued: s3cr3t-token\n".to_vec())]
+#[case::log_not_utf8(0, [b"\xff\xfe token s3cr3t-token\n".as_slice()].concat())]
+#[tokio::test]
+async fn the_dump_is_redacted(#[case] login_exit: i32, #[case] log: Vec<u8>) {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("./login.sh", login_exit, &format!("{SECRET}\n"), "");
+    reactor.set_command_result("./call.sh", 1, "", "");
+    reactor.set_dump_file("login.log", &log);
+    let dump_dir = scratch_dir();
+    let opts = RunOptions {
+        dump: Some(jig_core::dump::StateDump::new(dump_dir.clone())),
+        ..opts()
+    };
+
+    let (passed, _) = run_with(reactor, SECRET_SCENARIO, &opts).await;
+
+    assert!(!passed);
+    let logs: Vec<Vec<u8>> = walk(&dump_dir)
+        .into_iter()
+        .filter(|path| path.ends_with("login.log"))
+        .map(|path| std::fs::read(path).expect("the dumped log must be readable"))
+        .collect();
+    assert_eq!(logs.len(), 1);
+    let log = String::from_utf8_lossy(&logs[0]);
+    assert!(!log.contains(SECRET), "{log}");
+    assert!(log.contains("<secret token>"), "{log}");
+}
+
+/// A failed assertion's summary clips a long value to its first 40 characters, which is a prefix
+/// of the secret rather than the secret, so the sink alone would not recognise it.
+#[tokio::test]
+async fn a_failed_assertion_does_not_show_part_of_a_secret() {
+    const LONG: &str = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJqaWcifQ.c2lnbmF0dXJlLWJ5dGVz";
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("./login.sh", 0, &format!("{LONG}\n"), "");
+    reactor.set_command_result("./call.sh", 0, "", "");
+    reactor.set_resource(
+        "v1",
+        "ConfigMap",
+        "client",
+        yaml_serde::from_str(&format!(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: client\ndata:\n  auth: \
+             {LONG}\n  header: 'Authorization: Bearer {LONG}'\n"
+        ))
+        .expect("the ConfigMap must parse"),
+    );
+    let dir = scratch_dir();
+    std::fs::write(
+        dir.join("client.yaml"),
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: client\n  labels:\n    \
+         jig.stackable.tech/assertion: match\ndata:\n  auth: something-else\n  header: \
+         \"Authorization: Bearer placeholder\"\n",
+    )
+    .expect("the assertion must be writable");
+    let yaml = format!("{SECRET_SCENARIO}      - manifests: client.yaml\n");
+    let opts = RunOptions {
+        timeout: Duration::from_millis(300),
+        ..opts()
+    };
+
+    let (passed, events) = run_in(reactor, &yaml, &opts, &dir).await;
+
+    assert!(!passed);
+    let everything = format!("{events:?}");
+    let chars: Vec<char> = LONG.chars().collect();
+    for part in chars.windows(12) {
+        let part: String = part.iter().collect();
+        assert!(!everything.contains(&part), "{part} in {events:#?}");
+    }
+}
+
+/// A value this short occurs in ordinary output, where replacing it garbles the output and
+/// `<secret token>` standing where `true` belongs gives the value away.
+#[tokio::test]
+async fn a_secret_shorter_than_eight_characters_fails_its_step() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("./login.sh", 0, "true\n", "");
+
+    let (passed, events) = run(reactor, SECRET_SCENARIO).await;
+
+    assert!(!passed);
+    let error = task_error(&events);
+    assert!(error.contains("shorter than 8 characters"), "{error}");
+    assert!(
+        !format!("{events:?}").contains("<secret token>"),
+        "{events:#?}"
+    );
 }

@@ -118,6 +118,7 @@ struct MockState {
     remaining: Option<(Duration, std::result::Result<Remaining, String>)>,
     /// How long `dump_namespace` takes, and what it reports as not written.
     dump: (Duration, Vec<String>),
+    dump_files: Vec<(String, Vec<u8>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -186,6 +187,7 @@ impl MockReactor {
                 namespace_contents_error: None,
                 remaining: None,
                 dump: (Duration::ZERO, Vec::new()),
+                dump_files: Vec::new(),
             }),
         }
     }
@@ -197,6 +199,14 @@ impl MockReactor {
     /// Make `dump_namespace` take `delay` and then report `problems`.
     pub fn set_dump(&self, delay: Duration, problems: &[&str]) {
         self.state().dump = (delay, problems.iter().map(ToString::to_string).collect());
+    }
+
+    /// Make `dump_namespace` write `contents` to `path` under the dump directory, as a pod log
+    /// would be.
+    pub fn set_dump_file(&self, path: &str, contents: &[u8]) {
+        self.state()
+            .dump_files
+            .push((path.to_string(), contents.to_vec()));
     }
 
     /// Make the API server stop answering, from the next call on.
@@ -1188,14 +1198,18 @@ impl Reactor for MockReactor {
     /// `dump_namespace <dir>`, so a test can check it ran before the teardown.
     async fn dump_namespace(&self, _namespace: &str, dir: &Path) -> Result<Vec<String>> {
         std::fs::create_dir_all(dir)?;
-        let (delay, problems) = {
+        let (delay, problems, files) = {
             let mut state = self.state();
             state
                 .teardown_log
                 .push(format!("dump_namespace {}", dir.display()));
-            state.dump.clone()
+            let (delay, problems) = state.dump.clone();
+            (delay, problems, state.dump_files.clone())
         };
         tokio::time::sleep(delay).await;
+        for (path, contents) in files {
+            std::fs::write(dir.join(path), contents)?;
+        }
         Ok(problems)
     }
 

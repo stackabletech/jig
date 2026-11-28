@@ -495,9 +495,11 @@ A secret is meant for `bearer:` and `password:` of an `http:` step, which jig do
 From the moment it is bound, jig replaces the value with `<secret token>` in everything it prints or keeps: the plain and live output, the failure report, `--report-json`, `--report-junit`, `--report-markdown`, `--otlp`, and the files under `--dump-dir`.
 That covers a command that prints the value later, with or without the whitespace around it, and the binding command's own output.
 A binding step that fails shows `<withheld: secret token>` as its stdout, since it bound nothing to replace.
+Each line of 8 characters or more that the binding command printed on stdout, in any attempt and whether or not it passed, is replaced as well, so a script traced with `set -x` that repeats the value on stderr does not print it there.
 A secret has to be one line, so that a later output holding only part of it cannot be printed, and a command printing more fails its step.
+It has to be at least 8 characters, because a shorter value such as `true` occurs in ordinary output, where `<secret token>` in its place gives it away.
 Only the value as printed is replaced, not an encoded form of it such as base64.
-What was printed before the binding step, such as the stderr of an earlier attempt of the same `check:`, is not covered, because the value was not known yet.
+What the binding command never printed on its stdout is not covered, such as a value a traced script printed only on stderr before it failed, and neither is anything printed before the binding step ran.
 `bind:` with a secret takes no other name, since every name of one step binds the same stdout.
 The binding step prints `bound token (secret)`.
 

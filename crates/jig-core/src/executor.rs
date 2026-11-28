@@ -293,6 +293,10 @@ impl EventSink {
     /// From now on, `value` is printed as `<secret name>`.
     fn add_secret(&self, name: &str, value: &str) {
         let mut secrets = self.secrets.lock().expect("the lock must not be poisoned");
+        // A `check:` registers each attempt's output, and polls for minutes.
+        if secrets.iter().any(|(known, _)| known == value) {
+            return;
+        }
         secrets.push((value.to_string(), format!("<secret {name}>")));
         secrets.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
     }
@@ -302,6 +306,24 @@ impl EventSink {
             text,
             &self.secrets.lock().expect("the lock must not be poisoned"),
         )
+    }
+
+    fn redact_bytes(&self, bytes: &[u8]) -> Vec<u8> {
+        let secrets = self.secrets.lock().expect("the lock must not be poisoned");
+        let mut bytes = bytes.to_vec();
+        for (value, replacement) in secrets.iter() {
+            let (value, replacement) = (value.as_bytes(), replacement.as_bytes());
+            let mut out = Vec::with_capacity(bytes.len());
+            let mut rest = bytes.as_slice();
+            while let Some(at) = rest.windows(value.len()).position(|window| window == value) {
+                out.extend_from_slice(&rest[..at]);
+                out.extend_from_slice(replacement);
+                rest = &rest[at + value.len()..];
+            }
+            out.extend_from_slice(rest);
+            bytes = out;
+        }
+        bytes
     }
 
     fn has_secrets(&self) -> bool {
@@ -323,8 +345,10 @@ fn redact(text: &str, secrets: &[(String, String)]) -> String {
     text
 }
 
-/// Rewrites every file under `dir` that holds a secret's value. Best effort, as the dump is: a
-/// file that is not UTF-8 is left as it is.
+/// Rewrites every file under `dir` that holds a secret's value. Best effort, as the dump is.
+///
+/// Byte by byte, because a pod log is not always UTF-8, and one stray byte would otherwise keep
+/// the whole file as it was.
 fn redact_dir(dir: &Path, sink: &EventSink) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -333,9 +357,9 @@ fn redact_dir(dir: &Path, sink: &EventSink) {
         let path = entry.path();
         if path.is_dir() {
             redact_dir(&path, sink);
-        } else if let Ok(text) = std::fs::read_to_string(&path) {
-            let redacted = sink.redact(&text);
-            if redacted != text {
+        } else if let Ok(bytes) = std::fs::read(&path) {
+            let redacted = sink.redact_bytes(&bytes);
+            if redacted != bytes {
                 let _ = std::fs::write(&path, redacted);
             }
         }
@@ -1388,7 +1412,9 @@ impl Runner {
                     .list_keys(&spec.api_version, &spec.kind)
                     .await
                     .unwrap_or_default();
-                match match_fields_with_keys(&spec.expected_fields, &actual, &keys) {
+                match match_fields_with_keys(&spec.expected_fields, &actual, &keys)
+                    .map_err(|diff| redact_diff(diff, ctx.event_tx))
+                {
                     Ok(()) => Ok(()),
                     // Typed rather than a formatted string, because the caller needs the two
                     // registers separately: the diff goes under the failure, the summary goes in
@@ -1431,7 +1457,7 @@ impl Runner {
                     .filter_map(|object| {
                         let diff =
                             match_fields_with_keys(&spec.expected_fields, object, &keys).err()?;
-                        Some((object_name(object), diff))
+                        Some((object_name(object), redact_diff(diff, ctx.event_tx)))
                     })
                     .collect();
                 let enough = match count {
@@ -2134,7 +2160,7 @@ impl Runner {
                         .to_string();
                     doomed.push((object_name, uid));
                 }
-                Err(diff) => passed_over.push((object_name, diff)),
+                Err(diff) => passed_over.push((object_name, redact_diff(diff, ctx.event_tx))),
             }
         }
 
@@ -2294,6 +2320,7 @@ impl Runner {
             ));
         }
         match_fields_with_keys(wanted, &object, keys).map_err(|diff| {
+            let diff = redact_diff(diff, ctx.event_tx);
             format!(
                 "{kind}/{name} is back with a new uid, but not as the target describes it  \
                  (- actual, + expected)\n{diff}"
@@ -2470,7 +2497,7 @@ impl Runner {
                 let _ = ctx.event_tx.send(Event::RunFailed {
                     task_id: task_id.to_string(),
                     error: error.clone(),
-                    stdout: failed_stdout(cut_off.stdout.clone(), bind),
+                    stdout: failed_stdout(cut_off.stdout.clone(), bind, ctx),
                     stderr: cut_off.stderr.clone(),
                 });
                 anyhow::bail!(error);
@@ -2514,7 +2541,7 @@ impl Runner {
                 let _ = ctx.event_tx.send(Event::RunFailed {
                     task_id: task_id.to_string(),
                     error: error.clone(),
-                    stdout: failed_stdout(output.stdout, bind),
+                    stdout: failed_stdout(output.stdout, bind, ctx),
                     stderr: output.stderr,
                 });
                 anyhow::bail!(error)
@@ -2541,7 +2568,7 @@ impl Runner {
             let _ = ctx.event_tx.send(Event::RunFailed {
                 task_id: task_id.to_string(),
                 error: error.clone(),
-                stdout: failed_stdout(output.stdout.clone(), bind),
+                stdout: failed_stdout(output.stdout.clone(), bind, ctx),
                 stderr: output.stderr.clone(),
             });
             anyhow::bail!(error)
@@ -2711,6 +2738,7 @@ impl Runner {
                         .run_command(&line, ctx.case_dir, stdin, Some(deadline))
                         .await?;
 
+                    treat_as_secret(&output.stdout, bind, ctx);
                     *last_attempt.lock().expect("the lock must not be poisoned") =
                         Some(output.clone());
 
@@ -2772,7 +2800,7 @@ impl Runner {
                         rendered_command,
                         &e,
                         start,
-                        (&failed_stdout(stdout, bind), &stderr),
+                        (&failed_stdout(stdout, bind, ctx), &stderr),
                         ctx,
                     )
                     .await;
@@ -2817,7 +2845,7 @@ impl Runner {
                             rendered_command,
                             &e,
                             start,
-                            (&failed_stdout(stdout, bind), &stderr),
+                            (&failed_stdout(stdout, bind, ctx), &stderr),
                             ctx,
                         )
                         .await;
@@ -2883,7 +2911,7 @@ impl Runner {
                         rendered_command,
                         &e,
                         start,
-                        (&failed_stdout(stdout, bind), &stderr),
+                        (&failed_stdout(stdout, bind, ctx), &stderr),
                         ctx,
                     )
                     .await;
@@ -3012,6 +3040,9 @@ fn task_reads(
         .collect()
 }
 
+/// The shortest value a secret binding takes.
+const MIN_SECRET_CHARS: usize = 8;
+
 /// Binds a passing command's stdout, less one trailing newline, to each of `bind`'s names, and
 /// registers a secret with the event sink. Sends nothing, so the caller can send the command's
 /// own output first. The error completes "command '...' ".
@@ -3043,6 +3074,16 @@ fn bind_output(
             secret.name
         ));
     }
+    if let Some(secret) = bind.iter().find(|bind| bind.secret)
+        && value.trim().chars().count() < MIN_SECRET_CHARS
+    {
+        return Err(format!(
+            "printed a value shorter than {MIN_SECRET_CHARS} characters, and secret '{}' takes a \
+             longer one, since a value that short occurs in ordinary output, where replacing it \
+             gives it away",
+            secret.name
+        ));
+    }
     let mut bound = ctx
         .bound
         .lock()
@@ -3070,11 +3111,50 @@ fn bind_output(
 
 /// What a failed `run:` or `check:` step reports as its stdout. A step binding a secret prints
 /// the secret, and a failed step bound nothing, so redaction does not cover it.
-fn failed_stdout(stdout: String, bind: &[Bind]) -> String {
+fn failed_stdout(stdout: String, bind: &[Bind], ctx: &RunContext<'_>) -> String {
     match bind.iter().find(|bind| bind.secret) {
-        Some(secret) if !stdout.is_empty() => format!("<withheld: secret {}>", secret.name),
+        Some(secret) if !stdout.is_empty() => {
+            treat_as_secret(&stdout, bind, ctx);
+            format!("<withheld: secret {}>", secret.name)
+        }
         _ => stdout,
     }
+}
+
+/// Registers each line of a secret binding command's stdout that is long enough to be the secret,
+/// whether or not the attempt passed, before any event about the attempt is sent: a traced script
+/// repeats it on stderr, which is also the error, and a pod log in the dump can quote it.
+fn treat_as_secret(stdout: &str, bind: &[Bind], ctx: &RunContext<'_>) {
+    let Some(secret) = bind.iter().find(|bind| bind.secret) else {
+        return;
+    };
+    for line in stdout.lines().map(str::trim) {
+        if line.chars().count() >= MIN_SECRET_CHARS {
+            ctx.event_tx.add_secret(&secret.name, line);
+        }
+    }
+}
+
+/// Replaces each secret in what a failed assertion shows of the object, before the summary clips
+/// a value to a prefix the sink would no longer recognise.
+fn redact_diff(mut diff: FieldDiff, sink: &EventSink) -> FieldDiff {
+    if !sink.has_secrets() {
+        return diff;
+    }
+    for mismatch in &mut diff.mismatches {
+        for segment in &mut mismatch.segments {
+            *segment = sink.redact(segment);
+        }
+        mismatch.expected = sink.redact(&mismatch.expected);
+        mismatch.actual = sink.redact(&mismatch.actual);
+        for block in [&mut mismatch.expected_block, &mut mismatch.actual_block]
+            .into_iter()
+            .flatten()
+        {
+            *block = sink.redact(block);
+        }
+    }
+    diff
 }
 
 /// Sends a `ValueBound` for each of `bind`'s names, once [`bind_output`] bound them.
