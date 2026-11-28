@@ -9,12 +9,15 @@
 #
 # Upstream asserts `generation: 1` once, at the moment `late` is ready, and checks `early` only for
 # readiness. Here the restarter is shown to have looked before each "did not restart" claim, and the
-# claim is held: its field manager on `late`, `early` rolling for a change in the same reconcile
-# pass that sees `late`, and `late` finally rolling for a change of its own.
+# claim is held: its field manager on `late`, `early` rolling for a change made after the ones
+# `late` has to ignore, and `late` finally rolling for a change of its own.
+#
+# Dropped from upstream: the headless Services, which nothing resolves, and the unpinned nginx
+# image, replaced by the testing-tools image the other suites already pull.
 #
 # Left out: a change to a referenced ConfigMap's labels or annotations alone. It restarts the pods
-# on 26.7.0, because the restarter compares resourceVersions, which any metadata write bumps. A
-# claim that fails on every release would keep the case red.
+# on 26.7.0 and 26.11.0, because the restarter compares resourceVersions, which any metadata
+# write bumps. A claim that fails on every release would keep the case red.
 tasks:
   - id: setup
     timeout: 1m
@@ -33,17 +36,21 @@ tasks:
     steps:
       - manifests: late.yaml
 
+  # `unrelated` changes, and late-config gets a patch that writes nothing, before early-config
+  # changes. The restarter watches every ConfigMap through one stream, ordered by resourceVersion,
+  # and reconciles every enabled StatefulSet for each event, so the event that rolls `early` also
+  # reconciles `late`, with both earlier patches already in the restarter's cache.
   - id: change-early-config
     needs: [late]
     timeout: 1m
     steps:
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: unrelated}, data: {foo: baz}}
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config}, data: {foo: bar}}
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: early-config}, data: {foo: baz}}
 
-  # The restarter reconciles every enabled StatefulSet for any ConfigMap event it sees, so `early`
-  # rolling for early-config is the same pass that leaves `late` alone. The no-op patch writes
-  # nothing, and `unrelated` is referenced by no pod. The hold starts once `early` has replaced all
-  # three pods, about 20 seconds on k3d, and the restarter changes a template within two seconds of
-  # the event that calls for it.
+  # The hold starts once `early` has replaced all three pods, about 20 seconds on k3d after the
+  # restarter reacted. The UIDs are bound after the patches, so a restart already under way by then
+  # shows as the StatefulSet's generation.
   - id: quiet
     needs: [change-early-config]
     timeout: 3m
@@ -54,8 +61,6 @@ tasks:
       early_config_uid: {apiVersion: v1, kind: ConfigMap, name: early-config, field: metadata.uid}
       early_config_version: {apiVersion: v1, kind: ConfigMap, name: early-config, field: metadata.resourceVersion}
     steps:
-      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: unrelated}, data: {foo: baz}}
-      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config}, data: {foo: bar}}
       - manifests: early-restarted-assert.yaml
       - manifests: late-unchanged-assert.yaml
         remains: 20s
