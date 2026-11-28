@@ -1,0 +1,55 @@
+# Level with stackabletech/opensearch-operator `tests/` at commit a8ddcf2c51 (2026-11-24), so a sync
+# with upstream starts from there.
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.opensearch_version`).
+
+consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+  # Where the image keeps OpenSearch. Upstream's `opensearch_home` dimension, whose one value is
+  # this; only its `original-image` suite sets another. That suite, for the cases it selects:
+  #   jig run --case <case> --set opensearch_home=/usr/share/opensearch \
+  #     --image opensearch_version=3.8.0=opensearchproject/opensearch:3.8.0 --set opensearch_version=3.8.0
+  opensearch_home: /stackable/opensearch
+  # The SDP release in the OpenSearch Dashboards image tag, which the Helm chart cannot derive from
+  # the operator. Upstream's `release` dimension, whose one value is the moving `0.0.0-dev`.
+  release: 26.11.0
+
+dimensions:
+  # Keep in version order: `last` is positional, not semver.
+  opensearch_version:
+    type: image
+    values: ["3.1.0", "3.6.0", "3.8.0"]
+    default: "3.1.0"
+
+  # Whether the HTTP port speaks TLS. Transport between the nodes is TLS either way.
+  use_server_tls:
+    type: bool
+    default: true
+
+  # Upstream's other dimensions are not dimensions here:
+  # - `opensearch_home` is a const above, with its one value.
+  # - `release` is a const above.
+  # - `s3-use-tls`, whose one value is `true`, belongs to `backup-restore`, not ported yet.
+
+presets:
+  # As upstream's nightly: the newest OpenSearch, every other dimension expanded.
+  nightly:
+    set:
+      opensearch_version: last
+  # Mirrors upstream's smoke-latest.
+  smoke_latest:
+    cases:
+      - smoke
+      - opensearch-dashboards
+    others: last
+  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
+  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
+  # other half is what `nightly` already does.
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml`, which
+# labels every namespace, not only on OpenShift.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
