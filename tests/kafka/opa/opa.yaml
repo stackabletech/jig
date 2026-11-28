@@ -81,6 +81,8 @@ tasks:
       - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", delete, test-topic]}
         rejected: TopicAuthorizationException
       - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
+      # Not `rejected:`, which needs a non-zero exit: the console producer can exit 0 on a refused
+      # record, so the script reads the refusal from its output.
       - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", denied-produce, disallowed-topic]}
 
   # Last, while OPA and ZooKeeper still run. Teardown deletes everything at once, and brokers hang in
