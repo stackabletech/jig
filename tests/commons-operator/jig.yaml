@@ -1,0 +1,24 @@
+# Level with stackabletech/commons-operator `tests/` at commit 961a7d4465 (2026-11-24), so a sync
+# with upstream starts from there.
+#
+# The cluster needs commons-operator with its restarter mutating webhook, which is on by default.
+# Both cases run against the restarter alone: a StatefulSet labelled
+# `restarter.stackable.tech/enabled`, and the ConfigMaps and Secrets its pods reference. A single
+# node is enough.
+
+consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+
+# No dimensions. Upstream's only one, `openshift`, is a cluster fact here, so a local run does not
+# expand over a property of the cluster it is pointed at. Use `--fact openshift=true` to exercise
+# the OpenShift path without an OpenShift cluster.
+#
+# No presets. Upstream's `nightly` suite is every case, which is a plain `jig run`, and its
+# `openshift` suite is the fact above.
+
+# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
