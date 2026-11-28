@@ -211,7 +211,7 @@ pub fn parse_manifest_documents(content: &str) -> Result<Vec<ManifestDocument>> 
 }
 
 /// A `manifests:` file, read, rendered and parsed.
-pub struct ManifestFile {
+pub(crate) struct ManifestFile {
     /// The file as it is on disk, before rendering.
     pub raw: String,
     pub rendered: String,
@@ -221,7 +221,7 @@ pub struct ManifestFile {
 /// The stage at which [`read_manifest_file`] failed, so a caller can treat each differently.
 ///
 /// Converts into the error the executor reports.
-pub enum ManifestFileError {
+pub(crate) enum ManifestFileError {
     Read(anyhow::Error),
     Render(anyhow::Error),
     /// `rendered` is the text that did not parse, which is what explains the error.
@@ -243,10 +243,9 @@ impl From<ManifestFileError> for anyhow::Error {
 
 /// Reads `path`, relative to `case_dir`, renders it with `template` and parses it.
 ///
-/// The executor, `jig render`, `jig lint` and the preflight checks all read a `manifests:` file
-/// through this, so what is checked before a run is what the run applies. `$jig/fromFile` is not
-/// resolved here.
-pub fn read_manifest_file(
+/// Every reader of a `manifests:` file goes through this, so what lint, render and preflight see
+/// is what the run applies. `$jig/fromFile` is not resolved here.
+pub(crate) fn read_manifest_file(
     case_dir: &std::path::Path,
     path: &str,
     template: &crate::template::TemplateRenderer,

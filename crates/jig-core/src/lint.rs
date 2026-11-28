@@ -312,57 +312,51 @@ fn check_step(
                 }
             };
 
-            match file.documents {
-                documents if documents.is_empty() => findings.push(Finding::error(
+            if file.documents.is_empty() {
+                findings.push(Finding::error(
                     at,
                     format!(
                         "task '{task}', {}",
                         crate::executor::no_documents(&manifests.path)
                     ),
-                )),
-                documents => {
-                    findings.extend(check_from_files(
+                ));
+                return findings;
+            }
+            findings.extend(check_from_files(
+                at,
+                task,
+                &manifests.path,
+                &file.documents,
+                &file.raw,
+                case_dir,
+                paths,
+            ));
+            for (index, document) in file.documents.iter().enumerate() {
+                if let ManifestDocument::Apply(value) = document
+                    && let Some(why) = applied_status(value, index)
+                {
+                    findings.push(Finding::warning(
                         at,
-                        task,
-                        &manifests.path,
-                        &documents,
-                        &file.raw,
-                        case_dir,
-                        paths,
+                        format!("task '{task}', {}: {why}", manifests.path),
                     ));
-                    for (index, document) in documents.iter().enumerate() {
-                        if let ManifestDocument::Apply(value) = document
-                            && let Some(why) = applied_status(value, index)
-                        {
-                            findings.push(Finding::warning(
-                                at,
-                                format!("task '{task}', {}: {why}", manifests.path),
-                            ));
-                        }
-                        if let ManifestDocument::Assert(spec) = document {
-                            if let Err(error) = spec.check_namespace(LINT_NAMESPACE, None) {
-                                findings.push(Finding::error(
-                                    at,
-                                    format!("task '{task}', {}: {error:#}", manifests.path),
-                                ));
-                            }
-                            let where_ =
-                                format!("{}, {}/{}", manifests.path, spec.kind, spec.subject());
-                            findings.extend(check_vacuous_patterns(
-                                at,
-                                &where_,
-                                &spec.expected_fields,
-                            ));
-                            // An `absent` assertion reads no fields.
-                            if !matches!(spec.claim, Claim::Absent { .. }) {
-                                findings.extend(check_cluster_counters(
-                                    at,
-                                    &where_,
-                                    &spec.expected_fields,
-                                    bound,
-                                ));
-                            }
-                        }
+                }
+                if let ManifestDocument::Assert(spec) = document {
+                    if let Err(error) = spec.check_namespace(LINT_NAMESPACE, None) {
+                        findings.push(Finding::error(
+                            at,
+                            format!("task '{task}', {}: {error:#}", manifests.path),
+                        ));
+                    }
+                    let where_ = format!("{}, {}/{}", manifests.path, spec.kind, spec.subject());
+                    findings.extend(check_vacuous_patterns(at, &where_, &spec.expected_fields));
+                    // An `absent` assertion reads no fields.
+                    if !matches!(spec.claim, Claim::Absent { .. }) {
+                        findings.extend(check_cluster_counters(
+                            at,
+                            &where_,
+                            &spec.expected_fields,
+                            bound,
+                        ));
                     }
                 }
             }
