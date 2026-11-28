@@ -351,8 +351,22 @@ fn every_suite_in_the_repository_lints_without_errors() {
     let failed: Vec<String> = suites
         .iter()
         .filter_map(|suite| {
-            let (out, ok) = lint(suite.to_str().expect("the path must be UTF-8"), &[]);
-            (!ok).then(|| format!("{}:\n{out}", suite.display()))
+            // Not `lint`: a suite that fails to load says why on stderr, and prints nothing else.
+            let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+                .arg("lint")
+                .arg("--test-directory")
+                .arg(suite)
+                .args(["--color", "never"])
+                .output()
+                .expect("jig must be runnable");
+            (!output.status.success()).then(|| {
+                format!(
+                    "{}:\n{}{}",
+                    suite.display(),
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                )
+            })
         })
         .collect();
     assert!(failed.is_empty(), "{}", failed.join("\n"));
