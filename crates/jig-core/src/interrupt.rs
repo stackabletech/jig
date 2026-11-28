@@ -44,15 +44,26 @@ pub struct ProcessGroup {
 
 impl ProcessGroup {
     /// Registers `pgid`, which must be the id of a process started as its own group leader.
+    ///
+    /// A test's command registered after the interrupt is terminated at once.
     pub fn register(pgid: u32, on_interrupt: OnInterrupt) -> Self {
-        process_groups()
-            .lock()
-            .expect("the lock must not be poisoned")
-            .insert(pgid, on_interrupt);
-        Self {
+        let interrupted = {
+            let mut groups = process_groups()
+                .lock()
+                .expect("the lock must not be poisoned");
+            groups.insert(pgid, on_interrupt);
+            // Read under the lock the signal handler collects the groups under, after
+            // `mark_interrupted`: either the handler saw this group, or this sees the flag.
+            is_interrupted()
+        };
+        let group = Self {
             pgid,
             finished: false,
+        };
+        if interrupted && on_interrupt == OnInterrupt::Terminate {
+            group.terminate();
         }
+        group
     }
 
     /// Marks the command as exited, so dropping the guard leaves the group alone.
@@ -118,6 +129,9 @@ fn signal_process_group(pgid: u32, signal: &str) {
 
 /// Set once SIGINT has been seen. Long waits check it so a run stops promptly rather than sitting
 /// out a ten-minute assertion timeout. A second call keeps the first moment.
+///
+/// Must be called before [`terminate_test_process_groups`], or a command registered between the
+/// two is missed by both.
 pub fn mark_interrupted() {
     let _ = INTERRUPTED_AT.set(Instant::now());
 }
