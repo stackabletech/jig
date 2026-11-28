@@ -726,7 +726,8 @@ impl Config {
         Ok(config)
     }
 
-    /// A name used as both a const and a dimension is a silent false pass: templates reading
+    /// Fails on a const or dimension name a template cannot read, and on a name used as both a
+    /// const and a dimension. The second is a silent false pass: templates reading
     /// `consts.<name>` ignore the dimension entirely, so every combination renders identically
     /// and all N runs pass without testing anything.
     pub fn validate(&self) -> Result<()> {

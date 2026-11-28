@@ -1412,8 +1412,8 @@ fn one_line(text: &str, max: usize) -> String {
 ///
 /// A negative age is an event stamped in the future, which counts as undatable rather than recent.
 pub fn cluster_event(event: &Event, now: k8s_openapi::jiff::Timestamp) -> ClusterEvent {
-    // k8s-openapi 0.28 moved `Time` from chrono to jiff, so the arithmetic uses its own re-exported
-    // jiff rather than a second copy of the crate.
+    // `Time` is a jiff timestamp, so the arithmetic uses k8s-openapi's re-exported jiff rather
+    // than a second copy of the crate.
     let age = dump::last_seen(event)
         .and_then(|t| std::time::Duration::try_from(now.duration_since(t)).ok());
     ClusterEvent {

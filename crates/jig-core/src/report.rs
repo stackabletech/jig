@@ -390,7 +390,7 @@ impl RunReport {
     }
 
     /// Marks `index` as attempt `number` of `of`, for a combination `--repeat` runs more than once.
-    /// Nothing for `of` of 1, so a run without `--repeat` reports exactly as before.
+    /// Nothing for `of` of 1, so a run without `--repeat` reports no attempt at all.
     pub fn set_attempt(&mut self, index: usize, number: usize, of: usize) {
         if of > 1
             && let Some(entry) = self.combinations.get_mut(&index)

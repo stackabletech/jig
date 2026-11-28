@@ -20,6 +20,7 @@ A first case, written and run end to end: [the README](../README.md#a-first-test
 - [Reading the output](#reading-the-output)
 - [Testing a demo or stack](#testing-a-demo-or-stack)
 - [Writing an upgrade test](#writing-an-upgrade-test)
+- [Quoting a selector value](#quoting-a-selector-value)
 
 ## How a run is put together
 
@@ -30,7 +31,7 @@ test directory          tests/trino/            one operator's tests
 └── case                smoke                   a directory with a scenario file; what you run
     └── combination     trino_version=483       one set of dimension values, one namespace
         └── task        install-postgres        a node in the case's DAG, with needs: and a timeout
-            └── step    helm postgresql         one action: apply, run, check, install a chart
+            └── step    helm postgresql         one action: apply, run, check, patch, delete, install a chart
                 └── assertion  ConfigMap/x      one labelled document inside a manifests: step
 ```
 

@@ -1,8 +1,8 @@
 //! The seam between jig's logic and Kubernetes.
 //!
 //! [`Reactor`] is every cluster call jig makes, so the executor can be tested against
-//! [`MockReactor`]. Keep it narrow: anything added here is something the mock must imitate
-//! faithfully or the tests start lying.
+//! [`MockReactor`]. Anything added here is something the mock must imitate faithfully, or the
+//! tests start lying.
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,

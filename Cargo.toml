@@ -74,10 +74,10 @@ unchecked_time_subtraction = "allow"
 # caller could pass a non-default hasher. jig is a binary and its only caller is itself; the generic
 # would be noise on every one of them for a caller that does not exist.
 implicit_hasher = "allow"
-# `too_many_lines` fires on eight functions and seven of them are one exhaustive `match` over an
-# event or step enum — one arm per variant, which is the design and is documented in AGENTS.md.
-# Splitting them by group reads worse *and* reintroduces the possibility of a variant going
-# unhandled, which is exactly what the exhaustive match is there to prevent.
+# `too_many_lines` fires on a few functions that are one exhaustive `match` over an event or step
+# enum, one arm per variant, which AGENTS.md requires. Splitting them by group reads worse *and*
+# reintroduces the possibility of a variant going unhandled. Most functions it fires on are not
+# such a match, only long, and this allow hides them too: `-W clippy::too_many_lines` lists them.
 too_many_lines = "allow"
 
 # Additional nursery lints we enforce

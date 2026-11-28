@@ -436,7 +436,7 @@ jig run --case znode --set zookeeper_version=3.9.5
 
 </details>
 
-Setup: jig 0.1.0, cluster facts `openshift=false (detected)`, `--parallel 2`.
+Setup: jig <version>, cluster facts `openshift=false (detected)`, `--parallel 2`.
 ````
 
 - The headline names the case when the run had one, and counts combinations as the end of the run does: one that errored or has no outcome counts as failed. The duration is the run's wall clock, from the first case to the report.
@@ -513,7 +513,7 @@ jobs:
     permissions:
       contents: read
     env:
-      JIG_IMAGE: oci.stackable.tech/sdp/jig:0.1.0
+      JIG_IMAGE: oci.stackable.tech/sdp/jig:<version>
       KIND_VERSION: v0.33.0
       KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
       KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
@@ -555,7 +555,8 @@ jobs:
           if-no-files-found: ignore
 ```
 
-- The image path is not final: it is whatever `IMAGE_REGISTRY` and `IMAGE_REPOSITORY` in jig's `release.yml` publish to.
+- `<version>` in `JIG_IMAGE` is a jig release, `x.y.z` from the `jig-x.y.z` tag that published it.
+- The image path is whatever `IMAGE_REGISTRY` and `IMAGE_REPOSITORY` in jig's `release.yml` publish to.
 - `--network host` lets the container reach the API server at the `127.0.0.1` address kind writes into the kubeconfig. `--user` makes the results belong to the runner, and the image's `HOME` is writable by any UID for the helm and kubectl caches.
 - To test the pull request's own operator build, set its version for that operator instead, such as `0.0.0-pr123`, and keep a released version for the others.
 - kubectl supports an API server one minor version either side of its own, so the node image's Kubernetes version has to stay within one minor of the image's kubectl, which `jig --version` does not show: `docker run --rm --entrypoint kubectl "$JIG_IMAGE" version --client` does.
@@ -573,7 +574,7 @@ Downloading one needs `stackabletech/jig` to be public, or a token that can read
         env:
           GH_TOKEN: ${{ secrets.JIG_READ_TOKEN }} # any token that can read stackabletech/jig
         run: |
-          gh release download "jig-0.1.0" --repo stackabletech/jig \
+          gh release download "jig-<version>" --repo stackabletech/jig \
             --pattern jig-x86_64-unknown-linux-musl --dir "$RUNNER_TEMP"
           sudo install -m 0755 "$RUNNER_TEMP/jig-x86_64-unknown-linux-musl" /usr/local/bin/jig
 ```

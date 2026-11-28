@@ -304,8 +304,6 @@ impl Runner {
         Self { reactor }
     }
 
-    /// Separate arguments and not a params struct: they come from different places and do not
-    /// travel together. Contrast `RunContext`, whose fields do.
     #[expect(
         clippy::too_many_arguments,
         reason = "these come from genuinely different places and bundling them would be an abstraction \
@@ -1141,8 +1139,7 @@ impl Runner {
                     .get(ctx.namespace, &spec.api_version, &spec.kind, name)
                     .await?;
                 // Which lists are identified by a key rather than by position. An unreadable schema
-                // is not a failure: no keys means positional, which is what jig did before it could
-                // ask.
+                // is not a failure: no keys means every list is compared by position.
                 let keys = self
                     .reactor
                     .list_keys(&spec.api_version, &spec.kind)
@@ -1499,9 +1496,9 @@ impl Runner {
         Ok(())
     }
 
-    /// Polls one assertion to the deadline and reports how it went. `first_failure` says whether
-    /// an earlier assertion in the file has failed, which decides whether the cluster's complaints
-    /// go under this one.
+    /// Polls one assertion to the deadline and reports how it went. `first_failure` is true when
+    /// no earlier assertion in the file has failed, so a failure here is the first one and gets the
+    /// cluster's complaints under it.
     async fn poll_assertion(
         &self,
         task_id: &str,

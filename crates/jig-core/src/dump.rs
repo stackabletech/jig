@@ -37,7 +37,7 @@ pub const LOG_TAIL_LINES: i64 = 10_000;
 /// missing, and the dump says so.
 pub const LOG_LIMIT_BYTES: i64 = 4 * 1024 * 1024;
 
-/// Requests in flight at once within one dump: list calls and log fetches together. Every
+/// Requests open at once within one dump: list calls and log fetches together. Every
 /// combination of a `--parallel` run dumps at the same time.
 pub const CONCURRENT_REQUESTS: usize = 8;
 

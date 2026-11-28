@@ -51,13 +51,19 @@ jig/
 │   │   │   ├── dag.rs          # DAG building with petgraph, cycle detection
 │   │   │   ├── plan.rs         # What a run will do: the startup block and the expanded listing
 │   │   │   ├── lint.rs         # Everything checkable without a cluster
+│   │   │   ├── preflight.rs    # Checks that need a cluster but run before anything is applied
 │   │   │   ├── executor.rs     # Task runner, assertion polling, run steps
 │   │   │   ├── matrix_runner.rs# One case across every combination, several at a time
 │   │   │   ├── poll.rs         # poll-until-deadline, and the `remains:` hold
-│   │   │   ├── reactor.rs      # Reactor trait + MockReactor
+│   │   │   ├── reactor.rs      # Reactor trait
+│   │   │   ├── reactor/mock.rs # MockReactor, the in-memory cluster the tests run against
 │   │   │   ├── kube_reactor.rs # Real Kubernetes client (kube crate)
 │   │   │   ├── render.rs       # `jig render`: one combination, templated and parsed without a cluster
 │   │   │   ├── teardown.rs     # Ordered teardown of what a run applied
+│   │   │   ├── cleanup.rs      # `jig cleanup`: what earlier runs left, found by jig's labels
+│   │   │   ├── dump.rs         # --dump-dir: a scenario's objects, events and logs before teardown
+│   │   │   ├── environment.rs  # Failures that stop the run instead of failing every combination
+│   │   │   ├── operators.rs    # Which operators a run depends on, and which build is running
 │   │   │   ├── facts.rs        # Cluster facts, detected from the API group list
 │   │   │   ├── stamp.rs        # The labels and annotations jig puts on what it creates
 │   │   │   ├── interrupt.rs    # Ctrl+C: the flag, and the process groups of running commands
@@ -75,11 +81,13 @@ jig/
 │   │   │   └── style.rs        # Colour, and whether to use it
 │   │   └── tests/              # Every test is an integration test against the public API
 │   └── jig-cli/                # binary crate — CLI only
-│       └── src/main.rs         # clap CLI: run, list, lint, render
+│       ├── src/main.rs         # clap CLI: run, list, lint, render, cleanup
+│       └── tests/              # The binary end to end, and reference_tests.rs (see above)
 ├── tests/                      # Real test cases (run against cluster)
-│   └── zookeeper/              # one directory per operator, shaped like that operator's repo
-│       ├── jig.yaml            # config, where test-definition.yaml sits upstream
-│       └── zk-smoke/           # ZooKeeper smoke test
+│   ├── zookeeper/              # one directory per operator, shaped like that operator's repo
+│   │   ├── jig.yaml            # config, where test-definition.yaml sits upstream
+│   │   └── zk-smoke/           # ZooKeeper smoke test
+│   └── …                       # one per ported operator, plus demos/ and upgrade/
 ├── examples/demo/              # Self-contained demo (no CRDs needed)
 ├── examples/failing/           # Cases that fail on purpose, for reading the failure UX
 ├── docs/reference.md           # The language reference
@@ -130,7 +138,7 @@ In priority order, so you know which one yields when two of them conflict.
 4. **Simplicity.** No abstraction, configuration or indirection without a caller that needs it
    today. Nothing built for a hypothetical future.
 
-5. **Testability.** The `Reactor` trait is why 47 executor tests run with no cluster. Keep pure
+5. **Testability.** The `Reactor` trait is why the executor tests run with no cluster. Keep pure
    functions pure and side effects at the edges.
 
 ### What NOT to do
