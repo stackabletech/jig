@@ -1,0 +1,66 @@
+# The pod every request is made from. /stackable/tls holds Druid's CA and a client certificate from
+# Druid's SecretClass, which druid_check.py reads, and /stackable/other-tls the same from the `tls`
+# SecretClass, a CA Druid does not trust.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: checks
+  labels:
+    app: checks
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checks
+  template:
+    metadata:
+      labels:
+        app: checks
+    spec:
+      # The secret operator writes the certificates readable by this group only.
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: checks
+          image: {{ consts.testing_tools_image }}
+          command: ["sleep", "infinity"]
+          resources:
+            requests:
+              memory: 128Mi
+              cpu: 100m
+            limits:
+              memory: 128Mi
+              cpu: 500m
+          volumeMounts:
+            - name: tls
+              mountPath: /stackable/tls
+            - name: other-tls
+              mountPath: /stackable/other-tls
+      terminationGracePeriodSeconds: 1
+      volumes:
+{%- for volume in [["tls", "druid-tls-" ~ namespace], ["other-tls", "tls"]] %}
+        - name: {{ volume[0] }}
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: {{ volume[1] }}
+                  secrets.stackable.tech/scope: pod
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+{%- endfor %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: checks
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

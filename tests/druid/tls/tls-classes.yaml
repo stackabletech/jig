@@ -1,0 +1,23 @@
+# Druid's own CA, so a certificate from the `tls` SecretClass is one Druid does not trust.
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: druid-tls-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        secret:
+          name: druid-tls-ca
+          namespace: "{{ namespace }}"
+        autoGenerate: true
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: druid-tls-auth-{{ namespace }}
+spec:
+  provider:
+    tls:
+      # The operator refuses any other SecretClass than the one Druid's own certificates come from.
+      clientCertSecretClass: druid-tls-{{ namespace }}

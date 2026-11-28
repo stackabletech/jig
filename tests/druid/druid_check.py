@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Druid's own view of a Druid cluster, asked over HTTPS from the `checks` pod.
+"""Druid's own view of a Druid cluster, asked from the `checks` pod.
 
-Every request verifies Druid's certificate against the CA of the `tls` SecretClass, which
-checks.yaml mounts. Each subcommand asks once and exits non-zero with the reason, so a `check:`
-step does the retrying. `<cluster>` is the DruidCluster's name, or `<name>/<rolegroup>` to reach
-every role through a rolegroup other than `default`.
+Every request verifies Druid's certificate against the CA mounted at /stackable/tls, which is
+the `tls` SecretClass's in checks.yaml. Each subcommand asks once and exits non-zero with the
+reason, so a `check:` step does the retrying. `<cluster>` is the DruidCluster's name, or
+`<name>/<rolegroup>` to reach every role through a rolegroup other than `default`.
+
+Options go before the subcommand:
+
+    --tls server|mutual|none     how Druid serves its API: HTTPS, HTTPS requiring the client
+                                 certificate mounted next to the CA, or plain HTTP on the
+                                 plaintext ports. `server` without the option.
 
     druid_check.py health      <cluster> <namespace>
     druid_check.py servers     <cluster> <namespace>
@@ -15,6 +21,7 @@ every role through a rolegroup other than `default`.
     druid_check.py load-spec   <cluster> <namespace> <key>=<regex>...
 """
 
+import argparse
 import re
 import sys
 import time
@@ -23,13 +30,25 @@ import urllib.parse
 import requests
 
 CA = "/stackable/tls/ca.crt"
-PORTS = {
+CLIENT_CERT = ("/stackable/tls/tls.crt", "/stackable/tls/tls.key")
+TLS_PORTS = {
     "broker": 8282,
     "coordinator": 8281,
     "historical": 8283,
     "middlemanager": 8291,
     "router": 9088,
 }
+PLAINTEXT_PORTS = {
+    "broker": 8082,
+    "coordinator": 8081,
+    "historical": 8083,
+    "middlemanager": 8091,
+    "router": 8888,
+}
+PORTS = TLS_PORTS
+SCHEME = "https"
+SESSION = requests.Session()
+SESSION.verify = CA
 DATASOURCE = "wikipedia-2015-09-12"
 # The quickstart data every Druid image ships under quickstart/tutorial/, read from the
 # middle manager's own filesystem.
@@ -88,7 +107,7 @@ INGESTION_SPEC = {
 def url(cluster, namespace, role, path):
     name, _, rolegroup = cluster.partition("/")
     host = f"{name}-{role}-{rolegroup or 'default'}-headless.{namespace}.svc.cluster.local"
-    return f"https://{host}:{PORTS[role]}{path}"
+    return f"{SCHEME}://{host}:{PORTS[role]}{path}"
 
 
 def fail(message):
@@ -98,10 +117,9 @@ def fail(message):
 
 def sql(cluster, namespace, query):
     """Runs `query` through the router, as a client would."""
-    response = requests.post(
+    response = SESSION.post(
         url(cluster, namespace, "router", "/druid/v2/sql"),
         json={"query": query},
-        verify=CA,
         timeout=30,
     )
     if response.status_code != 200:
@@ -111,8 +129,8 @@ def sql(cluster, namespace, query):
 
 def health(cluster, namespace):
     for role in PORTS:
-        response = requests.get(
-            url(cluster, namespace, role, "/status/health"), verify=CA, timeout=10
+        response = SESSION.get(
+            url(cluster, namespace, role, "/status/health"), timeout=10
         )
         print(f"{role}: HTTP {response.status_code} {response.text!r}")
         if response.status_code != 200 or response.text.strip() != "true":
@@ -156,10 +174,9 @@ def spec(uri):
 
 
 def submit(cluster, namespace, uri):
-    return requests.post(
+    return SESSION.post(
         url(cluster, namespace, "coordinator", "/druid/indexer/v1/task"),
         json=spec(uri),
-        verify=CA,
         timeout=30,
     )
 
@@ -178,7 +195,7 @@ def ingest(cluster, namespace, uri=None):
         f"/druid/indexer/v1/task/{urllib.parse.quote(task, safe='')}/status",
     )
     while True:
-        response = requests.get(status_url, verify=CA, timeout=30)
+        response = SESSION.get(status_url, timeout=30)
         if response.status_code != 200:
             fail(f"task status: HTTP {response.status_code}: {response.text[:500]}")
         status = response.json()["status"]
@@ -234,7 +251,7 @@ def jvm(cluster, namespace, role, claims):
 
 
 def get(cluster, namespace, role, path):
-    response = requests.get(url(cluster, namespace, role, path), verify=CA, timeout=30)
+    response = SESSION.get(url(cluster, namespace, role, path), timeout=30)
     if response.status_code != 200:
         fail(f"{role} GET {path}: HTTP {response.status_code}: {response.text[:500]}")
     return response.json()
@@ -244,8 +261,8 @@ def load_spec(cluster, namespace, claims):
     """Each segment the cluster serves has a loadSpec, where its historical loaded it from,
     matching `claims`."""
     path = f"/druid/coordinator/v1/datasources/{DATASOURCE}/segments?full"
-    response = requests.get(
-        url(cluster, namespace, "coordinator", path), verify=CA, timeout=30
+    response = SESSION.get(
+        url(cluster, namespace, "coordinator", path), timeout=30
     )
     if response.status_code != 200:
         fail(f"GET {path}: HTTP {response.status_code}: {response.text[:500]}")
@@ -263,7 +280,14 @@ def load_spec(cluster, namespace, claims):
 
 
 if __name__ == "__main__":
-    command, cluster, namespace, *rest = sys.argv[1:]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tls", choices=["server", "mutual", "none"], default="server")
+    options, arguments = parser.parse_known_args()
+    if options.tls == "none":
+        PORTS, SCHEME = PLAINTEXT_PORTS, "http"
+    elif options.tls == "mutual":
+        SESSION.cert = CLIENT_CERT
+    command, cluster, namespace, *rest = arguments
     if command == "health":
         health(cluster, namespace)
     elif command == "servers":

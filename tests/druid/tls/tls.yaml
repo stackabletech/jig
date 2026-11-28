@@ -1,0 +1,91 @@
+# Ported from druid-operator tests/templates/kuttl/tls: Druid serving its API and talking to itself
+# in plain HTTP, over TLS, and over TLS with client certificates required.
+#
+# **Needs druid-operator 26.11.0 or newer**, as `smoke`.
+#
+# Upstream's check-tls.sh runs `curl ... &> /dev/null` and counts any failure as the refusal it
+# wanted (check-tls.sh:30,60,76,86,96), so a router that is down, a DNS failure or a typo in the
+# URL passes every negative check, and only the router is asked. Under `no-tls` nothing checks that
+# TLS is off. Here every process is asked, then the broker's and coordinator's Listener Services
+# and the router at the address the discovery ConfigMap publishes; each refusal has to name its
+# reason and follow an answer from the same process. The ingestion then runs across processes that
+# only talk to each other over the mode under test, client certificates included. Upstream's port
+# assertions on the role Services (04-assert.yaml.j2) are covered by asking those Services.
+#
+# Druid gets a SecretClass of its own, so the `tls` SecretClass supplies a CA and a client
+# certificate it does not trust.
+#
+# The store is the suite's Garage, where upstream installs a Bitnami MinIO with a certificate
+# checked into the repo.
+#
+# What tells the `tls_mode` values apart: tls_check.py's claims, which differ per value.
+consts:
+  # druid_check.py's `--tls` for each `tls_mode`.
+  client_tls:
+    no-tls: none
+    internal-and-server-tls: server
+    internal-and-server-tls-and-tls-client-auth: mutual
+
+dimensions:
+  - druid_version: last
+  - zookeeper_version: last
+  - tls_mode
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../s3-credentials.yaml
+      - manifests: tls-classes.yaml
+
+  - id: install-garage
+    timeout: 5m
+    steps:
+      - manifests: ../garage.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-druid
+    needs: [setup, install-garage, install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+
+  - id: checks
+    needs: [setup]
+    timeout: 5m
+    steps:
+      - manifests: checks.yaml
+
+  - id: check-tls
+    needs: [install-druid, checks]
+    timeout: 5m
+    vars:
+      router: {apiVersion: v1, kind: ConfigMap, name: derby-druid, field: data.DRUID_ROUTER}
+    steps:
+      - check:
+          program: tls_check.py
+          pod: checks-0
+          args: ["{{ dimensions.tls_mode }}", "{{ namespace }}", "{{ vars.router }}"]
+
+  # Submitting the task, a peon reporting to the overlord and a historical loading the segment all
+  # go between processes, under the same mode.
+  - id: ingest
+    needs: [check-tls]
+    timeout: 8m
+    steps:
+      - run:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: ["--tls={{ consts.client_tls[dimensions.tls_mode] }}", ingest, derby-druid, "{{ namespace }}"]
+
+  - id: check-query
+    needs: [ingest]
+    timeout: 3m
+    steps:
+      - check:
+          program: "{{ test_dir }}/druid_check.py"
+          pod: checks-0
+          args: ["--tls={{ consts.client_tls[dimensions.tls_mode] }}", count, derby-druid, "{{ namespace }}", "39244"]

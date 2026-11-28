@@ -34,11 +34,13 @@ dimensions:
     values: ["3.4.3", "3.5.0"]
     default: "3.5.0"
 
-  # Upstream's other dimensions belong to cases not ported yet, and are declared with the first case
-  # using them, since `jig lint` warns about a dimension no case uses:
-  # - `tls-mode` (`tls`), as `tls_mode` with values `no-tls`, `internal-and-server-tls` and
-  #   `internal-and-server-tls-and-tls-client-auth`;
-  # - `ldap-use-tls` (`ldap`) and `oidc-use-tls` (`oidc`), as bools, which `nightly` sets to `true`.
+  # How Druid serves its API and talks to itself, in `tls`. The default is the operator's.
+  tls_mode:
+    values: ["no-tls", "internal-and-server-tls", "internal-and-server-tls-and-tls-client-auth"]
+    default: "internal-and-server-tls"
+
+  # Upstream's `ldap-use-tls` (`ldap`) and `oidc-use-tls` (`oidc`) belong to cases not ported yet,
+  # and are declared as bools with them, since `jig lint` warns about a dimension no case uses.
   #
   # Not dimensions:
   # - upstream's `s3-use-tls`, whose one value is `true`: its test definition says Druid 37, on the
