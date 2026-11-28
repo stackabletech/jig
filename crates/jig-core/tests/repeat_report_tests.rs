@@ -53,7 +53,7 @@ fn each_combination_gets_a_line_saying_how_many_of_its_attempts_failed() {
 
 #[test]
 fn the_json_report_has_each_attempt_and_the_count_per_combination() {
-    let summary = RunSummary::from_reports("run", &[repeated(3)], true);
+    let summary = RunSummary::from_reports("run", &[repeated(3)], true, None, None);
     let json = serde_json::to_value(&summary).unwrap();
 
     let attempts: Vec<_> = json["cases"][0]["combinations"]
@@ -81,7 +81,8 @@ fn the_json_report_has_each_attempt_and_the_count_per_combination() {
 #[test]
 fn a_run_without_repeat_has_no_attempt_anywhere() {
     let reports = [repeated(1)];
-    let json = serde_json::to_value(RunSummary::from_reports("run", &reports, true)).unwrap();
+    let json =
+        serde_json::to_value(RunSummary::from_reports("run", &reports, true, None, None)).unwrap();
 
     assert!(json["cases"][0]["combinations"][0].get("attempt").is_none());
     assert!(json["cases"][0].get("repeats").is_none());

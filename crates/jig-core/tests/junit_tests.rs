@@ -283,6 +283,8 @@ fn every_combination_is_one_testcase_with_the_verdict_the_json_report_gives_it()
         "4a4abc57",
         std::slice::from_ref(&report),
         true,
+        None,
+        None,
     ))
     .unwrap();
     let document = parse(&junit::render("4a4abc57", &[report], true, None));

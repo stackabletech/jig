@@ -1398,7 +1398,15 @@ pub struct TaskSummary {
 }
 
 impl RunSummary {
-    pub fn from_reports(run_id: &str, reports: &[RunReport], namespace_kept: bool) -> Self {
+    /// Not passed when `stopped` is set, whatever the combinations say: a run stopped before its
+    /// first combination has none, and all of none passed.
+    pub fn from_reports(
+        run_id: &str,
+        reports: &[RunReport],
+        namespace_kept: bool,
+        stopped: Option<StopSummary>,
+        operators: Option<crate::operators::RunOperators>,
+    ) -> Self {
         let cases: Vec<CaseSummary> = reports
             .iter()
             .map(|report| CaseSummary {
@@ -1415,16 +1423,17 @@ impl RunSummary {
         // Every combination must have passed, rather than merely not have failed. A retry harness
         // reads this field to decide whether to retry, so an errored, skipped or still-`running`
         // combination reading as a pass is the one answer it must never get.
-        let passed = cases
-            .iter()
-            .all(|case| case.combinations.iter().all(|c| c.outcome == "passed"));
+        let passed = stopped.is_none()
+            && cases
+                .iter()
+                .all(|case| case.combinations.iter().all(|c| c.outcome == "passed"));
 
         Self {
             schema: 1,
             run_id: run_id.to_string(),
             passed,
-            stopped: None,
-            operators: None,
+            stopped,
+            operators,
             cases,
         }
     }

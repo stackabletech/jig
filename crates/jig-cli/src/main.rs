@@ -581,11 +581,13 @@ fn write_reports(
         }
     }
     if let Some(path) = &paths.json {
-        let mut summary = RunSummary::from_reports(&opts.run_id, reports, namespace_kept);
-        // A run stopped at startup has no combination, which `from_reports` reads as all passed.
-        summary.passed &= stopped.is_none();
-        summary.stopped = stopped;
-        summary.operators.clone_from(&context.operators);
+        let summary = RunSummary::from_reports(
+            &opts.run_id,
+            reports,
+            namespace_kept,
+            stopped,
+            context.operators.clone(),
+        );
         let json = serde_json::to_string_pretty(&summary)?;
         match write_creating_parents(path, (json + "\n").as_bytes()) {
             Ok(()) => outln!("\n  results written to {}", path.display()),

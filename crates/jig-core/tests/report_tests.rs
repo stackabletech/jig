@@ -1641,6 +1641,8 @@ fn every_report_names_the_teardown_that_failed_a_combination() {
         "4a4abc57",
         &[failed_by_teardown()],
         true,
+        None,
+        None,
     ))
     .unwrap();
     let combination = &json["cases"][0]["combinations"][0];
