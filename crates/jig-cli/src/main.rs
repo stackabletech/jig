@@ -8,6 +8,8 @@ use std::{
     },
 };
 
+mod printer;
+
 use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
@@ -17,18 +19,16 @@ use jig_core::{
         run_combinations, select_run,
     },
     errln,
-    events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions, Runner},
     kube_reactor::KubeReactor,
-    live::{LiveDisplay, UnitState, UnitStatus, short_label, varying_dimensions},
     matrix_runner::{MatrixOptions, MatrixRunner, dimension_pairs},
     out, outln,
-    output::{EventFormatter, MatrixFormatter},
     reactor::ProbeFailureKind,
     report::{RunReport, RunSummary, StopSummary},
     style::{ColorChoice, Style},
     telemetry::Telemetry,
 };
+use printer::{MatrixPrinter, SinglePrinter};
 
 const WHAT: &str = "What runs";
 const HOW: &str = "How it runs";
@@ -1418,209 +1418,23 @@ async fn run_command() -> anyhow::Result<()> {
                         outln!("=== {} ===", tc.name);
                     }
 
-                    // Print matrix events as they arrive; combinations interleave, each line
-                    // carries its [i/n].
-                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-                    let case_name = tc.name.clone();
-                    // Every combination runs the same scenario, so one task list serves them all.
-                    let task_ids: Vec<String> =
-                        scenario.tasks.iter().map(|t| t.id.clone()).collect();
-                    let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
-                    let report_dir = test_directory.clone();
-                    let command_line = config.command_line_for(&scenario);
-                    let report_config = config_flag.clone();
-                    let report_facts = facts.clone();
-                    let printer = tokio::spawn(async move {
-                        let mut formatter = MatrixFormatter::with_style(style);
-                        let mut report = RunReport::new(&case_name, &report_dir, verbose)
-                            .with_test_directory_given(!found)
-                            .with_command_line(&command_line)
-                            .with_config(report_config.as_deref())
-                            .with_facts(&report_facts)
-                            .with_max_timeout(max_timeout);
-                        let mut live = LiveDisplay::new(live_enabled, style);
-                        let started = std::time::Instant::now();
-                        live.set_context(&case_name, started);
-
-                        let mut ticker =
-                            tokio::time::interval(std::time::Duration::from_millis(120));
-                        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-                        loop {
-                            let event = tokio::select! {
-                                received = rx.recv() => match received {
-                                    Some(event) => event,
-                                    None => break,
-                                },
-                                // Nothing is emitted while a task waits on a resource, so without
-                                // a tick the elapsed time would sit frozen for 20 seconds.
-                                _ = ticker.tick() => {
-                                    live.tick();
-                                    live.refresh();
-                                    continue;
-                                }
-                            };
-                            match &event {
-                                MatrixEvent::Planned {
-                                    combinations,
-                                    attempts,
-                                    repeat,
-                                    ..
-                                } => {
-                                    for (index, dims) in combinations.iter().enumerate() {
-                                        report.plan(index, dims.clone());
-                                        report.set_attempt(index, attempts[index], *repeat);
-                                        if let Some(telemetry) = &telemetry {
-                                            telemetry.plan(index, dims.clone());
-                                        }
-                                    }
-                                    let varying = varying_dimensions(combinations);
-                                    live.set_units(
-                                        combinations
-                                            .iter()
-                                            .enumerate()
-                                            .map(|(index, dims)| UnitState {
-                                                tag: format!(
-                                                    "[{}/{}]",
-                                                    index + 1,
-                                                    combinations.len()
-                                                ),
-                                                label: jig_core::report::with_attempt(
-                                                    &short_label(dims, &varying),
-                                                    attempts[index],
-                                                    *repeat,
-                                                ),
-                                                status: UnitStatus::Pending,
-                                                detail: String::new(),
-                                                steps: jig_core::live::task_rows(&task_ids),
-                                                elapsed: std::time::Duration::ZERO,
-                                                started: None,
-                                                progress: None,
-                                                namespace: None,
-                                            })
-                                            .collect(),
-                                    );
-                                }
-                                MatrixEvent::CombinationStarted { index } => {
-                                    live.update(*index, |u| {
-                                        u.status = UnitStatus::Running;
-                                        u.started = Some(std::time::Instant::now());
-                                    });
-                                }
-                                MatrixEvent::Scenario { index, event } => {
-                                    report.observe(*index, event);
-                                    // Show what it is doing, and for an assertion what it is
-                                    // waiting for, which is the most useful thing on screen.
-                                    // Just the task: a combination row is the only place the
-                                    // task level appears at all, since it has no row of its own.
-                                    // Anything finer belongs to the step rows below.
-                                    let detail = match event {
-                                        Event::TaskStarted { task_id } => Some(task_id.clone()),
-                                        Event::StateDumpStarted { .. } => {
-                                            Some("saving state".to_string())
-                                        }
-                                        Event::CleanupStarted => Some("cleaning up".to_string()),
-                                        _ => None,
-                                    };
-                                    if let Some(detail) = detail {
-                                        live.update(*index, |u| u.detail = detail);
-                                    }
-                                    live.update(*index, |u| {
-                                        jig_core::live::apply_task_event(u, event);
-                                    });
-                                }
-                                MatrixEvent::CombinationFinished {
-                                    index,
-                                    passed,
-                                    elapsed,
-                                } => {
-                                    report.finish(*index, *passed, *elapsed);
-                                    let status = if *passed {
-                                        UnitStatus::Passed
-                                    } else {
-                                        UnitStatus::Failed
-                                    };
-                                    let elapsed = *elapsed;
-                                    live.update(*index, |u| {
-                                        u.status = status;
-                                        u.elapsed = elapsed;
-                                    });
-                                }
-                                MatrixEvent::CombinationErrored { index, error } => {
-                                    report.error(*index, error);
-                                    // Failed rather than a status of its own: the row is an
-                                    // outcome and this one did not pass. What kind of not-passing
-                                    // it was is the failure report's job, which prints it as
-                                    // ERRORED with the error underneath.
-                                    live.update(*index, |u| u.status = UnitStatus::Failed);
-                                }
-                                MatrixEvent::CombinationSkipped { index, reason } => {
-                                    report.skip(*index, reason.clone());
-                                    let reason = reason.clone();
-                                    live.update(*index, |u| {
-                                        u.status = UnitStatus::Skipped;
-                                        u.detail = reason;
-                                    });
-                                }
-                                // The combination's own outcome already set its row, and the
-                                // reason is printed below, before the table.
-                                MatrixEvent::Stopped { .. } => {}
-                            }
-                            if let (
-                                Some(telemetry),
-                                MatrixEvent::Scenario {
-                                    index,
-                                    event: inner,
-                                },
-                            ) = (&telemetry, &event)
-                            {
-                                telemetry.record(Some(*index), inner);
-                            }
-
-                            // A new task starts with a clean pane, so a long assertion polling in
-                            // silence is not shown under the previous task's lines.
-                            if let MatrixEvent::Scenario {
-                                index,
-                                event: Event::TaskStarted { task_id },
-                            } = &event
-                            {
-                                let position = task_ids.iter().position(|t| t == task_id);
-                                let total = task_ids.len();
-                                live.update(*index, |u| {
-                                    u.progress = position.map(|p| (p + 1, total));
-                                });
-                            }
-
-                            // With the live view up, a routine event belongs in its unit's pane,
-                            // not scrolling past. Only failures interrupt.
-                            let worth_printing = !live.is_enabled()
-                                || match &event {
-                                    MatrixEvent::Scenario { event, .. } => {
-                                        jig_core::live::is_notable(event)
-                                    }
-                                    MatrixEvent::CombinationErrored { .. }
-                                    | MatrixEvent::Stopped { .. } => true,
-                                    _ => false,
-                                };
-
-                            // Formatted unconditionally, then printed or not: the formatter learns
-                            // the combination count from `Planned`, which is never notable.
-                            let output_line = formatter.format(&event);
-                            if worth_printing {
-                                live.log(&output_line);
-                            } else {
-                                live.refresh();
-                            }
-                        }
-
-                        for line in live.finish() {
-                            outln!("{line}");
-                        }
-                        if let Some(telemetry) = &telemetry {
-                            telemetry.shutdown();
-                        }
-                        report
-                    });
+                    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                    let report = RunReport::new(&tc.name, &test_directory, verbose)
+                        .with_test_directory_given(!found)
+                        .with_command_line(&config.command_line_for(&scenario))
+                        .with_config(config_flag.as_deref())
+                        .with_facts(&facts)
+                        .with_max_timeout(max_timeout);
+                    let printer = MatrixPrinter::new(
+                        &tc.name,
+                        report,
+                        telemetry_for(otlp.as_ref(), &tc.name)?,
+                        scenario.tasks.iter().map(|t| t.id.clone()).collect(),
+                        live_enabled,
+                        style,
+                        std::time::Instant::now(),
+                    );
+                    let printer = tokio::spawn(printer.print(rx));
 
                     let result = MatrixRunner::run(
                         &tc.name,
@@ -1701,174 +1515,26 @@ async fn run_command() -> anyhow::Result<()> {
                         false,
                     )?
                     .remove(0);
-                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-
-                    let formatter = EventFormatter::with_style(style);
+                    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
                     // The same failure report as the matrix path: a single run still benefits
                     // from the task timeline, the namespace and a reproduce command.
-                    let case_name = tc.name.clone();
-                    let report_dims = dimension_pairs(&dims);
-                    // One combination would be one uninformative row, so for a single run the
-                    // unit is the task: the whole DAG is on screen, including what has not
-                    // started yet.
-                    let task_ids: Vec<String> =
-                        scenario.tasks.iter().map(|t| t.id.clone()).collect();
-                    let telemetry = telemetry_for(otlp.as_ref(), &tc.name)?;
-                    let report_dir = test_directory.clone();
-                    let command_line = config.command_line_for(&scenario);
-                    let report_config = config_flag.clone();
-                    let report_facts = facts.clone();
-                    let printer = tokio::spawn(async move {
-                        let mut report = RunReport::new(&case_name, &report_dir, verbose)
-                            .with_test_directory_given(!found)
-                            .with_command_line(&command_line)
-                            .with_config(report_config.as_deref())
-                            .with_facts(&report_facts)
-                            .with_max_timeout(max_timeout);
-                        report.plan(0, report_dims);
-                        let mut live = LiveDisplay::new(live_enabled, style);
-                        live.set_units(
-                            task_ids
-                                .iter()
-                                .map(|id| UnitState {
-                                    tag: id.clone(),
-                                    label: String::new(),
-                                    status: UnitStatus::Pending,
-                                    detail: String::new(),
-                                    steps: Vec::new(),
-                                    elapsed: std::time::Duration::ZERO,
-                                    started: None,
-                                    progress: None,
-                                    namespace: None,
-                                })
-                                .collect(),
-                        );
-
-                        let index_of = |task_id: &str| task_ids.iter().position(|t| t == task_id);
-                        let run_started = std::time::Instant::now();
-                        live.set_context(&case_name, run_started);
-                        // Namespace creation happens before the first task, so the run starts here
-                        // rather than in the DAG.
-                        live.set_phase(jig_core::live::Phase::SettingUp);
-                        let mut task_started = std::time::Instant::now();
-
-                        let mut ticker =
-                            tokio::time::interval(std::time::Duration::from_millis(120));
-                        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-                        loop {
-                            let event = tokio::select! {
-                                received = rx.recv() => match received {
-                                    Some(event) => event,
-                                    None => break,
-                                },
-                                _ = ticker.tick() => {
-                                    live.tick();
-                                    live.refresh();
-                                    continue;
-                                }
-                            };
-                            report.observe(0, &event);
-                            if let Some(telemetry) = &telemetry {
-                                telemetry.record(None, &event);
-                            }
-
-                            // Shared with the matrix loop, so the two step lists cannot drift.
-                            if let Some(task_id) = event.task_id()
-                                && let Some(i) = index_of(task_id)
-                            {
-                                let elapsed = task_started.elapsed();
-                                live.update(i, |u| {
-                                    u.elapsed = elapsed;
-                                    jig_core::live::apply_step_event(u, &event);
-                                });
-                            }
-
-                            match &event {
-                                Event::ScenarioStarted { namespace, .. } => {
-                                    live.set_namespace(namespace);
-                                }
-                                Event::TaskStarted { task_id } => {
-                                    task_started = std::time::Instant::now();
-                                    live.set_phase(jig_core::live::Phase::Running);
-                                    if let Some(i) = index_of(task_id) {
-                                        live.update(i, |u| {
-                                            u.status = UnitStatus::Running;
-                                            u.started = Some(std::time::Instant::now());
-                                        });
-                                    }
-                                }
-                                // Teardown runs after every task row has finished, so without a
-                                // phase the summary line sits at "7/7 done" and reads as a hang.
-                                Event::StateDumpStarted { .. } => {
-                                    live.set_phase(jig_core::live::Phase::SavingState);
-                                }
-                                Event::CleanupStarted => {
-                                    live.set_phase(jig_core::live::Phase::CleaningUp);
-                                }
-                                Event::ScenarioCompleted {
-                                    passed: false,
-                                    cancelled: false,
-                                    ..
-                                } => live.set_scenario_failed(),
-                                Event::TaskCompleted { task_id } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let elapsed = task_started.elapsed();
-                                        live.update(i, |u| {
-                                            u.status = UnitStatus::Passed;
-                                            u.elapsed = elapsed;
-                                        });
-                                    }
-                                }
-                                Event::TaskFailed { task_id, .. } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let elapsed = task_started.elapsed();
-                                        live.update(i, |u| {
-                                            u.status = UnitStatus::Failed;
-                                            u.elapsed = elapsed;
-                                        });
-                                    }
-                                }
-                                Event::TaskSkipped { task_id, reason } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let detail = format!("skipped: {reason}");
-                                        live.update(i, |u| {
-                                            u.status = UnitStatus::Skipped;
-                                            u.detail = detail;
-                                        });
-                                    }
-                                }
-                                Event::TaskCancelled { task_id, .. } => {
-                                    if let Some(i) = index_of(task_id) {
-                                        let elapsed = task_started.elapsed();
-                                        live.update(i, |u| {
-                                            u.status = UnitStatus::Skipped;
-                                            u.detail = "cancelled".to_string();
-                                            u.elapsed = elapsed;
-                                        });
-                                    }
-                                }
-                                // Only task-level status is set here. A step's own row and detail
-                                // come from `apply_step_event` above; the matrix loop uses
-                                // `apply_task_event` instead.
-                                _ => {}
-                            }
-
-                            if !live.is_enabled() || jig_core::live::is_notable(&event) {
-                                live.log(&formatter.format(&event));
-                            } else {
-                                live.refresh();
-                            }
-                        }
-
-                        for line in live.finish() {
-                            outln!("{line}");
-                        }
-                        if let Some(telemetry) = &telemetry {
-                            telemetry.shutdown();
-                        }
-                        report
-                    });
+                    let mut report = RunReport::new(&tc.name, &test_directory, verbose)
+                        .with_test_directory_given(!found)
+                        .with_command_line(&config.command_line_for(&scenario))
+                        .with_config(config_flag.as_deref())
+                        .with_facts(&facts)
+                        .with_max_timeout(max_timeout);
+                    report.plan(0, dimension_pairs(&dims));
+                    let printer = SinglePrinter::new(
+                        &tc.name,
+                        report,
+                        telemetry_for(otlp.as_ref(), &tc.name)?,
+                        scenario.tasks.iter().map(|t| t.id.clone()).collect(),
+                        live_enabled,
+                        style,
+                        std::time::Instant::now(),
+                    );
+                    let printer = tokio::spawn(printer.print(rx));
 
                     let outcome = runner
                         .run_scenario(

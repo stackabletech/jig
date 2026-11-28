@@ -82,6 +82,7 @@ jig/
 │   │   └── tests/              # Every test is an integration test against the public API
 │   └── jig-cli/                # binary crate — CLI only
 │       ├── src/main.rs         # clap CLI: run, list, lint, render, cleanup
+│       ├── src/printer.rs      # A case's events to the log, the live block and the report
 │       └── tests/              # The binary end to end, and reference_tests.rs (see above)
 ├── tests/                      # Real test cases (run against cluster)
 │   ├── zookeeper/              # one directory per operator, shaped like that operator's repo
@@ -293,9 +294,10 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
    and the whole of what a non-TTY run, meaning CI, gets. An event that has nothing to say there
    returns `String::new()`; `LiveDisplay::log` swallows an empty line rather than printing it
 3. **Add it to the live view too, which is a separate path.** `live.rs`'s `apply_step_event` and
-   `apply_task_event` build the unit's step/task subtree, and the `detail` match in `main.rs` sets
-   the row header saying what a unit is doing *right now*. Both matches have a catch-all, so nothing
-   will fail to compile. `helm:` shipped invisible this way
+   `apply_task_event` build the unit's step/task subtree, an event that says what the running step
+   is doing needs only an arm in their shared `running_detail`, and the `detail` match in the CLI's
+   `printer.rs` sets the row header saying what a unit is doing *right now*. These matches have a
+   catch-all, so nothing will fail to compile. `helm:` shipped invisible this way
 4. **Map it in `telemetry.rs`'s `observe`.** Decide whether it is a span (it has a duration and a
    matching finish event) or a span event (it is an instant). This match has no catch-all, and
    neither does `output.rs`, so the crate will not compile until both are handled. Steps 3 and 6
@@ -309,8 +311,8 @@ Never write one blindly, and never port one 1:1. Two things are expected alongsi
 7. Update `output_tests.rs`, `live_tests.rs`, `telemetry_tests.rs` and, for step 6,
    `report_tests.rs` or `json_report_tests.rs`
 
-A new `MatrixEvent` variant is different. `main.rs`'s printer loop matches those exhaustively, so a
-combination-level event cannot ship invisible the way `helm:` did.
+A new `MatrixEvent` variant is different. `MatrixPrinter::handle` in the CLI's `printer.rs` matches
+those exhaustively, so a combination-level event cannot ship invisible the way `helm:` did.
 
 Give a long-running step the header, not a pane line. The header answers "what is it doing", while a
 "started" line in the pane spends a row saying what the completion line already says, with an
