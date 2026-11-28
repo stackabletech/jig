@@ -1711,18 +1711,19 @@ impl Runner {
             .with_context(|| format!("failed to render patch for {}", step.target()))?;
         let body: yaml_serde::Value = yaml_serde::from_str(&rendered)
             .with_context(|| format!("failed to parse rendered patch for {}", step.target()))?;
+        let target = crate::config::patch_target(&body);
 
         // No `.context` here: the reactor's error already names the target.
         crate::poll::with_deadline(
             deadline,
-            &format!("patching {}", step.target()),
+            &format!("patching {target}"),
             self.reactor.patch(ctx.namespace, &body),
         )
         .await?;
 
         let _ = ctx.event_tx.send(Event::Patched {
             task_id: task_id.to_string(),
-            target: step.target(),
+            target,
         });
 
         Ok(())

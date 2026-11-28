@@ -3399,6 +3399,58 @@ spec:
     );
 }
 
+/// The target a patch reports is the object it went to. Read from the body as written, a
+/// templated name showed up as `ConfigMap/{{ consts.cm_name }}` in the log and the traces.
+#[tokio::test]
+async fn a_patch_reports_its_target_by_the_rendered_name() {
+    let reactor = MockReactor::new();
+    let runner = Runner::new(Arc::new(reactor));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let body = yaml_serde::from_str(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: \"{{ consts.cm_name }}\"\ndata:\n  a: b\n",
+    )
+    .unwrap();
+    let scenario = Scenario {
+        teardown: None,
+        dimensions: vec![],
+        consts: HashMap::from([("cm_name".to_string(), "target".into())]),
+        tasks: vec![Task {
+            id: "patch".to_string(),
+            needs: vec![],
+            timeout: None,
+            steps: vec![Step::Patch(jig_core::config::PatchStep {
+                body,
+                timeout: None,
+            })],
+            if_condition: None,
+            vars: HashMap::default(),
+        }],
+    };
+
+    runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &empty_config(),
+            Path::new("."),
+            &default_opts(),
+            &HashMap::new(),
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    let target = collect_events(rx)
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Patched { target, .. } => Some(target),
+            _ => None,
+        })
+        .expect("the patch must have been sent");
+    assert_eq!(target, "ConfigMap/target");
+}
+
 /// A slow assertion says what is currently wrong, while it is still waiting.
 ///
 /// The diff is computed on every attempt anyway, so reporting it costs nothing. A ten-minute wait

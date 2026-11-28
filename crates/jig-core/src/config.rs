@@ -1560,23 +1560,27 @@ pub struct PatchStep {
 }
 
 impl PatchStep {
-    /// `Kind/name` for output, best-effort: the body is unrendered and unvalidated here, and a
-    /// label is not the place to discover that.
+    /// `Kind/name` of the unrendered body, so it can hold a template. Once the body is rendered,
+    /// [`patch_target`] of the rendered body names what was patched.
     pub fn target(&self) -> String {
-        let field = |key: &str| {
-            self.body
-                .get(key)
-                .and_then(|value| value.as_str())
-                .unwrap_or("?")
-        };
-        let name = self
-            .body
-            .get("metadata")
-            .and_then(|metadata| metadata.get("name"))
-            .and_then(|name| name.as_str())
-            .unwrap_or("?");
-        format!("{}/{}", field("kind"), name)
+        patch_target(&self.body)
     }
+}
+
+/// `Kind/name` of a patch body for output, best-effort: the body is unvalidated here, and a label
+/// is not the place to discover that.
+pub fn patch_target(body: &yaml_serde::Value) -> String {
+    let field = |key: &str| {
+        body.get(key)
+            .and_then(|value| value.as_str())
+            .unwrap_or("?")
+    };
+    let name = body
+        .get("metadata")
+        .and_then(|metadata| metadata.get("name"))
+        .and_then(|name| name.as_str())
+        .unwrap_or("?");
+    format!("{}/{}", field("kind"), name)
 }
 
 /// A helm chart the test needs standing up before the thing under test.

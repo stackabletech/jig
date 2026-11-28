@@ -139,3 +139,24 @@ fn a_var_renders_as_the_binding_it_would_read() {
         "{out}"
     );
 }
+
+#[test]
+fn a_patch_is_headed_by_its_rendered_target() {
+    let case = case_with(
+        "patch-target",
+        &[(
+            "case.yaml",
+            "tasks:\n  - id: patch\n    steps:\n      - patch:\n          apiVersion: v1\n          \
+             kind: ConfigMap\n          metadata:\n            name: \"{{ namespace }}-cm\"\n          \
+             data:\n            a: b\n",
+        )],
+    );
+
+    let (out, result) = render(&case);
+
+    result.expect("the case must render");
+    assert!(
+        out.contains("# patch: ConfigMap/jig-preview-ns-cm\n"),
+        "{out}"
+    );
+}

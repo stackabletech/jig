@@ -131,7 +131,7 @@ fn render_step(
             }
         }
         Step::Patch(step) => {
-            let _ = writeln!(out, "# patch: {}", step.target());
+            let _ = writeln!(out, "# patch: {}", renderer.render_string(&step.target())?);
             let raw = yaml_serde::to_string(&step.body)?;
             let _ = writeln!(out, "{}", renderer.render_string(&raw)?);
         }
