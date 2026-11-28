@@ -1,0 +1,103 @@
+# The anonymous user may read the cluster's state and statistics, as a Prometheus without
+# credentials scrapes them, and nothing else. `admin` writes the documents the metrics count.
+apiVersion: opensearch.stackable.tech/v1alpha1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+spec:
+  image:
+    productVersion: "{{ dimensions.opensearch_version.version }}"
+{%- if dimensions.opensearch_version.custom_image %}
+    custom: "{{ dimensions.opensearch_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    security:
+      settings:
+        config:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: config
+                config_version: 2
+              config:
+                dynamic:
+                  authc:
+                    basic_internal_auth_domain:
+                      description: Authenticate via HTTP Basic against internal users database
+                      http_enabled: true
+                      transport_enabled: true
+                      order: 1
+                      http_authenticator:
+                        type: basic
+                        challenge: true
+                      authentication_backend:
+                        type: intern
+                  authz: {}
+                  http:
+                    anonymous_auth_enabled: true
+        internalUsers:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: internalusers
+                config_version: 2
+              admin:
+                hash: {{ consts.admin_hash }}
+                reserved: true
+                backend_roles:
+                  - admin
+                description: OpenSearch admin user
+        roles:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: roles
+                config_version: 2
+              monitoring:
+                reserved: true
+                cluster_permissions:
+                  - cluster:monitor/health
+                  - cluster:monitor/nodes/info
+                  - cluster:monitor/nodes/stats
+                  - cluster:monitor/prometheus/metrics
+                  - cluster:monitor/state
+                index_permissions:
+                  - index_patterns:
+                      - "*"
+                    allowed_actions:
+                      - indices:monitor/health
+                      - indices:monitor/stats
+        rolesMapping:
+          managedBy: API
+          content:
+            value:
+              _meta:
+                type: rolesmapping
+                config_version: 2
+              all_access:
+                reserved: false
+                backend_roles:
+                  - admin
+              monitoring:
+                backend_roles:
+                  - opendistro_security_anonymous_backendrole
+  nodes:
+    roleGroups:
+      default:
+        config:
+          resources:
+            storage:
+              data:
+                capacity: 100Mi
+        replicas: 3
+    configOverrides:
+      opensearch.yml:
+        jsonMergePatch:
+          # Without it the node needs `vm.max_map_count` of at least 262144.
+          node.store.allow_mmap: false
+          # The disk usage of the node would decide whether an index can be allocated.
+          cluster.routing.allocation.disk.threshold_enabled: false

@@ -11,16 +11,20 @@ reason, so a `check:` step does the retrying. A user of `-` sends no credentials
     opensearch_check.py <url> write   <user> <password> <index>
     opensearch_check.py <url> search  <user> <password> <index>
     opensearch_check.py <url> shards  <user> <password> <index> <name-prefix>
+    opensearch_check.py <url> metric  <user> <password> <path> <name>{<label>="<value>",...} <value>
 
 `request` passes when the answer has <status> and, if given, its body contains <text>.
 `send` sends <json> and passes on any 2xx answer.
 `nodes` wants the cluster green and exactly the nodes listed, each with the roles `_cat/nodes`
 abbreviates, such as `m` for cluster_manager and `dir` for data, ingest and remote_cluster_client.
+`metric` reads the Prometheus text at <path> and wants exactly one sample of <name> carrying the
+labels given, with <value>.
 `write` creates <index> with four shards and one replica and writes the documents `search` looks
 for. `shards` wants every copy of every shard of <index> started on a node named <name-prefix>-*.
 """
 
 import json
+import re
 import sys
 
 import requests
@@ -122,6 +126,26 @@ def shards(url, user, password, index, prefix):
     print(f"all 8 shard copies of {index} started on {sorted({c['node'] for c in listed})}")
 
 
+def metric(url, user, password, path, selector, value):
+    wanted = re.fullmatch(r"([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})?", selector)
+    name, labels = wanted.group(1), dict(re.findall(r'(\w+)="([^"]*)"', wanted.group(2) or ""))
+    response = call(url, user, password, "GET", path)
+    if response.status_code != 200:
+        sys.exit(f"GET {response.url} answered {response.status_code}: {response.text[:500]}")
+    samples = []
+    for line in response.text.splitlines():
+        sample = re.fullmatch(r"([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})? (\S+)", line)
+        if sample and sample.group(1) == name:
+            sample_labels = dict(re.findall(r'(\w+)="([^"]*)"', sample.group(2) or ""))
+            if labels.items() <= sample_labels.items():
+                samples.append((sample_labels, float(sample.group(3))))
+    if len(samples) != 1:
+        sys.exit(f"{len(samples)} samples of {selector} in {response.url}, expected one: {samples}")
+    if samples[0][1] != float(value):
+        sys.exit(f"{selector} is {samples[0][1]} in {response.url}, expected {value}")
+    print(f"{selector} is {value} in {response.url}")
+
+
 if __name__ == "__main__":
     url, command, *args = sys.argv[1:]
-    {"request": request, "send": send, "nodes": nodes, "write": write, "search": search, "shards": shards}[command](url, *args)
+    {"request": request, "send": send, "nodes": nodes, "write": write, "search": search, "shards": shards, "metric": metric}[command](url, *args)

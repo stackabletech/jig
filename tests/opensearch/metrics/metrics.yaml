@@ -1,0 +1,134 @@
+# Ported from opensearch-operator tests/templates/kuttl/metrics: the Prometheus exporter of each node
+# is scraped where the operator's Service annotations say, by an anonymous user allowed only to
+# monitor.
+#
+# **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the security settings (#117).
+# Run on 26.11.0 only.
+#
+# The claim: the rolegroup's Service carries the label a Prometheus selects by and the scheme, port
+# and path it scrapes, every node serves its metrics there over TLS to a client without
+# credentials, and the values are the cluster's: three nodes, green, and as many documents in an
+# index as were written to it. The anonymous user gets the metrics and may not search.
+#
+# Not upstream's:
+# - Every node scraped, where upstream reads one sample, from `opensearch-nodes-default-0`
+#   (30-check-metrics.yaml:19-20).
+# - The cluster's status and the count of documents the case wrote, a value only the live index
+#   statistics have, where the nodes' count is the same in every cluster of three.
+# - The anonymous user's refusal of a search, so the metrics are shown to come through the
+#   `monitoring` role rather than a security plugin letting everyone in.
+# - `admin`, and the basic authentication domain it needs, to write the documents.
+#
+# Dropped:
+# - kube-prometheus-stack and the ServiceMonitor. The operator's part of a scrape is the Service's
+#   label and annotations, and a request built from them is what Prometheus would send; the chart
+#   would add a Prometheus operator, cluster-scoped CRDs and ClusterRoles that outlive the
+#   namespace, and an admission webhook, to test Prometheus. The ServiceMonitor's relabelling,
+#   which scrapes each pod by its name under the Service, is what check-metrics does.
+# - The StatefulSet's replica count (20-assert.yaml.j2:6-12), which `nodes` checks as three nodes
+#   in the cluster.
+# - The `listenerClass: external-unstable` of the rolegroup, which nothing in the case uses, the
+#   RBAC for Prometheus and the Job, and the `VECTOR_AGGREGATOR` branches.
+#
+# opensearch_version: the whole case runs on it. Nothing reads it back.
+dimensions:
+  - opensearch_version
+
+tasks:
+  - id: install-opensearch
+    timeout: 15m
+    steps:
+      - manifests: opensearch.yaml
+      - manifests: rolled-out-assert.yaml
+      - manifests: scrape-assert.yaml
+
+  - id: checks
+    timeout: 5m
+    steps:
+      - manifests: ../checks.yaml
+
+  - id: write-documents
+    needs: [install-opensearch, checks]
+    timeout: 5m
+    vars:
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", nodes, admin, "{{ consts.admin_password }}", opensearch-nodes-default=dimr]
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", write, admin, "{{ consts.admin_password }}", movies]
+
+  # Each node scraped where the Service's annotations say, as a Prometheus without credentials would,
+  # by the pod's name so the certificate is verified. A `check:`, since the exporter reads its
+  # statistics on each scrape and the documents' count follows the refresh.
+  - id: check-metrics
+    needs: [write-documents]
+    timeout: 3m
+    vars:
+      scheme: {apiVersion: v1, kind: Service, name: opensearch-nodes-default-headless, field: 'metadata.annotations."prometheus.io/scheme"'}
+      port: {apiVersion: v1, kind: Service, name: opensearch-nodes-default-headless, field: 'metadata.annotations."prometheus.io/port"'}
+      path: {apiVersion: v1, kind: Service, name: opensearch-nodes-default-headless, field: 'metadata.annotations."prometheus.io/path"'}
+    steps:
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "{{ vars.scheme }}://opensearch-nodes-default-0.opensearch-nodes-default-headless.{{ namespace }}.svc.cluster.local:{{ vars.port }}"
+            - metric
+            - "-"
+            - "-"
+            - "{{ vars.path }}"
+            - opensearch_cluster_nodes_number
+            - "3"
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "{{ vars.scheme }}://opensearch-nodes-default-1.opensearch-nodes-default-headless.{{ namespace }}.svc.cluster.local:{{ vars.port }}"
+            - metric
+            - "-"
+            - "-"
+            - "{{ vars.path }}"
+            - opensearch_cluster_nodes_number
+            - "3"
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args:
+            - "{{ vars.scheme }}://opensearch-nodes-default-2.opensearch-nodes-default-headless.{{ namespace }}.svc.cluster.local:{{ vars.port }}"
+            - metric
+            - "-"
+            - "-"
+            - "{{ vars.path }}"
+            - opensearch_cluster_nodes_number
+            - "3"
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.scheme }}://opensearch-nodes-default-0.opensearch-nodes-default-headless.{{ namespace }}.svc.cluster.local:{{ vars.port }}", metric, "-", "-", "{{ vars.path }}", opensearch_cluster_status, "0"]
+      # Three documents, four primaries with a replica each.
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.scheme }}://opensearch-nodes-default-0.opensearch-nodes-default-headless.{{ namespace }}.svc.cluster.local:{{ vars.port }}", metric, "-", "-", "{{ vars.path }}", 'opensearch_index_doc_number{index="movies",context="primaries"}', "3"]
+      - check:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.scheme }}://opensearch-nodes-default-0.opensearch-nodes-default-headless.{{ namespace }}.svc.cluster.local:{{ vars.port }}", metric, "-", "-", "{{ vars.path }}", 'opensearch_index_doc_number{index="movies",context="total"}', "6"]
+
+  # `run:`, because a refusal does not converge. It follows the scrapes, which got through without
+  # credentials.
+  - id: check-anonymous-refused
+    needs: [check-metrics]
+    timeout: 2m
+    vars:
+      url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
+    steps:
+      - run:
+          program: ../opensearch_check.py
+          pod: checks-0
+          args: ["{{ vars.url }}", request, "-", "-", GET, /movies/_search, "403", "no permissions for [indices:data/read/search]"]

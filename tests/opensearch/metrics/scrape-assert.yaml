@@ -1,0 +1,9 @@
+# What a Prometheus discovering its targets from Services goes by: the label it selects the Service
+# by. Where to scrape is read from the annotations next to it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch-nodes-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    prometheus.io/scrape: "true"
