@@ -23,7 +23,7 @@ repos:
     hooks:
       - id: yamllint
         # A test case's manifests are Tera templates that happen to be named .yaml, for the editor
-        # support. 95 of 104 carry `{{ ... }}` and 28 carry `{% ... %}`, which is not YAML at all —
+        # support. Most contain `{{ ... }}`, and many `{% ... %}`, which is not YAML at all —
         # yamllint hard-errors on the `%`. `jig lint` and `jig render` are what check these: they
         # render first and then parse, which is the only order in which the question makes sense.
         exclude: '^(tests|examples|crates/[^/]+/tests/fixtures)/'
