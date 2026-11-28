@@ -50,6 +50,8 @@ pub fn render(
     }
     out.push('\n');
 
+    // Set by the case's `operators:`, which is the first task, for every `operators:` step after it.
+    let mut release_file = None;
     for task in &scenario.tasks {
         let _ = writeln!(out, "# Task: {}", task.id);
         let mut names: Vec<&String> = task.vars.keys().collect();
@@ -68,7 +70,7 @@ pub fn render(
         values.extend(crate::template::var_placeholders(task, ""));
         let renderer = renderer.with_vars(&values);
         for step in &task.steps {
-            render_step(step, &renderer, &case.dir, out)?;
+            render_step(step, &renderer, &case.dir, &mut release_file, out)?;
         }
         out.push('\n');
     }
@@ -79,6 +81,7 @@ fn render_step(
     step: &Step,
     renderer: &TemplateRenderer,
     case_dir: &Path,
+    release_file: &mut Option<std::path::PathBuf>,
     out: &mut String,
 ) -> Result<()> {
     match step {
@@ -180,18 +183,17 @@ fn render_step(
             let command = match &step.action {
                 crate::config::OperatorsAction::Install {
                     operators,
-                    release_file,
+                    release_file: file,
                 } => {
-                    let release_file = release_file
+                    *release_file = file
                         .as_deref()
                         .map(|file| renderer.render_string(file))
                         .transpose()?
                         .map(|file| case_dir.join(file));
                     crate::release::install_command(&release, operators, release_file.as_deref())
                 }
-                // The release file is the case's, which this step does not hold.
                 crate::config::OperatorsAction::Upgrade => {
-                    crate::release::upgrade_command(&release, None)
+                    crate::release::upgrade_command(&release, release_file.as_deref())
                 }
             };
             let _ = writeln!(out, "# operators:");

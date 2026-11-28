@@ -215,3 +215,33 @@ fn a_delete_is_headed_by_its_rendered_target() {
         "{out}"
     );
 }
+
+/// jig passes the case's release file to the upgrade too, and a preview without it names a command
+/// stackablectl refuses for a release only that file defines.
+#[test]
+fn an_operators_step_is_shown_with_the_cases_release_file() {
+    let case = case_with(
+        "operators-release-file",
+        &[(
+            "case.yaml",
+            "exclusive: true
+operators: {release: \"26.11\", install: [zookeeper], release_file: releases.yaml}
+tasks:
+  - id: upgrade
+    steps:
+      - operators: {release: dev}
+",
+        )],
+    );
+
+    let (out, result) = render(&case);
+
+    result.expect("the case renders");
+    let release_file = case.dir.join("releases.yaml").display().to_string();
+    assert!(
+        out.contains(&format!(
+            "stackablectl release upgrade 'dev' --no-cache --release-file '{release_file}'"
+        )),
+        "{out}"
+    );
+}
