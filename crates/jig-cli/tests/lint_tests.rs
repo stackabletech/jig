@@ -322,3 +322,38 @@ fn findings_exit_1() {
         .expect("jig must be runnable");
     assert_eq!(output.status.code(), Some(1));
 }
+
+/// Every suite in the repository: the ported operators' under `tests/`, and the examples. Nothing
+/// else runs them in CI, so a parser or directive change that breaks a suite would otherwise go
+/// unnoticed until someone runs it against a cluster. Warnings are allowed, as they are by default.
+#[test]
+fn every_suite_in_the_repository_lints_without_errors() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut suites = Vec::new();
+    for parent in ["tests", "examples"] {
+        for entry in std::fs::read_dir(root.join(parent)).expect("the directory must be readable") {
+            let dir = entry.expect("the entry must be readable").path();
+            // An example keeps its suite one level down, as an operator repository does.
+            for candidate in [dir.clone(), dir.join("tests")] {
+                if candidate.join("jig.yaml").is_file() {
+                    suites.push(candidate);
+                }
+            }
+        }
+    }
+    suites.sort();
+    assert!(
+        suites.iter().any(|s| s.ends_with("tests/zookeeper"))
+            && suites.iter().any(|s| s.ends_with("examples/failing/tests")),
+        "the walk must find the suites, or this test passes having checked nothing: {suites:?}"
+    );
+
+    let failed: Vec<String> = suites
+        .iter()
+        .filter_map(|suite| {
+            let (out, ok) = lint(suite.to_str().expect("the path must be UTF-8"), &[]);
+            (!ok).then(|| format!("{}:\n{out}", suite.display()))
+        })
+        .collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
