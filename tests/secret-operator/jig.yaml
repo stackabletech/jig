@@ -1,4 +1,4 @@
-# Level with stackabletech/secret-operator `tests/` at commit 7073acc993 (2026-11-05), so a sync with
+# Level with stackabletech/secret-operator `tests/` at commit 76f0056811 (2026-11-24), so a sync with
 # upstream starts from there.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.rsa_key_length`).
