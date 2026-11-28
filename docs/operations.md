@@ -228,12 +228,14 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - A combination failed, including one whose teardown failed under `teardown: must_succeed`.
 - `jig lint` found an error, including a `jig.yaml` or scenario file that does not load.
 - `jig render` found a manifest or helm values file it cannot read, or a manifest that does not render or parse.
+- `jig cleanup` could not remove something, or could not list a kind that may still contain something of the run's.
 
 **`2`**: jig refused to start, and nothing was created in the cluster.
 
 - The command line is wrong.
 - A command other than `jig lint` cannot load `jig.yaml` or a scenario file.
-- A `--set` names a dimension or value that is not declared.
+- A `--set` names a dimension or value that is not declared, or an `--add` or `--image` a dimension that is not.
+- `jig cleanup --run` is given something other than a run id, or `jig cleanup --all` has neither `--yes` nor `--dry-run`.
 - The case does not exist, or there are no cases.
 - The kubeconfig cannot be read.
 - The cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies.

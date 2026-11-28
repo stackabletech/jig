@@ -1,9 +1,7 @@
 # jig
 
-A Kubernetes integration-test runner.
-
-You point it at a directory of test cases.
-Each case is a graph of tasks that apply manifests to a real cluster, wait for the cluster to reach a declared state, and run commands.
+Point jig at a directory of test cases and it runs them against a real Kubernetes cluster.
+Each case is a graph of tasks that apply manifests, wait for the cluster to reach a declared state, and run commands.
 When something fails, jig tells you which field of which object was wrong.
 
 It replaces [kuttl](https://kuttl.dev) for testing the Stackable Data Platform (SDP) operators.
@@ -171,22 +169,33 @@ Configured with collectors, `reportGranularity: test`, CEL assertions and `.gotm
 
 - **The matrix is typed and checked.** Dimensions are declared in `jig.yaml`, and `--set zookeepr_version=3.9.5` is refused before anything reaches the cluster.
   kuttl has no matrix, and beku ignores a patch naming a dimension that does not exist.
-- **`jig lint` checks every case without a cluster**, reporting parse and template errors with file, line and column.
-  kuttl has no lint, and a template error shows when beku or the run reaches it.
+- **`jig lint` checks every case without a cluster**, rendered under its dimensions' default values.
+  It reports a manifest that does not render or parse, with file, line and column, a missing file, a `needs:` naming no task, and a dimension `jig.yaml` does not declare.
+  kuttl has no lint.
+  beku renders the Jinja of every combination without a cluster, but kuttl parses a test's files, `.gotmpl.yaml` included, only when it starts that test on the cluster.
 - **Isolation is enforced.** A cluster-scoped object whose name lacks `{{ namespace }}` is refused unless `cluster_scoped:` lists it.
   kuttl can template the namespace into a name but does not require it, and two tests sharing a fixed SecretClass name fail each other.
 - **`all` with a count.** `jig.stackable.tech/count: "3"` requires exactly three Pods with the labels, every one ready.
-  An unnamed kuttl assert passes when one object matches, an errors file over the same selector passes when there are none, and "exactly three" needs a script or CEL.
+  An unnamed kuttl assert passes when one object matches, and an errors file over the same selector passes when there are none.
+  kuttl asserts a number only where one object has it as a field, such as a StatefulSet's `readyReplicas`, because CEL reads named objects only.
 - **A hold.** `remains: 30s` fails when a paused cluster scales back up within the 30 seconds after its assertion first matched.
   kuttl has no hold.
 - **Diffs of the asserted fields only, lists matched by key.** `env` matches by `name` from the schema's `x-kubernetes-list-map-keys`, and `conditions[type=Ready]` selects one element.
   kuttl diffs the whole object with unasserted fields of 10 lines or more elided, and a list has to match in length and order.
-- **Matchers inside embedded documents.** `$jig/xml` diffs one property of a `hive-site.xml` held in a ConfigMap.
-  In kuttl that value is one string.
+- **Matchers inside embedded documents.** `$jig/xml` diffs one property of a `hive-site.xml` in a ConfigMap.
+  kuttl compares that value as one string: an assert matches it whole, and CEL searches its text with `contains` or `matches`.
 - **An early stop on a missing image.** An assertion stops 45 seconds after a pod's image pull fails with "not found", naming the pod and the image.
   kuttl waits out the step timeout.
 
-kuttl has what jig does not: `--parallel` across test cases, `kuttl assert` against a live cluster, and a kubeconfig per step for tests across clusters.
+kuttl has what jig does not:
+
+- `--parallel` across test cases.
+  jig's `--parallel` runs the combinations of one case at once.
+- An errors file over a label selector, or over a state an object must not reach.
+  jig's `absent` takes one name and no fields.
+- `kuttl assert` and `kuttl errors` against a live cluster.
+- A kubeconfig per step, for tests across clusters.
+- `crdDir`, `manifestDirs` and commands for the whole suite, and `startKIND` or `startControlPlane` to create the cluster.
 
 ## Documentation
 
