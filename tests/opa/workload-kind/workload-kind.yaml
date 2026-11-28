@@ -37,11 +37,25 @@ tasks:
     vars:
       opa: &discovery {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
-      - &decide
+      - &allow-alice
         check:
-          program: ../opa.py
+          http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
           pod: test-runner-0
-          args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]
+          method: POST
+          json: {input: {user: alice}}
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result: true
+                provenance: &opa-version {version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}}
+      - &deny-bob
+        check:
+          http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
+          pod: test-runner-0
+          method: POST
+          json: {input: {user: bob}}
+          response: {status: 200, body: {$jig/json: {result: false, provenance: *opa-version}}}
 
   - id: switch-to-deployment
     needs: [check-daemonset]
@@ -59,7 +73,8 @@ tasks:
               roleConfig:
                 workloadKind: Deployment
       - manifests: deployment-assert.yaml
-      - *decide
+      - *allow-alice
+      - *deny-bob
 
   # Every object the Deployment added has to go again, the PodDisruptionBudget included.
   - id: switch-back-to-daemonset
@@ -78,7 +93,8 @@ tasks:
               roleConfig:
                 workloadKind: DaemonSet
       - manifests: daemonset-assert.yaml
-      - *decide
+      - *allow-alice
+      - *deny-bob
 
   # DaemonSets have no scale subresource, so the disruption controller could never evaluate such a
   # budget and would refuse every eviction. The operator refuses the spec before applying anything,

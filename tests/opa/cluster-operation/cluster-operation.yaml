@@ -36,11 +36,25 @@ tasks:
     vars:
       opa: &discovery {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
-      - &decide
+      - &allow-alice
         check:
-          program: ../opa.py
+          http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
           pod: test-runner-0
-          args: [decide, "{{ vars.opa }}", "{{ dimensions.opa_version.version }}", alice, bob]
+          method: POST
+          json: {input: {user: alice}}
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result: true
+                provenance: &opa-version {version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}}
+      - &deny-bob
+        check:
+          http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
+          pod: test-runner-0
+          method: POST
+          json: {input: {user: bob}}
+          response: {status: 200, body: {$jig/json: {result: false, provenance: *opa-version}}}
 
   - id: stop-opa
     needs: [check-decisions]
@@ -94,7 +108,8 @@ tasks:
               stopped: false
               reconciliationPaused: false
       - manifests: running-assert.yaml
-      - *decide
+      - *allow-alice
+      - *deny-bob
 
   # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
   # labels for test-opa and has the OpaCluster as controller owner, and each has to come back within
@@ -156,4 +171,5 @@ tasks:
       opa: *discovery
     steps:
       - manifests: running-assert.yaml
-      - *decide
+      - *allow-alice
+      - *deny-bob

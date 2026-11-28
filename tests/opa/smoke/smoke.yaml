@@ -60,21 +60,14 @@ tasks:
             body:
               $jig/json:
                 result: true
-                provenance:
-                  version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}
+                provenance: &opa-version {version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}}
       - check:
           http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
           pod: test-runner-0
           ca: /tls/ca.crt
           method: POST
           json: {input: {user: bob}}
-          response:
-            status: 200
-            body:
-              $jig/json:
-                result: false
-                provenance:
-                  version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}
+          response: {status: 200, body: {$jig/json: {result: false, provenance: *opa-version}}}
 
   - id: check-metrics
     needs: [check-decisions]
@@ -104,23 +97,11 @@ tasks:
           ca: /tls/ca.crt
           method: POST
           json: {input: {user: bob}}
-          response:
-            status: 200
-            body:
-              $jig/json:
-                result: true
-                provenance:
-                  version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}
+          response: {status: 200, body: {$jig/json: {result: true, provenance: *opa-version}}}
       - check:
           http: "{{ vars.opa }}v1/data/test/allow?provenance=true"
           pod: test-runner-0
           ca: /tls/ca.crt
           method: POST
           json: {input: {user: alice}}
-          response:
-            status: 200
-            body:
-              $jig/json:
-                result: false
-                provenance:
-                  version: {$jig/regex: '{{ dimensions.opa_version.version | replace(from=".", to="\\.") }}-stackable.*'}
+          response: {status: 200, body: {$jig/json: {result: false, provenance: *opa-version}}}
