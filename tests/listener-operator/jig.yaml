@@ -1,4 +1,4 @@
-# Level with stackabletech/listener-operator `tests/` at commit 414486330b (2026-11-08), so a sync
+# Level with stackabletech/listener-operator `tests/` at commit cf065e7149 (2026-11-20), so a sync
 # with upstream starts from there.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.address_type`).
