@@ -3,7 +3,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, HelmStep, RunStep, Scenario, Step, Task, TeardownPolicy},
+    config::{Config, HelmStep, RunConfig, RunStep, Scenario, Step, Task, TeardownPolicy},
     events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions, RunResult, Runner},
     matrix_runner::{MatrixOptions, MatrixResult, MatrixRunner},
@@ -81,7 +81,7 @@ async fn run_one(
         .run_scenario(
             "env",
             &scenario(step),
-            &config(),
+            &RunConfig::from(config()),
             Path::new("."),
             &opts(cleanup),
             &HashMap::from([("variant".to_string(), "a".into())]),
@@ -106,7 +106,7 @@ async fn run_matrix(reactor: Arc<MockReactor>, step: Step) -> (MatrixResult, Vec
     let result = MatrixRunner::run(
         "env",
         &scenario(step),
-        &config(),
+        &RunConfig::from(config()),
         Path::new("."),
         &opts(CleanupMode::OnSuccess),
         &MatrixOptions {

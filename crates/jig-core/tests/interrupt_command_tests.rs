@@ -6,7 +6,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, RunStep, Scenario, Step, Task},
+    config::{Config, RunConfig, RunStep, Scenario, Step, Task},
     events::{Event, StepOutcome},
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
@@ -49,7 +49,6 @@ async fn a_terminated_command_cancels_the_step() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
     let opts = RunOptions {
         run_id: "testrun".to_string(),
@@ -67,7 +66,7 @@ async fn a_terminated_command_cancels_the_step() {
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("."),
             &opts,
             &HashMap::new(),

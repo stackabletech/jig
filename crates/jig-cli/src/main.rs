@@ -14,9 +14,9 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use jig_core::{
     config::{
-        Config, RunSelection, Scenario, TEST_DIRECTORY_SEARCH, TestCase, command_line_overrides,
-        discover_test_cases, find_test_directory, parse_duration_str, resolve_dimensions,
-        run_combinations, select_run,
+        Config, RunConfig, RunSelection, Scenario, TEST_DIRECTORY_SEARCH, TestCase,
+        command_line_overrides, discover_test_cases, find_test_directory, parse_duration_str,
+        resolve_dimensions, run_combinations, select_run,
     },
     errln,
     executor::{CleanupMode, RunOptions, Runner},
@@ -824,7 +824,7 @@ fn print_startup_block(
     operators: &Result<jig_core::operators::RunOperators, String>,
     planned: &jig_core::plan::Plan,
     preset_line: Option<&str>,
-    config: &Config,
+    config: &RunConfig,
     test_directory: &Path,
     found: bool,
 ) {
@@ -1289,18 +1289,18 @@ fn list_cases(
     };
 
     if expanded {
-        let mut config = Config::from_file(&config_path(config, &test_directory))?;
+        let config = Config::from_file(&config_path(config, &test_directory))?;
 
         // Every combination, as `--all` would run them, or the named preset's.
-        let listed = select_run(&mut config, &[], &[], &[], preset, true, case)?;
+        let listed = select_run(&config, &[], &[], &[], preset, true, case)?;
         // What the same command without `--all` picks, which is what "(default)" and
         // the example name. It refuses what that run refuses.
-        let plain_run = select_run(&mut config, &[], &[], &[], preset, false, case)?;
+        let plain_run = select_run(&config, &[], &[], &[], preset, false, case)?;
 
         let cases_to_show = selected_cases(filtered, case, &listed, &test_directory);
 
         let mut plan = jig_core::plan::plan_with_default(
-            &config,
+            &listed.config,
             &cases_to_show,
             &listed.overrides,
             listed.others.as_deref(),
@@ -1530,7 +1530,7 @@ fn render(
 ) -> anyhow::Result<()> {
     let (test_directory, _) = test_directory_or_search(test_directory);
     refuse_wrong_test_directory(&test_directory, config.as_deref());
-    let mut config = Config::from_file(&config_path(config, &test_directory))?;
+    let config = Config::from_file(&config_path(config, &test_directory))?;
     let cases = discover_test_cases(&test_directory)?;
     refuse_unknown_case(case, &cases, &test_directory);
     let tc = cases
@@ -1542,11 +1542,11 @@ fn render(
     // The same resolution the run path uses, so `--set` means one thing across subcommands:
     // `last` expands here too, and a key naming no dimension is an error rather than a
     // preview of something else.
-    let overrides = command_line_overrides(&mut config, sets, adds, images, None)?;
+    let (run, overrides) = command_line_overrides(&config, sets, adds, images, None)?;
     // Only for its refusals, such as an `--add` the rendered combination does not select.
-    jig_core::plan::plan(&config, std::slice::from_ref(tc), &overrides, None, false)?;
-    let dims = resolve_dimensions(&config.dimensions, &scenario.dimensions, &overrides)?;
-    let consts = jig_core::config::merge_consts(&config, &scenario)?;
+    jig_core::plan::plan(&run, std::slice::from_ref(tc), &overrides, None, false)?;
+    let dims = resolve_dimensions(&run.dimensions, &scenario.dimensions, &overrides)?;
+    let consts = jig_core::config::merge_consts(&run, &scenario)?;
 
     STARTED.store(true, Ordering::SeqCst);
     let mut out = String::new();
@@ -1555,7 +1555,7 @@ fn render(
         &scenario,
         &consts,
         &dims,
-        &config.command_line_for(&scenario),
+        &run.command_line_for(&scenario),
         &mut out,
     );
     out!("{out}");
@@ -1598,10 +1598,10 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let (test_directory, found) = test_directory_or_search(test_directory);
     refuse_wrong_test_directory(&test_directory, config.as_deref());
     let config_flag = config.clone();
-    let mut config = Config::from_file(&config_path(config, &test_directory))?;
+    let config = Config::from_file(&config_path(config, &test_directory))?;
 
     let selection = select_run(
-        &mut config,
+        &config,
         &sets,
         &adds,
         &images,
@@ -1663,7 +1663,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     // narrowed things the way you meant. Planned before connecting, so a refused `--add` or
     // `--image` needs no cluster.
     let planned = jig_core::plan::plan(
-        &config,
+        &selection.config,
         &cases,
         &selection.overrides,
         selection.others.as_deref(),
@@ -1683,7 +1683,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     .await?;
 
     let mut setup = RunSetup {
-        config,
+        config: selection.config,
         config_flag,
         test_directory,
         found,
@@ -1739,7 +1739,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     reason = "four independent answers about the run, none of them a mode of another"
 )]
 struct RunSetup {
-    config: Config,
+    config: RunConfig,
     /// `--config` as given, for the reproduce command.
     config_flag: Option<PathBuf>,
     test_directory: PathBuf,

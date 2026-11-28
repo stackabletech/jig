@@ -50,12 +50,31 @@ pub struct Config {
     /// Whether a teardown that fails costs the combination. A case's own `teardown:` wins.
     #[serde(default)]
     pub teardown: Option<TeardownPolicy>,
+}
 
-    /// What `--add` and `--image` changed in `dimensions`, and the consts a `--set` replaced, so
-    /// that anything reporting a combination can say which of its values the files do not declare.
-    /// Never read from the file.
-    #[serde(skip)]
+/// `jig.yaml` as one run reads it: the file, and beside it what `--add`, `--image` and a `--set`
+/// naming a const change, so that anything reporting a combination can say which of its values the
+/// files do not declare.
+#[derive(Debug, Clone)]
+pub struct RunConfig {
+    /// `jig.yaml` as loaded. Its `dimensions` lack `--add` and `--image`, so anything the run
+    /// selects or expands reads [`RunConfig::dimensions`] instead.
+    pub file: Config,
+    /// `file.dimensions` with `--add` and `--image` applied.
+    pub dimensions: HashMap<String, DimensionDef>,
+    /// What the command line supplied. For one case, see [`RunConfig::command_line_for`].
     pub command_line: CommandLineValues,
+}
+
+/// A run given no `--add`, `--image` or `--set` naming a const.
+impl From<Config> for RunConfig {
+    fn from(file: Config) -> Self {
+        Self {
+            dimensions: file.dimensions.clone(),
+            file,
+            command_line: CommandLineValues::default(),
+        }
+    }
 }
 
 /// Whether teardown is part of the test.
@@ -411,7 +430,7 @@ pub struct CommandLineValues {
     /// Dimension name to the custom images `--image` gave it.
     pub images: BTreeMap<String, ImageFlag>,
     /// Const name to the value `--set` replaced it with. For one case, see
-    /// [`Config::command_line_for`].
+    /// [`RunConfig::command_line_for`].
     pub consts: BTreeMap<String, String>,
 }
 
@@ -541,8 +560,8 @@ fn is_image_dimension(def: &DimensionDef) -> bool {
     def.values.iter().any(yaml_serde::Value::is_mapping)
 }
 
-impl Config {
-    /// Applies `--add` and `--image` to `dimensions`, and records them in `command_line`.
+impl RunConfig {
+    /// `file` with `--add` and `--image` applied to `dimensions` and recorded in `command_line`.
     ///
     /// `--add` gives the dimension a value it does not declare, which runs wherever the run expands
     /// the dimension. `--image <dim>=<image>` gives every value of an `image` dimension the custom
@@ -552,14 +571,15 @@ impl Config {
     ///
     /// `images` holds each flag split at its first `=`. An image reference contains no `=`, so a
     /// second one always separates a version from its image.
-    pub fn add_command_line_values(
-        &mut self,
+    pub fn new(
+        file: &Config,
         adds: &[(String, String)],
         images: &[(String, String)],
-    ) -> Result<()> {
+    ) -> Result<Self> {
+        let mut run = Self::from(file.clone());
         for (name, value) in adds {
-            let def = flagged_dimension(&mut self.dimensions, "--add", name)?;
-            if self.command_line.is_added(name, value) {
+            let def = flagged_dimension(&mut run.dimensions, "--add", name)?;
+            if run.command_line.is_added(name, value) {
                 anyhow::bail!("--add {name}={value} is given twice");
             }
             if def.values.iter().any(yaml_serde::Value::is_bool) {
@@ -605,14 +625,14 @@ impl Config {
             } else {
                 yaml_serde::Value::String(value.clone())
             };
-            let added_values = self.command_line.added.entry(name.clone()).or_default();
+            let added_values = run.command_line.added.entry(name.clone()).or_default();
             // Ahead of the declared values, so `last` keeps naming the last declared one.
             def.values.insert(added_values.len(), added);
             added_values.push(value.clone());
         }
 
         for (name, argument) in images {
-            let def = flagged_dimension(&mut self.dimensions, "--image", name)?;
+            let def = flagged_dimension(&mut run.dimensions, "--image", name)?;
             if !is_image_dimension(def) {
                 anyhow::bail!(
                     "--image names '{name}', which is not a `type: image` dimension, so it has no \
@@ -630,7 +650,7 @@ impl Config {
                 anyhow::bail!("--image {name}={argument:?} is not an image reference");
             }
             let Some(version) = version else {
-                match self.command_line.images.get(name) {
+                match run.command_line.images.get(name) {
                     Some(ImageFlag::Every(_)) => anyhow::bail!("--image names '{name}' twice"),
                     Some(ImageFlag::PerVersion(_)) => anyhow::bail!(
                         "--image {name}={image} gives every version of '{name}' one image, and \
@@ -647,7 +667,7 @@ impl Config {
                         mapping.insert("custom_image".into(), image.into());
                     }
                 }
-                self.command_line
+                run.command_line
                     .images
                     .insert(name.clone(), ImageFlag::Every(image.to_string()));
                 continue;
@@ -673,7 +693,7 @@ impl Config {
                     versions.join(", ")
                 );
             }
-            let per_version = match self
+            let per_version = match run
                 .command_line
                 .images
                 .entry(name.clone())
@@ -702,19 +722,21 @@ impl Config {
                 }
             }
         }
-        Ok(())
+        Ok(run)
     }
 
     /// The command-line values as `scenario` sees them: a `--set` const reaches only a case that
     /// declares it, here or in its own `consts:`.
     pub fn command_line_for(&self, scenario: &Scenario) -> CommandLineValues {
         let mut command_line = self.command_line.clone();
-        command_line
-            .consts
-            .retain(|name, _| self.consts.contains_key(name) || scenario.consts.contains_key(name));
+        command_line.consts.retain(|name, _| {
+            self.file.consts.contains_key(name) || scenario.consts.contains_key(name)
+        });
         command_line
     }
+}
 
+impl Config {
     pub fn from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config file: {}", path.display()))?;
@@ -748,6 +770,8 @@ impl Config {
 
 /// What a run selects before anything is expanded.
 pub struct RunSelection {
+    /// `jig.yaml` with this run's `--add`, `--image` and `--set` on a const.
+    pub config: RunConfig,
     /// `--preset`, or else `default_preset` unless `--all` was given.
     pub preset: Option<String>,
     /// From [`command_line_overrides`].
@@ -771,7 +795,7 @@ impl RunSelection {
 /// describes. Refuses `case` together with a preset that has `cases:`, and whatever
 /// [`command_line_overrides`] refuses.
 pub fn select_run(
-    config: &mut Config,
+    config: &Config,
     sets: &[(String, String)],
     adds: &[(String, String)],
     images: &[(String, String)],
@@ -784,7 +808,7 @@ pub fn select_run(
         None if !all => config.default_preset.clone(),
         None => None,
     };
-    let overrides = command_line_overrides(config, sets, adds, images, preset.as_deref())?;
+    let (run, overrides) = command_line_overrides(config, sets, adds, images, preset.as_deref())?;
     let declared = preset.as_ref().and_then(|name| config.presets.get(name));
     let others = declared.and_then(|p| p.others.clone());
     let cases = declared.and_then(|p| p.cases.clone());
@@ -795,6 +819,7 @@ pub fn select_run(
         );
     }
     Ok(RunSelection {
+        config: run,
         preset,
         overrides,
         others,
@@ -802,19 +827,20 @@ pub fn select_run(
     })
 }
 
-/// Applies `--add` and `--image` to `config`, then returns the run's overrides: `--set` over the
-/// named preset's `set:`, resolved by [`resolve_overrides`].
+/// The run's config, `config` with `--add` and `--image` applied, and the run's overrides: `--set`
+/// over the named preset's `set:`, resolved by [`resolve_overrides`].
 ///
-/// A `--set` naming no dimension is recorded in `config.command_line.consts` instead, unchecked:
-/// a case const is not known here, so [`crate::plan::plan`] refuses a name nothing declares.
+/// A `--set` naming no dimension is recorded in the run config's `command_line.consts` instead,
+/// unchecked: a case const is not known here, so [`crate::plan::plan`] refuses a name nothing
+/// declares.
 pub fn command_line_overrides(
-    config: &mut Config,
+    config: &Config,
     sets: &[(String, String)],
     adds: &[(String, String)],
     images: &[(String, String)],
     preset: Option<&str>,
-) -> Result<HashMap<String, String>> {
-    config.add_command_line_values(adds, images)?;
+) -> Result<(RunConfig, HashMap<String, String>)> {
+    let mut run = RunConfig::new(config, adds, images)?;
     let mut cli: HashMap<String, String> = HashMap::new();
     for (name, value) in sets {
         if let Some(first) = cli.insert(name.clone(), value.clone()) {
@@ -824,13 +850,10 @@ pub fn command_line_overrides(
         }
     }
     cli.retain(|name, value| {
-        if config.dimensions.contains_key(name) {
+        if run.dimensions.contains_key(name) {
             return true;
         }
-        config
-            .command_line
-            .consts
-            .insert(name.clone(), value.clone());
+        run.command_line.consts.insert(name.clone(), value.clone());
         false
     });
     let raw = match preset {
@@ -843,7 +866,8 @@ pub fn command_line_overrides(
         }
         None => cli,
     };
-    resolve_overrides(&config.dimensions, &raw)
+    let overrides = resolve_overrides(&run.dimensions, &raw)?;
+    Ok((run, overrides))
 }
 
 /// Resolves every override against the declared dimensions, expanding `last` to the value it
@@ -1105,7 +1129,7 @@ pub fn expand_matrix_with_pins(
 /// Every combination of one case that a matrix run expands to: the preset's `others:` filled in,
 /// explicit pins on top, every other dimension expanded.
 pub(crate) fn matrix_combinations(
-    config: &Config,
+    config: &RunConfig,
     scenario: &Scenario,
     overrides: &HashMap<String, String>,
     preset_others: Option<&str>,
@@ -1122,7 +1146,7 @@ pub(crate) fn matrix_combinations(
 /// The combinations of one case that this run executes: every one from [`matrix_combinations`] for
 /// a matrix run, otherwise the single combination a plain run resolves.
 pub fn run_combinations(
-    config: &Config,
+    config: &RunConfig,
     scenario: &Scenario,
     overrides: &HashMap<String, String>,
     preset_others: Option<&str>,
@@ -1168,12 +1192,12 @@ pub struct Scenario {
 /// A name declared in both is an error, not a shadow, and so is a `--set` on a const that is not a
 /// string.
 pub fn merge_consts(
-    config: &Config,
+    config: &RunConfig,
     scenario: &Scenario,
 ) -> Result<HashMap<String, yaml_serde::Value>> {
-    let mut merged = config.consts.clone();
+    let mut merged = config.file.consts.clone();
     for (name, value) in &scenario.consts {
-        if config.consts.contains_key(name) {
+        if config.file.consts.contains_key(name) {
             anyhow::bail!(
                 "'{name}' is declared as a const in both jig.yaml and this case. Remove one, \
                  rather than leaving which wins to the reader"

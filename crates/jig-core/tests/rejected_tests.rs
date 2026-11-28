@@ -4,7 +4,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, Refusal, Scenario, Step},
+    config::{Config, Refusal, RunConfig, Scenario, Step},
     events::{Event, RejectionOutcome},
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
@@ -38,7 +38,7 @@ async fn run(reactor: Arc<MockReactor>, scenario: &str) -> (bool, Vec<Event>) {
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new(CASE_DIR),
             &opts(),
             &HashMap::new(),

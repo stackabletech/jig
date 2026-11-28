@@ -218,7 +218,9 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             }
         };
 
-    let consts = match crate::config::merge_consts(config, &scenario) {
+    // Lint checks the files as written, so no `--set` replaces a const.
+    let run = crate::config::RunConfig::from(config.clone());
+    let consts = match crate::config::merge_consts(&run, &scenario) {
         Ok(consts) => consts,
         Err(error) => {
             findings.push(Finding::error(at, format!("{error:#}")));

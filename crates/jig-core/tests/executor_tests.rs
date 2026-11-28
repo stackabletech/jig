@@ -1,7 +1,9 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{CheckStep, Config, ManifestsStep, RunStep, Scenario, Step, Task, TeardownPolicy},
+    config::{
+        CheckStep, Config, ManifestsStep, RunConfig, RunStep, Scenario, Step, Task, TeardownPolicy,
+    },
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
     reactor::{KindRef, MockReactor, Remaining, RemainingObject, Stdin},
@@ -77,7 +79,6 @@ fn empty_config() -> Config {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     }
 }
 
@@ -117,7 +118,7 @@ async fn executor_creates_and_deletes_namespace() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -169,7 +170,7 @@ async fn executor_applies_manifests() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &default_opts(),
             &HashMap::new(),
@@ -228,7 +229,7 @@ async fn executor_assertion_passes_immediately() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &default_opts(),
             &HashMap::new(),
@@ -280,7 +281,7 @@ async fn executor_assertion_timeout() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -333,7 +334,7 @@ async fn executor_dag_ordering() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -382,7 +383,7 @@ async fn executor_run_step() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -427,7 +428,7 @@ async fn executor_cleanup_on_success_only() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -472,7 +473,7 @@ async fn cleanup_is_timed_separately_from_the_run() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -513,7 +514,7 @@ async fn teardown_checks_the_namespace_more_often_than_the_assertion_interval() 
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -559,7 +560,7 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -606,7 +607,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -673,7 +674,7 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -727,7 +728,7 @@ async fn run_step_is_bounded_by_the_deadline() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -803,7 +804,7 @@ async fn run_under_short_deadline_in(
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             case_dir,
             &opts,
             &HashMap::new(),
@@ -1096,7 +1097,7 @@ async fn check_step_retries_until_the_command_succeeds() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -1147,7 +1148,7 @@ async fn check_step_fails_when_the_deadline_passes() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -1194,7 +1195,7 @@ async fn run_step_captures_output_when_it_succeeds() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -1239,7 +1240,7 @@ async fn run_step_captures_output_when_it_fails() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -1357,7 +1358,7 @@ async fn check_step_captures_output_of_the_attempt_that_passed() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -1400,7 +1401,7 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &default_opts(),
             &HashMap::new(),
@@ -1458,7 +1459,7 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -1502,7 +1503,7 @@ async fn an_assertion_declaring_another_namespace_fails_the_task() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &default_opts(),
             &HashMap::new(),
@@ -1551,7 +1552,7 @@ async fn an_assertion_declaring_a_namespace_on_a_cluster_scoped_kind_fails_the_t
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &default_opts(),
             &HashMap::new(),
@@ -1608,7 +1609,7 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -1658,7 +1659,7 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &default_opts(),
             &HashMap::new(),
@@ -1736,7 +1737,7 @@ async fn run_with_failing_teardown(
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -1838,7 +1839,7 @@ async fn a_namespace_still_terminating_after_teardown_is_reported_with_what_hold
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -1892,7 +1893,7 @@ async fn remaining_after_stuck_teardown(reactor: MockReactor) -> Remaining {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -2037,7 +2038,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -2104,7 +2105,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),
@@ -2188,7 +2189,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -2262,7 +2263,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -2340,7 +2341,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -2399,7 +2400,7 @@ async fn a_check_command_must_keep_passing_for_its_remains_window() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -2446,7 +2447,7 @@ async fn a_check_failing_in_its_remains_window_reports_the_failing_output() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -2499,7 +2500,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),
@@ -2941,7 +2942,7 @@ async fn a_command_failure_reports_only_warnings_from_while_it_ran() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -3016,7 +3017,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),
@@ -3105,7 +3106,7 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),
@@ -3165,7 +3166,7 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -3286,7 +3287,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -3344,7 +3345,7 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             case_dir,
             &default_opts(),
             &HashMap::new(),
@@ -3471,7 +3472,7 @@ spec:
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -3534,7 +3535,7 @@ async fn a_patch_reports_its_target_by_the_rendered_name() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -3603,7 +3604,7 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/slow"),
             &default_opts(),
             &HashMap::new(),
@@ -3652,7 +3653,7 @@ async fn declared_namespace_labels_are_applied_when_their_condition_holds() {
         .run_scenario(
             "smoke",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -3703,7 +3704,7 @@ async fn a_namespace_label_value_can_read_a_dimension() {
         .run_scenario(
             "smoke",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("."),
             &default_opts(),
             &dims,
@@ -3759,7 +3760,7 @@ async fn the_remains_hold_is_bounded_by_the_deadline() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &opts,
             &HashMap::new(),
@@ -3821,7 +3822,7 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/spaced path/tests/smoke"),
             &default_opts(),
             &HashMap::new(),
@@ -3897,7 +3898,7 @@ async fn run_program_step(reactor: MockReactor) -> (Arc<MockReactor>, Vec<Event>
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/spaced path/tests/smoke"),
             &default_opts(),
             &HashMap::new(),
@@ -4102,7 +4103,7 @@ async fn a_cluster_scoped_object_is_owned_by_the_namespace() {
         .run_scenario(
             "test",
             &single_manifest_scenario("owner-ref.yaml"),
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures"),
             &default_opts(),
             &HashMap::new(),
@@ -4164,7 +4165,7 @@ async fn an_allowed_cluster_scoped_object_is_neither_owned_nor_deleted() {
         .run_scenario(
             "test",
             &single_manifest_scenario("owner-ref.yaml"),
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("tests/fixtures"),
             &default_opts(),
             &HashMap::new(),
@@ -4212,7 +4213,7 @@ async fn the_allow_list_does_not_apply_to_namespaced_objects() {
         .run_scenario(
             "test",
             &single_manifest_scenario("owner-ref.yaml"),
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("tests/fixtures"),
             &default_opts(),
             &HashMap::new(),
@@ -4242,7 +4243,7 @@ async fn an_object_declaring_its_own_owner_keeps_it() {
         .run_scenario(
             "test",
             &single_manifest_scenario("declared-owner.yaml"),
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures"),
             &default_opts(),
             &HashMap::new(),
@@ -4308,7 +4309,7 @@ async fn an_if_that_cannot_be_evaluated_fails_its_task_and_still_tears_down() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),
@@ -4368,7 +4369,7 @@ async fn run_with_dump(
         .run_scenario(
             "test",
             scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             opts,
             &HashMap::new(),
@@ -4630,7 +4631,7 @@ async fn an_apply_waits_for_the_cluster_to_serve_its_kind() {
         .run_scenario(
             "test",
             &single_manifest_scenario("widget.yaml"),
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures"),
             &default_opts(),
             &HashMap::new(),
@@ -4658,7 +4659,7 @@ async fn an_apply_says_it_is_waiting_for_its_kind_and_when_the_kind_is_served() 
         .run_scenario(
             "test",
             &single_manifest_scenario("widget.yaml"),
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures"),
             &default_opts(),
             &HashMap::new(),
@@ -4700,7 +4701,7 @@ async fn discovery_failing_mid_wait_is_not_reported_as_the_kind_being_served() {
         .run_scenario(
             "test",
             &single_manifest_scenario("widget.yaml"),
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures"),
             &default_opts(),
             &HashMap::new(),
@@ -4729,7 +4730,7 @@ async fn an_apply_of_a_served_kind_announces_no_wait() {
         .run_scenario(
             "test",
             &single_manifest_scenario("widget.yaml"),
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures"),
             &default_opts(),
             &HashMap::new(),
@@ -4763,7 +4764,7 @@ async fn an_apply_fails_at_the_deadline_naming_the_kind_the_cluster_does_not_ser
         .run_scenario(
             "test",
             &single_manifest_scenario("widget.yaml"),
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures"),
             &opts,
             &HashMap::new(),
@@ -4803,7 +4804,7 @@ async fn a_kind_nothing_installs_fails_after_the_short_wait_not_the_deadline() {
         .run_scenario(
             "test",
             &single_manifest_scenario("widget.yaml"),
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures"),
             &opts,
             &HashMap::new(),
@@ -4851,7 +4852,7 @@ async fn passes(
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),
@@ -4888,7 +4889,7 @@ async fn a_manifest_with_no_documents_fails_its_step() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &default_opts(),
             &HashMap::new(),
@@ -5027,7 +5028,7 @@ async fn what_the_pods_ran_is_read_before_teardown() {
         .run_scenario(
             "test",
             &scenario,
-            &empty_config(),
+            &RunConfig::from(empty_config()),
             Path::new("."),
             &default_opts(),
             &HashMap::new(),

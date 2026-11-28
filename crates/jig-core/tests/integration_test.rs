@@ -1,7 +1,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, Scenario, resolve_dimensions},
+    config::{Config, RunConfig, Scenario, resolve_dimensions},
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
@@ -77,7 +77,7 @@ tasks:
         .run_scenario(
             "smoke",
             &simple_scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -157,7 +157,6 @@ async fn end_to_end_assertion_failure_skips_dependents() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
 
     let scenario: Scenario = yaml_serde::from_str(
@@ -198,7 +197,7 @@ tasks:
         .run_scenario(
             "smoke",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -235,7 +234,6 @@ async fn end_to_end_demo_mode_skips_assertions() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
 
     let scenario: Scenario = yaml_serde::from_str(
@@ -270,7 +268,7 @@ tasks:
         .run_scenario(
             "smoke",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             test_dir,
             &opts,
             &HashMap::new(),
@@ -339,7 +337,7 @@ tasks:
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             test_dir,
             &opts,
             &dims,

@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 use anyhow::Result;
 use jig_core::{
-    config::{AllowEntry, Config, KindEntry, TestCase},
+    config::{AllowEntry, Config, KindEntry, RunConfig, TestCase},
     facts::ClusterFacts,
     preflight::{MissingKind, Report, check_cluster_scoped_names, check_kinds_served},
     reactor::MockReactor,
@@ -27,13 +27,12 @@ fn config() -> Config {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     }
 }
 
 async fn run(config: &Config, scenario: &str, reactor: &MockReactor) -> Result<Report> {
     check_cluster_scoped_names(
-        config,
+        &RunConfig::from(config.clone()),
         &[case(scenario)],
         &HashMap::new(),
         None,
@@ -382,7 +381,7 @@ async fn missing(
     reactor: &MockReactor,
 ) -> Result<Vec<MissingKind>> {
     check_kinds_served(
-        config,
+        &RunConfig::from(config.clone()),
         &[case(scenario)],
         &HashMap::new(),
         None,

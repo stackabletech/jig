@@ -6,7 +6,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, ManifestsStep, Scenario, Step, Task},
+    config::{Config, ManifestsStep, RunConfig, Scenario, Step, Task},
     events::{Event, StepOutcome},
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
@@ -51,7 +51,6 @@ async fn an_interrupted_assertion_wait_cancels_the_step() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
     // A deadline far beyond the interrupt, so the step can only end because of it.
     let opts = RunOptions {
@@ -75,7 +74,7 @@ async fn an_interrupted_assertion_wait_cancels_the_step() {
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),

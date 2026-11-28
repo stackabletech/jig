@@ -7,7 +7,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, ManifestsStep, Scenario, Step, Task},
+    config::{Config, ManifestsStep, RunConfig, Scenario, Step, Task},
     events::Event,
     executor::{CleanupMode, MISSING_IMAGE_GRACE, RunOptions, Runner},
     reactor::{MockReactor, PodTrouble},
@@ -85,14 +85,13 @@ async fn run_unmatched_file(
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
 
     runner
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),

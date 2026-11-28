@@ -6,7 +6,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, ManifestsStep, Scenario, Step, Task},
+    config::{Config, ManifestsStep, RunConfig, Scenario, Step, Task},
     events::{Event, StepOutcome},
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
@@ -51,7 +51,6 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
     let opts = RunOptions {
         run_id: "testrun".to_string(),
@@ -69,7 +68,7 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),

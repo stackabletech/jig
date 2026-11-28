@@ -371,7 +371,7 @@ impl RunReport {
 
     /// Puts the `--add`, `--image` and const `--set` flags into every reproduce command, and lists
     /// what they supplied under each combination in the JSON report. `command_line` must be the
-    /// case's own, from [`crate::config::Config::command_line_for`].
+    /// case's own, from [`crate::config::RunConfig::command_line_for`].
     #[must_use]
     pub fn with_command_line(mut self, command_line: &CommandLineValues) -> Self {
         self.command_line = command_line.clone();

@@ -1,6 +1,6 @@
 use std::{path::Path, time::Duration};
 
-use jig_core::config::{Config, Scenario, Step, TeardownPolicy, teardown_policy};
+use jig_core::config::{Config, RunConfig, Scenario, Step, TeardownPolicy, teardown_policy};
 use rstest::rstest;
 
 #[test]
@@ -425,7 +425,8 @@ fn case_consts_join_the_global_ones() {
     let scenario: Scenario =
         yaml_serde::from_str("consts: {rolegroups: [{name: a}, {name: b}]}\ntasks: []").unwrap();
 
-    let merged = jig_core::config::merge_consts(&config, &scenario).unwrap();
+    let merged =
+        jig_core::config::merge_consts(&RunConfig::from(config.clone()), &scenario).unwrap();
 
     assert_eq!(merged.len(), 2);
     assert_eq!(merged["rolegroups"].as_sequence().unwrap().len(), 2);
@@ -439,7 +440,8 @@ fn a_case_const_may_not_shadow_a_global_one() {
     let scenario: Scenario =
         yaml_serde::from_str("consts: {registry: elsewhere}\ntasks: []").unwrap();
 
-    let err = jig_core::config::merge_consts(&config, &scenario).unwrap_err();
+    let err =
+        jig_core::config::merge_consts(&RunConfig::from(config.clone()), &scenario).unwrap_err();
     assert!(
         format!("{err}").contains("both jig.yaml and this case"),
         "{err}"
@@ -456,7 +458,8 @@ fn a_case_const_may_not_shadow_a_dimension() {
     let scenario: Scenario =
         yaml_serde::from_str("consts: {trino_version: \"2\"}\ntasks: []").unwrap();
 
-    let err = jig_core::config::merge_consts(&config, &scenario).unwrap_err();
+    let err =
+        jig_core::config::merge_consts(&RunConfig::from(config.clone()), &scenario).unwrap_err();
     assert!(
         format!("{err}").contains("every combination would be identical"),
         "{err}"

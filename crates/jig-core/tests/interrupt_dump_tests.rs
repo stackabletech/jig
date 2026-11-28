@@ -6,7 +6,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, RunStep, Scenario, Step, Task},
+    config::{Config, RunConfig, RunStep, Scenario, Step, Task},
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
@@ -53,7 +53,6 @@ async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
     let dir = std::env::temp_dir().join(format!("jig-dump-interrupted-{}", std::process::id()));
     let opts = RunOptions {
@@ -72,7 +71,7 @@ async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("."),
             &opts,
             &HashMap::new(),

@@ -6,7 +6,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, Scenario},
+    config::{Config, RunConfig, Scenario},
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
@@ -53,7 +53,7 @@ tasks:
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &HashMap::new(),

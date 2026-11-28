@@ -3,7 +3,10 @@
 use std::{collections::HashMap, path::Path, time::Duration};
 
 use jig_core::{
-    config::{Config, DimensionDef, command_line_overrides, discover_test_cases, run_combinations},
+    config::{
+        Config, DimensionDef, RunConfig, command_line_overrides, discover_test_cases,
+        run_combinations, select_run,
+    },
     events::Event,
     junit,
     plan::{Plan, plan},
@@ -48,12 +51,8 @@ fn scenario(dimensions: &str) -> jig_core::config::Scenario {
         .expect("the fixture must be valid")
 }
 
-fn with(adds: &[(&str, &str)], images: &[(&str, &str)]) -> Config {
-    let mut config = config();
-    config
-        .add_command_line_values(&pairs(adds), &pairs(images))
-        .expect("the flags must be accepted");
-    config
+fn with(adds: &[(&str, &str)], images: &[(&str, &str)]) -> RunConfig {
+    RunConfig::new(&config(), &pairs(adds), &pairs(images)).expect("the flags must be accepted")
 }
 
 fn version(value: &yaml_serde::Value) -> &str {
@@ -75,16 +74,10 @@ fn run(
     sets: &[(&str, &str)],
     matrix: bool,
 ) -> Vec<HashMap<String, yaml_serde::Value>> {
-    let mut config = config();
-    let overrides = command_line_overrides(
-        &mut config,
-        &pairs(sets),
-        &pairs(adds),
-        &pairs(images),
-        None,
-    )
-    .expect("the flags must resolve");
-    run_combinations(&config, &scenario(dimensions), &overrides, None, matrix)
+    let (run, overrides) =
+        command_line_overrides(&config(), &pairs(sets), &pairs(adds), &pairs(images), None)
+            .expect("the flags must resolve");
+    run_combinations(&run, &scenario(dimensions), &overrides, None, matrix)
         .expect("the combinations must resolve")
 }
 
@@ -165,17 +158,12 @@ fn zookeeper_plan(
     preset: Option<&str>,
     matrix: bool,
 ) -> anyhow::Result<Plan> {
-    let mut config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))?;
-    let overrides = command_line_overrides(&mut config, &pairs(sets), &pairs(adds), &[], preset)?;
+    let config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))?;
+    let (run, overrides) =
+        command_line_overrides(&config, &pairs(sets), &pairs(adds), &[], preset)?;
     let preset_others = preset.and_then(|name| config.presets[name].others.clone());
     let cases: Vec<_> = cases.iter().flat_map(|name| zookeeper_case(name)).collect();
-    plan(
-        &config,
-        &cases,
-        &overrides,
-        preset_others.as_deref(),
-        matrix,
-    )
+    plan(&run, &cases, &overrides, preset_others.as_deref(), matrix)
 }
 
 fn versions(planned: &Plan) -> Vec<String> {
@@ -258,8 +246,8 @@ fn an_added_value_on_a_dimension_no_case_uses_is_refused() {
             default: "cluster-internal".into(),
         },
     );
-    let overrides = command_line_overrides(
-        &mut config,
+    let (run, overrides) = command_line_overrides(
+        &config,
         &[],
         &pairs(&[("listener_class", "external-stable")]),
         &[],
@@ -267,7 +255,7 @@ fn an_added_value_on_a_dimension_no_case_uses_is_refused() {
     )
     .unwrap();
 
-    let error = plan(&config, &zookeeper_case("znode"), &overrides, None, true).unwrap_err();
+    let error = plan(&run, &zookeeper_case("znode"), &overrides, None, true).unwrap_err();
 
     assert!(
         error
@@ -352,11 +340,7 @@ fn malformed_flags_are_refused_before_the_run(
     #[case] images: &[(&str, &str)],
     #[case] expected: &str,
 ) {
-    let mut config = config();
-
-    let error = config
-        .add_command_line_values(&pairs(adds), &pairs(images))
-        .unwrap_err();
+    let error = RunConfig::new(&config(), &pairs(adds), &pairs(images)).unwrap_err();
 
     assert!(error.to_string().contains(expected), "{error:#}");
 }
@@ -365,9 +349,7 @@ fn malformed_flags_are_refused_before_the_run(
 #[case::two_values(&[("listener_class", "cluster-internal"), ("listener_class", "external-unstable")])]
 #[case::one_value_twice(&[("listener_class", "cluster-internal"), ("listener_class", "cluster-internal")])]
 fn a_dimension_set_twice_is_refused(#[case] sets: &[(&str, &str)]) {
-    let mut config = config();
-
-    let error = command_line_overrides(&mut config, &pairs(sets), &[], &[], None).unwrap_err();
+    let error = command_line_overrides(&config(), &pairs(sets), &[], &[], None).unwrap_err();
 
     assert!(
         error
@@ -423,6 +405,67 @@ fn an_added_version_takes_an_image_of_its_own() {
     assert_eq!(custom_image(declared), None);
 }
 
+/// The flags reach the run's dimensions and never the loaded config, which stays what `jig.yaml`
+/// says.
+#[test]
+fn a_selection_leaves_the_loaded_config_as_jig_yaml_says() {
+    let config = config();
+    let loaded = format!("{config:?}");
+
+    let selection = select_run(
+        &config,
+        &[],
+        &pairs(&[("zookeeper_version", "3.9.7")]),
+        &pairs(&[("zookeeper_version", "oci.example.com/zk:1")]),
+        None,
+        false,
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(format!("{config:?}"), loaded);
+    assert_eq!(format!("{:?}", selection.config.file), loaded);
+    let versions = |dimensions: &HashMap<String, DimensionDef>| -> Vec<(String, Option<String>)> {
+        dimensions["zookeeper_version"]
+            .values
+            .iter()
+            .map(|value| {
+                (
+                    version(value).to_string(),
+                    custom_image(value).map(ToString::to_string),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        versions(&config.dimensions),
+        [
+            ("3.9.4".to_string(), None),
+            (
+                "3.9.5".to_string(),
+                Some("oci.stackable.tech/sdp/zookeeper:3.9.5-stackable0.0.0-dev".to_string())
+            ),
+        ]
+    );
+    assert_eq!(
+        versions(&selection.config.dimensions),
+        [
+            (
+                "3.9.7".to_string(),
+                Some("oci.example.com/zk:1".to_string())
+            ),
+            (
+                "3.9.4".to_string(),
+                Some("oci.example.com/zk:1".to_string())
+            ),
+            (
+                "3.9.5".to_string(),
+                Some("oci.example.com/zk:1".to_string())
+            ),
+        ]
+    );
+}
+
 fn zookeeper_case(name: &str) -> Vec<jig_core::config::TestCase> {
     discover_test_cases(Path::new("../../tests/zookeeper"))
         .expect("the fixture must be valid")
@@ -431,16 +474,15 @@ fn zookeeper_case(name: &str) -> Vec<jig_core::config::TestCase> {
         .collect()
 }
 
-fn zookeeper_with_image() -> Config {
-    let mut config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))
+fn zookeeper_with_image() -> RunConfig {
+    let config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))
         .expect("the fixture must be valid");
-    config
-        .add_command_line_values(
-            &[],
-            &pairs(&[("zookeeper_version", "oci.example.com/zk:1")]),
-        )
-        .expect("the image must be accepted");
-    config
+    RunConfig::new(
+        &config,
+        &[],
+        &pairs(&[("zookeeper_version", "oci.example.com/zk:1")]),
+    )
+    .expect("the image must be accepted")
 }
 
 /// One image on two versions is a version the image was not built from.
@@ -500,13 +542,10 @@ fn an_image_on_cases_selecting_different_versions_is_refused() {
     );
 }
 
-fn zookeeper_with_images(images: &[(&str, &str)]) -> Config {
-    let mut config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))
+fn zookeeper_with_images(images: &[(&str, &str)]) -> RunConfig {
+    let config = Config::from_file(Path::new("../../tests/zookeeper/jig.yaml"))
         .expect("the fixture must be valid");
-    config
-        .add_command_line_values(&[], &pairs(images))
-        .expect("the images must be accepted");
-    config
+    RunConfig::new(&config, &[], &pairs(images)).expect("the images must be accepted")
 }
 
 #[test]
@@ -784,12 +823,13 @@ fn suite_with_case_consts(
 }
 
 fn plan_with_sets(
-    config: &mut Config,
+    config: &Config,
     cases: &[jig_core::config::TestCase],
     sets: &[(&str, &str)],
-) -> anyhow::Result<Plan> {
-    let overrides = command_line_overrides(config, &pairs(sets), &[], &[], None)?;
-    plan(config, cases, &overrides, None, false)
+) -> anyhow::Result<(RunConfig, Plan)> {
+    let (run, overrides) = command_line_overrides(config, &pairs(sets), &[], &[], None)?;
+    let planned = plan(&run, cases, &overrides, None, false)?;
+    Ok((run, planned))
 }
 
 /// A `--set` naming no dimension pins a const, and leaves the dimensions to the rest of the flag.
@@ -800,8 +840,8 @@ fn a_set_naming_a_const_pins_it_and_not_a_dimension() {
         .consts
         .insert("opa_version".to_string(), yaml_serde::Value::from("1.20.2"));
 
-    let overrides = command_line_overrides(
-        &mut config,
+    let (run, overrides) = command_line_overrides(
+        &config,
         &pairs(&[
             ("opa_version", "1.16.2"),
             ("listener_class", "external-unstable"),
@@ -814,19 +854,19 @@ fn a_set_naming_a_const_pins_it_and_not_a_dimension() {
 
     assert_eq!(overrides.len(), 1);
     assert_eq!(overrides["listener_class"], "external-unstable");
-    assert_eq!(config.command_line.consts["opa_version"], "1.16.2");
+    assert_eq!(run.command_line.consts["opa_version"], "1.16.2");
 }
 
 #[rstest]
 #[case::in_jig_yaml("registry")]
 #[case::in_the_case("opa_version")]
 fn a_set_const_replaces_the_declared_value(#[case] name: &str) {
-    let (mut config, cases) =
+    let (config, cases) =
         suite_with_case_consts(name, &[("kerberos", r#"{opa_version: "1.20.2"}"#)]);
-    plan_with_sets(&mut config, &cases, &[(name, "1.16.2")]).unwrap();
+    let (run, _) = plan_with_sets(&config, &cases, &[(name, "1.16.2")]).unwrap();
     let scenario = jig_core::config::Scenario::from_file(&cases[0].scenario_file).unwrap();
 
-    let consts = jig_core::config::merge_consts(&config, &scenario).unwrap();
+    let consts = jig_core::config::merge_consts(&run, &scenario).unwrap();
 
     assert_eq!(consts[name], "1.16.2");
 }
@@ -835,17 +875,17 @@ fn a_set_const_replaces_the_declared_value(#[case] name: &str) {
 /// them declare. Only that case's reproduce command carries it.
 #[test]
 fn a_const_one_case_declares_is_pinned_for_that_case_alone() {
-    let (mut config, cases) = suite_with_case_consts(
+    let (config, cases) = suite_with_case_consts(
         "one-case",
         &[("kerberos", r#"{opa_version: "1.20.2"}"#), ("smoke", "{}")],
     );
 
-    plan_with_sets(&mut config, &cases, &[("opa_version", "1.16.2")]).unwrap();
+    let (run, _) = plan_with_sets(&config, &cases, &[("opa_version", "1.16.2")]).unwrap();
 
     let dimensions = pairs(&[("listener_class", "cluster-internal")]);
     let reproduce = |case: &jig_core::config::TestCase| {
         let scenario = jig_core::config::Scenario::from_file(&case.scenario_file).unwrap();
-        jig_core::plan::reproduce_flags(&dimensions, &config.command_line_for(&scenario))
+        jig_core::plan::reproduce_flags(&dimensions, &run.command_line_for(&scenario))
     };
     assert_eq!(
         reproduce(&cases[0]),
@@ -868,7 +908,7 @@ fn a_set_const_that_cannot_mean_what_it_says_is_refused(
     #[case] value: &str,
     #[case] expected: &str,
 ) {
-    let (mut config, cases) = suite_with_case_consts(
+    let (config, cases) = suite_with_case_consts(
         &format!("refused-{name}"),
         &[
             ("kerberos", r#"{opa_version: "1.20.2"}"#),
@@ -880,7 +920,7 @@ fn a_set_const_that_cannot_mean_what_it_says_is_refused(
     );
     let smoke: Vec<_> = cases.into_iter().filter(|c| c.name == "smoke").collect();
 
-    let error = plan_with_sets(&mut config, &smoke, &[(name, value)]).unwrap_err();
+    let error = plan_with_sets(&config, &smoke, &[(name, value)]).unwrap_err();
 
     assert!(format!("{error:#}").contains(expected), "{error:#}");
 }
@@ -888,9 +928,9 @@ fn a_set_const_that_cannot_mean_what_it_says_is_refused(
 /// The refusal names what could have been meant, and leaves out a kind the suite declares none of.
 #[test]
 fn a_set_naming_nothing_lists_the_declared_dimensions_and_consts() {
-    let (mut config, cases) = suite_with_case_consts("misspelt", &[("smoke", "{opa_version: x}")]);
+    let (config, cases) = suite_with_case_consts("misspelt", &[("smoke", "{opa_version: x}")]);
 
-    let error = plan_with_sets(&mut config, &cases, &[("greting", "servus")]).unwrap_err();
+    let error = plan_with_sets(&config, &cases, &[("greting", "servus")]).unwrap_err();
 
     assert!(
         format!("{error:#}").ends_with(
@@ -908,11 +948,11 @@ fn a_set_naming_nothing_in_a_suite_without_dimensions_lists_only_the_consts() {
     std::fs::create_dir_all(dir.join("hello")).expect("the target directory must be writable");
     std::fs::write(dir.join("hello/hello.yaml"), "tasks: []\n")
         .expect("the case directory must be writable");
-    let mut config: Config =
+    let config: Config =
         yaml_serde::from_str("consts:\n  greeting: hallo\n").expect("the fixture must be valid");
     let cases = discover_test_cases(&dir).expect("the fixture must be valid");
 
-    let error = plan_with_sets(&mut config, &cases, &[("greting", "servus")]).unwrap_err();
+    let error = plan_with_sets(&config, &cases, &[("greting", "servus")]).unwrap_err();
 
     let message = format!("{error:#}");
     assert!(message.ends_with("Declared consts: greeting."), "{message}");
@@ -922,7 +962,7 @@ fn a_set_naming_nothing_in_a_suite_without_dimensions_lists_only_the_consts() {
 /// A case with no dimensions still needs the `--set` to reproduce what ran.
 #[test]
 fn a_set_const_is_reproduced_without_any_dimension() {
-    let mut config = config();
+    let mut config = RunConfig::from(config());
     config
         .command_line
         .consts
@@ -957,9 +997,9 @@ fn custom_image_plan(cases: &[&str]) -> anyhow::Result<Plan> {
 /// [`custom_image_plan`] with `--set product_version=1.0.0`, as a matrix run or not.
 fn custom_image_matrix_plan(cases: &[&str], matrix: bool) -> anyhow::Result<Plan> {
     let dir = Path::new("tests/fixtures/custom-image");
-    let mut config = Config::from_file(&dir.join("jig.yaml"))?;
-    let overrides = command_line_overrides(
-        &mut config,
+    let config = Config::from_file(&dir.join("jig.yaml"))?;
+    let (run, overrides) = command_line_overrides(
+        &config,
         &pairs(&[("product_version", "1.0.0")]),
         &[],
         &pairs(&[("product_version", "oci.example.com/product:pr-1")]),
@@ -969,7 +1009,7 @@ fn custom_image_matrix_plan(cases: &[&str], matrix: bool) -> anyhow::Result<Plan
         .into_iter()
         .filter(|case| cases.contains(&case.name.as_str()))
         .collect();
-    plan(&config, &cases, &overrides, None, matrix)
+    plan(&run, &cases, &overrides, None, matrix)
 }
 
 #[test]
@@ -1027,9 +1067,9 @@ fn an_image_no_case_uses_is_refused() {
 #[case::nifi("nifi", "nifi_version")]
 fn an_upgrade_uses_an_image(#[case] suite: &str, #[case] dimension: &str) {
     let dir = Path::new("../../tests").join(suite);
-    let mut config = Config::from_file(&dir.join("jig.yaml")).unwrap();
-    let overrides = command_line_overrides(
-        &mut config,
+    let config = Config::from_file(&dir.join("jig.yaml")).unwrap();
+    let (run, overrides) = command_line_overrides(
+        &config,
         &[],
         &[],
         &pairs(&[(dimension, "oci.example.com/product:pr-1")]),
@@ -1042,7 +1082,7 @@ fn an_upgrade_uses_an_image(#[case] suite: &str, #[case] dimension: &str) {
         .filter(|case| case.name == "upgrade")
         .collect();
 
-    plan(&config, &cases, &overrides, None, false).unwrap();
+    plan(&run, &cases, &overrides, None, false).unwrap();
 }
 
 #[test]

@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 
 use crate::{
     config::{
-        CommandLineValues, Config, ImageFlag, Scenario, TestCase, merge_consts, pin_string,
+        CommandLineValues, ImageFlag, RunConfig, Scenario, TestCase, merge_consts, pin_string,
         run_combinations,
     },
     matrix_runner::dimension_pairs,
@@ -77,7 +77,7 @@ pub fn max_timeout_flag(max_timeout: Option<std::time::Duration>) -> String {
 
 /// The flags that select this one combination again: `--set`, with any const it replaced, plus the
 /// `--add` and `--image` its values came from. Empty when it needs none. `command_line` must be
-/// the case's own, from [`Config::command_line_for`], or the `--set` names a const of another case.
+/// the case's own, from [`RunConfig::command_line_for`], or the `--set` names a const of another case.
 pub fn reproduce_flags(
     dimensions: &[(String, String)],
     command_line: &crate::config::CommandLineValues,
@@ -133,7 +133,7 @@ fn plural<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
 /// `matrix` must mirror the run's own decision, or the plan answers a different question from the
 /// one the run is about to.
 pub fn plan(
-    config: &Config,
+    config: &RunConfig,
     cases: &[TestCase],
     overrides: &HashMap<String, String>,
     preset_others: Option<&str>,
@@ -154,7 +154,7 @@ pub fn plan(
 /// `default_overrides` and `default_others` rather than the plan's own. A listing expands every
 /// combination but marks the one a plain `jig run` picks, which applies `default_preset`.
 pub fn plan_with_default(
-    config: &Config,
+    config: &RunConfig,
     cases: &[TestCase],
     overrides: &HashMap<String, String>,
     preset_others: Option<&str>,
@@ -251,7 +251,7 @@ pub fn plan_with_default(
 /// Refuses a `--set` on a name that is neither a dimension nor a const any selected case declares,
 /// and `last` for a const, which has one value.
 fn refuse_unmatched_sets(
-    config: &Config,
+    config: &RunConfig,
     set_consts: &BTreeSet<String>,
     declared_consts: &BTreeSet<String>,
 ) -> Result<()> {
@@ -286,7 +286,7 @@ fn refuse_unmatched_sets(
 ///
 /// `imaged` is each `--image` dimension, to each version the run selects and the cases selecting it.
 fn refuse_unmatched_images(
-    config: &Config,
+    config: &RunConfig,
     imaged: &BTreeMap<&String, BTreeMap<String, Vec<String>>>,
 ) -> Result<()> {
     for (name, flag) in &config.command_line.images {
@@ -340,7 +340,7 @@ fn refuse_unmatched_images(
 
 /// Refuses an `--image` that a selected combination would not read, so it would run the default
 /// image of its version.
-fn refuse_unread_images(config: &Config, image_checks: Vec<ImageCheck<'_>>) -> Result<()> {
+fn refuse_unread_images(config: &RunConfig, image_checks: Vec<ImageCheck<'_>>) -> Result<()> {
     // Every combination, because another dimension can decide whether the image is read.
     for (name, case, scenario, consts, combinations) in image_checks {
         for combination in combinations {
@@ -372,7 +372,7 @@ fn refuse_unread_images(config: &Config, image_checks: Vec<ImageCheck<'_>>) -> R
 
 /// Refuses an `--add` value no selected combination expands to.
 fn refuse_unmatched_adds(
-    config: &Config,
+    config: &RunConfig,
     added_used: &BTreeSet<&String>,
     added_selected: &BTreeSet<(&String, &String)>,
     matrix: bool,

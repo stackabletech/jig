@@ -22,7 +22,7 @@ use crate::{
         FieldDiff, match_fields_with_keys, render_diff, render_every_diff, summarise_diff,
         summarise_every,
     },
-    config::{Config, Refusal, Scenario, Step},
+    config::{Refusal, RunConfig, Scenario, Step},
     dag::TaskDag,
     events::{Event, RejectionOutcome, StepOutcome},
     interrupt::Interrupted,
@@ -314,7 +314,7 @@ impl Runner {
         &self,
         name: &str,
         scenario: &Scenario,
-        config: &Config,
+        config: &RunConfig,
         case_dir: &Path,
         opts: &RunOptions,
         dimensions: &HashMap<String, yaml_serde::Value>,
@@ -346,7 +346,10 @@ impl Runner {
         let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir);
 
         let mut namespace_labels = stamp.labels(None);
-        namespace_labels.extend(declared_namespace_labels(&config.namespace, &renderer)?);
+        namespace_labels.extend(declared_namespace_labels(
+            &config.file.namespace,
+            &renderer,
+        )?);
 
         // Before the namespace, like the renderer above: a scenario whose DAG cannot be built fails
         // without orphaning one.
@@ -367,8 +370,8 @@ impl Runner {
             renderer: &renderer,
             namespace: &namespace,
             namespace_uid: &namespace_uid,
-            cluster_scoped_allow: &config.cluster_scoped.allow,
-            unserved_allow: &config.unserved_kinds.allow,
+            cluster_scoped_allow: &config.file.cluster_scoped.allow,
+            unserved_allow: &config.file.unserved_kinds.allow,
             installed_kinds: &installed_kinds,
             opts,
             applied: &applied,
@@ -478,7 +481,7 @@ impl Runner {
         } else {
             (None, false, None)
         };
-        let policy = crate::config::teardown_policy(config, scenario);
+        let policy = crate::config::teardown_policy(&config.file, scenario);
         let teardown_fails_it =
             teardown_failed && policy == crate::config::TeardownPolicy::MustSucceed;
         if environmental.is_none() {

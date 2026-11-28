@@ -11,7 +11,7 @@ use std::{
 };
 
 use jig_core::{
-    config::{Config, Scenario, Task},
+    config::{Config, RunConfig, Scenario, Task},
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
 };
@@ -58,7 +58,6 @@ async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
     let opts = RunOptions {
         run_id: "testrun".to_string(),
@@ -76,7 +75,7 @@ async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("."),
             &opts,
             &HashMap::new(),

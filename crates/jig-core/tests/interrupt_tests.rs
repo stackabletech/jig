@@ -8,7 +8,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, Scenario, Task},
+    config::{Config, RunConfig, Scenario, Task},
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
 };
@@ -46,7 +46,6 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
         namespace: jig_core::config::NamespaceConfig::default(),
         cluster_scoped: jig_core::config::ClusterScopedConfig::default(),
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
-        command_line: jig_core::config::CommandLineValues::default(),
     };
 
     let opts = RunOptions {
@@ -67,7 +66,7 @@ async fn an_interrupted_scenario_is_cancelled_rather_than_passed() {
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("."),
             &opts,
             &HashMap::new(),

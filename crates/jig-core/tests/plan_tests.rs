@@ -3,7 +3,7 @@
 use std::{collections::HashMap, path::Path};
 
 use jig_core::{
-    config::{Config, discover_test_cases},
+    config::{Config, RunConfig, discover_test_cases},
     plan::plan,
 };
 
@@ -24,7 +24,7 @@ fn trino_case(name: &str) -> Vec<jig_core::config::TestCase> {
 #[test]
 fn a_matrix_plan_counts_every_combination() {
     let planned = plan(
-        &trino_config(),
+        &RunConfig::from(trino_config()),
         &trino_case("tls"),
         &HashMap::new(),
         None,
@@ -41,7 +41,7 @@ fn a_matrix_plan_counts_every_combination() {
 #[test]
 fn a_plain_plan_is_one_combination_per_case() {
     let planned = plan(
-        &trino_config(),
+        &RunConfig::from(trino_config()),
         &trino_case("tls"),
         &HashMap::new(),
         None,
@@ -59,7 +59,14 @@ fn a_set_narrows_the_plan() {
     let mut overrides = HashMap::new();
     overrides.insert("client_security".to_string(), "tls".to_string());
 
-    let planned = plan(&trino_config(), &trino_case("tls"), &overrides, None, true).unwrap();
+    let planned = plan(
+        &RunConfig::from(trino_config()),
+        &trino_case("tls"),
+        &overrides,
+        None,
+        true,
+    )
+    .unwrap();
 
     assert_eq!(
         planned.combination_count(),
@@ -81,7 +88,7 @@ fn a_set_narrows_the_plan() {
 #[test]
 fn an_image_dimension_prints_as_its_version() {
     let planned = plan(
-        &trino_config(),
+        &RunConfig::from(trino_config()),
         &trino_case("logging"),
         &HashMap::new(),
         None,
@@ -110,7 +117,7 @@ fn an_image_dimension_prints_as_its_version() {
 #[test]
 fn the_summary_is_singularised() {
     let planned = plan(
-        &trino_config(),
+        &RunConfig::from(trino_config()),
         &trino_case("listener"),
         &HashMap::new(),
         None,
@@ -125,7 +132,7 @@ fn the_summary_is_singularised() {
 #[test]
 fn a_plain_plan_applies_preset_others() {
     let planned = plan(
-        &trino_config(),
+        &RunConfig::from(trino_config()),
         &trino_case("tls"),
         &HashMap::new(),
         Some("last"),

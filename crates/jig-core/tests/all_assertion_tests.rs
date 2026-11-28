@@ -4,7 +4,7 @@
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, Scenario},
+    config::{Config, RunConfig, Scenario},
     events::Event,
     executor::{CleanupMode, MISSING_IMAGE_GRACE, RunOptions, Runner},
     reactor::{MockReactor, PodTrouble},
@@ -126,7 +126,7 @@ async fn run_with_config(
         .run_scenario(
             "test",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             &case_dir.0,
             &opts,
             &HashMap::new(),

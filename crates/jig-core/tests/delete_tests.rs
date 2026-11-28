@@ -3,7 +3,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, Scenario},
+    config::{Config, RunConfig, Scenario},
     events::Event,
     executor::{CleanupMode, RunOptions, Runner},
     reactor::MockReactor,
@@ -73,7 +73,7 @@ async fn run(
         .run_scenario(
             "test",
             &scenario,
-            &config(),
+            &RunConfig::from(config()),
             case_dir,
             &opts(timeout),
             &HashMap::new(),

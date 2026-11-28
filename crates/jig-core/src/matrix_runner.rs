@@ -15,7 +15,7 @@ use anyhow::Result;
 use tokio::sync::{Semaphore, mpsc};
 
 use crate::{
-    config::{Config, Scenario},
+    config::{RunConfig, Scenario},
     events::MatrixEvent,
     executor::{RunOptions, Runner},
     reactor::Reactor,
@@ -50,7 +50,7 @@ impl MatrixRunner {
     pub async fn run(
         name: &str,
         scenario: &Scenario,
-        config: &Config,
+        config: &RunConfig,
         case_dir: &Path,
         opts: &RunOptions,
         matrix_opts: &MatrixOptions,
@@ -152,7 +152,7 @@ struct Combination {
     index: usize,
     name: String,
     scenario: Scenario,
-    config: Config,
+    config: RunConfig,
     case_dir: PathBuf,
     opts: RunOptions,
     dims: HashMap<String, yaml_serde::Value>,

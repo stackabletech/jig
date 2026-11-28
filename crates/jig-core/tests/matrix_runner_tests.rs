@@ -1,7 +1,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use jig_core::{
-    config::{Config, Scenario},
+    config::{Config, RunConfig, Scenario},
     events::{Event, MatrixEvent},
     executor::{CleanupMode, RunOptions},
     matrix_runner::{MatrixOptions, MatrixRunner},
@@ -73,7 +73,7 @@ tasks:
         MatrixRunner::run(
             "slow-case",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             &test_dir,
             &opts,
             &MatrixOptions {
@@ -136,7 +136,7 @@ async fn a_combination_that_panics_fails_alone() {
     let result = MatrixRunner::run(
         "panics",
         &scenario,
-        &config,
+        &RunConfig::from(config.clone()),
         Path::new("tests/fixtures/simple/tests/smoke"),
         &default_opts(),
         &MatrixOptions {
@@ -192,7 +192,7 @@ async fn a_panic_stops_a_fail_fast_run_without_waiting_for_its_neighbour() {
         MatrixRunner::run(
             "panics",
             &scenario,
-            &config,
+            &RunConfig::from(config.clone()),
             Path::new("tests/fixtures/simple/tests/smoke"),
             &opts,
             &MatrixOptions {
@@ -274,7 +274,7 @@ tasks:
     let result = MatrixRunner::run(
         "test",
         &scenario,
-        &config,
+        &RunConfig::from(config.clone()),
         Path::new("tests/fixtures/simple/tests/smoke"),
         &default_opts(),
         &matrix_opts,
@@ -343,7 +343,7 @@ tasks:
     let result = MatrixRunner::run(
         "test",
         &scenario,
-        &config,
+        &RunConfig::from(config.clone()),
         Path::new("tests/fixtures/simple/tests/smoke"),
         &opts,
         &matrix_opts,
@@ -394,7 +394,7 @@ async fn a_combination_lasts_as_long_as_its_test_without_teardown() {
     MatrixRunner::run(
         "teardown",
         &scenario,
-        &config,
+        &RunConfig::from(config.clone()),
         Path::new("tests/fixtures/simple/tests/smoke"),
         &default_opts(),
         &MatrixOptions {
@@ -452,7 +452,7 @@ async fn repeat_runs_every_combination_once_per_round_in_its_own_namespace() {
     let result = MatrixRunner::run(
         "repeated",
         &scenario,
-        &config,
+        &RunConfig::from(config.clone()),
         Path::new("tests/fixtures/simple/tests/smoke"),
         &default_opts(),
         &MatrixOptions {

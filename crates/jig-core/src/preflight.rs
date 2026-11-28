@@ -9,7 +9,8 @@ use yaml_serde::Value;
 
 use crate::{
     config::{
-        Config, Scenario, Step, Task, TestCase, matrix_combinations, merge_consts, run_combinations,
+        Config, RunConfig, Scenario, Step, Task, TestCase, matrix_combinations, merge_consts,
+        run_combinations,
     },
     facts::ClusterFacts,
     lint::applied_status,
@@ -82,7 +83,7 @@ enum Warned {
 /// becomes a warning. A `vars:` binding renders as a placeholder carrying no namespace.
 /// Fails only when a scenario file or its dimensions are invalid.
 pub async fn check_cluster_scoped_names(
-    config: &Config,
+    config: &RunConfig,
     cases: &[TestCase],
     overrides: &HashMap<String, String>,
     preset_others: Option<&str>,
@@ -172,6 +173,7 @@ pub async fn check_cluster_scoped_names(
                 };
 
                 if config
+                    .file
                     .cluster_scoped
                     .allow
                     .iter()
@@ -193,7 +195,7 @@ pub async fn check_cluster_scoped_names(
                     if warned.contains(&unresolved) {
                         continue;
                     }
-                    match served_scope(config, reactor, api_version, kind).await {
+                    match served_scope(&config.file, reactor, api_version, kind).await {
                         Ok(scope) => scope,
                         Err(why) => {
                             warned.insert(unresolved);
@@ -346,7 +348,7 @@ pub struct KindCheck {
 /// Nor is a kind listed under `unserved_kinds.allow`.
 /// Fails only when a scenario file or its dimensions are invalid.
 pub async fn check_kinds_served(
-    config: &Config,
+    config: &RunConfig,
     cases: &[TestCase],
     overrides: &HashMap<String, String>,
     preset_others: Option<&str>,
@@ -432,6 +434,7 @@ pub async fn check_kinds_served(
             for (position, api_version, kind, path) in applies {
                 applied_kinds.insert((api_version.clone(), kind.clone()));
                 if config
+                    .file
                     .unserved_kinds
                     .allow
                     .iter()
