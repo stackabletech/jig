@@ -3934,6 +3934,29 @@ async fn a_check_waits_for_the_pod_its_program_runs_in() {
     assert_eq!(reactor.command_attempts(&program_invocation(&reactor)), 1);
 }
 
+/// A program that never makes it into its pod has to say so at the deadline, also when the
+/// deadline ends a copy rather than a run of the program.
+#[tokio::test]
+async fn a_check_whose_copy_never_succeeds_names_the_copy_at_the_deadline() {
+    let reactor = MockReactor::new();
+    reactor.fail_commands_starting_with_times("kubectl cp", 2);
+    reactor.hang_commands_starting_with_after("kubectl cp", 2);
+
+    let (_, events) = run_program_step(reactor).await;
+
+    let error = events
+        .iter()
+        .find_map(|e| match e {
+            Event::CheckFailed { error, .. } => Some(error.clone()),
+            _ => None,
+        })
+        .expect("the check must have failed");
+    assert!(
+        error.contains("could not copy check script.sh into checker"),
+        "{error}"
+    );
+}
+
 fn single_manifest_scenario(path: &str) -> Scenario {
     Scenario {
         teardown: None,

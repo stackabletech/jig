@@ -2279,11 +2279,9 @@ impl Runner {
         )
         .await;
 
-        let last_attempt = last_attempt
-            .into_inner()
-            .expect("the lock must not be poisoned");
         let (stdout, stderr) = last_attempt
-            .clone()
+            .into_inner()
+            .expect("the lock must not be poisoned")
             .map(|output| (output.stdout, output.stderr))
             .unwrap_or_default();
 
@@ -2354,9 +2352,13 @@ impl Runner {
                 last_reported.as_deref(),
             )),
             Err(e) => {
-                // An attempt the deadline ended is reported as such. When none finished, its partial
-                // output is all there is; otherwise the last finished attempt's is complete.
-                let (e, stdout, stderr) = match (e.downcast_ref::<CommandCutOff>(), last_attempt) {
+                // An attempt the deadline ended is reported as such, with the reason the one before
+                // it failed, which may be a copy into the pod rather than the program. When it was
+                // the only attempt, its partial output is all there is.
+                let (e, stdout, stderr) = match (
+                    e.downcast_ref::<CommandCutOff>(),
+                    last_reported.as_deref(),
+                ) {
                     (Some(cut_off), None) => (
                         anyhow::anyhow!(
                             "check command '{}' did not finish: the deadline ended its only \
@@ -2367,13 +2369,12 @@ impl Runner {
                         cut_off.stdout.clone(),
                         cut_off.stderr.clone(),
                     ),
-                    (Some(cut_off), Some(finished)) => (
+                    (Some(cut_off), Some(before)) => (
                         anyhow::anyhow!(
                             "check command '{}' did not pass: the deadline ended the attempt in \
-                             progress after {:.1}s; the one before it {}",
+                             progress after {:.1}s; the one before it {before}",
                             crate::output::command_headline(&rendered_command),
                             cut_off.ran_for.as_secs_f64(),
-                            exited(&finished)
                         ),
                         stdout,
                         stderr,

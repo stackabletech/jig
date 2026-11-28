@@ -52,8 +52,8 @@ struct MockState {
     /// Command to the attempt number from which it stops returning.
     hanging_commands: HashMap<String, usize>,
     hanging_output: HashMap<String, (String, String)>,
-    /// Commands starting with any of these never exit, from the first attempt.
-    hanging_prefixes: Vec<String>,
+    /// As `hanging_commands`, for any command starting with the prefix.
+    hanging_prefixes: Vec<(String, usize)>,
     /// `patch` never returns.
     patch_hangs: bool,
     /// `pods` and `warning_events` never return.
@@ -484,7 +484,14 @@ impl MockReactor {
     /// [`Self::hang_command`] for every command starting with `prefix`, such as one that embeds
     /// the generated namespace.
     pub fn hang_commands_starting_with(&self, prefix: &str) {
-        self.state().hanging_prefixes.push(prefix.to_string());
+        self.hang_commands_starting_with_after(prefix, 0);
+    }
+
+    /// [`Self::hang_command_after`] for every command starting with `prefix`.
+    pub fn hang_commands_starting_with_after(&self, prefix: &str, attempts: usize) {
+        self.state()
+            .hanging_prefixes
+            .push((prefix.to_string(), attempts + 1));
     }
 
     /// Make the next `create_namespace` panic, as a bug anywhere under a combination would.
@@ -1268,10 +1275,9 @@ impl Reactor for MockReactor {
             let attempts = state.command_attempts.get(command).copied().unwrap_or(0);
             let hangs_from = state.hanging_commands.get(command).copied();
             let hangs = hangs_from.is_some_and(|from| attempts >= from)
-                || state
-                    .hanging_prefixes
-                    .iter()
-                    .any(|prefix| command.starts_with(prefix.as_str()));
+                || state.hanging_prefixes.iter().any(|(prefix, from)| {
+                    command.starts_with(prefix.as_str()) && attempts >= *from
+                });
             hangs.then(|| {
                 state
                     .hanging_output
