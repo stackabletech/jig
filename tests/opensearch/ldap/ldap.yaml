@@ -67,48 +67,86 @@ tasks:
       url: {apiVersion: v1, kind: ConfigMap, name: opensearch, field: data.OPENSEARCH_HOSTS}
     steps:
       - check:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/_plugins/_security/authinfo"
           pod: checks-0
-          args: ["{{ vars.url }}", request, integrationtest, integrationtest, GET, /_plugins/_security/authinfo, "200", '"roles":["test-role"]']
+          ca: /stackable/tls/ca.crt
+          basic: {user: integrationtest, password: integrationtest}
+          response:
+            status: 200
+            body: {$jig/json: {user_name: integrationtest, roles: [test-role]}}
       - run:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/test-index"
           pod: checks-0
-          args: ["{{ vars.url }}", send, integrationtest, integrationtest, PUT, /test-index, "{}"]
+          ca: /stackable/tls/ca.crt
+          method: PUT
+          basic: {user: integrationtest, password: integrationtest}
+          json: {}
+          response: {status: 200, body: {$jig/json: {acknowledged: true}}}
       - run:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/test-index/_doc/1?refresh=true"
           pod: checks-0
-          args: ["{{ vars.url }}", send, integrationtest, integrationtest, PUT, /test-index/_doc/1?refresh=true, '{"name": "Stackable"}']
+          ca: /stackable/tls/ca.crt
+          method: PUT
+          basic: {user: integrationtest, password: integrationtest}
+          json: {name: Stackable}
+          response: {status: 201, body: {$jig/json: {result: created}}}
       # Written, as the internal admin reads it back.
       - run:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/test-index/_search?q=name:stackable"
           pod: checks-0
-          args: ["{{ vars.url }}", request, admin, "{{ consts.admin_password }}", GET, /test-index/_search?q=name:stackable, "200", '"_id":"1"']
+          ca: /stackable/tls/ca.crt
+          basic: {user: admin, password: "{{ consts.admin_password }}"}
+          response:
+            status: 200
+            body: {$jig/json: {hits: {hits: [{_id: "1"}]}}}
 
-  # `run:`, because a refusal does not converge. Each one follows a request of the same user, or by
-  # the same path, that got through.
+  # `run:`, because a refusal does not converge. The first two have a control: the same request
+  # gets through with the right password, or as the admin.
   - id: check-refusals
     needs: [check-ldap-user]
     timeout: 2m
     vars: *url
     steps:
       - run:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/_plugins/_security/authinfo"
           pod: checks-0
-          args: ["{{ vars.url }}", request, integrationtest, wrong-password, GET, /_plugins/_security/authinfo, "401"]
+          ca: /stackable/tls/ca.crt
+          basic: {user: integrationtest, password: wrong-password}
+          response: {status: 401}
+        control:
+          basic: {user: integrationtest, password: integrationtest}
+          response: {status: 200}
       # `test-role` may write and not read.
       - run:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/test-index/_search"
           pod: checks-0
-          args: ["{{ vars.url }}", request, integrationtest, integrationtest, GET, /test-index/_search, "403", "no permissions for [indices:data/read/search]"]
+          ca: /stackable/tls/ca.crt
+          basic: {user: integrationtest, password: integrationtest}
+          response:
+            status: 403
+            body: {$jig/contains: "no permissions for [indices:data/read/search]"}
+        control:
+          basic: {user: admin, password: "{{ consts.admin_password }}"}
+          response: {status: 200}
       # A directory user outside `testgroup` gets in, with no role.
       - run:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/_plugins/_security/authinfo"
           pod: checks-0
-          args: ["{{ vars.url }}", request, outsider, outsider, GET, /_plugins/_security/authinfo, "200", '"roles":[]']
+          ca: /stackable/tls/ca.crt
+          basic: {user: outsider, password: outsider}
+          response:
+            status: 200
+            body: {$jig/json: {user_name: outsider, roles: []}}
       - run:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/outsider-index"
           pod: checks-0
-          args: ["{{ vars.url }}", request, outsider, outsider, PUT, /outsider-index, "403", "no permissions for [indices:admin/create]"]
+          ca: /stackable/tls/ca.crt
+          method: PUT
+          basic: {user: outsider, password: outsider}
+          json: {}
+          response:
+            status: 403
+            body: {$jig/contains: "no permissions for [indices:admin/create]"}
 
   # Last, because the refusals need the index. `test-role` may delete it, as upstream's Job does.
   - id: delete-index
@@ -117,6 +155,9 @@ tasks:
     vars: *url
     steps:
       - run:
-          program: ../opensearch_check.py
+          http: "{{ vars.url }}/test-index"
           pod: checks-0
-          args: ["{{ vars.url }}", request, integrationtest, integrationtest, DELETE, /test-index, "200", '"acknowledged":true']
+          ca: /stackable/tls/ca.crt
+          method: DELETE
+          basic: {user: integrationtest, password: integrationtest}
+          response: {status: 200, body: {$jig/json: {acknowledged: true}}}
