@@ -1,4 +1,4 @@
-# Level with stackabletech/kafka-operator `tests/` at commit dd63af1e67 (2026-11-18), so a sync with
+# Level with stackabletech/kafka-operator `tests/` at commit 126a7f2167 (2026-11-26), so a sync with
 # upstream starts from there.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.kafka_version`).

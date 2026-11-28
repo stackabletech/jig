@@ -18,8 +18,8 @@
 # asserts nothing.
 consts:
   roles:
-    - {name: broker,     cpu_min: 250m, cpu_max: 500m, memory: 3Gi, log_dirs: 1Gi, heap: 2457}
-    - {name: controller, cpu_min: 250m, cpu_max: 500m, memory: 2Gi, log_dirs: 1Gi, heap: 1638}
+    - {name: broker,     cpu_min: 250m, cpu_max: 1200m, memory: 3Gi, log_dirs: 1Gi, heap: 2457}
+    - {name: controller, cpu_min: 250m, cpu_max: 1200m, memory: 2Gi, log_dirs: 1Gi, heap: 1638}
 
 dimensions:
   # Every KRaft version. Upstream runs only `kafka-latest`, which is 3.9.2. Both versions run here,

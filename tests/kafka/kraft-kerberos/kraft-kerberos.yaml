@@ -16,9 +16,6 @@
 #   shutdown for one step and rolls the brokers. The scale-down puts them back.
 # - No Vector agent, as in `kerberos`.
 #
-# Upstream main has since added `controller.quorum.fetch.timeout.ms: "10000"` to the brokers against
-# KAFKA-19354, after the commit jig.yaml is level with; the next sync brings it.
-#
 # What tells each dimension's values apart:
 # - kerberos_realm: the client logs in to that realm, and the KDC knows no other.
 # - kafka_kraft_version: brokers, controllers and client run it. Nothing reads it back.

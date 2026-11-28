@@ -36,6 +36,12 @@ spec:
         # to the brokers.
         replicas: 3
   brokers:
+    # Works around KAFKA-19354 (stackabletech/kafka-operator#1082): after a slow start a broker can
+    # get stuck fetching from a follower controller, which a fetch timeout longer than the default
+    # 2000 avoids. Fixed in Kafka 4.2.0.
+    configOverrides:
+      broker.properties:
+        controller.quorum.fetch.timeout.ms: "10000"
     config:
       logging:
         enableVectorAgent: false
