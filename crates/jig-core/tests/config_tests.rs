@@ -641,10 +641,6 @@ tasks:
     "{apiVersion: v1, kind: ConfigMap}",
     "'metadata.name' or 'metadata.labels'"
 )]
-#[case::a_namespace(
-    "{apiVersion: v1, kind: ConfigMap, metadata: {name: x, namespace: y}}",
-    "run's namespace"
-)]
 #[case::a_body(
     "{apiVersion: v1, kind: ConfigMap, metadata: {name: x}, data: {a: b}}",
     "\"data\""

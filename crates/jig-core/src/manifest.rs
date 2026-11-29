@@ -138,13 +138,14 @@ impl AssertionSpec {
         }
     }
 
-    /// Fails when the assertion declares a `metadata.namespace` other than `run_namespace`, or any
-    /// namespace on a kind `scope` says is cluster-scoped. `None` is a scope nobody could tell.
+    /// Fails when the assertion declares a `metadata.namespace` that is not one of `namespaces`, the
+    /// run's own first, or any namespace on a kind `scope` says is cluster-scoped. `None` is a
+    /// scope nobody could tell.
     ///
-    /// Every assertion is read from the run's namespace, and a declared namespace is also matched
-    /// as a field. Either mistake would poll to the deadline and fail on the field, or pass an
-    /// `absent` assertion that checked the wrong place.
-    pub fn check_namespace(&self, run_namespace: &str, scope: Option<ResourceScope>) -> Result<()> {
+    /// An assertion is read from the namespace it declares, or the run's, and a declared namespace
+    /// is also matched as a field. Either mistake would poll to the deadline and fail on the field,
+    /// or pass an `absent` assertion that checked the wrong place.
+    pub fn check_namespace(&self, namespaces: &[&str], scope: Option<ResourceScope>) -> Result<()> {
         let (kind, name) = (&self.kind, self.subject());
         // Listed outside a namespace, a cluster-scoped kind is every such object on the cluster,
         // most of them nothing to do with the test.
@@ -157,21 +158,27 @@ impl AssertionSpec {
         let Some(declared) = &self.namespace else {
             return Ok(());
         };
+        let (from, set_it) = if namespaces.len() > 1 {
+            (
+                "the case's namespaces only",
+                "set it to \"{{ namespace }}\" or \"{{ namespaces.<name> }}\"",
+            )
+        } else {
+            ("the run's namespace only", "set it to \"{{ namespace }}\"")
+        };
         match scope {
             Some(ResourceScope::Cluster) => bail!(
                 "assertion {kind}/{name} declares namespace '{declared}', but {kind} is \
                  cluster-scoped and has none. Remove metadata.namespace"
             ),
-            _ if declared == run_namespace => Ok(()),
+            _ if namespaces.contains(&declared.as_str()) => Ok(()),
             Some(ResourceScope::Namespaced) => bail!(
                 "assertion {kind}/{name} declares namespace '{declared}', but assertions are read \
-                 from the run's namespace only. Remove metadata.namespace, or set it to \
-                 \"{{{{ namespace }}}}\""
+                 from {from}. Remove metadata.namespace, or {set_it}"
             ),
             None => bail!(
                 "assertion {kind}/{name} declares namespace '{declared}', but assertions are read \
-                 from the run's namespace only. Remove metadata.namespace, or, for a namespaced \
-                 kind, set it to \"{{{{ namespace }}}}\""
+                 from {from}. Remove metadata.namespace, or, for a namespaced kind, {set_it}"
             ),
         }
     }

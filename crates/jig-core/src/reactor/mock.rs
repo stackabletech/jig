@@ -74,6 +74,10 @@ struct MockState {
     command_stdins: Vec<Stdin>,
     /// Each command run, in call order.
     command_log: Vec<String>,
+    /// `apply`, `patch` and `delete` calls in order, as `<call> <Kind>/<name> in <namespace>`.
+    requests: Vec<String>,
+    /// Each `get`, as `<Kind>/<name> in <namespace>`.
+    reads: Vec<String>,
     /// Working directory each command was given, in call order. Recorded rather than acted on: the
     /// mock spawns nothing, so this is the only way to test that the executor anchors a `run:` step
     /// to the case directory.
@@ -173,6 +177,8 @@ impl MockReactor {
                 command_dirs: Vec::new(),
                 command_stdins: Vec::new(),
                 command_log: Vec::new(),
+                requests: Vec::new(),
+                reads: Vec::new(),
                 delayed_resources: HashMap::new(),
                 changing_resources: HashMap::new(),
                 recreations: HashMap::new(),
@@ -542,6 +548,16 @@ impl MockReactor {
             .insert(format!("{kind}/{name}"), (code, message.to_string()));
     }
 
+    fn record_request(&self, call: &str, namespace: &str, resource: &Value) {
+        let field =
+            |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or("?").to_string();
+        let kind = field(resource.get("kind"));
+        let name = field(resource.get("metadata").and_then(|m| m.get("name")));
+        self.state()
+            .requests
+            .push(format!("{call} {kind}/{name} in {namespace}"));
+    }
+
     /// The refusal set up with `refuse` for the object `resource` names, as the API server's error.
     fn refusal(&self, resource: &Value, request: &str) -> Option<anyhow::Error> {
         let kind = resource.get("kind")?.as_str()?;
@@ -619,6 +635,16 @@ impl MockReactor {
     /// Every command run, in call order, repeats included.
     pub fn command_log(&self) -> Vec<String> {
         self.state().command_log.clone()
+    }
+
+    /// Each `apply`, `patch` and `delete`, in call order, as `<call> <Kind>/<name> in <namespace>`.
+    pub fn requests(&self) -> Vec<String> {
+        self.state().requests.clone()
+    }
+
+    /// Each `get`, in call order, as `<Kind>/<name> in <namespace>`.
+    pub fn reads(&self) -> Vec<String> {
+        self.state().reads.clone()
     }
 
     pub fn commands(&self) -> Vec<String> {
@@ -825,7 +851,8 @@ fn labels_of(value: &Value) -> HashMap<String, String> {
 
 #[async_trait]
 impl Reactor for MockReactor {
-    async fn apply(&self, _namespace: &str, resource: &Value) -> Result<()> {
+    async fn apply(&self, namespace: &str, resource: &Value) -> Result<()> {
+        self.record_request("apply", namespace, resource);
         if let Some(refused) = self.refusal(resource, "apply") {
             return Err(refused);
         }
@@ -847,7 +874,8 @@ impl Reactor for MockReactor {
         Ok(())
     }
 
-    async fn patch(&self, _namespace: &str, resource: &Value) -> Result<()> {
+    async fn patch(&self, namespace: &str, resource: &Value) -> Result<()> {
+        self.record_request("patch", namespace, resource);
         if let Some(refused) = self.refusal(resource, "patch") {
             return Err(refused);
         }
@@ -884,12 +912,13 @@ impl Reactor for MockReactor {
 
     async fn get(
         &self,
-        _namespace: &str,
+        namespace: &str,
         api_version: &str,
         kind: &str,
         name: &str,
     ) -> Result<Value> {
-        let state = self.state();
+        let mut state = self.state();
+        state.reads.push(format!("{kind}/{name} in {namespace}"));
         let key = format!("{api_version}/{kind}/{name}");
         if state.interrupting_gets.contains(&format!("{kind}/{name}")) {
             crate::interrupt::mark_interrupted();
@@ -1152,9 +1181,12 @@ impl Reactor for MockReactor {
         Ok(self.get(namespace, api_version, kind, name).await.is_ok())
     }
 
-    async fn delete(&self, _namespace: &str, resource: &ResourceRef) -> Result<()> {
+    async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
         let mut state = self.state();
         state.teardown_log.push(format!("delete {resource}"));
+        state
+            .requests
+            .push(format!("delete {resource} in {namespace}"));
 
         let key = format!(
             "{}/{}/{}",

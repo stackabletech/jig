@@ -35,6 +35,7 @@ impl TemplateRenderer {
             names: Vec::new(),
         };
         renderer.bind("namespace", namespace);
+        renderer.bind("namespaces", &BTreeMap::<String, String>::new());
         renderer.bind("consts", &sorted(consts));
         renderer.bind("test_dir", &test_dir_of(case_dir).to_string_lossy());
 
@@ -70,6 +71,16 @@ impl TemplateRenderer {
     pub fn with_vars(&self, vars: &std::collections::HashMap<String, String>) -> Self {
         let mut next = self.clone();
         next.bind("vars", &sorted(vars));
+        next
+    }
+
+    /// A copy of this renderer with `{{ namespaces.<name> }}` for each of the case's `namespaces:`,
+    /// as [`crate::config::Scenario::extra_namespaces`] names them.
+    pub fn with_namespaces(&self, namespaces: &[(String, String)]) -> Self {
+        let mut next = self.clone();
+        let namespaces: BTreeMap<&String, &String> =
+            namespaces.iter().map(|(name, full)| (name, full)).collect();
+        next.bind("namespaces", &namespaces);
         next
     }
 

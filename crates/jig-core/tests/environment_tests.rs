@@ -60,6 +60,7 @@ fn scenario(step: Step) -> Scenario {
     Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

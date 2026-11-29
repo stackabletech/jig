@@ -67,6 +67,8 @@ mod attr {
         CONDITION = "jig.condition";
         VAR_NAME = "jig.var.name";
         VAR_VALUE = "jig.var.value";
+        /// The name a case's `namespaces:` gives one of its namespaces, such as `tenant`.
+        NAMESPACE = "jig.namespace";
         /// The task whose `bind:` a carried value comes from.
         VAR_FROM_TASK = "jig.var.from_task";
         WINDOW_MS = "jig.remains.window_ms";
@@ -140,6 +142,9 @@ mod event {
         CHECK_PASSED = "check.passed";
         CHECK_FAILED = "check.failed";
         NAMESPACE_EMPTY = "namespace.empty";
+        /// One of the case's `namespaces:` was created, with its generated name under
+        /// `k8s.namespace.name`.
+        NAMESPACE_CREATED = "namespace.created";
         STATE_DUMP_NOT_SAVED = "state_dump.not_saved";
         CLEANUP_WARNING = "cleanup.warning";
     }
@@ -424,6 +429,17 @@ impl State {
                 self.combinations.entry(index).or_default().namespace = Some(namespace.clone());
                 // Opened here rather than at the first task, so the span spans the whole scenario.
                 self.combination(index);
+            }
+            // On the combination's span directly, since the standing `k8s.namespace.name` of any
+            // inner span is the run's namespace.
+            Event::NamespaceCreated { name, namespace } => {
+                self.combination(index).span().add_event(
+                    event::NAMESPACE_CREATED,
+                    vec![
+                        KeyValue::new(attr::NAMESPACE, name.clone()),
+                        KeyValue::new(semconv::K8S_NAMESPACE_NAME, namespace.clone()),
+                    ],
+                );
             }
             Event::ScenarioCompleted {
                 passed,

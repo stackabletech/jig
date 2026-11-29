@@ -283,7 +283,7 @@ tasks:
       - run: kubectl -n {{ namespace }} get pods
 ```
 
-Six top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:`, `operators:` and `tasks:`. An unknown key is an error.
+Seven top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:`, `namespaces:`, `operators:` and `tasks:`. An unknown key is an error.
 `teardown:` overrides [`jig.yaml`'s](#teardown) for this case.
 
 ### `consts:`
@@ -371,6 +371,21 @@ The default is `false`.
 Both are enforced with a Lease per run in `kube-system`, which [An exclusive case](operations.md#an-exclusive-case) describes with the refusals and their exit codes.
 Every run needs [permission for its Lease](operations.md#the-leases-permissions), and one with an exclusive case is refused without it.
 Nothing stops a `kubectl` or `helm` command run by hand.
+
+### `namespaces:`
+
+```yaml
+namespaces: [tenant]
+```
+
+More namespaces for the case, for a claim that needs two of them: that a reference does not reach across namespaces, or that an identity confined to one namespace is refused in another.
+Each is named `<run namespace>-<name>` and read in templates as `{{ namespaces.<name> }}`; `{{ namespace }}` stays the run's own.
+
+- **A name is 1 to 8 lowercase letters and digits, starting with a letter**, and none repeats. A longer name would push the namespace past the 63 characters Kubernetes allows, which [`jig lint`](#jig-lint) checks per case, since the case name takes its share.
+- **They are created after the run's namespace, with the same labels**, the [`namespace:` labels](#namespace) included, so `jig cleanup --run` finds them, and torn down before it, each with the same [ordered teardown](operations.md#what-a-run-leaves-behind).
+- **They are kept and deleted together with the run's namespace.** Under `--cleanup on-success`, a failed combination counts as empty only when every one of them is.
+- **An object goes where its `metadata.namespace` says**, on a `manifests:` document, an assertion, a `patch:` and a `delete:`. Any of the case's namespaces is accepted, and any other is an error. A cluster-scoped object keeps its ownerReference to the run's namespace.
+- **The live view shows the run's namespace only.** The plain output prints a line per namespace, and the failure footer, `--report-json` and `--otlp` name every one.
 
 ### `operators:`
 
@@ -570,6 +585,7 @@ assert documents take effect in the order they appear in the file, so a file can
 wait for it, then apply the next thing".
 
 A namespaced object is applied into the run's namespace, so `metadata.namespace` can be left out.
+Written, it has to be one of the case's namespaces, `{{ namespace }}` or one of [`namespaces:`](#namespaces), and the object is applied there.
 
 A file that renders to no document fails the step, since a step that applies and asserts nothing is almost always a file emptied by mistake.
 To skip a file for some combinations, put the step in a task with an [`if:`](#tasks), not the whole file inside a `{% if %}`: the file then renders to nothing and fails the step, and `jig lint`, which renders only the default dimensions, does not see it coming.
@@ -917,6 +933,8 @@ that applies a whole object and owns every field it sends.
 The object has to exist. A patch that names something absent fails rather than creating it, so a
 typo in the name is a failure and not a second object.
 
+The object is looked for in the run's namespace, or in the one `metadata.namespace` names, which has to be one of the case's.
+
 Missing `apiVersion`, `kind` or `metadata.name` is a parse error, caught before the run starts
 rather than after its fixtures are up.
 
@@ -951,7 +969,8 @@ That is a floor per kind only: an object that loses its labels or its owner drop
 A sweep that has to reach every object asserts them by name first, as each `cluster-operation` case's `owned-assert.yaml` does.
 `metadata.name` without labels deletes that one object, and fails if it is absent or does not match the owners declared.
 Without either, the step is an error, so a missing key cannot delete every object of a kind.
-Other keys, a `metadata.namespace` and a cluster-scoped kind are errors too.
+Other keys and a cluster-scoped kind are errors too.
+A `metadata.namespace` selects in that namespace, which has to be one of the case's, and is matched as a field like the rest.
 
 **It never waits**, not even for the objects to go, since a finalizer can hold one for as long as it likes.
 Assert `absent` in a following step when the claim is that they went.
@@ -1181,8 +1200,8 @@ data:
 `absent` matches on name only. Declaring fields is an error: ignoring them silently would be a false
 pass.
 
-An assertion is read from the run's namespace and nowhere else.
-`metadata.namespace` can be left out; written, it has to be `"{{ namespace }}"`, and a cluster-scoped kind takes none.
+An assertion is read from the run's namespace unless it declares one of the case's [`namespaces:`](#namespaces).
+`metadata.namespace` can be left out; written, it has to be `"{{ namespace }}"` or `"{{ namespaces.<name> }}"`, and a cluster-scoped kind takes none.
 Any other value fails the task before anything in the file is applied, and `jig lint` reports it.
 
 Any other label under `jig.stackable.tech/` than this one and [`jig.stackable.tech/count`](#how-many-objects) is rejected. A near-miss would otherwise be
@@ -1215,7 +1234,7 @@ A `metadata.name` is rejected too, since one named object is a `match` assertion
 - **No object selected fails**, naming the kind and the labels: a demo that created no Jobs is broken, not finished.
   Selecting too few fails only with [a count](#how-many-objects).
 - **A failure** says how many of the selected objects do not match, shows the diff of the first three by name, names up to ten more and counts the rest.
-- **The run's namespace only.** A cluster-scoped kind is rejected before the file is applied, because listing it would read every such object on the cluster.
+- **One namespace of the case only**, the run's unless `metadata.namespace` names another of the case's. A cluster-scoped kind is rejected before the file is applied, because listing it would read every such object on the cluster.
 
 A label selector matches every object carrying those labels, whoever made it.
 The Service listener-operator creates for a Listener carries the Listener's labels, and its owner is the Listener, not the product's custom resource.
@@ -1697,6 +1716,7 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | Variable | |
 | --- | --- |
 | `{{ namespace }}` | this combination's namespace |
+| `{{ namespaces.<name> }}` | the namespace generated for an entry of the case's [`namespaces:`](#namespaces), `<namespace>-<name>`; a name the case does not declare is a render error |
 | `{{ consts.<key> }}` | from `jig.yaml` and the scenario's own `consts:` |
 | `{{ dimensions.<key> }}` | this combination's value; `.version` and `.custom_image` for an image dimension |
 | `{{ facts.cluster.<key> }}` | detected properties of the cluster |
@@ -2006,12 +2026,13 @@ run. Errors come before warnings.
 | a manifest that does not render, or does not survive the parser, including a `$jig/` directive written as a string |
 | a manifest that renders to no document |
 | a step string that does not render, such as a `run:` command, a `program:`'s `args:` or a helm `values:` file |
-| an assertion declaring a namespace other than `{{ namespace }}` |
+| an assertion declaring a namespace other than one of the case's, `{{ namespace }}` or `{{ namespaces.<name> }}` |
 | a const, dimension or `vars:` name a template cannot read, such as `coordinator-heap` |
 | a `jig.yaml` that does not load, reported alone, since no case can be checked without it |
 | a preset selecting a case that does not exist, or pinning a dimension that is not declared or to a value it does not have |
 | a `default_preset` naming a preset that is not declared |
 | a case name longer than 46 characters, which makes its namespace longer than Kubernetes allows |
+| a [`namespaces:`](#namespaces) entry that makes its namespace longer than 63 characters with this case name, `jig-<case>-<12 characters>-<name>` |
 
 **Warnings** — it works and says less than it looks like:
 

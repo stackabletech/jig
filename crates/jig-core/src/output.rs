@@ -378,6 +378,9 @@ impl EventFormatter {
             Event::ScenarioStarted { name, namespace } => {
                 format!("{ts} [{name}] Starting (namespace: {namespace})")
             }
+            Event::NamespaceCreated { name, namespace } => {
+                format!("{ts}   namespace {name}: {namespace}")
+            }
             Event::TaskStarted { task_id } => {
                 format!("{ts} [{task_id}] Starting")
             }

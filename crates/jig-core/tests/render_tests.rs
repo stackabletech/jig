@@ -245,3 +245,26 @@ tasks:
         "{out}"
     );
 }
+
+#[test]
+fn each_of_the_case_s_namespaces_is_named_and_rendered() {
+    let case = case_with(
+        "namespaces",
+        &[(
+            "case.yaml",
+            "namespaces: [tenant]\ntasks:\n  - id: t\n    steps:\n      - run: kubectl get cm -n {{ namespaces.tenant }}\n",
+        )],
+    );
+
+    let (out, result) = render(&case);
+
+    result.expect("the case must render");
+    assert!(
+        out.contains("# Namespace tenant: jig-preview-ns-tenant"),
+        "{out}"
+    );
+    assert!(
+        out.contains("kubectl get cm -n jig-preview-ns-tenant"),
+        "{out}"
+    );
+}

@@ -1184,6 +1184,10 @@ pub struct Scenario {
     /// The case changes cluster-wide state, so it runs with no other jig run on the cluster and one
     /// combination at a time. See [`crate::exclusive`].
     pub exclusive: bool,
+    /// The names of the namespaces the case has besides the run's own, as declared. Each is at
+    /// most [`MAX_NAMESPACE_NAME_LEN`] lowercase letters and digits, starting with a letter, and
+    /// none repeats. See [`Self::extra_namespaces`].
+    pub namespaces: Vec<String>,
     /// A case-level `operators:` is the first of these, [`INSTALL_OPERATORS_TASK`], which every task
     /// without a `needs:` needs.
     pub tasks: Vec<Task>,
@@ -1247,8 +1251,40 @@ struct RawScenario {
     teardown: Option<TeardownPolicy>,
     #[serde(default)]
     exclusive: bool,
+    #[serde(default)]
+    namespaces: Vec<String>,
     operators: Option<CaseOperators>,
     tasks: Vec<Task>,
+}
+
+/// The longest name in a case's `namespaces:`. The generated namespace appends it to the run's,
+/// which already takes up to 63 characters for the longest case names, so `jig lint` checks what
+/// is left per case.
+pub const MAX_NAMESPACE_NAME_LEN: usize = 8;
+
+/// Refuses a `namespaces:` entry that is not a short name both a namespace and a template can
+/// carry, and a repeated one.
+fn check_namespaces(namespaces: &[String]) -> std::result::Result<(), String> {
+    for (index, name) in namespaces.iter().enumerate() {
+        let valid = name.len() <= MAX_NAMESPACE_NAME_LEN
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+        if !valid {
+            return Err(format!(
+                "namespace '{name}' in 'namespaces' needs 1 to {MAX_NAMESPACE_NAME_LEN} lowercase \
+                 letters and digits, starting with a letter: it ends the generated namespace's \
+                 name, and a template reads it as {{{{ namespaces.<name> }}}}"
+            ));
+        }
+        if namespaces[..index].contains(name) {
+            return Err(format!(
+                "namespace '{name}' is declared twice in 'namespaces'"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A case's `operators:`: the SDP release the case starts on.
@@ -1288,6 +1324,7 @@ impl TryFrom<RawScenario> for Scenario {
             ));
         }
         check_operator_steps(&tasks, raw.exclusive)?;
+        check_namespaces(&raw.namespaces)?;
         if let Some(operators) = raw.operators {
             if operators.install.is_empty() {
                 return Err("'operators.install' names no operator".to_string());
@@ -1334,6 +1371,7 @@ impl TryFrom<RawScenario> for Scenario {
             consts: raw.consts,
             teardown: raw.teardown,
             exclusive: raw.exclusive,
+            namespaces: raw.namespaces,
             tasks,
         })
     }
@@ -1492,6 +1530,15 @@ impl Scenario {
         check_bindings(&scenario)
             .with_context(|| format!("invalid scenario file: {}", path.display()))?;
         Ok(scenario)
+    }
+
+    /// Each of the case's `namespaces:` with the namespace generated for it in the run whose
+    /// namespace is `run_namespace`, `<run_namespace>-<name>`, in declaration order.
+    pub fn extra_namespaces(&self, run_namespace: &str) -> Vec<(String, String)> {
+        self.namespaces
+            .iter()
+            .map(|name| (name.clone(), format!("{run_namespace}-{name}")))
+            .collect()
     }
 
     /// Whether the case has an `operators:`, which makes `{{ operators.version }}` readable.
@@ -1949,16 +1996,11 @@ fn validate_delete_target(target: &yaml_serde::Value) -> std::result::Result<(),
     };
     for key in metadata.keys() {
         match key.as_str() {
-            Some("name" | "labels" | "ownerReferences") => {}
-            Some("namespace") => {
-                return Err("'delete' acts in the run's namespace only, so it takes no \
-                     'metadata.namespace'"
-                    .to_string());
-            }
+            Some("name" | "labels" | "ownerReferences" | "namespace") => {}
             other => {
                 return Err(format!(
                     "'delete' selects by 'metadata.name', 'metadata.labels' and \
-                     'metadata.ownerReferences', not {:?}",
+                     'metadata.ownerReferences', in 'metadata.namespace', not {:?}",
                     other.unwrap_or("a non-string key")
                 ));
             }

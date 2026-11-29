@@ -47,6 +47,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![

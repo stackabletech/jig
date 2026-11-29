@@ -170,6 +170,9 @@ pub struct CombinationReport {
     pub index: usize,
     pub dimensions: Vec<(String, String)>,
     pub namespace: Option<String>,
+    /// The case's `namespaces:` that were created, by the name it declares, in declaration order.
+    /// Kept and deleted together with `namespace`.
+    pub namespaces: Vec<(String, String)>,
     pub tasks: Vec<TaskRecord>,
     pub outcome: CombinationOutcome,
     pub elapsed: Option<Duration>,
@@ -211,6 +214,15 @@ pub fn with_attempt(label: &str, attempt: usize, repeat: usize) -> String {
 }
 
 impl CombinationReport {
+    /// `namespace` and the case's other namespaces, separated by spaces, as one `kubectl get ns`
+    /// or `kubectl delete ns` takes them.
+    pub fn every_namespace(&self, namespace: &str) -> String {
+        std::iter::once(namespace)
+            .chain(self.namespaces.iter().map(|(_, full)| full.as_str()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     /// A combination that has not started.
     fn new(
         index: usize,
@@ -221,6 +233,7 @@ impl CombinationReport {
             index,
             dimensions,
             namespace: None,
+            namespaces: Vec::new(),
             tasks: Vec::new(),
             outcome: CombinationOutcome::Running,
             elapsed: None,
@@ -437,6 +450,9 @@ impl RunReport {
         match event {
             Event::ScenarioStarted { namespace, .. } => {
                 entry.namespace = Some(namespace.clone());
+            }
+            Event::NamespaceCreated { name, namespace } => {
+                entry.namespaces.push((name.clone(), namespace.clone()));
             }
             Event::NamespaceEmpty => entry.namespace_found_empty = true,
             Event::PodImages { images } => entry.pod_images.clone_from(images),
@@ -804,9 +820,11 @@ impl RunReport {
                 }
                 Teardown::Completed => style.green("(deleted)"),
                 Teardown::Terminating { conditions, .. } => {
-                    left_behind(namespace, Some(conditions))
+                    left_behind(&combination.every_namespace(namespace), Some(conditions))
                 }
-                Teardown::NotRun | Teardown::FailedBeforeDelete => left_behind(namespace, None),
+                Teardown::NotRun | Teardown::FailedBeforeDelete => {
+                    left_behind(&combination.every_namespace(namespace), None)
+                }
             };
             let label = combination.label();
             let tag = if total == 1 {
@@ -845,8 +863,12 @@ impl RunReport {
                 out,
                 "\n  {}  {namespace}  {}",
                 style.dim("namespace"),
-                left_behind(namespace, combination.terminating())
+                left_behind(
+                    &combination.every_namespace(namespace),
+                    combination.terminating()
+                )
             );
+            out.push_str(&extra_namespace_lines(combination));
             if let Some(remaining) = combination.remaining() {
                 out.push_str(&remaining_lines(remaining, "  ", style));
             }
@@ -943,7 +965,10 @@ impl RunReport {
             {
                 format!(
                     "{namespace}  {}",
-                    left_behind(namespace, combination.terminating())
+                    left_behind(
+                        &combination.every_namespace(namespace),
+                        combination.terminating()
+                    )
                 )
             } else {
                 format!(
@@ -951,6 +976,7 @@ impl RunReport {
                 )
             };
             let _ = writeln!(out, "\n  {}  {note}", style.dim("namespace"));
+            out.push_str(&extra_namespace_lines(combination));
             if let Some(remaining) = combination.remaining() {
                 out.push_str(&remaining_lines(remaining, "  ", style));
             }
@@ -1271,6 +1297,16 @@ pub fn render_counts(reports: &[RunReport], cleanup: Option<Duration>) -> String
 ///
 /// A namespace that is already terminating ignores another delete, so it gets a command that shows
 /// its conditions instead. `kubectl describe` does not print a namespace's conditions.
+/// One line per namespace of the case's `namespaces:`, under the footer's `namespace` line and
+/// lined up with the run's namespace on it.
+fn extra_namespace_lines(combination: &CombinationReport) -> String {
+    let mut out = String::new();
+    for (name, namespace) in &combination.namespaces {
+        let _ = writeln!(out, "             {namespace}  ({name})");
+    }
+    out
+}
+
 pub fn left_behind(namespace: &str, terminating: Option<&[NamespaceCondition]>) -> String {
     match terminating {
         None => format!("(kept — kubectl delete ns {namespace})"),
@@ -1385,6 +1421,10 @@ pub struct CombinationSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attempt: Option<usize>,
     pub namespace: Option<String>,
+    /// The case's `namespaces:`, from the name it declares to the namespace created for it. They
+    /// share `namespace_kept`, `namespace_terminating` and `state_dump` with `namespace`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub namespaces: BTreeMap<String, String>,
     /// The namespace is still there and nothing is deleting it.
     pub namespace_kept: bool,
     /// Teardown deleted the namespace and it was still terminating. It goes without a further
@@ -1495,6 +1535,7 @@ impl RunReport {
             dimensions: c.dimensions.iter().cloned().collect(),
             attempt: c.attempt.map(|attempt| attempt.number),
             namespace: c.namespace.clone(),
+            namespaces: c.namespaces.iter().cloned().collect(),
             namespace_kept: c.kept(namespace_kept),
             namespace_terminating: c.terminating().is_some(),
             namespace_conditions: c.terminating().map(<[_]>::to_vec).unwrap_or_default(),

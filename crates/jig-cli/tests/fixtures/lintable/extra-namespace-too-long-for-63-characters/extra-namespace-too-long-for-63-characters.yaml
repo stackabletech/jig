@@ -1,0 +1,5 @@
+namespaces: [tenant]
+tasks:
+  - id: check
+    steps:
+      - run: "true"

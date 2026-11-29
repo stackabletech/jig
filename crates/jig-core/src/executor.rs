@@ -238,6 +238,9 @@ struct RunContext<'a> {
     stamp: &'a crate::stamp::Stamp,
     renderer: &'a TemplateRenderer,
     namespace: &'a str,
+    /// Every namespace of the case, the run's own first, then the case's `namespaces:` in
+    /// declaration order.
+    namespaces: &'a [String],
     /// The namespace's UID, for the ownerReference put on every cluster-scoped object jig applies.
     namespace_uid: &'a str,
     /// Objects the run does not own: no ownerReference, and teardown leaves them alone.
@@ -490,7 +493,9 @@ impl Runner {
         // namespace *name*, which is generated above. A config that cannot render now also fails
         // before a namespace is created rather than orphaning one.
         let consts = crate::config::merge_consts(config, scenario)?;
-        let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir);
+        let extra_namespaces = scenario.extra_namespaces(&namespace);
+        let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir)
+            .with_namespaces(&extra_namespaces);
 
         let mut namespace_labels = stamp.labels(None);
         namespace_labels.extend(declared_namespace_labels(
@@ -508,6 +513,25 @@ impl Runner {
             .reactor
             .create_namespace(&namespace, &namespace_labels)
             .await?;
+        let mut namespaces = vec![namespace.clone()];
+        // After the run's own, with the same labels, so `jig cleanup` finds every one a killed run
+        // left, and teardown removes them before the run's own.
+        for (name, extra) in &extra_namespaces {
+            if let Err(e) = self
+                .reactor
+                .create_namespace(extra, &namespace_labels)
+                .await
+            {
+                self.tear_down(&namespaces, &AppliedLog::default(), opts, &event_tx)
+                    .await;
+                return Err(e);
+            }
+            namespaces.push(extra.clone());
+            let _ = event_tx.send(Event::NamespaceCreated {
+                name: name.clone(),
+                namespace: extra.clone(),
+            });
+        }
 
         let applied = AppliedLog::default();
         let installed_kinds = std::sync::Mutex::new(Vec::new());
@@ -519,6 +543,7 @@ impl Runner {
             stamp: &stamp,
             renderer: &renderer,
             namespace: &namespace,
+            namespaces: &namespaces,
             namespace_uid: &namespace_uid,
             cluster_scoped_allow: &config.file.cluster_scoped.allow,
             unserved_allow: &config.file.unserved_kinds.allow,
@@ -614,7 +639,8 @@ impl Runner {
             && let Some(dump) = &opts.dump
             && (any_failed || dump.on == crate::dump::DumpOn::Always)
         {
-            self.dump_state(&namespace, dump, &event_tx).await;
+            self.dump_state(&namespace, &extra_namespaces, dump, &event_tx)
+                .await;
         }
 
         let should_cleanup = match opts.cleanup {
@@ -622,7 +648,7 @@ impl Runner {
             // A cancelled task is not a failure, so an interrupted scenario is torn down unless a
             // task failed before the signal.
             CleanupMode::OnSuccess => {
-                !any_failed || self.holds_nothing(&namespace, &applied, &event_tx).await
+                !any_failed || self.holds_nothing(&namespaces, &applied, &event_tx).await
             }
             CleanupMode::Never => false,
         };
@@ -630,7 +656,7 @@ impl Runner {
         let installed = applied.operators();
         let (cleanup_elapsed, teardown_failed, discovery_failure, kept_operators) =
             if should_cleanup {
-                let teardown = self.tear_down(&namespace, &applied, opts, &event_tx).await;
+                let teardown = self.tear_down(&namespaces, &applied, opts, &event_tx).await;
                 (
                     Some(teardown.elapsed),
                     teardown.failed,
@@ -930,7 +956,7 @@ impl Runner {
     /// installed when it is not.
     async fn tear_down(
         &self,
-        namespace: &str,
+        namespaces: &[String],
         applied: &AppliedLog,
         opts: &RunOptions,
         event_tx: &EventSink,
@@ -942,16 +968,26 @@ impl Runner {
         let warn = |message: String| {
             let _ = event_tx.send(Event::CleanupWarning { message });
         };
-        let result = ordered_teardown(
-            self.reactor.as_ref(),
-            namespace,
-            &applied.in_apply_order(),
-            deadline,
-            interval,
-            crate::teardown::DISCOVERY_FAILURE_GRACE,
-            &warn,
-        )
-        .await;
+        // The case's other namespaces before the run's own, which owns every cluster-scoped object
+        // the run applied. One that does not go is reported, and the rest are still torn down.
+        let mut result = Ok(());
+        for namespace in namespaces.iter().rev() {
+            let outcome = ordered_teardown(
+                self.reactor.as_ref(),
+                namespace,
+                &applied.in_apply_order(namespace, &namespaces[0]),
+                deadline,
+                interval,
+                crate::teardown::DISCOVERY_FAILURE_GRACE,
+                &warn,
+            )
+            .await;
+            match outcome {
+                Err(e) if result.is_err() => warn(format!("{e:#}")),
+                Err(e) => result = Err(e),
+                Ok(()) => {}
+            }
+        }
         let operators = applied.operators();
         let result = match result {
             Ok(()) if !operators.is_empty() => {
@@ -1012,7 +1048,7 @@ impl Runner {
     /// be listed, since keeping an empty namespace costs less than deleting the evidence.
     async fn holds_nothing(
         &self,
-        namespace: &str,
+        namespaces: &[String],
         applied: &AppliedLog,
         event_tx: &EventSink,
     ) -> bool {
@@ -1020,17 +1056,19 @@ impl Runner {
         if applied.has_resources() || !applied.operators().is_empty() {
             return false;
         }
-        match self.reactor.namespace_contents(namespace).await {
-            Ok(contents) if contents.is_empty() => {
-                let _ = event_tx.send(Event::NamespaceEmpty);
-                true
-            }
-            Ok(_) => false,
-            Err(e) => {
-                tracing::debug!("keeping {namespace}, its contents could not be read: {e:#}");
-                false
+        // The case's namespaces are kept or deleted together, so each has to be empty.
+        for namespace in namespaces {
+            match self.reactor.namespace_contents(namespace).await {
+                Ok(contents) if contents.is_empty() => {}
+                Ok(_) => return false,
+                Err(e) => {
+                    tracing::debug!("keeping {namespace}, its contents could not be read: {e:#}");
+                    return false;
+                }
             }
         }
+        let _ = event_tx.send(Event::NamespaceEmpty);
+        true
     }
 
     /// Never fails. A read that errors or gets no answer within the limit sends nothing, because
@@ -1051,6 +1089,7 @@ impl Runner {
     async fn dump_state(
         &self,
         namespace: &str,
+        extra_namespaces: &[(String, String)],
         dump: &crate::dump::StateDump,
         event_tx: &EventSink,
     ) {
@@ -1061,6 +1100,17 @@ impl Runner {
         // The operators' logs after the namespace, which says more about this failure.
         let save = async {
             let mut problems = self.reactor.dump_namespace(namespace, &dir).await?;
+            // Inside the run's directory, so the one path the report names holds every namespace.
+            for (name, extra) in extra_namespaces {
+                match self
+                    .reactor
+                    .dump_namespace(extra, &dir.join("namespaces").join(name))
+                    .await
+                {
+                    Ok(more) => problems.extend(more),
+                    Err(e) => problems.push(format!("{e:#}")),
+                }
+            }
             for (operator_namespace, pods) in &dump.operator_pods {
                 match self
                     .reactor
@@ -1742,7 +1792,8 @@ impl Runner {
             .scope_of(&spec.api_version, &spec.kind)
             .await
             .ok();
-        spec.check_namespace(ctx.namespace, scope)
+        let namespaces: Vec<&str> = ctx.namespaces.iter().map(String::as_str).collect();
+        spec.check_namespace(&namespaces, scope)
     }
 
     /// One evaluation of one assertion. Shared by the poll-until-it-matches phase and the
@@ -1752,13 +1803,15 @@ impl Runner {
         spec: &crate::manifest::AssertionSpec,
         ctx: &RunContext<'_>,
     ) -> Result<()> {
+        // `check_assertion_namespace` has refused any other.
+        let namespace = spec.namespace.as_deref().unwrap_or(ctx.namespace);
         match &spec.claim {
             Claim::Match { name } => {
                 // No extra context: the reactor's message already names the resource, and doubling
                 // it up is noise in the failure report.
                 let actual = self
                     .reactor
-                    .get(ctx.namespace, &spec.api_version, &spec.kind, name)
+                    .get(namespace, &spec.api_version, &spec.kind, name)
                     .await?;
                 // Which lists are identified by a key rather than by position. An unreadable schema
                 // is not a failure: no keys means every list is compared by position.
@@ -1784,7 +1837,7 @@ impl Runner {
             Claim::Absent { name } => {
                 let exists = self
                     .reactor
-                    .resource_exists(ctx.namespace, &spec.api_version, &spec.kind, name)
+                    .resource_exists(namespace, &spec.api_version, &spec.kind, name)
                     .await?;
                 if exists {
                     anyhow::bail!("{}/{name} still exists", spec.kind)
@@ -1796,7 +1849,7 @@ impl Runner {
                 let objects = self
                     .reactor
                     .list(
-                        ctx.namespace,
+                        namespace,
                         &spec.api_version,
                         &spec.kind,
                         selector.as_deref(),
@@ -2147,9 +2200,23 @@ impl Runner {
         self.wait_until_served(task_id, &stamped, deadline, ctx)
             .await?;
         let owned = self.claim_ownership(&mut stamped, ctx).await?;
-        self.reactor.apply(ctx.namespace, &stamped).await?;
+        let namespace = match declared_namespace(&stamped, ctx) {
+            Ok(namespace) => namespace,
+            // The API server discards the namespace of a cluster-scoped object, which preflight
+            // warns about.
+            Err(e) => match crate::manifest::object_id(&stamped, "resource") {
+                Ok(id)
+                    if self.reactor.scope_of(id.api_version, id.kind).await?
+                        == ResourceScope::Cluster =>
+                {
+                    ctx.namespace
+                }
+                _ => return Err(e.context(format!("in {path}"))),
+            },
+        };
+        self.reactor.apply(namespace, &stamped).await?;
         if owned {
-            ctx.applied.record(&stamped);
+            ctx.applied.record(namespace, &stamped);
         }
         ctx.installed_kinds
             .lock()
@@ -2393,6 +2460,11 @@ impl Runner {
         let body: yaml_serde::Value = yaml_serde::from_str(&rendered)
             .with_context(|| format!("failed to parse rendered patch for {}", step.target()))?;
         let target = crate::config::patch_target(&body);
+        let patch_ctx = RunContext {
+            namespace: declared_namespace(&body, ctx)?,
+            ..*ctx
+        };
+        let ctx = &patch_ctx;
 
         if let Some(refusal) = &step.rejected {
             let _ = ctx.event_tx.send(Event::RejectionExpected {
@@ -2454,10 +2526,15 @@ impl Runner {
                 .with_context(|| format!("delete target has no '{key}'"))
         };
         let (api_version, kind) = (field("apiVersion")?, field("kind")?);
+        let delete_ctx = RunContext {
+            namespace: declared_namespace(&target, ctx)?,
+            ..*ctx
+        };
+        let ctx = &delete_ctx;
 
         if self.reactor.scope_of(&api_version, &kind).await? == ResourceScope::Cluster {
             anyhow::bail!(
-                "{kind} is cluster-scoped, and 'delete' acts in the run's namespace only"
+                "{kind} is cluster-scoped, and 'delete' acts in the case's namespaces only"
             );
         }
 
@@ -4669,8 +4746,11 @@ struct Teardown {
 ///
 /// Records only what jig itself applied. Resources created inside a `run:` step and
 /// operator-created children are not here, which is why teardown keeps its discovery sweep.
+///
+/// Each resource with the namespace it was applied in. A release and the operators have none and
+/// belong to the run's own namespace's teardown.
 #[derive(Default)]
-struct AppliedLog(std::sync::Mutex<Vec<Applied>>);
+struct AppliedLog(std::sync::Mutex<Vec<(Option<String>, Applied)>>);
 
 impl AppliedLog {
     /// A helm release, recorded in the same log as applied resources so teardown removes it at its
@@ -4680,10 +4760,10 @@ impl AppliedLog {
         self.0
             .lock()
             .expect("the lock must not be poisoned")
-            .push(Applied::Release(release.to_string()));
+            .push((None, Applied::Release(release.to_string())));
     }
 
-    fn record(&self, resource: &yaml_serde::Value) {
+    fn record(&self, namespace: &str, resource: &yaml_serde::Value) {
         let Ok(crate::manifest::ObjectId {
             api_version,
             kind,
@@ -4694,13 +4774,13 @@ impl AppliedLog {
             return;
         };
 
-        self.0
-            .lock()
-            .expect("the lock must not be poisoned")
-            .push(Applied::Resource(ResourceRef {
+        self.0.lock().expect("the lock must not be poisoned").push((
+            Some(namespace.to_string()),
+            Applied::Resource(ResourceRef {
                 kind: KindRef::new(api_version, kind),
                 name: name.to_string(),
-            }));
+            }),
+        ));
     }
 
     /// Recorded before stackablectl runs, as a helm release is, since an install that fails
@@ -4709,7 +4789,7 @@ impl AppliedLog {
         self.0
             .lock()
             .expect("the lock must not be poisoned")
-            .push(Applied::Operators(operators.to_vec()));
+            .push((None, Applied::Operators(operators.to_vec())));
     }
 
     /// What the case's `operators:` installed, empty when it installed nothing.
@@ -4718,7 +4798,7 @@ impl AppliedLog {
             .lock()
             .expect("the lock must not be poisoned")
             .iter()
-            .find_map(|item| match item {
+            .find_map(|(_, item)| match item {
                 Applied::Operators(operators) => Some(operators.clone()),
                 _ => None,
             })
@@ -4732,14 +4812,22 @@ impl AppliedLog {
             .lock()
             .expect("the lock must not be poisoned")
             .iter()
-            .any(|item| matches!(item, Applied::Resource(_)))
+            .any(|(_, item)| matches!(item, Applied::Resource(_)))
     }
 
-    fn in_apply_order(&self) -> Vec<Applied> {
+    /// What `namespace`'s teardown removes, in apply order. `run_namespace` also gets the releases
+    /// and the operators.
+    fn in_apply_order(&self, namespace: &str, run_namespace: &str) -> Vec<Applied> {
         self.0
             .lock()
             .expect("the lock must not be poisoned")
-            .clone()
+            .iter()
+            .filter(|(applied_in, _)| match applied_in {
+                Some(applied_in) => applied_in == namespace,
+                None => namespace == run_namespace,
+            })
+            .map(|(_, item)| item.clone())
+            .collect()
     }
 }
 
@@ -5129,6 +5217,28 @@ fn declared_namespace_labels(
 /// `blockOwnerDeletion` are false — a true `blockOwnerDeletion` would need permission on the
 /// namespace's finalizers, which a test's own RBAC has no reason to hold. A Namespace is itself
 /// cluster-scoped, so it is a valid owner for a cluster-scoped object.
+/// The namespace `object` declares in `metadata.namespace`, which has to be one of the case's, or
+/// the run's own when it declares none.
+fn declared_namespace<'a>(object: &yaml_serde::Value, ctx: &RunContext<'a>) -> Result<&'a str> {
+    let Some(declared) = object.get("metadata").and_then(|m| m.get("namespace")) else {
+        return Ok(ctx.namespace);
+    };
+    if let Some(found) = ctx
+        .namespaces
+        .iter()
+        .find(|namespace| declared.as_str() == Some(namespace.as_str()))
+    {
+        return Ok(found);
+    }
+    let declared = yaml_serde::to_string(declared)
+        .map_or_else(|_| "?".to_string(), |s| s.trim_end().to_string());
+    anyhow::bail!(
+        "{} declares namespace {declared}, which is not one of the case's namespaces: {}",
+        crate::config::patch_target(object),
+        ctx.namespaces.join(", ")
+    )
+}
+
 fn append_owner_reference(object: &mut yaml_serde::Value, namespace: &str, uid: &str) {
     use yaml_serde::Value;
 

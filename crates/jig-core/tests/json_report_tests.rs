@@ -746,3 +746,35 @@ fn a_rejected_step_gives_its_expected_text_and_outcome() {
         }])
     );
 }
+
+#[test]
+fn json_names_each_of_the_case_s_namespaces_by_its_name() {
+    let mut report = failed_report();
+    report.observe(
+        0,
+        &Event::NamespaceCreated {
+            name: "tenant".to_string(),
+            namespace: "jig-zk-smoke-868b0000-tenant".to_string(),
+        },
+    );
+
+    let json = serde_json::to_value(RunSummary::from_reports(
+        "4a4abc57",
+        &[report, failed_report()],
+        true,
+        None,
+        None,
+    ))
+    .unwrap();
+
+    assert_eq!(
+        json["cases"][0]["combinations"][0]["namespaces"],
+        serde_json::json!({"tenant": "jig-zk-smoke-868b0000-tenant"})
+    );
+    assert!(
+        json["cases"][1]["combinations"][0]
+            .get("namespaces")
+            .is_none(),
+        "a case without namespaces: has no key"
+    );
+}

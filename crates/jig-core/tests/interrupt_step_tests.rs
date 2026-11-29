@@ -38,6 +38,7 @@ async fn no_step_starts_after_the_interrupt() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

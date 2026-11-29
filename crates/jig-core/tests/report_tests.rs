@@ -1817,3 +1817,43 @@ fn a_failed_task_keeps_the_operator_it_stopped_and_restored() {
         "{rendered}"
     );
 }
+
+/// Kept together, so the delete hint names every one of them.
+#[test]
+fn a_kept_failure_names_each_of_the_case_s_namespaces() {
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, dims());
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "zk-smoke".to_string(),
+            namespace: "jig-zk-smoke-1".to_string(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::NamespaceCreated {
+            name: "tenant".to_string(),
+            namespace: "jig-zk-smoke-1-tenant".to_string(),
+        },
+    );
+    report.observe(0, &started("verify"));
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "verify".to_string(),
+            error: "boom".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(1));
+
+    let rendered = report.render(&Style::plain(), true, false);
+    assert!(
+        rendered.contains("kubectl delete ns jig-zk-smoke-1 jig-zk-smoke-1-tenant"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("jig-zk-smoke-1-tenant  (tenant)"),
+        "{rendered}"
+    );
+}

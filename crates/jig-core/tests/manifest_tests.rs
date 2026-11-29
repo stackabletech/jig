@@ -1387,11 +1387,14 @@ metadata:
 ",
     );
     let error = spec
-        .check_namespace("test-ns", Some(jig_core::reactor::ResourceScope::Cluster))
+        .check_namespace(
+            &["test-ns"],
+            Some(jig_core::reactor::ResourceScope::Cluster),
+        )
         .expect_err("a cluster-wide list is not the run's");
     assert!(format!("{error:#}").contains("cluster-scoped"), "{error:#}");
     spec.check_namespace(
-        "test-ns",
+        &["test-ns"],
         Some(jig_core::reactor::ResourceScope::Namespaced),
     )
     .expect("a namespaced kind is read from the run's namespace");

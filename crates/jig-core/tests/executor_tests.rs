@@ -106,6 +106,7 @@ async fn executor_creates_and_deletes_namespace() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -158,6 +159,7 @@ async fn executor_applies_manifests() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -218,6 +220,7 @@ async fn executor_assertion_passes_immediately() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -271,6 +274,7 @@ async fn executor_assertion_timeout() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -316,6 +320,7 @@ async fn executor_dag_ordering() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![
@@ -376,6 +381,7 @@ async fn executor_run_step() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -422,6 +428,7 @@ async fn executor_cleanup_on_success_only() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -468,6 +475,7 @@ async fn cleanup_is_timed_separately_from_the_run() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -516,6 +524,7 @@ async fn teardown_checks_the_namespace_more_often_than_the_assertion_interval() 
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![],
@@ -557,6 +566,7 @@ async fn a_run_that_skipped_cleanup_reports_no_cleanup_time() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -604,6 +614,7 @@ async fn executor_no_cleanup_on_failure_with_on_success_mode() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -671,6 +682,7 @@ async fn task_timeout_bounds_the_whole_task_not_each_assertion_document() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -727,6 +739,7 @@ async fn run_step_is_bounded_by_the_deadline() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -806,6 +819,7 @@ async fn run_under_short_deadline_in(
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1100,6 +1114,7 @@ async fn check_step_retries_until_the_command_succeeds() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1152,6 +1167,7 @@ async fn check_step_fails_when_the_deadline_passes() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1200,6 +1216,7 @@ async fn run_step_captures_output_when_it_succeeds() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1246,6 +1263,7 @@ async fn run_step_captures_output_when_it_fails() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1365,6 +1383,7 @@ async fn check_step_captures_output_of_the_attempt_that_passed() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1408,6 +1427,7 @@ async fn absent_assertion_passes_when_the_resource_is_gone() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1467,6 +1487,7 @@ async fn absent_assertion_fails_while_the_resource_still_exists() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1512,6 +1533,7 @@ async fn an_assertion_declaring_another_namespace_fails_the_task() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1562,6 +1584,7 @@ async fn an_assertion_declaring_a_namespace_on_a_cluster_scoped_kind_fails_the_t
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1621,6 +1644,7 @@ async fn cleanup_tears_down_in_order_before_deleting_the_namespace() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1671,6 +1695,7 @@ async fn cleanup_deletes_applied_resources_in_reverse_order() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1747,6 +1772,7 @@ async fn run_with_failing_teardown(
     let scenario = Scenario {
         teardown: case_policy,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1850,6 +1876,7 @@ async fn a_namespace_still_terminating_after_teardown_is_reported_with_what_hold
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -1906,6 +1933,7 @@ async fn remaining_after_stuck_teardown(reactor: MockReactor) -> Remaining {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2044,6 +2072,7 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![
@@ -2123,6 +2152,7 @@ async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2204,6 +2234,7 @@ async fn a_claim_that_stays_true_survives_its_remains_window() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2279,6 +2310,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2358,6 +2390,7 @@ async fn running_out_of_task_deadline_mid_window_is_a_failure() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2422,6 +2455,7 @@ async fn a_check_command_must_keep_passing_for_its_remains_window() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2470,6 +2504,7 @@ async fn a_check_failing_in_its_remains_window_reports_the_failing_output() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2524,6 +2559,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -2968,6 +3004,7 @@ async fn a_command_failure_reports_only_warnings_from_while_it_ran() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3043,6 +3080,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3133,6 +3171,7 @@ async fn the_cluster_diagnostics_are_not_repeated_under_every_failure() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3202,6 +3241,7 @@ async fn run_task(reactor: MockReactor, task: Task) -> (bool, Vec<Event>) {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![task],
@@ -3307,6 +3347,7 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3375,6 +3416,7 @@ async fn a_run_step_is_anchored_to_the_case_directory() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3500,6 +3542,7 @@ spec:
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3564,6 +3607,7 @@ async fn a_patch_reports_its_target_by_the_rendered_name() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::from([("cm_name".to_string(), "target".into())]),
         tasks: vec![Task {
@@ -3638,6 +3682,7 @@ async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3790,6 +3835,7 @@ async fn the_remains_hold_is_bounded_by_the_deadline() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3849,6 +3895,7 @@ async fn a_program_step_survives_a_space_in_every_path_it_builds() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -3926,6 +3973,7 @@ async fn run_program_step(reactor: MockReactor) -> (Arc<MockReactor>, Vec<Event>
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4122,6 +4170,7 @@ fn single_manifest_scenario(path: &str) -> Scenario {
     Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4349,6 +4398,7 @@ async fn an_if_that_cannot_be_evaluated_fails_its_task_and_still_tears_down() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![
@@ -4396,6 +4446,7 @@ fn failing_scenario() -> Scenario {
     Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4521,6 +4572,7 @@ async fn a_passing_scenario_is_not_dumped() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4556,6 +4608,7 @@ async fn a_passing_scenario_is_dumped_under_dump_on_always() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4898,6 +4951,7 @@ async fn passes(
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -4935,6 +4989,7 @@ async fn a_manifest_with_no_documents_fails_its_step() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {
@@ -5075,6 +5130,7 @@ async fn what_the_pods_ran_is_read_before_teardown() {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

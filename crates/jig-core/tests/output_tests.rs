@@ -86,6 +86,18 @@ fn format_scenario_started() {
 }
 
 #[test]
+fn each_of_the_case_s_namespaces_gets_a_line_naming_it() {
+    let output = format_event(&Event::NamespaceCreated {
+        name: "tenant".to_string(),
+        namespace: "jig-smoke-abc-tenant".to_string(),
+    });
+    assert!(
+        output.ends_with("namespace tenant: jig-smoke-abc-tenant"),
+        "{output}"
+    );
+}
+
+#[test]
 fn format_assertion_failed_shows_diff() {
     let event = Event::AssertionFailed {
         task_id: "hdfs".to_string(),

@@ -39,6 +39,7 @@ async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
     let scenario = Scenario {
         teardown: None,
         exclusive: false,
+        namespaces: vec![],
         dimensions: vec![],
         consts: HashMap::default(),
         tasks: vec![Task {

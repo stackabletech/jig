@@ -199,7 +199,7 @@ fn testcase(
     {
         lines.push(format!(
             "namespace  {namespace}  {}",
-            left_behind(namespace, c.terminating())
+            left_behind(&c.every_namespace(namespace), c.terminating())
         ));
     }
     let system_out = (!lines.is_empty()).then(|| lines.join("\n"));

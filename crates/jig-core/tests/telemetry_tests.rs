@@ -1175,3 +1175,45 @@ fn a_log_read_is_a_span_event_under_the_kubernetes_names() {
     assert_eq!(value("jig.log.lines").as_deref(), Some("12"));
     assert_eq!(value("jig.log.cut").as_deref(), Some("false"));
 }
+
+/// The standing `k8s.namespace.name` of every span is the run's namespace, so each of the case's
+/// others is named once, on the combination.
+#[test]
+fn each_of_the_case_s_namespaces_is_an_event_on_the_combination() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(
+        None,
+        &Event::ScenarioStarted {
+            name: "smoke".into(),
+            namespace: "jig-smoke-1".into(),
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::NamespaceCreated {
+            name: "tenant".into(),
+            namespace: "jig-smoke-1-tenant".into(),
+        },
+    );
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let combination = named(&spans, "combination");
+    let created = combination
+        .events
+        .iter()
+        .find(|event| event.name == "namespace.created")
+        .expect("the namespace must be an event");
+    let value = |key: &str| {
+        created
+            .attributes
+            .iter()
+            .find(|kv| kv.key.as_str() == key)
+            .map(|kv| kv.value.to_string())
+    };
+    assert_eq!(value("jig.namespace").as_deref(), Some("tenant"));
+    assert_eq!(
+        value("k8s.namespace.name").as_deref(),
+        Some("jig-smoke-1-tenant")
+    );
+}

@@ -28,6 +28,9 @@ use crate::{
 /// What `{{ namespace }}` renders to under lint, where there is no run.
 const LINT_NAMESPACE: &str = "jig-lint-ns";
 
+/// What `{{ namespace }}` renders to for the renderer standing in for another cluster.
+const OTHER_CLUSTER_NAMESPACE: &str = "jig-lint-other-ns";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     /// The suite is wrong: this cannot work.
@@ -204,6 +207,24 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         }
     };
 
+    // `jig-<case>-<suffix>-<name>`: a case name short enough on its own can be too long for its
+    // longest namespace.
+    if let Some(longest) = scenario.namespaces.iter().max_by_key(|name| name.len())
+        && at.len() <= MAX_CASE_NAME_LEN
+        && at.len() + 1 + longest.len() > MAX_CASE_NAME_LEN
+    {
+        findings.push(Finding::error(
+            at,
+            format!(
+                "namespace '{longest}' makes its generated namespace {} characters, longer than \
+                 the 63 Kubernetes allows; with this case name a name in 'namespaces' can have \
+                 at most {}",
+                at.len() + 1 + longest.len() + (63 - MAX_CASE_NAME_LEN),
+                MAX_CASE_NAME_LEN.saturating_sub(at.len() + 1)
+            ),
+        ));
+    }
+
     // Unknown `needs:` and cycles are both this call, and both stop the case being runnable.
     if let Err(error) = crate::dag::TaskDag::build(&scenario.tasks) {
         findings.push(Finding::error(at, format!("{error:#}")));
@@ -230,6 +251,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
 
     // The same undetected facts `render` uses: no cluster, so a fact-dependent `if:` takes its false
     // branch. That is a limit on what lint can see, not a claim that the branch is dead.
+    let extra_namespaces = scenario.extra_namespaces(LINT_NAMESPACE);
     let renderer = TemplateRenderer::new(
         LINT_NAMESPACE,
         &consts,
@@ -237,9 +259,15 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         &crate::facts::ClusterFacts::detect(&[]),
         &case.dir,
     )
+    .with_namespaces(&extra_namespaces)
     .with_operators_placeholder(&scenario);
+    let namespaces: Vec<&str> = std::iter::once(LINT_NAMESPACE)
+        .chain(extra_namespaces.iter().map(|(_, full)| full.as_str()))
+        .collect();
     let other_cluster = match other_cluster_renderer(&consts, &dimensions, &case.dir) {
-        Ok(renderer) => renderer.with_operators_placeholder(&scenario),
+        Ok(renderer) => renderer
+            .with_namespaces(&scenario.extra_namespaces(OTHER_CLUSTER_NAMESPACE))
+            .with_operators_placeholder(&scenario),
         Err(error) => {
             findings.push(Finding::error(at, format!("{error:#}")));
             return findings;
@@ -281,7 +309,15 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
                 findings.push(finding);
                 continue;
             }
-            findings.extend(check_step(at, &task.id, step, &case.dir, &paths, &bound));
+            findings.extend(check_step(
+                at,
+                &task.id,
+                step,
+                &case.dir,
+                &paths,
+                &bound,
+                &namespaces,
+            ));
             // A file that does not read or parse is check_step's finding.
             if let Step::Manifests(manifests) = step
                 && let Ok(file) = read_manifest_file(&case.dir, &manifests.path, &renderer)
@@ -447,6 +483,7 @@ fn check_step(
     case_dir: &Path,
     paths: &PathRenderers<'_>,
     bound: &HashMap<String, String>,
+    namespaces: &[&str],
 ) -> Vec<Finding> {
     let renderer = paths.renderer;
     let mut findings = Vec::new();
@@ -516,7 +553,7 @@ fn check_step(
                     ));
                 }
                 if let ManifestDocument::Assert(spec) = document {
-                    if let Err(error) = spec.check_namespace(LINT_NAMESPACE, None) {
+                    if let Err(error) = spec.check_namespace(namespaces, None) {
                         findings.push(Finding::error(
                             at,
                             format!("task '{task}', {}: {error:#}", manifests.path),
@@ -716,7 +753,7 @@ fn other_cluster_renderer(
         .collect();
     facts.apply_overrides(&every_fact_set)?;
     Ok(TemplateRenderer::new(
-        "jig-lint-other-ns",
+        OTHER_CLUSTER_NAMESPACE,
         consts,
         dimensions,
         &facts,

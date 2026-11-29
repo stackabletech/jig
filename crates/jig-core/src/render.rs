@@ -30,6 +30,7 @@ pub fn render(
     command_line: &CommandLineValues,
     out: &mut String,
 ) -> Result<()> {
+    let extra_namespaces = scenario.extra_namespaces(PREVIEW_NAMESPACE);
     let renderer = TemplateRenderer::new(
         PREVIEW_NAMESPACE,
         consts,
@@ -37,10 +38,14 @@ pub fn render(
         &crate::facts::ClusterFacts::detect(&[]),
         &case.dir,
     )
+    .with_namespaces(&extra_namespaces)
     .with_operators_placeholder(scenario);
 
     let _ = writeln!(out, "# Scenario: {}", case.name);
     let _ = writeln!(out, "# Tasks: {}", scenario.tasks.len());
+    for (name, namespace) in &extra_namespaces {
+        let _ = writeln!(out, "# Namespace {name}: {namespace}");
+    }
     let supplied = command_line.flags(&crate::matrix_runner::dimension_pairs(dimensions));
     if !supplied.is_empty() {
         let _ = writeln!(out, "# Not declared in jig.yaml:{supplied}");

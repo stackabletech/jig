@@ -336,6 +336,29 @@ fn an_assertion_in_another_namespace_is_an_error() {
     );
 }
 
+/// A case's other namespace is the run's with `-<name>` appended, so a case name that fits on its
+/// own can leave no room for it.
+#[test]
+fn an_extra_namespace_too_long_for_its_case_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "namespace 'tenant' makes its generated namespace 66 characters, longer than the 63 \
+             Kubernetes allows; with this case name a name in 'namespaces' can have at most 3"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_namespace_the_case_does_not_declare_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains("Field `other` is not defined. Available fields: tenant"),
+        "{out}"
+    );
+}
+
 /// `{{ consts.coordinator-heap }}` is a subtraction to Tera.
 #[test]
 fn a_hyphenated_name_is_an_error() {

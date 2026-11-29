@@ -67,6 +67,12 @@ pub enum Event {
         name: String,
         namespace: String,
     },
+    /// One of the case's `namespaces:`, created after the run's own and with its labels.
+    NamespaceCreated {
+        /// As `namespaces:` declares it.
+        name: String,
+        namespace: String,
+    },
     TaskStarted {
         task_id: String,
     },
@@ -453,6 +459,7 @@ impl Event {
             | Self::CheckPassed { task_id, .. }
             | Self::CheckFailed { task_id, .. } => Some(task_id),
             Self::ScenarioStarted { .. }
+            | Self::NamespaceCreated { .. }
             | Self::ScenarioCompleted { .. }
             | Self::NamespaceEmpty
             | Self::PodImages { .. }
@@ -477,7 +484,8 @@ impl Event {
     pub fn replace_text(&mut self, replace: &dyn Fn(&mut String)) {
         let all = |texts: &mut [&mut String]| texts.iter_mut().for_each(|text| replace(text));
         match self {
-            Self::ScenarioStarted { name, namespace } => all(&mut [name, namespace]),
+            Self::ScenarioStarted { name, namespace }
+            | Self::NamespaceCreated { name, namespace } => all(&mut [name, namespace]),
             Self::TaskStarted { task_id } | Self::TaskCompleted { task_id } => all(&mut [task_id]),
             Self::TaskFailed { task_id, error } => all(&mut [task_id, error]),
             Self::TaskConditionMet { task_id, condition } => all(&mut [task_id, condition]),
