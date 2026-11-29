@@ -659,6 +659,23 @@ impl EventFormatter {
                     ),
                 }
             }
+            // Under the `Running:` or `check:` line, which named the pods.
+            Event::LogRead {
+                task_id,
+                pod,
+                container,
+                lines,
+                cut,
+            } => format!(
+                "{ts} [{task_id}]   read {}/{}: {lines} lines{}",
+                sanitize(pod),
+                sanitize(container),
+                if *cut {
+                    format!(", cut at {}", crate::log::LOG_CAP)
+                } else {
+                    String::new()
+                }
+            ),
             Event::RunStarted { task_id, command } => {
                 format!("{ts} [{task_id}] Running: {}", command_headline(command))
             }

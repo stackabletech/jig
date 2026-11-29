@@ -552,7 +552,7 @@ The binding step prints `bound token (secret)`.
 ## Steps
 
 A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:` or `operators:`, plus
-optional `timeout:` and `remains:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:` or `operators:`, [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, and [`control:`](#control--the-same-request-has-to-get-through-first) on an `http:` request. Steps run in order.
+optional `timeout:` and `remains:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:`, `operators:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, and [`control:`](#control--the-same-request-has-to-get-through-first) on an `http:` request. Steps run in order.
 
 ```yaml
 steps:
@@ -598,7 +598,7 @@ Both run with the case directory as the working directory, under `bash -euo pipe
 next to the scenario file is `./check.sh`, and one shared with a sibling case is
 `{{ test_dir }}/check.sh`.
 
-Both take a shell command as a string, or a mapping to run a program inside a pod:
+Both take a shell command as a string, or a mapping to run a program inside a pod, an [`http:`](#http--a-request-from-a-pod) request, or a [`log:`](#log--lines-in-a-containers-log) read:
 
 ```yaml
 - check:
@@ -778,6 +778,80 @@ The names above are read from curl's exit code and its error line, which `crates
 `TLS only` takes a second request: an `http` request that got something other than HTTP back, an empty reply or a reset connection, is followed by a `GET /` to the same port as `https`, without verification, credentials, headers or body, and a port that completes a handshake or sends an alert is TLS only.
 So a request with a body still reaches the server once.
 `jig render` prints each request and its control with the `response:` they have to get.
+
+### `log:` — lines in a container's log
+
+A fourth form of `run:` and `check:`: lines a container's log has to have, or must not have, read through the Kubernetes API.
+
+```yaml
+- check:
+    log: {labels: {app.kubernetes.io/instance: derby-druid}}
+    container: druid
+    contains:
+      - Password incorrect for LDAP user integrationtest
+      - "User not found: nosuchuser"
+    lacks: [{$jig/regex: '.*FlowSynchronizationException.*'}]
+```
+
+| Key | |
+| --- | --- |
+| `log:` | a pod's name, a workload as `job/<name>`, `deployment/<name>`, `statefulset/<name>`, `daemonset/<name>` or `replicaset/<name>` (and kubectl's short names, such as `deploy/` and `sts/`), or `{labels: {<key>: <value>}}`. Rendered |
+| `container:` | only when the pod has more than one. May name an init container. Rendered |
+| `contains:` | lines that have to be in the log |
+| `lacks:` | lines that must not be in the log |
+
+At least one of `contains:` and `lacks:` is required, and neither may be an empty list.
+An entry is matched as [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason) matches its text: a string is a fixed substring of a line, and `{$jig/regex: '<pattern>'}` has to match one whole line, so a pattern for a line that only contains something is `.*<something>.*`.
+An entry is not rendered.
+An empty string, an entry with a newline in it and a pattern that does not compile are parse errors, and so are `rejected:` and `bind:` on the step.
+
+`run:` reads once.
+`check:` reads until every `contains:` line is there or the deadline passes, printing `not yet: log of <pod>/<container> has no line containing "…"`.
+A `lacks:` line fails the step at once, `run:` or `check:`, since a written line does not go away.
+`remains:` on a `check:` keeps reading for the window, and fails on a `lacks:` line written during it.
+
+**Which pods.** A pod name reads that pod. A workload reads every pod its `spec.selector.matchLabels` selects, and `labels:` every pod carrying all the labels. A workload selecting with `matchExpressions` is an error: name the labels instead.
+Each pod has to have every `contains:` line, and no pod may have a `lacks:` line.
+A name or selector that matches no pod yet is not yet under `check:`, and fails at the deadline naming it: `pods with labels spark-role=driver selects no pod`. Under `run:` it fails at once.
+A terminating pod is read as long as the API server still returns it.
+
+**Which instance.** The current container's whole log, as `kubectl logs` reads it.
+A container that restarted between two reads is read afresh, which is right for `contains:`.
+With `lacks:` the step fails instead, naming the restart, because what the earlier instance wrote is out of reach, and a crash that wrote the forbidden line would otherwise pass.
+So does a pod replaced by one of the same name during the step.
+A restart before the step's first read is not one: `lacks:` claims what the current container wrote, which is what a test of a restarted container, such as Airflow's scheduler that must not migrate the database again, asks.
+There is no `since:` or `previous:`, and a pod that is gone cannot be read.
+
+**A negative claim needs a moment.** `lacks:` passes on a container that has not logged anything yet.
+Pair it with a `contains:` line that proves the container got past the point, or put the step after one that proves it.
+`jig lint` does not warn about `lacks:` alone, because the proof is often the step before.
+
+**Size.** jig reads at most 16 MiB of each container's log per read.
+A log that goes on past that fails a `lacks:` claim, since the rest cannot be checked, and a `contains:` line not in the first 16 MiB, instead of polling on.
+The kubelet rotates a log at its `containerLogMaxSize`, 10 MiB by default, and the API returns only the current file, so a `lacks:` claim cannot see what was rotated away.
+
+The log is decoded as UTF-8, a byte that is not valid becoming `�`, and colour codes and other escape sequences are stripped before matching.
+A [secret binding](#secrets) is replaced in everything a failure shows.
+
+A failure names the pod and the container.
+A missing line shows how many lines were read and the last five:
+
+```text
+log of airflow-wrong-cert-dagprocessor-default-0/git-sync-0-init has no line containing "SSL certificate problem" (212 lines read). It ends with:
+  208 | …
+  212 | …
+```
+
+A forbidden line shows the line before it and its number, for the first three in each log, then how many more there are:
+
+```text
+log of test-nifi-node-default-1/nifi has a line matching '.*FlowSynchronizationException.*', line 4182:
+  4181 | …
+  4182 | …
+```
+
+The log is read with the API's log endpoint, so the pipe a `kubectl logs | grep --quiet` builds, which fails at random under `pipefail` when grep exits at its first match, does not come up.
+`jig render` prints the pods and container each step reads, with its entries.
 
 ### `helm:`
 
@@ -1024,7 +1098,7 @@ A client pointed at a dead port fails too, with its connection error, and a text
 `jig lint` warns about a `run:` or `check:` text shorter than 8 characters, and about `error`, `failed`, `exception`, `denied`, `refused` and `connection refused`.
 Whether a longer text is specific takes a run to tell: point the step at a closed port and see it fail.
 
-`rejected:` is an error on `helm:` and `delete:`, and together with `remains:`.
+`rejected:` is an error on `helm:`, `delete:` and `log:`, and together with `remains:`.
 `jig lint` reports all of these, a `manifests:` file of other than one document to apply included.
 
 ## Assertions
@@ -1901,6 +1975,7 @@ run. Errors come before warnings.
 | a dimension declared in `jig.yaml` and used by no case |
 | a `$jig/regex` matching any value, which claims only that the field exists |
 | a `$jig/regex` of `.+`, which `$jig/notEmpty` says directly |
+| a [`log:`](#log--lines-in-a-containers-log) entry pattern of `.*` or `.+`, which matches any line |
 | a `match` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
 | an applied document declaring `status:`, which is [an assertion missing its label](#assertions) |
 | a [count of 0](#none-left) under labels no earlier assertion found objects under, in the same task or a task it needs |
@@ -2201,6 +2276,7 @@ jig run --case not-recreated --test-directory examples/failing/tests  # a delete
 jig run --case not-rejected --test-directory examples/failing/tests  # rejected: accepted, and refused for another reason
 jig run --case not-refused --test-directory examples/failing/tests  # rejected: on commands, exiting 0 and failing for another reason
 jig run --case wrong-answer --test-directory examples/failing/tests  # http: a response that does not match, and rejected: answered and failing another way
+jig run --case wrong-log --test-directory examples/failing/tests  # log: a missing line, a forbidden line and a selector with no pod
 jig run --case stale-value --test-directory examples/failing/tests  # bind: a carried value and a redacted secret in a failure, and an empty value
 jig run --case failing-hook --test-directory examples/failing/tests  # a helm: whose post-install hook never succeeds, with its log
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends

@@ -1,0 +1,12 @@
+consts:
+  kind: service
+tasks:
+  - id: logs
+    steps:
+      - check:
+          log: opa-0
+          contains: [{$jig/regex: '.*'}]
+          lacks: [{$jig/regex: '.+'}]
+      - run:
+          log: "{{ consts.kind }}/opa"
+          contains: [started]

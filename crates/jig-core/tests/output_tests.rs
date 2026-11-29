@@ -598,3 +598,27 @@ fn an_http_answer_is_printed_under_its_request() {
         "{output}"
     );
 }
+
+/// Under the `Running:` or `check:` line that named the pods: one line per container read.
+#[test]
+fn a_log_read_is_printed_under_its_step() {
+    let read = |cut: bool| {
+        format_event(&Event::LogRead {
+            task_id: "logs".to_string(),
+            pod: "opa-0".to_string(),
+            container: "opa".to_string(),
+            lines: 212,
+            cut,
+        })
+    };
+    let output = read(false);
+    assert!(
+        output.ends_with("[logs]   read opa-0/opa: 212 lines"),
+        "{output}"
+    );
+    let output = read(true);
+    assert!(
+        output.ends_with("read opa-0/opa: 212 lines, cut at 16 MiB"),
+        "{output}"
+    );
+}

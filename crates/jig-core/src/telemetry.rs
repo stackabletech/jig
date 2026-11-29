@@ -68,6 +68,10 @@ mod attr {
         ELAPSED_MS = "jig.elapsed_ms";
         /// The text a `rejected:` step's refusal has to show.
         REJECTED = "jig.rejected";
+        /// How many lines a `log:` step read of one container's log.
+        LOG_LINES = "jig.log.lines";
+        /// The log went on past what jig reads.
+        LOG_CUT = "jig.log.cut";
     }
 }
 
@@ -117,6 +121,8 @@ mod event {
         HTTP_ANSWERED = "http.answered";
         /// The same for the request its `control:` sent.
         HTTP_CONTROL_ANSWERED = "http.control_answered";
+        /// A `log:` step read one container's log.
+        LOG_READ = "log.read";
         COMMAND_STARTED = "command.started";
         COMMAND_COMPLETED = "command.completed";
         COMMAND_FAILED = "command.failed";
@@ -886,6 +892,24 @@ impl State {
                     }
                     span.add_event(event::HTTP_ANSWERED, attributes);
                 }
+            }
+            Event::LogRead {
+                pod,
+                container,
+                lines,
+                cut,
+                ..
+            } => {
+                self.event(
+                    index,
+                    event::LOG_READ,
+                    vec![
+                        KeyValue::new(semconv::K8S_POD_NAME, pod.clone()),
+                        KeyValue::new(semconv::K8S_CONTAINER_NAME, container.clone()),
+                        KeyValue::new(attr::LOG_LINES, i64::try_from(*lines).unwrap_or(i64::MAX)),
+                        KeyValue::new(attr::LOG_CUT, *cut),
+                    ],
+                );
             }
             Event::RunStarted { command, .. } | Event::CheckStarted { command, .. } => {
                 self.event(

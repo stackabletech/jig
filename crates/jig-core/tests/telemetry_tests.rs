@@ -1090,3 +1090,49 @@ fn an_http_step_carries_its_request_under_the_http_client_names() {
         kv.key.as_str() == "error.type" && kv.value.to_string() == "connection refused"
     }));
 }
+
+/// Each container a `log:` step read is a span event under OpenTelemetry's Kubernetes names.
+#[test]
+fn a_log_read_is_a_span_event_under_the_kubernetes_names() {
+    let (telemetry, exporter) = sink("logs");
+    let step = |event: Event| telemetry.record(None, &event);
+    step(Event::TaskStarted {
+        task_id: "logs".into(),
+    });
+    step(Event::StepStarted {
+        task_id: "logs".into(),
+        index: 0,
+        label: "check log opa-0".into(),
+    });
+    step(Event::LogRead {
+        task_id: "logs".into(),
+        pod: "opa-0".into(),
+        container: "opa".into(),
+        lines: 12,
+        cut: false,
+    });
+    step(Event::StepFinished {
+        task_id: "logs".into(),
+        index: 0,
+        outcome: jig_core::events::StepOutcome::Passed,
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let span = named(&spans, "step check log opa-0");
+    let read = span
+        .events
+        .iter()
+        .find(|event| event.name == "log.read")
+        .expect("the read must be a span event");
+    let value = |key: &str| {
+        read.attributes
+            .iter()
+            .find(|attribute| attribute.key.as_str() == key)
+            .map(|attribute| attribute.value.to_string())
+    };
+    assert_eq!(value("k8s.pod.name").as_deref(), Some("opa-0"));
+    assert_eq!(value("k8s.container.name").as_deref(), Some("opa"));
+    assert_eq!(value("jig.log.lines").as_deref(), Some("12"));
+    assert_eq!(value("jig.log.cut").as_deref(), Some("false"));
+}

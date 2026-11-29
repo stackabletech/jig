@@ -2176,13 +2176,14 @@ fn parse_bind(value: &yaml_serde::Value) -> std::result::Result<Vec<Bind>, Strin
 /// What a `run:` or `check:` step executes.
 ///
 /// A string is a shell command on jig's host. A mapping is a program copied into a pod and run
-/// there, or, with `http:`, a request sent from a pod. Either way `run:` runs once and `check:`
-/// retries.
+/// there, with `http:` a request sent from a pod, or with `log:` lines read from a container's
+/// log. Either way `run:` runs once and `check:` retries.
 #[derive(Debug, Clone)]
 pub enum Command {
     Shell(String),
     Program(ProgramSpec),
     Http(crate::http::HttpStep),
+    Log(crate::log::LogStep),
 }
 
 impl Command {
@@ -2190,7 +2191,7 @@ impl Command {
     pub fn as_shell(&self) -> Option<&str> {
         match self {
             Self::Shell(command) => Some(command),
-            Self::Program(_) | Self::Http(_) => None,
+            Self::Program(_) | Self::Http(_) | Self::Log(_) => None,
         }
     }
 
@@ -2207,6 +2208,7 @@ impl Command {
                 format!("{out} (in {})", spec.pod)
             }
             Self::Http(http) => http.describe(),
+            Self::Log(log) => log.describe(),
         }
     }
 }
@@ -2268,6 +2270,7 @@ impl Step {
                 .cloned()
                 .collect(),
             Command::Http(http) => http.templates(),
+            Command::Log(log) => log.templates(),
         };
         let yaml = |value: &yaml_serde::Value| yaml_serde::to_string(value).unwrap_or_default();
         match self {
@@ -2305,6 +2308,14 @@ impl Step {
                 command: Command::Http(http),
                 ..
             }) => format!("check {}", http.label()),
+            Self::Run(RunStep {
+                command: Command::Log(log),
+                ..
+            }) => format!("run {}", log.label()),
+            Self::Check(CheckStep {
+                command: Command::Log(log),
+                ..
+            }) => format!("check {}", log.label()),
             Self::Manifests(step) => format!("manifests {}", step.path),
             Self::Run(step) => format!("run {}", short_command(&step.command.describe())),
             Self::Check(step) => format!("check {}", short_command(&step.command.describe())),
@@ -2439,6 +2450,13 @@ impl<'de> Deserialize<'de> for Step {
             }
             None => None,
         };
+        if let Some(Command::Log(_)) = &command
+            && !bind.is_empty()
+        {
+            return Err(serde::de::Error::custom(
+                "'bind' binds a command's stdout, and a 'log' step has none",
+            ));
+        }
         if let Some(Command::Http(_)) = &command {
             if !bind.is_empty() {
                 return Err(serde::de::Error::custom(
@@ -2646,12 +2664,23 @@ impl<'de> Deserialize<'de> for Step {
     }
 }
 
-/// A string is a shell command; a mapping is a program in a pod, or with `http:` a request.
+/// A string is a shell command; a mapping is a program in a pod, with `http:` a request, or with
+/// `log:` a container's log.
 fn parse_command<E: serde::de::Error>(
     value: yaml_serde::Value,
     control: Option<yaml_serde::Value>,
     rejected: Option<&Refusal>,
 ) -> std::result::Result<Command, E> {
+    if value.get("log").is_some() && control.is_none() {
+        if value.get("http").is_some() || value.get("program").is_some() {
+            return Err(serde::de::Error::custom(
+                "'log' reads a container's log, and does not go together with 'http' or 'program'",
+            ));
+        }
+        return crate::log::LogStep::parse(&value, rejected)
+            .map(Command::Log)
+            .map_err(serde::de::Error::custom);
+    }
     if value.get("http").is_some() {
         return crate::http::HttpStep::parse(value, control, rejected)
             .map(Command::Http)
@@ -2670,7 +2699,8 @@ fn parse_command<E: serde::de::Error>(
             .map_err(|e| {
                 serde::de::Error::custom(format!(
                     "a mapping under 'run'/'check' is a program in a pod and needs 'program' and \
-                     'pod' (optionally 'container' and 'args'), or a request with 'http': {e}"
+                     'pod' (optionally 'container' and 'args'), a request with 'http', or a log \
+                     with 'log': {e}"
                 ))
             }),
         other => Err(serde::de::Error::custom(format!(

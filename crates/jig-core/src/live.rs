@@ -599,6 +599,12 @@ fn running_detail(event: &crate::events::Event) -> Option<String> {
         Event::AssertionRetrying { detail, .. } => Some(detail.clone()),
         Event::HelmInstalling { release, .. } => Some(format!("installing {release}")),
         Event::OperatorsReady { release, .. } => Some(format!("operators at release {release}")),
+        Event::LogRead {
+            pod,
+            container,
+            lines,
+            ..
+        } => Some(format!("read {pod}/{container}: {lines} lines")),
         Event::HttpAnswered {
             control, answer, ..
         } => {

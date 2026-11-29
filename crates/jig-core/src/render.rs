@@ -265,6 +265,14 @@ fn render_command(
                 }
             }
         }
+        Command::Log(log) => {
+            let _ = writeln!(out, "{}", log.resolve(renderer)?.describe());
+            for (key, entries) in [("contains", &log.contains), ("lacks", &log.lacks)] {
+                for entry in entries {
+                    let _ = writeln!(out, "#   {key}: {}", entry.declared());
+                }
+            }
+        }
     }
     Ok(())
 }

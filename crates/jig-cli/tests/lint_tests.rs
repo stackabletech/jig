@@ -513,3 +513,17 @@ fn an_http_request_is_checked_once_rendered() {
         "a refusal with a control is not reported: {out}"
     );
 }
+
+/// A `log:` entry matching any line says nothing, and a `log:` naming what holds no pods fails
+/// once rendered.
+#[test]
+fn a_log_step_is_checked_once_rendered() {
+    let (out, _) = lint(BROKEN, &[]);
+    for expected in [
+        "warning  task 'logs', check log opa-0: 'contains' pattern '.*' matches any line",
+        "warning  task 'logs', check log opa-0: 'lacks' pattern '.+' matches any line",
+        "error  task 'logs', run log {{ consts.kind }}/opa: 'log: service/opa' names a service",
+    ] {
+        assert!(out.contains(expected), "{expected}: {out}");
+    }
+}

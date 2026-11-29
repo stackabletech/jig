@@ -101,6 +101,9 @@ struct MockState {
     pods: PodStates,
     /// By pod and container, whichever instance is asked for. A container not in here has no log.
     logs: HashMap<(String, String), String>,
+    /// As `logs`, served in place of it once the instant has passed, as for a container writing
+    /// another line.
+    later_logs: HashMap<(String, String), (Instant, String)>,
     list_keys: crate::assertion::ListKeys,
     api_groups: Vec<String>,
     /// Kinds `scope_of` reports as cluster-scoped. Everything else is namespaced, which is the common
@@ -185,6 +188,7 @@ impl MockReactor {
                 warning_events: Vec::new(),
                 pods: PodStates::default(),
                 logs: HashMap::new(),
+                later_logs: HashMap::new(),
                 list_keys: HashMap::default(),
                 api_groups: Vec::new(),
                 cluster_scoped_kinds: HashSet::new(),
@@ -312,6 +316,14 @@ impl MockReactor {
         self.state()
             .logs
             .insert((pod.to_string(), container.to_string()), log.to_string());
+    }
+
+    /// The log `log_head` serves once `delay` has passed, in place of what `set_log` gave.
+    pub fn set_log_after(&self, pod: &str, container: &str, delay: Duration, log: &str) {
+        self.state().later_logs.insert(
+            (pod.to_string(), container.to_string()),
+            (Instant::now() + delay, log.to_string()),
+        );
     }
 
     /// Objects of these kinds survive deletion, like a pod wedged on a CSI mount.
@@ -1234,7 +1246,7 @@ impl Reactor for MockReactor {
             .cloned())
     }
 
-    /// The start of what `set_log` gave.
+    /// The start of what `set_log` gave, or `set_log_after` once its time has come.
     async fn log_head(
         &self,
         _namespace: &str,
@@ -1243,9 +1255,14 @@ impl Reactor for MockReactor {
         bytes: usize,
     ) -> Result<Vec<u8>> {
         let state = self.state();
-        let log = state
-            .logs
-            .get(&(pod.to_string(), container.to_string()))
+        let key = (pod.to_string(), container.to_string());
+        let later = state
+            .later_logs
+            .get(&key)
+            .filter(|(at, _)| Instant::now() >= *at)
+            .map(|(_, log)| log);
+        let log = later
+            .or_else(|| state.logs.get(&key))
             .with_context(|| format!("no log for {pod}/{container}"))?;
         Ok(log.as_bytes()[..bytes.min(log.len())].to_vec())
     }

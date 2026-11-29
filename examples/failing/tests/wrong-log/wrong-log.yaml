@@ -1,0 +1,46 @@
+# Shows what a `log:` step says when a line is missing at the deadline, when a line that must not
+# be there is, and when nothing matches the selector.
+#
+# A Deployment of two testing-tools pods writes a fixed log, so it needs no CRDs. The passing task
+# proves the log is read from both pods, colour codes stripped.
+#
+# Deliberately fails in about 20s, most of it pulling and starting the pods.
+tasks:
+  - id: writer
+    steps:
+      - manifests: writer.yaml
+
+  - id: read-as-expected
+    needs: [writer]
+    steps:
+      - check:
+          log: deployment/writer
+          contains: [ready, {$jig/regex: 'ERROR disk full'}]
+          lacks: [panic]
+
+  # Read until the deadline, then shows the end of each pod's log.
+  - id: missing-line
+    needs: [writer]
+    timeout: 5s
+    steps:
+      - check:
+          log: {labels: {app: writer}}
+          contains: [migration done]
+
+  # Fails on the first read: the line is there, and does not go away.
+  - id: forbidden-line
+    needs: [writer]
+    steps:
+      - check:
+          log: {labels: {app: writer}}
+          contains: [ready]
+          lacks: [{$jig/regex: '.*ERROR.*'}]
+
+  # Read until the deadline, then names the selector.
+  - id: no-pod
+    needs: [writer]
+    timeout: 5s
+    steps:
+      - check:
+          log: {labels: {app: reader}}
+          contains: [ready]

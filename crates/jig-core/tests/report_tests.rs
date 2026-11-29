@@ -1737,3 +1737,34 @@ fn a_failed_tasks_http_answer_is_kept() {
     );
     assert!(rendered.contains("body | {\"result\":false}"), "{rendered}");
 }
+
+/// A failed `log:` step keeps which containers it read, and how much of each.
+#[test]
+fn a_failed_tasks_log_reads_are_kept() {
+    let mut report = RunReport::new("opa-logging", Path::new("tests"), false);
+    report.plan(0, dims());
+    report.observe(0, &started("logs"));
+    report.observe(
+        0,
+        &Event::LogRead {
+            task_id: "logs".to_string(),
+            pod: "opa-0".to_string(),
+            container: "opa".to_string(),
+            lines: 4182,
+            cut: true,
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "logs".to_string(),
+            error: "log of opa-0/opa has a line containing \"decision_id\"".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(5));
+    let rendered = report.render(&Style::plain(), false, true);
+    assert!(
+        rendered.contains("log of opa-0/opa: 4182 lines read, cut at 16 MiB"),
+        "{rendered}"
+    );
+}

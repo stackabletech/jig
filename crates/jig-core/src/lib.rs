@@ -20,6 +20,7 @@ pub mod junit;
 pub mod kube_reactor;
 pub mod lint;
 pub mod live;
+pub mod log;
 pub mod manifest;
 pub mod markdown;
 pub mod matrix_runner;

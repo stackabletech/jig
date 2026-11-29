@@ -1,0 +1,33 @@
+# Two pods that write twenty lines, a coloured ERROR line, `ready`, and then nothing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writer
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: writer}
+  template:
+    metadata:
+      labels: {app: writer}
+    spec:
+      containers:
+        - name: writer
+          image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+          command:
+            - sh
+            - -c
+            - |
+              for i in $(seq 1 20); do echo "line $i"; done
+              printf '\033[31mERROR\033[0m disk full\n'
+              echo ready
+              exec sleep infinity
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writer
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 2

@@ -1646,6 +1646,23 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
                 },
             ))
         }
+        Event::LogRead {
+            pod,
+            container,
+            lines,
+            cut,
+            ..
+        } => Some((
+            Detail::Output,
+            crate::output::sanitize(&format!(
+                "log of {pod}/{container}: {lines} lines read{}",
+                if *cut {
+                    format!(", cut at {}", crate::log::LOG_CAP)
+                } else {
+                    String::new()
+                }
+            )),
+        )),
         Event::RunStarted { command, .. } => Some((Detail::Output, whole_command("$ ", command))),
         Event::CheckStarted { command, .. } => {
             Some((Detail::Output, whole_command("check: ", command)))

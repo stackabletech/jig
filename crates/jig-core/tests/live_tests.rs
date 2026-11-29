@@ -1307,3 +1307,29 @@ fn an_http_answer_is_the_running_steps_detail() {
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
     assert!(lines[1].contains("control: timed out"), "{lines:?}");
 }
+
+/// A `log:` read is what its step is doing until the step finishes.
+#[test]
+fn a_log_read_is_the_running_steps_detail() {
+    let mut u = unit("a", UnitStatus::Running, "logs");
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "logs".to_string(),
+            index: 0,
+            label: "check log opa-0".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::LogRead {
+            task_id: "logs".to_string(),
+            pod: "opa-0".to_string(),
+            container: "opa".to_string(),
+            lines: 12,
+            cut: false,
+        },
+    );
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(lines[1].contains("read opa-0/opa: 12 lines"), "{lines:?}");
+}

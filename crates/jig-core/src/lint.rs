@@ -544,6 +544,7 @@ fn check_step(
                 paths,
             ));
             findings.extend(check_command_refusal(at, task, step, run.rejected.as_ref()));
+            findings.extend(check_log_entries(at, task, step, &run.command));
             findings.extend(check_http_control(
                 at,
                 task,
@@ -567,6 +568,7 @@ fn check_step(
                 step,
                 check.rejected.as_ref(),
             ));
+            findings.extend(check_log_entries(at, task, step, &check.command));
             findings.extend(check_http_control(
                 at,
                 task,
@@ -667,6 +669,9 @@ fn render_command(
                     .map_err(|e| anyhow::anyhow!("'control': {e}"))?;
             }
         }
+        crate::config::Command::Log(log) => {
+            log.resolve(renderer)?;
+        }
     }
     Ok(())
 }
@@ -675,7 +680,9 @@ fn render_command(
 fn program_of(command: &crate::config::Command) -> Option<&str> {
     match command {
         crate::config::Command::Program(program) => Some(&program.program),
-        crate::config::Command::Shell(_) | crate::config::Command::Http(_) => None,
+        crate::config::Command::Shell(_)
+        | crate::config::Command::Http(_)
+        | crate::config::Command::Log(_) => None,
     }
 }
 
@@ -877,6 +884,43 @@ fn check_http_control(
             ),
         )
     })
+}
+
+/// A `log:` entry whose pattern matches any line, so `contains:` claims only that the log has a
+/// line and `lacks:` that it has none. Everything else wrong with an entry is a parse error.
+///
+/// No warning for `lacks:` without `contains:`: the step that shows the container got past the
+/// point is often the one before, and a warning nothing can acknowledge would fail
+/// `--deny-warnings` on a correct case.
+fn check_log_entries(
+    at: &str,
+    task: &str,
+    step: &Step,
+    command: &crate::config::Command,
+) -> Vec<Finding> {
+    let crate::config::Command::Log(log) = command else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    for (key, entries) in [("contains", &log.contains), ("lacks", &log.lacks)] {
+        for entry in entries {
+            let Refusal::Line { pattern, .. } = entry else {
+                continue;
+            };
+            if !matches!(classify_pattern(pattern), Vacuity::Real) {
+                findings.push(Finding::warning(
+                    at,
+                    format!(
+                        "task '{task}', {}: '{key}' pattern '{pattern}' matches any line, so the \
+                         step only claims the log has {} — say what the line must hold",
+                        step.label(),
+                        if key == "contains" { "a line" } else { "none" }
+                    ),
+                ));
+            }
+        }
+    }
+    findings
 }
 
 /// A `run:` or `check:` refusal text that a command failing for any other reason prints too.

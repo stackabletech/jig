@@ -280,6 +280,16 @@ pub enum Event {
         url: String,
         answer: HttpAnswer,
     },
+    /// A `log:` step read one container's log. Follows its `RunStarted` or `CheckStarted`, one
+    /// per container, and for a `check:` covers only the attempt that ended it.
+    LogRead {
+        task_id: String,
+        pod: String,
+        container: String,
+        lines: usize,
+        /// The log went on past [`crate::log::LOG_CAP_BYTES`], and the rest was not read.
+        cut: bool,
+    },
     RunStarted {
         task_id: String,
         command: String,
@@ -405,6 +415,7 @@ impl Event {
             | Self::HelmInstalled { task_id, .. }
             | Self::OperatorsReady { task_id, .. }
             | Self::HttpAnswered { task_id, .. }
+            | Self::LogRead { task_id, .. }
             | Self::RunStarted { task_id, .. }
             | Self::RunCompleted { task_id, .. }
             | Self::RunFailed { task_id, .. }
@@ -560,6 +571,12 @@ impl Event {
                     }
                 }
             }
+            Self::LogRead {
+                task_id,
+                pod,
+                container,
+                ..
+            } => all(&mut [task_id, pod, container]),
             Self::RunStarted { task_id, command } | Self::CheckStarted { task_id, command } => {
                 all(&mut [task_id, command]);
             }
