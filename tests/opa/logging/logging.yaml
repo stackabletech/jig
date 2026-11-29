@@ -61,14 +61,8 @@ tasks:
           program: test_log_aggregation.py
           pod: test-runner-0
       # The console level is ERROR, so the decision logs just counted from the file must not be on
-      # stdout of any server pod. Shell, because jig cannot assert on a container's log. `-l`
-      # reads every pod, where `daemonset/...` reads one; with `-l`, kubectl keeps only the last 10
-      # lines unless `--tail=-1`.
-      - run: |
-          set -eu
-          logs=$(kubectl logs -n {{ namespace }} -c opa --prefix --tail=-1 \
-            -l app.kubernetes.io/instance=test-opa,app.kubernetes.io/role-group=automatic-log-config)
-          if printf '%s\n' "$logs" | grep decision_id; then
-            echo "decision logs printed to the console"
-            exit 1
-          fi
+      # stdout of any server pod.
+      - run:
+          log: {labels: {app.kubernetes.io/instance: test-opa, app.kubernetes.io/role-group: automatic-log-config}}
+          container: opa
+          lacks: [decision_id]
