@@ -19,6 +19,7 @@ fn run_step(command: &str) -> Step {
         timeout: None,
         rejected: None,
         service_account: None,
+        control: None,
         bind: Vec::new(),
     })
 }

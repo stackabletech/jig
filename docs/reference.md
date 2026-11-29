@@ -569,7 +569,7 @@ The binding step prints `bound token (secret)`.
 ## Steps
 
 A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:`, `operators:` or `operator:`, plus
-optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, [`as:`](#as--run-a-step-as-a-serviceaccount) on a `manifests:`, `patch:`, `delete:`, and a `run:` or `check:` with a shell command, and [`control:`](#control--the-same-request-has-to-get-through-first) on an `http:` request. Steps run in order.
+optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, [`as:`](#as--run-a-step-as-a-serviceaccount) on a `manifests:`, `patch:`, `delete:`, and a `run:` or `check:` with a shell command, and `control:` on an [`http:` request](#control--the-same-request-has-to-get-through-first) or [beside a command's `rejected:`](#control-on-a-command--the-same-command-has-to-succeed-first). Steps run in order.
 
 ```yaml
 steps:
@@ -793,7 +793,7 @@ Keys that go together are replaced together: a control setting `basic:` drops th
 `null` removes a key, so `cert: null` sends the control without the request's certificate.
 
 `control:` goes beside any `http:` request, not only a refusal, such as a wrong password's 401 beside the right password's 200.
-Beside a shell command or a `program:` it is an error, since jig cannot tell whether two commands reach the same thing: there the control is a step of its own before the refusal.
+Beside a shell command or a `program:` it takes [other keys](#control-on-a-command--the-same-command-has-to-succeed-first).
 `jig lint` warns about an `http:` request with `rejected:` and no `control:`, because `rejected: connection refused` passes against any closed port, and any other name against any server that fails the same way.
 
 #### Credentials
@@ -1196,6 +1196,40 @@ Whether a longer text is specific takes a run to tell: point the step at a close
 
 `rejected:` is an error on `helm:`, `delete:` and `log:`, and together with `remains:`.
 `jig lint` reports all of these, a `manifests:` file of other than one document to apply included.
+
+#### `control:` on a command — the same command has to succeed first
+
+```yaml
+- run:
+    program: zkcli.sh
+    pod: tenant/client
+    args: [plain, "zk-server.{{ namespace }}.svc.cluster.local:2282", get, /data]
+  rejected: likely server has closed socket
+  control:
+    pod: zk-server-default-0
+    container: zookeeper
+    args: [tls, "zk-server.{{ namespace }}.svc.cluster.local:2282", get, /data]
+```
+
+Beside a `run:` or `check:` with `rejected:`, `control:` changes some of the command and has to exit 0.
+jig runs it first, on every attempt, and only then the command, so a refusal counts only while the same command, changed in what the step says the refusal is about, gets through.
+A control that exits non-zero is retried by a `check:`, and fails the step naming the control, with its exit code and last line, and its output in the failure report.
+
+| beside | `control:` changes |
+| --- | --- |
+| a `program:` | `args:`, `pod:` and `container:`, each replacing the program's, `container: null` removing it, and `env:` |
+| a shell command | `as:`, another ServiceAccount, or `null` for jig's own identity beside a step with `as:`, and `env:` |
+
+`env:` is a mapping of variables set for the control only, rendered: in the pod for a program, where `env` from the image starts it, and exported before a shell command, which reads them as `$NAME`.
+The program and the shell command stay the step's.
+A `program:`'s target is in its `args:`, so jig cannot see that both reach the same server, as it can for an `http:` request; keep the server in a const both use, which a [dead-port break](#rejected--the-request-has-to-be-refused-for-this-reason) then moves for both.
+A control with `as:` runs with a token of that account, requested as the step's own is.
+`as:` is an error in a program's control, as it is on the program.
+
+`control:` without `rejected:` is an error, since a command that has to succeed shows that itself, and so is a control on a `log:` step.
+`jig lint` warns about a command's `rejected:` without `control:`, as it does for an `http:` request, except `rejected: forbidden`, which only the authorizer prints, and where the [`as:` warning](#as--run-a-step-as-a-serviceaccount) asks for the account to be seen working instead.
+A control that runs as the step's ServiceAccount, which one without `as:` beside a step with `as:` does, is that account seen working.
+`jig render` prints the control under its command.
 
 ### `as:` — run a step as a ServiceAccount
 
@@ -2124,6 +2158,7 @@ run. Errors come before warnings.
 | a `match` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
 | an applied document declaring `status:`, which is [an assertion missing its label](#assertions) |
 | a [count of 0](#none-left) under labels no earlier assertion found objects under, in the same task or a task it needs |
+| a `rejected:` without `control:`, on an [`http:` request](#control--the-same-request-has-to-get-through-first) or [a command](#control-on-a-command--the-same-command-has-to-succeed-first), other than `rejected: forbidden` |
 
 Warnings do not fail: a suite that works is not broken because one pattern is lazy. `--deny-warnings`
 disagrees, which is usually what CI wants.
@@ -2421,6 +2456,7 @@ jig run --case not-recreated --test-directory examples/failing/tests  # a delete
 jig run --case not-rejected --test-directory examples/failing/tests  # rejected: accepted, and refused for another reason
 jig run --case not-refused --test-directory examples/failing/tests  # rejected: on commands, exiting 0 and failing for another reason
 jig run --case not-forbidden --test-directory examples/failing/tests  # rejected: forbidden as a ServiceAccount the Role allows
+jig run --case failed-control --test-directory examples/failing/tests  # control: on a command, failing once and until the deadline
 jig run --case wrong-answer --test-directory examples/failing/tests  # http: a response that does not match, and rejected: answered and failing another way
 jig run --case wrong-log --test-directory examples/failing/tests  # log: a missing line, a forbidden line and a selector with no pod
 jig run --case other-namespace --test-directory examples/failing/tests  # a program: in a pod of another of the case's namespaces, and one that is not there

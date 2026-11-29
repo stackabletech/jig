@@ -707,3 +707,22 @@ fn an_operator_stop_and_its_restore_name_the_deployment_and_the_count() {
         "{restored}"
     );
 }
+
+/// Under the `Running:` or `check:` line that named the refused command, with who it ran as.
+#[test]
+fn a_control_is_printed_under_its_command() {
+    let output = format_event(&Event::ControlRan {
+        task_id: "plaintext".to_string(),
+        command: "zkcli.sh 'tls' (in zk-0)".to_string(),
+        account: Some("tenant/owner".to_string()),
+        exit_code: 1,
+        stdout: String::new(),
+        stderr: "Connection refused".to_string(),
+    });
+    assert!(
+        output
+            .contains("[plaintext]   control as tenant/owner: 'zkcli.sh 'tls' (in zk-0)' exited 1"),
+        "{output}"
+    );
+    assert!(output.contains("Connection refused"), "{output}");
+}

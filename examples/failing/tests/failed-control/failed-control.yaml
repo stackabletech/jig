@@ -1,0 +1,35 @@
+# Shows what a command's `control:` says when the changed command fails too, as it does when the
+# server is down and the refusal would otherwise pass for a dead port's error.
+#
+# Shell commands on jig's host stand in for a client run in a pod: `MODE=tls` is what the control
+# changes, and `SERVER=down` a server that refuses everything. The passing task proves a refusal
+# with a working control passes.
+#
+# Deliberately fails in about 5s.
+consts:
+  client: |
+    if [ "${SERVER:-up}" = down ]; then echo "Connection refused" >&2; exit 1; fi
+    if [ "${MODE:-plain}" = tls ]; then echo "victim-data"; exit 0; fi
+    echo "likely server has closed socket" >&2; exit 1
+
+tasks:
+  - id: refused-as-expected
+    steps:
+      - run: "{{ consts.client }}"
+        rejected: likely server has closed socket
+        control: {env: {MODE: tls}}
+
+  # Runs once: the control fails, so the refusal is never tried.
+  - id: server-down
+    steps:
+      - run: "export SERVER=down\n{{ consts.client }}"
+        rejected: likely server has closed socket
+        control: {env: {MODE: tls}}
+
+  # Retried until the deadline, since a server that is still starting fails the control too.
+  - id: never-up
+    timeout: 5s
+    steps:
+      - check: "export SERVER=down\n{{ consts.client }}"
+        rejected: likely server has closed socket
+        control: {env: {MODE: tls}}

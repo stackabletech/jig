@@ -1,0 +1,19 @@
+tasks:
+  - id: controls
+    steps:
+      - run: ./query.sh plain
+        rejected: refused by the policy engine
+      - run: ./query.sh tls
+        rejected: refused by the policy engine
+        control: {env: {MODE: tls}}
+      # Its control runs as mallory too, which shows the account works for this step and the next.
+      - run: kubectl get secrets
+        as: mallory
+        rejected: refused by the policy engine
+        control: {env: {SECRET: own}}
+      - run: kubectl get configmaps
+        as: mallory
+        rejected: forbidden
+      - run: ./query.sh unrendered
+        rejected: refused by the policy engine
+        control: {env: {MODE: "{{ consts.missing }}"}}

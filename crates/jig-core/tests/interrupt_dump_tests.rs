@@ -23,6 +23,7 @@ fn task(id: &str, command: &str) -> Task {
             timeout: None,
             rejected: None,
             service_account: None,
+            control: None,
             bind: Vec::new(),
         })],
         if_condition: None,

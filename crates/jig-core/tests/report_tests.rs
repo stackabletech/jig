@@ -1862,3 +1862,38 @@ fn a_kept_failure_names_each_of_the_case_s_namespaces() {
         "{rendered}"
     );
 }
+
+/// A failed task keeps its control's command line, who it ran as, and what it wrote.
+#[test]
+fn a_failed_tasks_control_is_kept() {
+    let mut report = RunReport::new("zk", Path::new("tests"), false);
+    report.plan(0, dims());
+    report.observe(0, &started("plaintext"));
+    report.observe(
+        0,
+        &Event::ControlRan {
+            task_id: "plaintext".to_string(),
+            command: "zkcli.sh 'tls' (in zk-0)".to_string(),
+            account: Some("tenant/owner".to_string()),
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: "Connection refused".to_string(),
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "plaintext".to_string(),
+            error: "control 'zkcli.sh' exited with code 1".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(5));
+    let rendered = report.render(&Style::plain(), false, true);
+    for expected in [
+        "control as tenant/owner: $ zkcli.sh 'tls' (in zk-0)",
+        "control exited 1",
+        "err | Connection refused",
+    ] {
+        assert!(rendered.contains(expected), "{expected}: {rendered}");
+    }
+}

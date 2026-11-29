@@ -138,6 +138,9 @@ mod event {
         HTTP_CONTROL_ANSWERED = "http.control_answered";
         /// A `log:` step read one container's log.
         LOG_READ = "log.read";
+        /// A command's `control:` ran, with its command line, its exit code and, when it ran as
+        /// another identity than the step, `jig.service_account`.
+        COMMAND_CONTROL_RAN = "command.control_ran";
         COMMAND_STARTED = "command.started";
         COMMAND_COMPLETED = "command.completed";
         COMMAND_FAILED = "command.failed";
@@ -996,6 +999,21 @@ impl State {
                         KeyValue::new(attr::LOG_CUT, *cut),
                     ],
                 );
+            }
+            Event::ControlRan {
+                command,
+                account,
+                exit_code,
+                ..
+            } => {
+                let mut attributes = vec![
+                    KeyValue::new(semconv::PROCESS_COMMAND_LINE, command.clone()),
+                    KeyValue::new(semconv::PROCESS_EXIT_CODE, i64::from(*exit_code)),
+                ];
+                if let Some(account) = account {
+                    attributes.push(KeyValue::new(attr::SERVICE_ACCOUNT, account.clone()));
+                }
+                self.event(index, event::COMMAND_CONTROL_RAN, attributes);
             }
             Event::RunStarted { command, .. } | Event::CheckStarted { command, .. } => {
                 self.event(

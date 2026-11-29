@@ -90,17 +90,30 @@ struct InPod {
 ///
 /// For a program this checks the one thing the host can, that the file exists, so a typo fails
 /// the step before anything is copied rather than at its deadline.
+///
+/// `env` is a control's: set for its command only, inside the pod for a program.
 fn resolve_command(
     command: &crate::config::Command,
+    env: &[(String, String)],
     ctx: &RunContext<'_>,
 ) -> Result<ResolvedCommand> {
     use crate::config::Command;
+    let mut assignments = Vec::new();
+    for (name, value) in env {
+        let value = ctx.renderer.render_string(value)?;
+        assignments.push(crate::reactor::shell_quote(&format!("{name}={value}")));
+    }
     let spec = match command {
         Command::Shell(command) => {
             let rendered = ctx.renderer.render_string(command)?;
+            let shown = if assignments.is_empty() {
+                rendered
+            } else {
+                format!("export {}; {rendered}", assignments.join(" "))
+            };
             return Ok(ResolvedCommand {
-                shown: rendered.clone(),
-                described: rendered,
+                shown: shown.clone(),
+                described: shown,
                 program: None,
             });
         }
@@ -172,19 +185,32 @@ fn resolve_command(
     } else {
         format!(" {}", args.join(" "))
     };
+    // `env` runs the program, so the in-pod path stays the program's.
+    let remote_with_env = if assignments.is_empty() {
+        crate::reactor::shell_quote(&remote)
+    } else {
+        format!(
+            "env {} {}",
+            assignments.join(" "),
+            crate::reactor::shell_quote(&remote)
+        )
+    };
     let shown = format!(
-        "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
+        "kubectl exec -n {ns} {pod}{container} -- {remote_with_env}{args}",
         ns = namespace,
         pod = crate::reactor::shell_quote(&pod),
-        remote = crate::reactor::shell_quote(&remote),
     );
-    let described = format!("{program}{args} (in {written_pod})");
+    let env_shown = if assignments.is_empty() {
+        String::new()
+    } else {
+        format!("{} ", assignments.join(" "))
+    };
+    let described = format!("{env_shown}{program}{args} (in {written_pod})");
     let watched = format!(
-        "kubectl exec -i -n {ns} {pod}{container} -- sh -c {watchdog} sh {remote}{args}",
+        "kubectl exec -i -n {ns} {pod}{container} -- sh -c {watchdog} sh {remote_with_env}{args}",
         ns = namespace,
         pod = crate::reactor::shell_quote(&pod),
         watchdog = crate::reactor::shell_quote(&IN_POD_WATCHDOG.join("\n")),
-        remote = crate::reactor::shell_quote(&remote),
     );
     Ok(ResolvedCommand {
         shown,
@@ -197,6 +223,51 @@ fn resolve_command(
             watched,
         }),
     })
+}
+
+/// A command's `control:`, ready to run.
+struct ResolvedControl {
+    command: ResolvedCommand,
+    runner: Runner,
+    /// Who it runs as when not as the step, for events.
+    account: Option<String>,
+    /// The `ControlRan` of a `check:`'s latest attempt, sent once the step knows it was the last.
+    last: std::sync::Mutex<Option<Event>>,
+}
+
+impl ResolvedControl {
+    fn ran(&self, task_id: &str, output: &CommandOutput) -> Event {
+        Event::ControlRan {
+            task_id: task_id.to_string(),
+            command: self.command.described.clone(),
+            account: self.account.clone(),
+            exit_code: output.exit_code,
+            stdout: output.stdout.clone(),
+            stderr: output.stderr.clone(),
+        }
+    }
+
+    fn failed(&self, output: &CommandOutput) -> String {
+        format!(
+            "control '{}' {}, and it has to succeed before the refusal means anything",
+            crate::output::command_headline(&self.command.shown),
+            exited(output)
+        )
+    }
+
+    fn keep_last(&self, event: Event) {
+        *self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(event);
+    }
+
+    fn take_last(&self) -> Option<Event> {
+        self.last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
 }
 
 /// The namespace a step's `pod:` is in, and the pod as `kubectl` takes it there. Parsing refused a
@@ -1555,6 +1626,26 @@ impl Runner {
                 );
             }
         }
+        let (runner, namespace) = self.as_account(account, deadline, ctx).await?;
+        let _ = ctx.event_tx.send(Event::ActingAs {
+            task_id: task_id.to_string(),
+            index,
+            account: account.to_string(),
+            namespace,
+        });
+        runner
+            .dispatch_step(task_id, step, index, deadline, ctx)
+            .await
+    }
+
+    /// A runner whose requests and commands carry a token of `account`, valid past `deadline`, and
+    /// the namespace the account is in. The token is redacted from everything printed after.
+    async fn as_account(
+        &self,
+        account: &crate::config::ServiceAccountRef,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<(Self, String)> {
         // As `Scenario::extra_namespaces` names them, and parsing refused an undeclared one.
         let namespace = match &account.namespace {
             Some(name) => format!("{}-{name}", ctx.namespace),
@@ -1584,19 +1675,11 @@ impl Runner {
                 needed.as_secs()
             );
         }
-        let _ = ctx.event_tx.send(Event::ActingAs {
-            task_id: task_id.to_string(),
-            index,
-            account: account.to_string(),
-            namespace,
-        });
         let runner = Self {
             reactor: identity.reactor,
             diagnostics: self.diagnostics.clone(),
         };
-        runner
-            .dispatch_step(task_id, step, index, deadline, ctx)
-            .await
+        Ok((runner, namespace))
     }
 
     async fn dispatch_step(
@@ -1630,6 +1713,7 @@ impl Runner {
                     task_id,
                     &step.command,
                     step.rejected.as_ref(),
+                    step.control.as_ref(),
                     &step.bind,
                     deadline,
                     ctx,
@@ -1783,6 +1867,63 @@ impl Runner {
             waited,
         });
         Ok(())
+    }
+
+    /// A command's control, rendered, with a runner holding the identity it runs as.
+    async fn resolve_control(
+        &self,
+        control: &crate::config::CommandControl,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<ResolvedControl> {
+        use crate::config::ControlIdentity;
+        let command = resolve_command(&control.command, &control.env, ctx)?;
+        let (runner, account) = match &control.identity {
+            ControlIdentity::Step => (
+                Self {
+                    reactor: self.reactor.clone(),
+                    diagnostics: self.diagnostics.clone(),
+                },
+                None,
+            ),
+            ControlIdentity::Jig => (
+                Self {
+                    reactor: self.diagnostics.clone(),
+                    diagnostics: self.diagnostics.clone(),
+                },
+                Some("jig".to_string()),
+            ),
+            ControlIdentity::Account(account) => (
+                self.as_account(account, deadline, ctx).await?.0,
+                Some(account.to_string()),
+            ),
+        };
+        Ok(ResolvedControl {
+            command,
+            runner,
+            account,
+            last: std::sync::Mutex::new(None),
+        })
+    }
+
+    /// Runs a control once, a program copied in first, as its own identity.
+    async fn run_control(
+        &self,
+        control: &ResolvedControl,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<CommandOutput> {
+        let runner = &control.runner;
+        let headline = crate::output::command_headline(&control.command.shown);
+        let (line, stdin) = runner
+            .prepare_command(&control.command, deadline, ctx)
+            .await
+            .with_context(|| format!("control '{headline}'"))?;
+        runner
+            .reactor
+            .run_command(&line, ctx.case_dir, stdin, Some(deadline))
+            .await
+            .with_context(|| format!("control '{headline}'"))
     }
 
     /// Put a program into its pod, marked executable, and return the line that runs it there with
@@ -3028,6 +3169,7 @@ impl Runner {
             task_id,
             &crate::config::Command::Shell(command),
             None,
+            None,
             &[],
             deadline,
             ctx,
@@ -3069,11 +3211,16 @@ impl Runner {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a run: step's parts, which an operators: step's command shares without the step"
+    )]
     async fn execute_run_step(
         &self,
         task_id: &str,
         command: &crate::config::Command,
         refusal: Option<&Refusal>,
+        control: Option<&crate::config::CommandControl>,
         bind: &[Bind],
         deadline: Instant,
         ctx: &RunContext<'_>,
@@ -3089,7 +3236,7 @@ impl Runner {
                 .await;
         }
         let started = Instant::now();
-        let command = resolve_command(command, ctx)?;
+        let command = resolve_command(command, &[], ctx)?;
         let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
         let ResolvedCommand {
             shown: rendered_command,
@@ -3103,6 +3250,36 @@ impl Runner {
         });
         if let Some(refusal) = refusal {
             expect_rejection(task_id, "run", &described, refusal, ctx);
+        }
+        if let Some(control) = control {
+            let control = self.resolve_control(control, deadline, ctx).await?;
+            let output = match self.run_control(&control, deadline, ctx).await {
+                Ok(output) => output,
+                Err(_) if crate::interrupt::is_interrupted() => {
+                    return Err(Interrupted(format!(
+                        "interrupted while running the control of '{described}'"
+                    ))
+                    .into());
+                }
+                Err(e) => {
+                    return Err(run_failed(
+                        task_id,
+                        format!("{e:#}"),
+                        Default::default(),
+                        ctx,
+                    ));
+                }
+            };
+            let _ = ctx.event_tx.send(control.ran(task_id, &output));
+            // Its output is the `ControlRan` just sent, and the command never ran.
+            if output.exit_code != 0 {
+                return Err(run_failed(
+                    task_id,
+                    control.failed(&output),
+                    Default::default(),
+                    ctx,
+                ));
+            }
         }
 
         // Bounded by the task deadline, which is the only thing standing between a command that
@@ -3346,6 +3523,7 @@ impl Runner {
             remains,
             rejected,
             bind,
+            control,
             ..
         } = step;
         let (remains, refusal) = (*remains, rejected.as_ref());
@@ -3359,7 +3537,7 @@ impl Runner {
                 .execute_log_step(task_id, log, remains, true, deadline, ctx)
                 .await;
         }
-        let command = resolve_command(command, ctx)?;
+        let command = resolve_command(command, &[], ctx)?;
         let rendered_command = command.shown.clone();
         let described = command.described.clone();
         let start = Instant::now();
@@ -3371,9 +3549,25 @@ impl Runner {
         if let Some(refusal) = refusal {
             expect_rejection(task_id, "check", &described, refusal, ctx);
         }
+        // Once, not per attempt: a token lasts to the deadline.
+        let control = match control {
+            Some(control) => Some(self.resolve_control(control, deadline, ctx).await?),
+            None => None,
+        };
         let (outcome, last_attempt, last_reported) = self
-            .poll_check(task_id, &command, refusal, bind, deadline, ctx)
+            .poll_check(
+                task_id,
+                &command,
+                refusal,
+                control.as_ref(),
+                bind,
+                deadline,
+                ctx,
+            )
             .await;
+        if let Some(ran) = control.as_ref().and_then(ResolvedControl::take_last) {
+            let _ = ctx.event_tx.send(ran);
+        }
 
         // An attempt that exited non-zero without the text, if the polling ended on one.
         let refused_otherwise = last_attempt.as_ref().map(exited);
@@ -3465,11 +3659,16 @@ impl Runner {
 
     /// Runs a `check:` command until an attempt is done or a Job gives up, and returns that
     /// outcome with the last attempt that ran and the last "not yet" reported.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "execute_check_step's parts, which check_attempt takes on"
+    )]
     async fn poll_check(
         &self,
         task_id: &str,
         command: &ResolvedCommand,
         refusal: Option<&Refusal>,
+        control: Option<&ResolvedControl>,
         bind: &[Bind],
         deadline: Instant,
         ctx: &RunContext<'_>,
@@ -3491,8 +3690,16 @@ impl Runner {
                     Some(known) => self.newly_failed_job(ctx.namespace, known).await,
                     None => None,
                 };
-                let attempt =
-                    self.check_attempt(command, refusal, bind, deadline, &last_attempt, ctx);
+                let attempt = self.check_attempt(
+                    task_id,
+                    command,
+                    refusal,
+                    control,
+                    bind,
+                    deadline,
+                    &last_attempt,
+                    ctx,
+                );
                 match (attempt.await, gave_up) {
                     (Ok(output), _) => Ok(CheckAttempt::Done(output)),
                     (Err(e), Some(job)) if !crate::interrupt::is_interrupted() => {
@@ -3513,15 +3720,33 @@ impl Runner {
 
     /// One run of a `check:` command, kept in `last_attempt` when it ran. Fails for an attempt worth
     /// repeating; with `rejected:`, one that exits 0 passes here and fails the step afterwards.
+    ///
+    /// The control, if there is one, runs first, and an attempt whose control fails is one worth
+    /// repeating that leaves no command output behind.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one attempt of poll_check, with what it keeps between attempts"
+    )]
     async fn check_attempt(
         &self,
+        task_id: &str,
         command: &ResolvedCommand,
         refusal: Option<&Refusal>,
+        control: Option<&ResolvedControl>,
         bind: &[Bind],
         deadline: Instant,
         last_attempt: &std::sync::Mutex<Option<CommandOutput>>,
         ctx: &RunContext<'_>,
     ) -> Result<CommandOutput> {
+        if let Some(control) = control {
+            control.take_last();
+            let output = self.run_control(control, deadline, ctx).await?;
+            control.keep_last(control.ran(task_id, &output));
+            if output.exit_code != 0 {
+                *last_attempt.lock().expect("the lock must not be poisoned") = None;
+                anyhow::bail!(control.failed(&output));
+            }
+        }
         // Prepared on every attempt: a pod replaced while the check polls has lost the program, and
         // one that does not exist yet is "not yet", not a failed step.
         let (line, stdin) = self.prepare_command(command, deadline, ctx).await?;

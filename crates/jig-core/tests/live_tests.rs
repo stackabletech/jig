@@ -1356,3 +1356,33 @@ fn an_operator_started_at_the_end_of_the_task_is_logged_and_one_started_by_a_ste
     );
     assert!(!jig_core::live::outlives_interrupt(&started(None)));
 }
+
+/// A command's control is what its step is doing until the command runs.
+#[test]
+fn a_control_is_the_running_steps_detail() {
+    let mut u = unit("a", UnitStatus::Running, "plaintext");
+    apply_step_event(
+        &mut u,
+        &Event::StepStarted {
+            task_id: "plaintext".to_string(),
+            index: 0,
+            label: "run zkcli.sh plain".to_string(),
+        },
+    );
+    apply_step_event(
+        &mut u,
+        &Event::ControlRan {
+            task_id: "plaintext".to_string(),
+            command: "zkcli.sh 'tls' (in zk-0)".to_string(),
+            account: Some("tenant/owner".to_string()),
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: "Connection refused".to_string(),
+        },
+    );
+    let lines = compose_block(&[u], None, 200, 100, &Style::plain());
+    assert!(
+        lines[1].contains("control as tenant/owner: exited 1"),
+        "{lines:?}"
+    );
+}

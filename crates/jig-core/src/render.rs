@@ -133,6 +133,7 @@ fn render_step(
             if let Some(refusal) = &step.rejected {
                 let _ = writeln!(out, "# rejected: {}", refusal.describe());
             }
+            render_control(step.control.as_ref(), renderer, case_dir, out)?;
             render_bind(&step.bind, out);
         }
         Step::Check(step) => {
@@ -141,6 +142,7 @@ fn render_step(
             if let Some(refusal) = &step.rejected {
                 let _ = writeln!(out, "# rejected: {}", refusal.describe());
             }
+            render_control(step.control.as_ref(), renderer, case_dir, out)?;
             render_bind(&step.bind, out);
         }
         Step::Helm(step) => {
@@ -212,6 +214,28 @@ fn render_step(
         }
     }
     Ok(())
+}
+
+/// A command's control, which has to exit 0 first, as the command's own lines say what it runs.
+fn render_control(
+    control: Option<&crate::config::CommandControl>,
+    renderer: &TemplateRenderer,
+    case_dir: &Path,
+    out: &mut String,
+) -> Result<()> {
+    let Some(control) = control else {
+        return Ok(());
+    };
+    let as_ = match &control.identity {
+        crate::config::ControlIdentity::Step => String::new(),
+        crate::config::ControlIdentity::Jig => " as jig".to_string(),
+        crate::config::ControlIdentity::Account(account) => format!(" as {account}"),
+    };
+    let _ = writeln!(out, "# control{as_}, which has to exit 0 first:");
+    for (name, value) in &control.env {
+        let _ = writeln!(out, "#   {name}={}", renderer.render_string(value)?);
+    }
+    render_command(&control.command, renderer, case_dir, out)
 }
 
 fn render_bind(bind: &[crate::config::Bind], out: &mut String) {

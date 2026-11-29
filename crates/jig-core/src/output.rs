@@ -735,6 +735,25 @@ impl EventFormatter {
                     String::new()
                 }
             ),
+            // Under the `Running:` or `check:` line, which named the refused command.
+            Event::ControlRan {
+                task_id,
+                command,
+                account,
+                exit_code,
+                stdout,
+                stderr,
+            } => {
+                let who = account
+                    .as_deref()
+                    .map(|account| format!(" as {}", sanitize(account)))
+                    .unwrap_or_default();
+                format!(
+                    "{ts} [{task_id}]   control{who}: '{}' exited {exit_code}{}",
+                    command_headline(command),
+                    render_output(stdout, stderr, *s)
+                )
+            }
             Event::RunStarted { task_id, command } => {
                 format!("{ts} [{task_id}] Running: {}", command_headline(command))
             }

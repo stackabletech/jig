@@ -334,6 +334,19 @@ pub enum Event {
         /// The log went on past [`crate::log::LOG_CAP_BYTES`], and the rest was not read.
         cut: bool,
     },
+    /// A command's `control:` ran, before the step's own command. Follows its `RunStarted` or
+    /// `CheckStarted`, and for a `check:` covers only the attempt that ended it.
+    ControlRan {
+        task_id: String,
+        /// As rendered, with the variables the control sets.
+        command: String,
+        /// Who it ran as when not as the step: a ServiceAccount as `as:` writes it, or `jig` for
+        /// `as: null`.
+        account: Option<String>,
+        exit_code: i32,
+        stdout: String,
+        stderr: String,
+    },
     RunStarted {
         task_id: String,
         command: String,
@@ -466,6 +479,7 @@ impl Event {
             | Self::OperatorStarted { task_id, .. }
             | Self::HttpAnswered { task_id, .. }
             | Self::LogRead { task_id, .. }
+            | Self::ControlRan { task_id, .. }
             | Self::RunStarted { task_id, .. }
             | Self::RunCompleted { task_id, .. }
             | Self::RunFailed { task_id, .. }
@@ -665,6 +679,13 @@ impl Event {
                 stderr,
             } => all(&mut [task_id, error, stdout, stderr]),
             Self::CheckPassed {
+                task_id,
+                command,
+                stdout,
+                stderr,
+                ..
+            }
+            | Self::ControlRan {
                 task_id,
                 command,
                 stdout,

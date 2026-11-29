@@ -1286,18 +1286,21 @@ fn check_namespaces(namespaces: &[String], tasks: &[Task]) -> std::result::Resul
     }
     for task in tasks {
         for step in &task.steps {
-            if let Some(ServiceAccountRef {
-                namespace: Some(namespace),
-                ..
-            }) = step.service_account()
-                && !namespaces.contains(namespace)
-            {
-                return Err(format!(
-                    "task '{}', {}: 'as' names the namespace '{namespace}', which 'namespaces' \
-                     does not declare",
-                    task.id,
-                    step.label()
-                ));
+            let control_account = match step.command_control().map(|control| &control.identity) {
+                Some(ControlIdentity::Account(account)) => Some(account),
+                _ => None,
+            };
+            for account in step.service_account().into_iter().chain(control_account) {
+                if let Some(namespace) = &account.namespace
+                    && !namespaces.contains(namespace)
+                {
+                    return Err(format!(
+                        "task '{}', {}: 'as' names the namespace '{namespace}', which \
+                         'namespaces' does not declare",
+                        task.id,
+                        step.label()
+                    ));
+                }
             }
             for (pod, workload) in step.pods() {
                 check_pod_namespace(pod, workload, namespaces)
@@ -1307,6 +1310,7 @@ fn check_namespaces(namespaces: &[String], tasks: &[Task]) -> std::result::Resul
     }
     Ok(())
 }
+
 /// A `pod:` names a namespace only by the name `namespaces:` declares, and never one outside the
 /// case, so a step cannot reach into whatever else runs on the cluster.
 fn check_pod_namespace(
@@ -2348,6 +2352,8 @@ pub struct RunStep {
     pub bind: Vec<Bind>,
     /// Only on a shell command.
     pub service_account: Option<ServiceAccountRef>,
+    /// Only beside `rejected`, on a shell command or a `program:`.
+    pub control: Option<CommandControl>,
 }
 
 /// One `bind:` entry: the command's stdout, without one trailing newline, as `{{ vars.<name> }}`
@@ -2487,6 +2493,157 @@ pub fn pod_namespace(pod: &str, declared: impl Fn(&str) -> bool) -> (Option<&str
     }
 }
 
+/// A command's `control:`: the same command, changed, which has to exit 0 before its refusal is
+/// believed.
+#[derive(Debug, Clone)]
+pub struct CommandControl {
+    /// The step's command, with the control's `pod`, `container` and `args` in place.
+    pub command: Command,
+    /// Set for the control only, in name order. Values are rendered.
+    pub env: Vec<(String, String)>,
+    pub identity: ControlIdentity,
+}
+
+/// Whose identity a command's control runs with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlIdentity {
+    /// The step's `as:`, or jig's own for a step without one.
+    Step,
+    /// `as: null` beside a step with `as:`.
+    Jig,
+    Account(ServiceAccountRef),
+}
+
+const SHELL_CONTROL_KEYS: &[&str] = &["as", "env"];
+const PROGRAM_CONTROL_KEYS: &[&str] = &["pod", "container", "args", "env"];
+
+/// `control:` beside a shell command or a `program:` with `rejected:`.
+fn parse_command_control(
+    command: &Command,
+    value: &yaml_serde::Value,
+    step_account: Option<&ServiceAccountRef>,
+) -> std::result::Result<CommandControl, String> {
+    let Some(map) = value.as_mapping().filter(|map| !map.is_empty()) else {
+        return Err(
+            "'control' takes a mapping of what the control changes, and an unchanged command \
+             would be refused as the step is"
+                .to_string(),
+        );
+    };
+    let (allowed, form) = match command {
+        Command::Shell(_) => (SHELL_CONTROL_KEYS, "a shell command"),
+        Command::Program(_) => (PROGRAM_CONTROL_KEYS, "a 'program'"),
+        Command::Http(_) | Command::Log(_) => {
+            unreachable!("an 'http' control is the request's, and a 'log' step takes none")
+        }
+    };
+    for key in map.keys() {
+        if !key.as_str().is_some_and(|key| allowed.contains(&key)) {
+            let key = key
+                .as_str()
+                .map_or_else(|| format!("{key:?}"), |key| format!("'{key}'"));
+            return Err(format!(
+                "'control' beside {form} changes {}, not {key}: the command stays the step's, so \
+                 the control runs the same thing",
+                allowed.join(", ")
+            ));
+        }
+    }
+
+    let env = match map.get("env") {
+        None => Vec::new(),
+        Some(yaml_serde::Value::Mapping(env)) if !env.is_empty() => {
+            let mut parsed = Vec::new();
+            for (name, value) in env {
+                let Some(name) = name.as_str().filter(|name| {
+                    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                }) else {
+                    return Err(format!(
+                        "'control' 'env' takes variable names such as CLIENT_CERT, not {name:?}"
+                    ));
+                };
+                let Some(value) = value.as_str() else {
+                    return Err(format!(
+                        "'control' 'env' takes '{name}' as a string, got {value:?}"
+                    ));
+                };
+                parsed.push((name.to_string(), value.to_string()));
+            }
+            parsed.sort();
+            parsed
+        }
+        Some(other) => {
+            return Err(format!(
+                "'control' 'env' takes a mapping of variable names to values, got {other:?}"
+            ));
+        }
+    };
+
+    let identity = match map.get("as") {
+        None => ControlIdentity::Step,
+        Some(yaml_serde::Value::Null) if step_account.is_none() => {
+            return Err(
+                "'control' sets 'as: null', which runs it as jig, and the step has no 'as' to \
+                 drop"
+                    .to_string(),
+            );
+        }
+        Some(yaml_serde::Value::Null) => ControlIdentity::Jig,
+        Some(yaml_serde::Value::String(text)) => {
+            let account = parse_service_account(text)?;
+            if step_account == Some(&account) {
+                return Err(format!(
+                    "'control' sets 'as: {text}', which is the step's own 'as'"
+                ));
+            }
+            ControlIdentity::Account(account)
+        }
+        Some(other) => {
+            return Err(format!(
+                "'control' takes 'as' as a ServiceAccount, or null for jig's own identity, got \
+                 {other:?}"
+            ));
+        }
+    };
+
+    let command = match command {
+        Command::Program(spec) => {
+            let mut spec = spec.clone();
+            if let Some(pod) = map.get("pod") {
+                spec.pod = pod
+                    .as_str()
+                    .ok_or_else(|| format!("'control' takes 'pod' as a string, got {pod:?}"))?
+                    .to_string();
+            }
+            match map.get("container") {
+                None => {}
+                Some(yaml_serde::Value::Null) => spec.container = None,
+                Some(yaml_serde::Value::String(container)) => {
+                    spec.container = Some(container.clone());
+                }
+                Some(other) => {
+                    return Err(format!(
+                        "'control' takes 'container' as a string, or null for the pod's only \
+                         one, got {other:?}"
+                    ));
+                }
+            }
+            if let Some(args) = map.get("args") {
+                spec.args = yaml_serde::from_value(args.clone())
+                    .map_err(|_| format!("'control' takes 'args' as a list, got {args:?}"))?;
+            }
+            Command::Program(spec)
+        }
+        other => other.clone(),
+    };
+    Ok(CommandControl {
+        command,
+        env,
+        identity,
+    })
+}
+
 #[derive(Debug, Clone)]
 pub struct CheckStep {
     pub command: Command,
@@ -2500,6 +2657,8 @@ pub struct CheckStep {
     pub bind: Vec<Bind>,
     /// Only on a shell command.
     pub service_account: Option<ServiceAccountRef>,
+    /// Only beside `rejected`, on a shell command or a `program:`.
+    pub control: Option<CommandControl>,
 }
 
 impl Step {
@@ -2532,10 +2691,18 @@ impl Step {
             Command::Log(log) => log.templates(),
         };
         let yaml = |value: &yaml_serde::Value| yaml_serde::to_string(value).unwrap_or_default();
+        let with_control = |step_command: &Command, control: Option<&CommandControl>| {
+            let mut texts = command(step_command);
+            if let Some(control) = control {
+                texts.extend(command(&control.command));
+                texts.extend(control.env.iter().map(|(_, value)| value.clone()));
+            }
+            texts
+        };
         match self {
             Self::Manifests(step) => vec![step.path.clone()],
-            Self::Run(step) => command(&step.command),
-            Self::Check(step) => command(&step.command),
+            Self::Run(step) => with_control(&step.command, step.control.as_ref()),
+            Self::Check(step) => with_control(&step.command, step.control.as_ref()),
             Self::Helm(step) => [&step.release, &step.chart]
                 .into_iter()
                 .chain(&step.repo)
@@ -2556,25 +2723,36 @@ impl Step {
         }
     }
 
+    /// A shell command's or a `program:`'s `control:`.
+    pub fn command_control(&self) -> Option<&CommandControl> {
+        match self {
+            Self::Run(step) => step.control.as_ref(),
+            Self::Check(step) => step.control.as_ref(),
+            _ => None,
+        }
+    }
+
     /// Every `pod:` the step names as written, with whether it may be a workload, which only an
     /// `http:` request's may.
     pub fn pods(&self) -> Vec<(&str, bool)> {
-        let command = match self {
-            Self::Run(step) => &step.command,
-            Self::Check(step) => &step.command,
+        let (command, control) = match self {
+            Self::Run(step) => (&step.command, step.control.as_ref()),
+            Self::Check(step) => (&step.command, step.control.as_ref()),
             _ => return Vec::new(),
         };
         let mut pods = Vec::new();
-        match command {
-            Command::Program(spec) => pods.push((spec.pod.as_str(), false)),
-            Command::Http(http) => {
-                for request in std::iter::once(&http.request).chain(&http.control) {
-                    if let Some(pod) = request.get("pod").and_then(|pod| pod.as_str()) {
-                        pods.push((pod, true));
+        for command in std::iter::once(command).chain(control.map(|control| &control.command)) {
+            match command {
+                Command::Program(spec) => pods.push((spec.pod.as_str(), false)),
+                Command::Http(http) => {
+                    for request in std::iter::once(&http.request).chain(&http.control) {
+                        if let Some(pod) = request.get("pod").and_then(|pod| pod.as_str()) {
+                            pods.push((pod, true));
+                        }
                     }
                 }
+                Command::Shell(_) | Command::Log(_) => {}
             }
-            Command::Shell(_) | Command::Log(_) => {}
         }
         pods
     }
@@ -2751,16 +2929,21 @@ impl<'de> Deserialize<'de> for Step {
             }
         }
 
+        // An `http:` request's control is a request, so the request parses it.
+        let (http_control, command_control) = match raw.run.as_ref().or(raw.check.as_ref()) {
+            Some(value) if value.get("http").is_some() => (raw.control, None),
+            _ => (None, raw.control),
+        };
         let command = match raw.run.as_ref().or(raw.check.as_ref()) {
             Some(value) => Some(parse_command(
                 value.clone(),
-                raw.control,
+                http_control,
                 rejected.as_ref(),
             )?),
-            None if raw.control.is_some() => {
+            None if command_control.is_some() => {
                 return Err(serde::de::Error::custom(
-                    "'control' goes on a 'run' or 'check' step with an 'http' request, where jig \
-                     can send the same request changed",
+                    "'control' goes on a 'run' or 'check' step, beside an 'http' request or a \
+                     command with 'rejected'",
                 ));
             }
             None => None,
@@ -2841,6 +3024,28 @@ impl<'de> Deserialize<'de> for Step {
                 Some(Command::Shell(_)) | None => {}
             }
         }
+
+        let control = match (&command, command_control) {
+            (_, None) => None,
+            (Some(Command::Log(_)), Some(_)) => {
+                return Err(serde::de::Error::custom(
+                    "'control' does not go on a 'log' step, which reads and sends nothing",
+                ));
+            }
+            (Some(command), Some(_)) if rejected.is_none() => {
+                return Err(serde::de::Error::custom(format!(
+                    "'control' beside a command goes with 'rejected': it is the changed command \
+                     that has to succeed before the refusal of '{}' is believed. A command that \
+                     has to succeed shows that itself",
+                    short_command(&command.describe())
+                )));
+            }
+            (Some(command), Some(value)) => Some(
+                parse_command_control(command, &value, service_account.as_ref())
+                    .map_err(serde::de::Error::custom)?,
+            ),
+            (None, Some(_)) => unreachable!("a control without a command was refused above"),
+        };
 
         if let Some(value) = raw.operators {
             if remains.is_some() {
@@ -2959,6 +3164,7 @@ impl<'de> Deserialize<'de> for Step {
                 rejected,
                 bind,
                 service_account,
+                control,
             }));
         }
 
@@ -2978,6 +3184,7 @@ impl<'de> Deserialize<'de> for Step {
                 rejected,
                 bind,
                 service_account,
+                control,
             }));
         }
 
@@ -3062,7 +3269,7 @@ fn parse_command<E: serde::de::Error>(
     control: Option<yaml_serde::Value>,
     rejected: Option<&Refusal>,
 ) -> std::result::Result<Command, E> {
-    if value.get("log").is_some() && control.is_none() {
+    if value.get("log").is_some() {
         if value.get("http").is_some() || value.get("program").is_some() {
             return Err(serde::de::Error::custom(
                 "'log' reads a container's log, and does not go together with 'http' or 'program'",
@@ -3076,12 +3283,6 @@ fn parse_command<E: serde::de::Error>(
         return crate::http::HttpStep::parse(value, control, rejected)
             .map(Command::Http)
             .map_err(serde::de::Error::custom);
-    }
-    if control.is_some() {
-        return Err(serde::de::Error::custom(
-            "'control' goes on a step with an 'http' request, where jig can send the same request \
-             changed. Beside a command, put the control in a step of its own before this one",
-        ));
     }
     match value {
         yaml_serde::Value::String(command) => Ok(Command::Shell(command)),

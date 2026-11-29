@@ -1763,6 +1763,29 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
                 }
             )),
         )),
+        Event::ControlRan {
+            command,
+            account,
+            exit_code,
+            stdout,
+            stderr,
+            ..
+        } => {
+            let who = account
+                .as_deref()
+                .map(|account| format!(" as {}", crate::output::sanitize(account)))
+                .unwrap_or_default();
+            let mut text = format!(
+                "{}\ncontrol exited {exit_code}",
+                whole_command(&format!("control{who}: $ "), command)
+            );
+            let streams = labelled_streams(stdout, stderr);
+            if !streams.is_empty() {
+                text.push('\n');
+                text.push_str(&streams);
+            }
+            Some((Detail::Output, text))
+        }
         Event::RunStarted { command, .. } => Some((Detail::Output, whole_command("$ ", command))),
         Event::CheckStarted { command, .. } => {
             Some((Detail::Output, whole_command("check: ", command)))

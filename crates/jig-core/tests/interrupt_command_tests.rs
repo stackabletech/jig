@@ -38,6 +38,7 @@ async fn a_terminated_command_cancels_the_step() {
                 timeout: None,
                 rejected: None,
                 service_account: None,
+                control: None,
                 bind: Vec::new(),
             })],
             if_condition: None,

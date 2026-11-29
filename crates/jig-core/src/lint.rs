@@ -405,8 +405,8 @@ fn check_service_accounts(
                 .flat_map(|other| other.steps.iter())
                 .chain(task.steps[..index].iter());
             let shown_to_work = earlier
-                .into_iter()
-                .any(|other| other.service_account() == Some(account) && !claims_refusal(other));
+                .chain(std::iter::once(step))
+                .any(|other| succeeds_as(other).contains(&account));
             if !shown_to_work {
                 findings.push(Finding::warning(
                     at,
@@ -423,6 +423,21 @@ fn check_service_accounts(
         }
     }
     findings
+}
+
+/// The accounts a step has to succeed as: its own `as:` when it claims no refusal, and its
+/// control's, which runs first.
+fn succeeds_as(step: &Step) -> Vec<&crate::config::ServiceAccountRef> {
+    let mut accounts = Vec::new();
+    if !claims_refusal(step) {
+        accounts.extend(step.service_account());
+    }
+    match step.command_control().map(|control| &control.identity) {
+        Some(crate::config::ControlIdentity::Step) => accounts.extend(step.service_account()),
+        Some(crate::config::ControlIdentity::Account(account)) => accounts.push(account),
+        Some(crate::config::ControlIdentity::Jig) | None => {}
+    }
+    accounts
 }
 
 fn claims_refusal(step: &Step) -> bool {
@@ -731,12 +746,13 @@ fn check_step(
             ));
             findings.extend(check_command_refusal(at, task, step, run.rejected.as_ref()));
             findings.extend(check_log_entries(at, task, step, &run.command));
-            findings.extend(check_http_control(
+            findings.extend(check_control(
                 at,
                 task,
                 step,
                 &run.command,
                 run.rejected.as_ref(),
+                run.control.is_some(),
             ));
         }
         Step::Check(check) => {
@@ -755,12 +771,13 @@ fn check_step(
                 check.rejected.as_ref(),
             ));
             findings.extend(check_log_entries(at, task, step, &check.command));
-            findings.extend(check_http_control(
+            findings.extend(check_control(
                 at,
                 task,
                 step,
                 &check.command,
                 check.rejected.as_ref(),
+                check.control.is_some(),
             ));
         }
         Step::Helm(helm) => findings.extend(check_file_exists(
@@ -806,8 +823,20 @@ fn render_step_strings(
 ) -> anyhow::Result<()> {
     match step {
         Step::Manifests(_) | Step::Operator(_) => {}
-        Step::Run(run) => render_command(&run.command, renderer)?,
-        Step::Check(check) => render_command(&check.command, renderer)?,
+        Step::Run(_) | Step::Check(_) => {
+            let (command, control) = match step {
+                Step::Run(run) => (&run.command, run.control.as_ref()),
+                Step::Check(check) => (&check.command, check.control.as_ref()),
+                _ => unreachable!("matched as a run or check step above"),
+            };
+            render_command(command, renderer)?;
+            if let Some(control) = control {
+                render_command(&control.command, renderer).context("'control'")?;
+                for (_, value) in &control.env {
+                    renderer.render_string(value).context("'control'")?;
+                }
+            }
+        }
         Step::Helm(helm) => {
             crate::executor::helm_command(helm, LINT_NAMESPACE, renderer)?;
             if let Some(path) = &helm.values {
@@ -1047,28 +1076,39 @@ const GENERIC_REFUSALS: &[&str] = &[
 /// A refusal text shorter than this is likely in the output of any failure.
 const SHORTEST_SPECIFIC_REFUSAL: usize = 8;
 
-/// An `http:` request with `rejected:` and no `control:`, which passes against a closed port when
-/// it names `connection refused`, and otherwise cannot tell the server it meant from another.
+/// A refusal without a `control:`, which passes against anything that fails the same way, a
+/// closed port included: an `http:` request's names are the same for every server, and a command's
+/// client prints its connection error for a dead one.
 ///
 /// Only a warning, so `--deny-warnings` enforces it in CI: the first request ever made to a server
-/// has nothing to compare against.
-fn check_http_control(
+/// has nothing to compare against. Not for `rejected: forbidden`, which only the authorizer says,
+/// and whose identity the `as:` lint asks to see working.
+fn check_control(
     at: &str,
     task: &str,
     step: &Step,
     command: &crate::config::Command,
     refusal: Option<&Refusal>,
+    command_control: bool,
 ) -> Option<Finding> {
-    let crate::config::Command::Http(http) = command else {
-        return None;
+    let refusal = refusal?;
+    let has_control = match command {
+        crate::config::Command::Http(http) => http.control.is_some(),
+        crate::config::Command::Shell(_) | crate::config::Command::Program(_) => {
+            if refusal.is_forbidden() {
+                return None;
+            }
+            command_control
+        }
+        crate::config::Command::Log(_) => return None,
     };
-    (refusal.is_some() && http.control.is_none()).then(|| {
+    (!has_control).then(|| {
         Finding::warning(
             at,
             format!(
-                "task '{task}', {}: 'rejected' without 'control:' passes against any server that \
+                "task '{task}', {}: 'rejected' without 'control:' passes against anything that \
                  fails this way, a closed port included — add a 'control:' that changes what the \
-                 refusal is about and gets an answer",
+                 refusal is about and gets through",
                 step.label()
             ),
         )

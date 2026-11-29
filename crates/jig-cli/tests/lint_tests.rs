@@ -623,3 +623,24 @@ fn a_log_step_is_checked_once_rendered() {
         assert!(out.contains(expected), "{expected}: {out}");
     }
 }
+
+/// A command's refusal without a control passes against a dead port, except `forbidden`, which only
+/// the authorizer prints. A control running as the step's account shows the account works.
+#[test]
+fn a_command_s_refusal_wants_a_control() {
+    let (out, _) = lint(BROKEN, &[]);
+    for expected in [
+        "warning  task 'controls', run ./query.sh plain: 'rejected' without 'control:' passes \
+         against anything that fails this way",
+        "error  task 'controls', run ./query.sh unrendered: 'control': failed to render",
+    ] {
+        assert!(out.contains(expected), "{expected}: {out}");
+    }
+    for absent in [
+        "run ./query.sh tls:",
+        "run kubectl get configmaps as mallory: 'rejected' without",
+        "no earlier step in this task or a task it needs succeeds as 'mallory'",
+    ] {
+        assert!(!out.contains(absent), "{absent}: {out}");
+    }
+}

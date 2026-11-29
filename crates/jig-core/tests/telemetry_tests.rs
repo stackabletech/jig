@@ -1261,3 +1261,54 @@ fn a_step_run_as_a_service_account_names_it_on_its_span() {
         Some("tenant/intruder")
     );
 }
+
+/// A command's control is a span event under OpenTelemetry's process names, with the account it ran
+/// as when that is not the step's.
+#[test]
+fn a_control_is_a_span_event_under_the_process_names() {
+    let (telemetry, exporter) = sink("zk");
+    let step = |event: Event| telemetry.record(None, &event);
+    step(Event::TaskStarted {
+        task_id: "plaintext".into(),
+    });
+    step(Event::StepStarted {
+        task_id: "plaintext".into(),
+        index: 0,
+        label: "run zkcli.sh".into(),
+    });
+    step(Event::ControlRan {
+        task_id: "plaintext".to_string(),
+        command: "zkcli.sh 'tls' (in zk-0)".to_string(),
+        account: Some("tenant/owner".to_string()),
+        exit_code: 1,
+        stdout: String::new(),
+        stderr: "Connection refused".to_string(),
+    });
+    step(Event::StepFinished {
+        task_id: "plaintext".into(),
+        index: 0,
+        outcome: jig_core::events::StepOutcome::Failed,
+    });
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let control = named(&spans, "step run zkcli.sh")
+        .events
+        .iter()
+        .find(|event| event.name == "command.control_ran")
+        .expect("the control's span event");
+    for (key, value) in [
+        ("process.command_line", "zkcli.sh 'tls' (in zk-0)"),
+        ("process.exit.code", "1"),
+        ("jig.service_account", "tenant/owner"),
+    ] {
+        assert!(
+            control
+                .attributes
+                .iter()
+                .any(|kv| kv.key.as_str() == key && kv.value.to_string() == value),
+            "{key}: {:?}",
+            control.attributes
+        );
+    }
+}

@@ -65,6 +65,7 @@ fn check(command: &str) -> Step {
         remains: None,
         rejected: None,
         service_account: None,
+        control: None,
         bind: Vec::new(),
     })
 }

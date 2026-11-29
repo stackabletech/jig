@@ -622,6 +622,12 @@ fn running_detail(event: &crate::events::Event) -> Option<String> {
                 }
             })
         }
+        Event::ControlRan {
+            account, exit_code, ..
+        } => Some(match account {
+            Some(account) => format!("control as {account}: exited {exit_code}"),
+            None => format!("control: exited {exit_code}"),
+        }),
         Event::RejectionExpected { expected, .. } => Some(format!(
             "expecting a rejection with {}",
             expected.describe()

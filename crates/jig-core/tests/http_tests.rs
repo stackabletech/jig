@@ -789,15 +789,18 @@ fn a_url_jig_cannot_send_fails_parsing(#[case] url: &str, #[case] expected: &str
     assert!(error.contains(expected), "{error}");
 }
 
+/// Beside a command, a control is the command changed, and the request's keys mean nothing there.
 #[test]
-fn control_goes_only_beside_an_http_request() {
+fn a_request_s_control_keys_do_not_go_beside_a_command() {
     let error = format!(
         "{:#}",
-        parse(&step("- run: ./x.sh\n  control: {response: {status: 200}}"))
-            .expect_err("the scenario must not parse")
+        parse(&step(
+            "- run: ./x.sh\n  rejected: refused by policy\n  control: {response: {status: 200}}"
+        ))
+        .expect_err("the scenario must not parse")
     );
     assert!(
-        error.contains("'control' goes on a step with an 'http' request"),
+        error.contains("'control' beside a shell command changes as, env, not 'response'"),
         "{error}"
     );
 }
