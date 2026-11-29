@@ -1,0 +1,26 @@
+# Shows a program run in a pod of another of the case's namespaces, `pod: tenant/client`, and what a
+# step says when that pod is not there.
+#
+# The passing task proves the program reached the pod in `tenant`: it prints that namespace.
+#
+# Deliberately fails in about 20s, most of it pulling and starting the pod.
+namespaces: [tenant]
+
+tasks:
+  - id: client
+    steps:
+      - manifests: client.yaml
+
+  - id: in-the-tenant
+    needs: [client]
+    steps:
+      - run: {program: whoami.sh, pod: tenant/client}
+        bind: {seen: stdout}
+      - run: test "{{ vars.seen }}" = "{{ namespaces.tenant }}"
+
+  # Retried until the deadline: the pod a check runs in may not exist yet.
+  - id: no-such-pod
+    needs: [client]
+    timeout: 5s
+    steps:
+      - check: {program: whoami.sh, pod: tenant/gone}

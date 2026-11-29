@@ -1,0 +1,21 @@
+# A client in the case's `tenant` namespace, as an attacker's pod would be.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: "{{ namespaces.tenant }}"
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: main
+      image: busybox:1.36
+      command: [sleep, infinity]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: "{{ namespaces.tenant }}"
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  conditions[type=Ready]: {status: "True"}

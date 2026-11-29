@@ -385,6 +385,7 @@ Each is named `<run namespace>-<name>` and read in templates as `{{ namespaces.<
 - **They are created after the run's namespace, with the same labels**, the [`namespace:` labels](#namespace) included, so `jig cleanup --run` finds them, and torn down before it, each with the same [ordered teardown](operations.md#what-a-run-leaves-behind).
 - **They are kept and deleted together with the run's namespace.** Under `--cleanup on-success`, a failed combination counts as empty only when every one of them is.
 - **An object goes where its `metadata.namespace` says**, on a `manifests:` document, an assertion, a `patch:` and a `delete:`. Any of the case's namespaces is accepted, and any other is an error. A cluster-scoped object keeps its ownerReference to the run's namespace.
+- **A `program:` or an `http:` request runs in a pod of one of them as `pod: <name>/<pod>`**, such as `pod: tenant/client`, described [under `run:` and `check:`](#a-pod-in-another-of-the-cases-namespaces).
 - **The live view shows the run's namespace only.** The plain output prints a line per namespace, and the failure footer, `--report-json` and `--otlp` name every one.
 
 ### `operators:`
@@ -628,7 +629,7 @@ Both take a shell command as a string, or a mapping to run a program inside a po
 | Key | |
 | --- | --- |
 | `program:` | required, rendered, then resolved against the case directory, so `"{{ test_dir }}/check.py"` reaches a [shared file](#sharing-a-file-between-cases) |
-| `pod:` | required |
+| `pod:` | required. `<name>/<pod>` for a pod in one of the case's [`namespaces:`](#namespaces), as [below](#a-pod-in-another-of-the-cases-namespaces) |
 | `container:` | only when the pod has more than one |
 | `args:` | list, default empty |
 
@@ -652,6 +653,26 @@ The same is true of a `kubectl exec` written into a shell `run:` or `check:`, wh
 
 Data files alongside the program are not supported. A program needing one has to `kubectl cp` it
 itself.
+
+#### A pod in another of the case's namespaces
+
+```yaml
+namespaces: [tenant]
+tasks:
+  - id: from-the-tenant
+    steps:
+      - check: {program: zkcli.sh, pod: tenant/client, args: ["zk-server.{{ namespace }}.svc.cluster.local:2282", get, /data]}
+```
+
+`pod: <name>/<pod>` names a pod in the namespace [`namespaces:`](#namespaces) declares as `<name>`, on a `program:` and on an [`http:`](#http--a-request-from-a-pod) request, which is how a client in a namespace of its own, such as an attacker's, reaches a server in the run's.
+It is the form [`as:`](#as--run-a-step-as-a-serviceaccount) takes, `tenant/intruder`, so a step's pod and the ServiceAccount that created it read alike.
+The part before the first `/` is a namespace only when `namespaces:` declares it, and is not rendered; the pod's name after it is rendered.
+On an `http:` request, anything else before a `/` is a workload in the run's namespace, as `daemonset/<name>` is, and `tenant/daemonset/<name>` is one in `tenant`.
+A namespace the case does not declare is an error when the case is parsed, and so in [`jig lint`](#jig-lint), so a step reaches the case's own namespaces and nothing else on the cluster.
+
+jig copies the program in, runs it and sends the request there with its own identity, as in the run's namespace.
+The pod runs as its own `serviceAccountName`, which is the identity under test; a pod a ServiceAccount created with [`as:`](#as--run-a-step-as-a-serviceaccount) is still exec'd into by jig.
+A `log:` step reads the run's namespace only.
 
 A resource's condition is an assertion, not a `kubectl wait`: `status.conditions[type=Available]` [selects it](#selecting-a-list-element).
 A `kubectl wait` kept for something no assertion can say takes `--timeout=0`.
@@ -679,7 +700,7 @@ A third form of `run:` and `check:`: one HTTP request, sent from inside a pod, s
 | Key | |
 | --- | --- |
 | `http:` | the URL, `http://` or `https://`, rendered. One with credentials in it, `user:password@`, is an error, since the URL is printed |
-| `pod:` | required. Also takes a workload, `daemonset/<name>`, `deployment/<name>` or any other form `kubectl exec` resolves, since nothing is copied into it |
+| `pod:` | required. Also takes a workload, `daemonset/<name>`, `deployment/<name>` or any other form `kubectl exec` resolves, since nothing is copied into it, and `<name>/` before either for one in [another of the case's namespaces](#a-pod-in-another-of-the-cases-namespaces) |
 | `container:` | only when the pod has more than one |
 | `method:` | default `GET` |
 | `headers:` | a mapping. Names are sent lower case |
@@ -1209,7 +1230,7 @@ It combines with [`rejected:`](#rejected--the-request-has-to-be-refused-for-this
 A step that fails to get a token fails, with or without `rejected:`: a ServiceAccount that does not exist is not a refusal.
 
 - **Not on a `manifests:` file with an assertion.** A read the identity may not make would let an `absent` assertion pass; claim a refused read with a `check:` with `as:` and `rejected: forbidden`.
-- **Not on a `program:` or an `http:` request**, which run in a pod with that pod's identity, nor on a `log:` step, nor on `helm:`, `operators:` and `operator:`. A pod that has to act as a ServiceAccount sets `serviceAccountName`.
+- **Not on a `program:` or an `http:` request**, which run in a pod with that pod's identity, nor on a `log:` step, nor on `helm:`, `operators:` and `operator:`. A pod that has to act as a ServiceAccount sets `serviceAccountName`, and can sit in [another of the case's namespaces](#a-pod-in-another-of-the-cases-namespaces).
 - **A step's line ends in `as tenant/intruder`** in the live view, and the plain output prints the account and its namespace when the token is in hand. `--report-json` lists each such step of a task under `as`, and a rejection made as one carries it as `as`; `--otlp` puts it on the step's span as `jig.service_account`.
 
 `jig lint` warns about an `as:` naming a ServiceAccount no manifest of the case applies, which an operator may create, and about a `rejected:` with `as:` when no earlier step of the task or a task it needs succeeds as the same ServiceAccount: a token the API server does not accept is refused everything, so a refusal shows the Role refused only once the identity was seen to work.
@@ -2402,6 +2423,7 @@ jig run --case not-refused --test-directory examples/failing/tests  # rejected: 
 jig run --case not-forbidden --test-directory examples/failing/tests  # rejected: forbidden as a ServiceAccount the Role allows
 jig run --case wrong-answer --test-directory examples/failing/tests  # http: a response that does not match, and rejected: answered and failing another way
 jig run --case wrong-log --test-directory examples/failing/tests  # log: a missing line, a forbidden line and a selector with no pod
+jig run --case other-namespace --test-directory examples/failing/tests  # a program: in a pod of another of the case's namespaces, and one that is not there
 jig run --case stale-value --test-directory examples/failing/tests  # bind: a carried value and a redacted secret in a failure, and an empty value
 jig run --case failing-hook --test-directory examples/failing/tests  # a helm: whose post-install hook never succeeds, with its log
 jig run --case cut-off     --test-directory examples/failing/tests   # a check: the deadline ends

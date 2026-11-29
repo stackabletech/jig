@@ -122,7 +122,9 @@ fn resolve_command(
         );
     }
 
-    let pod = ctx.renderer.render_string(&spec.pod)?;
+    let written_pod = ctx.renderer.render_string(&spec.pod)?;
+    let (namespace, pod) = pod_target(&written_pod, ctx);
+    let pod = pod.to_string();
     let container = match &spec.container {
         Some(name) => format!(
             " --container={}",
@@ -153,7 +155,7 @@ fn resolve_command(
     let copy = format!(
         "kubectl cp -n {ns} {host} {target}{container} && \
          kubectl exec -n {ns} {pod}{container} -- chmod +x {remote}",
-        ns = ctx.namespace,
+        ns = namespace,
         host = crate::reactor::shell_quote(&host_path.display().to_string()),
         target = crate::reactor::shell_quote(&format!("{pod}:{remote}")),
         pod = crate::reactor::shell_quote(&pod),
@@ -161,7 +163,7 @@ fn resolve_command(
     );
     let probe = format!(
         "kubectl exec -n {ns} {pod}{container} -- sh -c :",
-        ns = ctx.namespace,
+        ns = namespace,
         pod = crate::reactor::shell_quote(&pod),
     );
 
@@ -172,14 +174,14 @@ fn resolve_command(
     };
     let shown = format!(
         "kubectl exec -n {ns} {pod}{container} -- {remote}{args}",
-        ns = ctx.namespace,
+        ns = namespace,
         pod = crate::reactor::shell_quote(&pod),
         remote = crate::reactor::shell_quote(&remote),
     );
-    let described = format!("{program}{args} (in {pod})");
+    let described = format!("{program}{args} (in {written_pod})");
     let watched = format!(
         "kubectl exec -i -n {ns} {pod}{container} -- sh -c {watchdog} sh {remote}{args}",
-        ns = ctx.namespace,
+        ns = namespace,
         pod = crate::reactor::shell_quote(&pod),
         watchdog = crate::reactor::shell_quote(&IN_POD_WATCHDOG.join("\n")),
         remote = crate::reactor::shell_quote(&remote),
@@ -189,12 +191,24 @@ fn resolve_command(
         described,
         program: Some(InPod {
             name: program,
-            pod,
+            pod: written_pod,
             copy,
             probe,
             watched,
         }),
     })
+}
+
+/// The namespace a step's `pod:` is in, and the pod as `kubectl` takes it there. Parsing refused a
+/// namespace the case does not declare.
+fn pod_target<'a>(pod: &'a str, ctx: &RunContext<'_>) -> (String, &'a str) {
+    let generated = |name: &str| format!("{}-{name}", ctx.namespace);
+    let (namespace, pod) =
+        crate::config::pod_namespace(pod, |name| ctx.namespaces.contains(&generated(name)));
+    (
+        namespace.map_or_else(|| ctx.namespace.to_string(), generated),
+        pod,
+    )
 }
 
 /// Runs a `program:` and its arguments (`"$@"`) so that it ends with its `kubectl exec`.

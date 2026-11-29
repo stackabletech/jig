@@ -1299,7 +1299,45 @@ fn check_namespaces(namespaces: &[String], tasks: &[Task]) -> std::result::Resul
                     step.label()
                 ));
             }
+            for (pod, workload) in step.pods() {
+                check_pod_namespace(pod, workload, namespaces)
+                    .map_err(|why| format!("task '{}', {}: {why}", task.id, step.label()))?;
+            }
         }
+    }
+    Ok(())
+}
+/// A `pod:` names a namespace only by the name `namespaces:` declares, and never one outside the
+/// case, so a step cannot reach into whatever else runs on the cluster.
+fn check_pod_namespace(
+    pod: &str,
+    workload: bool,
+    namespaces: &[String],
+) -> std::result::Result<(), String> {
+    let Some((prefix, rest)) = pod.split_once('/') else {
+        return Ok(());
+    };
+    if prefix.contains("{{") || prefix.contains("{%") {
+        return Err(format!(
+            "'pod: {pod}' has a template before the '/', and the namespace there is not \
+             rendered: write the name 'namespaces' declares, such as 'tenant/<pod>'"
+        ));
+    }
+    let declared = namespaces.iter().any(|name| name == prefix);
+    // On an `http:` request, `daemonset/<name>` is a workload in the run's namespace.
+    if !declared && workload && !rest.contains('/') {
+        return Ok(());
+    }
+    if !declared {
+        return Err(format!(
+            "'pod: {pod}' names the namespace '{prefix}', which 'namespaces' does not declare. A \
+             step reaches pods in the case's own namespaces only"
+        ));
+    }
+    if rest.is_empty() || (!workload && rest.contains('/')) {
+        return Err(format!(
+            "'pod: {pod}' takes '<namespace>/<pod>' with the pod's name after the '/'"
+        ));
     }
     Ok(())
 }
@@ -2438,6 +2476,17 @@ pub struct ProgramSpec {
     pub args: Vec<String>,
 }
 
+/// A step's `pod:` as the namespace it names, by its declared name, and what `kubectl` takes in it.
+///
+/// The part before the first `/` is a namespace when `declared` says the case declares it. Anything
+/// else is in the run's namespace, which keeps an `http:` request's `daemonset/<name>` a workload.
+pub fn pod_namespace(pod: &str, declared: impl Fn(&str) -> bool) -> (Option<&str>, &str) {
+    match pod.split_once('/') {
+        Some((namespace, rest)) if declared(namespace) => (Some(namespace), rest),
+        _ => (None, pod),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CheckStep {
     pub command: Command,
@@ -2505,6 +2554,29 @@ impl Step {
             },
             Self::Operator(_) => Vec::new(),
         }
+    }
+
+    /// Every `pod:` the step names as written, with whether it may be a workload, which only an
+    /// `http:` request's may.
+    pub fn pods(&self) -> Vec<(&str, bool)> {
+        let command = match self {
+            Self::Run(step) => &step.command,
+            Self::Check(step) => &step.command,
+            _ => return Vec::new(),
+        };
+        let mut pods = Vec::new();
+        match command {
+            Command::Program(spec) => pods.push((spec.pod.as_str(), false)),
+            Command::Http(http) => {
+                for request in std::iter::once(&http.request).chain(&http.control) {
+                    if let Some(pod) = request.get("pod").and_then(|pod| pod.as_str()) {
+                        pods.push((pod, true));
+                    }
+                }
+            }
+            Command::Shell(_) | Command::Log(_) => {}
+        }
+        pods
     }
 
     /// The step's `as:`.

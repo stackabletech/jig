@@ -41,7 +41,10 @@ impl Runner {
         let call = resolve_http(http, ctx)?;
         let described = call.request.describe();
         // What failure messages quote. Credentials and the body go to curl on stdin, not here.
-        let line = crate::http::curl::call(&call.request, None, ctx.namespace).line;
+        let line = {
+            let (request, namespace) = in_its_namespace(&call.request, ctx);
+            crate::http::curl::call(&request, None, &namespace).line
+        };
         let verb = if polled { "check" } else { "run" };
         announce_step(task_id, polled, &described, ctx);
         if let Some(refusal) = refusal {
@@ -296,7 +299,8 @@ impl Runner {
         ctx: &RunContext<'_>,
     ) -> Result<crate::http::Exchange> {
         let auth = self.resolve_auth(request.auth.as_ref(), ctx).await?;
-        let call = crate::http::curl::call(request, auth.as_ref(), ctx.namespace);
+        let (sent, namespace) = in_its_namespace(request, ctx);
+        let call = crate::http::curl::call(&sent, auth.as_ref(), &namespace);
         let output = self
             .reactor
             .run_command(
@@ -308,7 +312,7 @@ impl Runner {
             .await?;
         let exchange = crate::http::curl::read(&output, request.is_https())
             .map_err(|why| anyhow::anyhow!("{}: {why}", request.describe()))?;
-        if let Some(probe) = crate::http::curl::connect_probe(request, &exchange, ctx.namespace) {
+        if let Some(probe) = crate::http::curl::connect_probe(&sent, &exchange, &namespace) {
             let probed = self
                 .reactor
                 .run_command(&probe, ctx.case_dir, Stdin::Closed, Some(deadline))
@@ -317,7 +321,7 @@ impl Runner {
                 return Ok(crate::http::curl::after_connect_probe(raw, &probed));
             }
         }
-        if let Some(probe) = crate::http::curl::tls_probe(request, &exchange, ctx.namespace) {
+        if let Some(probe) = crate::http::curl::tls_probe(&sent, &exchange, &namespace) {
             let probed = self
                 .reactor
                 .run_command(&probe, ctx.case_dir, Stdin::Closed, Some(deadline))
@@ -396,6 +400,17 @@ impl Runner {
             }
         }
     }
+}
+
+/// `request` with its `pod:` as `kubectl` takes it, and the namespace the pod is in.
+fn in_its_namespace(
+    request: &crate::http::Request,
+    ctx: &RunContext<'_>,
+) -> (crate::http::Request, String) {
+    let (namespace, pod) = super::pod_target(&request.pod, ctx);
+    let mut sent = request.clone();
+    sent.pod = pod.to_string();
+    (sent, namespace)
 }
 
 /// An `http:` step's request and its control, rendered and checked.

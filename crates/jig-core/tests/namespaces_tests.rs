@@ -95,6 +95,15 @@ fn task_error(events: &[Event]) -> String {
         .expect("a task must have failed")
 }
 
+/// What curl writes on stdout for an answer, as jig asks it to.
+fn answer(status: u16, body: &str) -> String {
+    let headers = format!("HTTP/1.1 {status} \r\n\r\n");
+    format!(
+        "{headers}{body}\n--jig-http-answer--\n{status}\n{}",
+        headers.len()
+    )
+}
+
 const TENANT_CONFIGMAP: &str = r#"
 apiVersion: v1
 kind: ConfigMap
@@ -346,4 +355,126 @@ fn a_namespace_declared_twice_is_refused() {
         .expect_err("a repeated name must be refused")
         .to_string();
     assert!(error.contains("namespace 'a' is declared twice"), "{error}");
+}
+
+/// The attacker's pod sits in a namespace of its own, and the program is copied and run there.
+#[tokio::test]
+async fn a_program_runs_in_a_pod_of_another_of_the_case_s_namespaces() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.pass_unknown_commands();
+    let dir = case_dir("program-pod", &[("probe.sh", "#!/bin/sh\n")]);
+
+    let (passed, events) = run(
+        reactor.clone(),
+        "namespaces: [tenant]\ntasks:\n  - id: t\n    steps:\n      - run: {program: probe.sh, pod: tenant/client, args: [x]}\n",
+        &dir,
+    )
+    .await;
+
+    assert!(passed, "{events:#?}");
+    let tenant = format!("{}-tenant", run_namespace(&events));
+    let commands = reactor.command_log();
+    let copy = commands
+        .iter()
+        .find(|command| command.starts_with("kubectl cp"))
+        .expect("the program must have been copied");
+    assert!(
+        copy.starts_with(&format!("kubectl cp -n {tenant} ")),
+        "{copy}"
+    );
+    assert!(copy.contains("'client:/tmp/jig-probe.sh'"), "{copy}");
+    let exec = commands
+        .iter()
+        .find(|command| command.contains("/tmp/jig-probe.sh' 'x'"))
+        .expect("the program must have run");
+    assert!(
+        exec.starts_with(&format!("kubectl exec -i -n {tenant} 'client' -- sh -c ")),
+        "{exec}"
+    );
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::RunStarted { command, .. } if command == "probe.sh 'x' (in tenant/client)"
+    )));
+}
+
+#[tokio::test]
+async fn an_http_request_is_sent_from_a_pod_of_another_of_the_case_s_namespaces() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing("curl -q --config -", &[(0, &answer(200, "ok"), "")]);
+    let dir = case_dir("http-pod", &[]);
+
+    let (passed, events) = run(
+        reactor.clone(),
+        "namespaces: [tenant]\ntasks:\n  - id: t\n    steps:\n      - run: {http: 'http://svc/', pod: tenant/client, response: {status: 200}}\n",
+        &dir,
+    )
+    .await;
+
+    let tenant = format!("{}-tenant", run_namespace(&events));
+    let sent = reactor
+        .command_log()
+        .into_iter()
+        .find(|command| command.contains("curl -q --config -"))
+        .expect("the request must have been sent");
+    assert!(
+        sent.starts_with(&format!("kubectl exec -i -n '{tenant}' 'client' --")),
+        "{sent}"
+    );
+    assert!(passed, "{events:#?}");
+}
+
+/// `daemonset/<name>` names no namespace the case declares, so it stays a workload in the run's.
+#[tokio::test]
+async fn an_http_request_s_workload_stays_in_the_run_s_namespace() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing("curl -q --config -", &[(0, &answer(200, "ok"), "")]);
+    let dir = case_dir("http-workload", &[]);
+
+    let (_, events) = run(
+        reactor.clone(),
+        "namespaces: [tenant]\ntasks:\n  - id: t\n    steps:\n      - run: {http: 'http://svc/', pod: daemonset/opa, response: {status: 200}}\n",
+        &dir,
+    )
+    .await;
+
+    let next = run_namespace(&events);
+    let sent = reactor
+        .command_log()
+        .into_iter()
+        .find(|command| command.contains("curl -q --config -"))
+        .expect("the request must have been sent");
+    assert!(
+        sent.starts_with(&format!("kubectl exec -i -n '{next}' 'daemonset/opa' --")),
+        "{sent}"
+    );
+}
+
+#[rstest::rstest]
+#[case::program_elsewhere(
+    "{program: probe.sh, pod: kube-system/coredns}",
+    "'pod: kube-system/coredns' names the namespace 'kube-system', which 'namespaces' does not \
+     declare. A step reaches pods in the case's own namespaces only"
+)]
+#[case::http_workload_elsewhere(
+    "{http: 'http://svc/', pod: kube-system/daemonset/x, response: {status: 200}}",
+    "'pod: kube-system/daemonset/x' names the namespace 'kube-system'"
+)]
+#[case::templated_namespace(
+    "{program: probe.sh, pod: '{{ namespaces.tenant }}/client'}",
+    "has a template before the '/', and the namespace there is not rendered"
+)]
+#[case::program_without_a_pod(
+    "{program: probe.sh, pod: tenant/}",
+    "takes '<namespace>/<pod>' with the pod's name after the '/'"
+)]
+fn a_pod_in_a_namespace_the_case_does_not_declare_is_refused(
+    #[case] command: &str,
+    #[case] expected: &str,
+) {
+    let yaml =
+        format!("namespaces: [tenant]\ntasks:\n  - id: t\n    steps:\n      - run: {command}\n");
+    let error = yaml_serde::from_str::<Scenario>(&yaml)
+        .expect_err("the pod must be refused")
+        .to_string();
+    assert!(error.contains(expected), "{error}");
 }
