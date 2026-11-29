@@ -113,12 +113,6 @@ tasks:
               roleConfig:
                 podDisruptionBudget:
                   enabled: true
-      # Shell because an Event has a generated name, and jig can only assert every Event of a kind,
-      # not that one of them matches.
-      - check: |
-          kubectl get events -n {{ namespace }} \
-            --field-selector involvedObject.kind=OpaCluster,involvedObject.name=test-opa,reason=ValidateCluster \
-            -o jsonpath='{.items[*].message}' \
-            | grep 'enables a PodDisruptionBudget, but its workloadKind is DaemonSet'
+      - manifests: refused-budget-event-assert.yaml
       - manifests: daemonset-assert.yaml
         remains: 30s

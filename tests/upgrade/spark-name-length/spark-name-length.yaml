@@ -15,7 +15,6 @@
 # at all.
 #
 # What jig lacks for this case:
-# - An assertion on the Events about one object, so the 26.7 rejection is a `kubectl get events`.
 # - Failing early on a Warning Event. A rejected application holds its task to the deadline, though
 #   the failure then shows the operator's Event.
 
@@ -59,7 +58,7 @@ tasks:
     if: consts.from_release == "26.7"
     timeout: 2m
     steps:
-      - check: kubectl -n {{ namespace }} get events --field-selector type=Warning,reason=ValidateSparkApplication,involvedObject.name=before-upgrade-sixty-three-characters-the-kubernetes-name-limit -o jsonpath='{.items[*].message}' | grep 'maximum length exceeded'
+      - manifests: sixty-three-rejected-assert.yaml
 
   # The 26.7 operator cannot start while the cluster-scoped `sparkapptemplates` CRD of 26.3 exists,
   # so the Spark upgrade guide deletes it first. This case creates no templates to export.

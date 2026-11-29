@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Event
+metadata:
+  labels:
+    jig.stackable.tech/assertion: any
+involvedObject:
+  kind: OpaCluster
+  name: test-opa
+reason: ValidateCluster
+message:
+  $jig/contains: enables a PodDisruptionBudget, but its workloadKind is DaemonSet

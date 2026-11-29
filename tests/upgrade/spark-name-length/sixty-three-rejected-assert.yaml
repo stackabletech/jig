@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Event
+metadata:
+  labels:
+    jig.stackable.tech/assertion: any
+involvedObject:
+  kind: SparkApplication
+  name: before-upgrade-sixty-three-characters-the-kubernetes-name-limit
+type: Warning
+reason: ValidateSparkApplication
+message:
+  $jig/contains: maximum length exceeded
