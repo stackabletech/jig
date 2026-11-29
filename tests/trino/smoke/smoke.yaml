@@ -105,7 +105,8 @@ tasks:
       - manifests: ../test-helper.yaml
 
   # The four checks upstream copies into the pod with `kubectl cp` and then runs with
-  # `kubectl exec`, two steps and eight shell lines. `program:` is both halves.
+  # `kubectl exec`, two steps and eight shell lines. `program:` is both halves, and the metrics
+  # check is four requests.
   #
   # One task rather than four, because they share a deadline and a pod and the interesting failure
   # is "which of these four broke", which the step lines already say.
@@ -128,10 +129,29 @@ tasks:
           program: check-s3.py
           pod: trino-test-helper-0
           args: ["-c", "trino-coordinator", "-b", "trino"]
-      - run:
-          program: check-metrics.py
+      # Each role's JMX exporter answers, and its native endpoint has Trino's metrics, of which
+      # `NodeInfo_StartTime` is an arbitrary one.
+      - check:
+          http: http://trino-coordinator-default-metrics:8081/metrics
           pod: trino-test-helper-0
-          args: ["-c", "trino-coordinator-default-metrics", "-w", "trino-worker-default-metrics"]
+          response: {status: 200}
+      - check:
+          http: https://trino-coordinator-default-metrics:8443/metrics
+          pod: trino-test-helper-0
+          insecure: true
+          basic: {user: admin, password: admin}
+          headers: {x-trino-user: admin}
+          response: {status: 200, body: {$jig/contains: io_airlift_node_name_NodeInfo_StartTime}}
+      - check:
+          http: http://trino-worker-default-metrics:8081/metrics
+          pod: trino-test-helper-0
+          response: {status: 200}
+      - check:
+          http: https://trino-worker-default-metrics:8443/metrics
+          pod: trino-test-helper-0
+          insecure: true
+          headers: {x-trino-user: admin}
+          response: {status: 200, body: {$jig/contains: io_airlift_node_name_NodeInfo_StartTime}}
 
   # Upstream's 30-scale-trino, which was `kubectl patch` in an otherwise declarative file.
   - id: scale-workers
