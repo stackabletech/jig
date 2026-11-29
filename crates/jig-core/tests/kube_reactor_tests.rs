@@ -137,7 +137,7 @@ fn keyed_lists_are_found_through_the_wrapped_reference() {
         }}
     });
 
-    let keys = jig_core::kube_reactor::keys_for_kind(&document, "apps/v1", "StatefulSet");
+    let keys = jig_core::schema_keys::keys_for_kind(&document, "apps/v1", "StatefulSet");
 
     assert_eq!(
         keys.get("spec.template.spec.containers").map(Vec::as_slice),
@@ -183,7 +183,7 @@ fn a_self_reference_is_entered_once() {
         }}
     });
 
-    let keys = jig_core::kube_reactor::keys_for_kind(
+    let keys = jig_core::schema_keys::keys_for_kind(
         &document,
         "apiextensions.k8s.io/v1",
         "CustomResourceDefinition",

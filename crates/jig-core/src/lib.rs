@@ -35,6 +35,7 @@ pub mod reactor;
 pub mod release;
 pub mod render;
 pub mod report;
+pub mod schema_keys;
 pub mod stamp;
 pub mod style;
 pub mod teardown;
