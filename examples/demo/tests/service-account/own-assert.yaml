@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: own
+  namespace: "{{ namespaces.tenant }}"
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  written-by: intruder
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: own-by-kubectl
+  namespace: "{{ namespaces.tenant }}"
+  labels:
+    jig.stackable.tech/assertion: match

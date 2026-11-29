@@ -1,0 +1,22 @@
+# Shows `rejected: forbidden` claimed as a ServiceAccount whose Role allows the request after all:
+# the step fails saying it was accepted, and the report says as whom.
+#
+# The first step is the account doing something it may, which is what makes a refusal mean the
+# Role refused it rather than a token the API server does not accept.
+#
+# Deliberately fails in about 15s, most of it teardown.
+namespaces: [tenant]
+
+tasks:
+  - id: intruder
+    steps:
+      - manifests: intruder.yaml
+
+  - id: allowed-after-all
+    needs: [intruder]
+    steps:
+      - run: kubectl get configmaps -n {{ namespaces.tenant }}
+        as: tenant/intruder
+      - manifests: own.yaml
+        as: tenant/intruder
+        rejected: forbidden

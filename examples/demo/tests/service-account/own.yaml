@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: own
+  namespace: "{{ namespaces.tenant }}"
+data:
+  written-by: intruder
