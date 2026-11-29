@@ -613,3 +613,108 @@ async fn a_positional_list_is_matched_whole_on_every_object() {
     assert!(diff.contains("Job/b\n"), "{diff}");
     assert!(diff.contains("finalizers[1]: y"), "{diff}");
 }
+
+const NO_SETUP_JOB: &str = r#"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"
+    app: setup
+"#;
+
+#[tokio::test]
+async fn a_count_of_zero_passes_on_nothing_selected() {
+    let reactor = Arc::new(MockReactor::new());
+    add_job(&reactor, "other", Some(1), &[("app", "other")]);
+
+    let outcome = run(reactor, "zero", NO_SETUP_JOB, "", Duration::from_secs(1)).await;
+
+    assert!(outcome.passed, "{:?}", outcome.events);
+}
+
+/// Deletion takes time, so the poll waits for the last object to go, as `absent` does.
+#[tokio::test]
+async fn a_count_of_zero_waits_for_the_last_object_to_go() {
+    let reactor = Arc::new(MockReactor::new());
+    add_job(&reactor, "setup", Some(1), &[("app", "setup")]);
+    let later = Arc::clone(&reactor);
+    let remove = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        later.remove_resource("batch/v1", "Job", "setup");
+    });
+
+    let outcome = run(
+        reactor,
+        "zero-late",
+        NO_SETUP_JOB,
+        "",
+        Duration::from_secs(2),
+    )
+    .await;
+    remove.await.expect("the Job must be removed");
+
+    assert!(outcome.passed, "{:?}", outcome.events);
+}
+
+/// A terminating object is still there, as `kubectl get` and a named `absent` see it.
+#[tokio::test]
+async fn a_count_of_zero_names_what_is_left_and_whether_it_is_terminating() {
+    let reactor = Arc::new(MockReactor::new());
+    add_job(&reactor, "setup-a", Some(1), &[("app", "setup")]);
+    let mut terminating = job("setup-b", Some(1), &[("app", "setup")]);
+    terminating["metadata"]["deletionTimestamp"] = "2026-11-29T10:00:30Z".into();
+    reactor.set_resource("batch/v1", "Job", "setup-b", terminating);
+
+    let outcome = run(
+        reactor,
+        "zero-left",
+        NO_SETUP_JOB,
+        "",
+        Duration::from_millis(200),
+    )
+    .await;
+
+    assert!(!outcome.passed);
+    assert_eq!(
+        outcome.failure_diff(),
+        "Assertion failed: Job/*[app=setup], 0 expected, 2 found:\n  \
+         Job/setup-a\n  \
+         Job/setup-b (terminating, deletionTimestamp 2026-11-29T10:00:30Z)\n"
+    );
+    let error = outcome.task_error();
+    assert!(
+        error.contains("Job/*[app=setup]: 0 expected, 2 found: Job/setup-a, Job/setup-b"),
+        "{error}"
+    );
+}
+
+/// The claim "the operator does not recreate it": an object appearing breaks the hold.
+#[tokio::test]
+async fn remains_holds_a_count_of_zero() {
+    let reactor = Arc::new(MockReactor::new());
+    let later = Arc::clone(&reactor);
+    let create = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        add_job(&later, "setup", None, &[("app", "setup")]);
+    });
+
+    let outcome = run(
+        reactor,
+        "zero-hold",
+        NO_SETUP_JOB,
+        "        remains: 1s\n",
+        Duration::from_secs(3),
+    )
+    .await;
+    create.await.expect("the Job must be added");
+
+    assert!(!outcome.passed);
+    let diff = outcome.failure_diff();
+    assert!(diff.contains("then stopped matching"), "{diff}");
+    assert!(
+        diff.contains("0 expected, 1 found:\n  Job/setup\n"),
+        "{diff}"
+    );
+}

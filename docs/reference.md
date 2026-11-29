@@ -1059,7 +1059,7 @@ data:
 | Value | |
 | --- | --- |
 | `match` | poll until the declared fields match, or the deadline passes |
-| `absent` | poll until the named resource is gone (kuttl's `*-errors.yaml`) |
+| `absent` | poll until the named resource is gone (kuttl's `*-errors.yaml`); for objects it cannot name, see [None left](#none-left) |
 | `all` | poll until every object of the kind carrying the other labels matches, and, with `jig.stackable.tech/count`, until exactly that many do; see [Every object of a kind](#every-object-of-a-kind) |
 
 `absent` matches on name only. Declaring fields is an error: ignoring them silently would be a false
@@ -1106,7 +1106,7 @@ The Service listener-operator creates for a Listener carries the Listener's labe
 So `all` is a claim about every object labelled that way, not about every object one owner made; to assert ownership, name the objects and declare their `ownerReferences`.
 
 It combines with everything else an assertion takes: [`remains:`](#remains--the-claim-has-to-keep-being-true) holds every selected object for the window, including one created during it, and an empty selection or a wrong count mid-window breaks the hold; list selectors, `$jig/exact` and the matchers apply to each object.
-There is no `absent` form: to say nothing of a kind exists, name the objects with `absent`.
+To say no object of the kind carrying the labels exists, give it [a count of 0](#none-left).
 
 #### How many objects
 
@@ -1129,10 +1129,40 @@ status:
 
 - **Exactly that many**, and every one of them matching. The assertion polls until both hold, and too many fails as well as too few. A rolling update's surge or terminating pods count until they are gone: a plain poll waits for that, but under `remains:` they fail the assertion.
 - **Not part of the selector**, like the assertion label.
-- **A positive whole number written as a string**, so `"3"` or `"{{ consts.replicas }}"`. An unquoted `3` is rejected with a hint to quote it, and so is the count on a document that is not an `all` assertion, by `jig lint` and before a run applies the file.
-- **A wrong count is reported first**, as `3 expected, 1 found`, naming the objects found, followed by the diffs of any of them that do not match.
+- **A whole number written as a string**, so `"3"` or `"{{ consts.replicas }}"`; `"0"` is [None left](#none-left). An unquoted `3` is rejected with a hint to quote it, and so is the count on a document that is not an `all` assertion, by `jig lint` and before a run applies the file.
+- **A wrong count is reported first**, as `3 expected, 1 found`, naming the objects found, each terminating one with its `deletionTimestamp`, followed by the diffs of any of them that do not match.
 
 There is no "at least n". A count is a fixed replica count's claim, and a minimum would need a different design.
+
+#### None left
+
+`jig.stackable.tech/count: "0"` claims that no object of the kind carrying the other labels exists, for objects a test cannot name, such as a driver pod spark-submit names or a topic nobody created:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"
+    spark-role: driver
+```
+
+- **Polled until it holds**, as a named `absent` is, since deletion takes time. Under [`remains:`](#remains--the-claim-has-to-keep-being-true) the selection has to stay empty for the window, which is the claim that an operator does not recreate what was removed.
+- **A terminating object is still there**, until the API server stops returning it, as for `absent` and `kubectl get`. For live objects only, use a positive count with `deletionTimestamp: {$jig/absent: true}`.
+- **Nothing besides the labels.** The document declares only `apiVersion`, `kind` and `metadata.labels`, and `metadata.namespace` if it has to; anything else is an error by `jig lint` and before the file is applied, since no object is left to check it against. A templated count that renders to `"0"` on a document with more is refused when the run parses it.
+- **Over-matching fails, never passes.** The selector also picks objects someone else made with those labels, so a stray one fails the test rather than hiding a leftover.
+- **The failure** lists what is left, one object per line, each terminating one with its `deletionTimestamp`:
+
+  ```text
+  Assertion failed: Pod/*[app=left-over], 0 expected, 2 found:
+    Pod/forgotten
+    Pod/slow-to-go (terminating, deletionTimestamp 2026-11-29T10:00:30Z)
+  ```
+
+No labels selects every object of the kind in the namespace.
+One kind per document: "nothing of any kind carries these labels" has no form, and neither has a set-based selector such as `!app.kubernetes.io/role-group`.
+A cluster-scoped kind is refused, as for every `all` assertion.
 
 ### Subset matching
 
@@ -2181,6 +2211,7 @@ jig run --case nested-drift --test-directory examples/failing/tests  # a declare
 jig run --case whole-list --test-directory examples/failing/tests  # a list longer or shorter than declared
 jig run --case one-job-fails --test-directory examples/failing/tests  # an `all` assertion, one Job of two failing
 jig run --case too-few-pods --test-directory examples/failing/tests  # an `all` assertion with a count, two pods of three
+jig run --case left-over --test-directory examples/failing/tests  # a count of 0, with a terminating pod
 jig run --case line-endings --test-directory examples/failing/tests  # a file differing only in CRLF
 jig run --case wrong-level --test-directory examples/failing/tests  # $jig/lines on a short line
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check

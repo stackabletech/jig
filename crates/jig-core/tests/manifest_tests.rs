@@ -1288,14 +1288,57 @@ fn a_count_needs_an_all_assertion() {
 }
 
 #[test]
-fn a_count_has_to_be_a_positive_whole_number() {
-    for value in ["\"0\"", "\"-1\"", "\"+3\"", "\"three\"", "\"\""] {
+fn a_count_has_to_be_a_whole_number() {
+    for value in ["\"-1\"", "\"+3\"", "\"three\"", "\"\""] {
         let message = count_label_error(&format!(
             "    jig.stackable.tech/assertion: all\n    jig.stackable.tech/count: {value}\n"
         ));
         assert!(
-            message.contains("must be a positive whole number"),
+            message.contains("must be a whole number"),
             "{value}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_count_of_zero_selects_by_labels_alone() {
+    let spec = only_assertion(
+        r#"
+apiVersion: v1
+kind: Pod
+metadata:
+  namespace: "{{ namespace }}"
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"
+    spark-role: driver
+"#,
+    );
+    assert_eq!(
+        spec.claim,
+        Claim::All {
+            labels: vec![("spark-role".to_string(), "driver".to_string())],
+            count: Some(0),
+        }
+    );
+}
+
+/// No object is left to check a field against, so a declared one would look like a claim.
+#[test]
+fn a_count_of_zero_refuses_fields_to_check() {
+    for (extra, field) in [
+        ("status:\n  phase: Running\n", "'status'"),
+        ("  annotations:\n    a: b\n", "'metadata.annotations'"),
+    ] {
+        let error = parse_manifest_documents(&format!(
+            "apiVersion: v1\nkind: Pod\nmetadata:\n  labels:\n    \
+             jig.stackable.tech/assertion: all\n    jig.stackable.tech/count: \"0\"\n{extra}"
+        ))
+        .expect_err("a field under a count of 0 must be refused");
+        let message = format!("{error:#}");
+        assert!(
+            message.contains(&format!("nothing to check {field} against")),
+            "{message}"
         );
     }
 }

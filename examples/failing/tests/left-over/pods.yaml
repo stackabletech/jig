@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: forgotten
+  labels:
+    app: left-over
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: main
+      image: busybox:1.36
+      command: ["sleep", "infinity"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: slow-to-go
+  labels:
+    app: left-over
+spec:
+  terminationGracePeriodSeconds: 30
+  containers:
+    - name: main
+      image: busybox:1.36
+      command: ["sh", "-c", "trap '' TERM; sleep infinity"]

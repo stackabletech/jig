@@ -636,6 +636,11 @@ impl MockReactor {
         self.state().resources.insert(key, value);
     }
 
+    pub fn remove_resource(&self, api_version: &str, kind: &str, name: &str) {
+        let key = format!("{api_version}/{kind}/{name}");
+        self.state().resources.remove(&key);
+    }
+
     pub fn set_command_result(&self, command: &str, exit_code: i32, stdout: &str, stderr: &str) {
         self.state().command_results.insert(
             command.to_string(),

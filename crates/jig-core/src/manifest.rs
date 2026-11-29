@@ -906,9 +906,13 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
                      that one object"
                 );
             }
+            let count = expected_count(metadata)?;
+            if count == Some(0) {
+                reject_fields_on_none_left(value, metadata)?;
+            }
             Claim::All {
                 labels: selector_labels(metadata)?,
-                count: expected_count(metadata)?,
+                count,
             }
         }
         AssertionMode::Match | AssertionMode::Absent => {
@@ -983,7 +987,29 @@ fn selector_labels(metadata: &Value) -> Result<Vec<(String, String)>> {
     Ok(selected)
 }
 
-/// The value of the count label, which has to be a positive whole number written as a string.
+/// A count of 0 selects no object to check fields against, so a declared field would look like a
+/// claim and check nothing. The labels are the selector and the namespace is the run's.
+fn reject_fields_on_none_left(value: &Value, metadata: &Value) -> Result<()> {
+    let declared = |map: &Value, allowed: &[&str]| -> Option<String> {
+        map.as_mapping()?
+            .keys()
+            .filter_map(Value::as_str)
+            .find(|key| !allowed.contains(key))
+            .map(ToString::to_string)
+    };
+    let field = declared(value, &["apiVersion", "kind", "metadata"])
+        .or_else(|| declared(metadata, &["labels", "namespace"]).map(|k| format!("metadata.{k}")));
+    if let Some(field) = field {
+        bail!(
+            "'{COUNT_LABEL_KEY}: \"0\"' claims no object carries these labels, so there is \
+             nothing to check '{field}' against. Remove it, or give the count of objects that \
+             have to match"
+        );
+    }
+    Ok(())
+}
+
+/// The value of the count label, which has to be a whole number written as a string.
 fn expected_count(metadata: &Value) -> Result<Option<usize>> {
     let Some(raw) = metadata.get("labels").and_then(|l| l.get(COUNT_LABEL_KEY)) else {
         return Ok(None);
@@ -997,8 +1023,8 @@ fn expected_count(metadata: &Value) -> Result<Option<usize>> {
     };
     // `parse` alone would also take "+3".
     match text.parse::<usize>() {
-        Ok(count) if count > 0 && text.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(count)),
-        _ => bail!("label '{COUNT_LABEL_KEY}' must be a positive whole number, got '{text}'"),
+        Ok(count) if text.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(count)),
+        _ => bail!("label '{COUNT_LABEL_KEY}' must be a whole number, got '{text}'"),
     }
 }
 

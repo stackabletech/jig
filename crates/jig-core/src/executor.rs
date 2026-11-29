@@ -1612,7 +1612,7 @@ impl Runner {
                     return Ok(());
                 }
                 failing.sort_by(|a, b| a.0.cmp(&b.0));
-                let mut selected: Vec<String> = objects.iter().map(object_name).collect();
+                let mut selected: Vec<String> = objects.iter().map(listed_name).collect();
                 selected.sort();
                 let subject = spec.subject();
                 Err(anyhow::Error::new(AssertionFailure {
@@ -4215,6 +4215,20 @@ fn object_name(object: &yaml_serde::Value) -> String {
         .and_then(yaml_serde::Value::as_str)
         .unwrap_or_default()
         .to_string()
+}
+
+/// The name, and for an object being deleted its `deletionTimestamp`, since a terminating object
+/// still counts and is otherwise indistinguishable from one nobody deleted.
+fn listed_name(object: &yaml_serde::Value) -> String {
+    let name = object_name(object);
+    match object
+        .get("metadata")
+        .and_then(|m| m.get("deletionTimestamp"))
+        .and_then(yaml_serde::Value::as_str)
+    {
+        Some(at) => format!("{name} (terminating, deletionTimestamp {at})"),
+        None => name,
+    }
 }
 
 /// A bound value reaches a template as text, so a port number and a hostname read the same way.

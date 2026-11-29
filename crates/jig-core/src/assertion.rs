@@ -815,6 +815,13 @@ pub fn summarise_every(
 ) -> String {
     let found = selected.len();
     let heading = match expected {
+        // The objects left over are the whole failure, so they are named here too.
+        Some(0) if found > 0 => {
+            return format!(
+                "{kind}/{subject}: 0 expected, {found} found: {}",
+                name_bounded(kind, selected)
+            );
+        }
         Some(expected) if expected != found => format!("{expected} expected, {found} found"),
         _ if found == 0 => {
             return format!("{kind}/{subject}: {}", nothing_selected(kind, selector));
@@ -853,6 +860,18 @@ pub fn render_every_diff(
 ) -> String {
     let found = selected.len();
     let mut output = match expected {
+        // One per line, because a name can carry its deletionTimestamp.
+        Some(0) if found > 0 => {
+            let mut output =
+                format!("Assertion failed: {kind}/{subject}, 0 expected, {found} found:\n");
+            for name in selected.iter().take(MAX_OBJECTS_NAMED) {
+                let _ = writeln!(output, "  {kind}/{name}");
+            }
+            if found > MAX_OBJECTS_NAMED {
+                let _ = writeln!(output, "  and {} others", found - MAX_OBJECTS_NAMED);
+            }
+            return output;
+        }
         // The count goes first: with too few objects, the diffs of the ones there are explain
         // nothing about the ones missing.
         Some(expected) if expected != found => {

@@ -1,0 +1,13 @@
+# Two pods outlive a claim that none is left: one nobody deleted, and one deleted but still
+# terminating, since it ignores SIGTERM for its 30s grace period. The failure lists both, the
+# second with its deletionTimestamp.
+#
+# Deliberately fails in ~30s. Needs a cluster that can pull busybox, and no CRDs.
+tasks:
+  - id: none-left
+    timeout: 30s
+    steps:
+      - manifests: pods.yaml
+      - manifests: pods-ready.yaml
+      - delete: {apiVersion: v1, kind: Pod, metadata: {name: slow-to-go}}
+      - manifests: none-left.yaml

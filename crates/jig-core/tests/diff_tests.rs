@@ -897,6 +897,51 @@ fn an_all_assertion_with_many_too_many_bounds_the_names() {
     assert!(output.ends_with("Pod/p09 and 5 others\n"), "{output}");
 }
 
+/// With a count of 0 the objects left over are the failure, so the summary names them as well.
+#[test]
+fn an_all_assertion_with_a_count_of_zero_lists_what_is_left() {
+    let selected = names(&[
+        "broker-default",
+        "router-default (terminating, deletionTimestamp t)",
+    ]);
+
+    assert_eq!(
+        render_every_diff(
+            "StatefulSet",
+            "*[g=default]",
+            Some("g=default"),
+            Some(0),
+            &selected,
+            &[]
+        ),
+        "Assertion failed: StatefulSet/*[g=default], 0 expected, 2 found:\n  \
+         StatefulSet/broker-default\n  \
+         StatefulSet/router-default (terminating, deletionTimestamp t)\n"
+    );
+    assert_eq!(
+        summarise_every(
+            "StatefulSet",
+            "*[g=default]",
+            Some("g=default"),
+            Some(0),
+            &selected,
+            &[]
+        ),
+        "StatefulSet/*[g=default]: 0 expected, 2 found: StatefulSet/broker-default, \
+         StatefulSet/router-default (terminating, deletionTimestamp t)"
+    );
+}
+
+#[test]
+fn an_all_assertion_with_a_count_of_zero_bounds_the_list() {
+    let selected: Vec<String> = (0..15).map(|n| format!("p{n:02}")).collect();
+
+    let output = render_every_diff("Pod", "*", None, Some(0), &selected, &[]);
+
+    assert!(output.contains("  Pod/p09\n  and 5 others\n"), "{output}");
+    assert!(!output.contains("p10"), "{output}");
+}
+
 /// A mapping holding a script is the usual missing Vector transform. In flow syntax its `source:`
 /// is one escaped line of thousands of characters, so the diff prints it as YAML blocks, with the
 /// script as a `|` literal and as many lines as a whole-file diff shows.
