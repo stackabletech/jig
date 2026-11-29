@@ -3360,7 +3360,6 @@ impl Runner {
                 .execute_log_step(task_id, log, remains, true, deadline, ctx)
                 .await;
         }
-        let interval = ctx.opts.poll_interval;
         let command = resolve_command(command, ctx)?;
         let rendered_command = command.shown.clone();
         let described = command.described.clone();
@@ -3373,6 +3372,109 @@ impl Runner {
         if let Some(refusal) = refusal {
             expect_rejection(task_id, "check", &described, refusal, ctx);
         }
+        let (outcome, last_attempt, last_reported) = self
+            .poll_check(task_id, &command, refusal, bind, deadline, ctx)
+            .await;
+
+        // An attempt that exited non-zero without the text, if the polling ended on one.
+        let refused_otherwise = last_attempt.as_ref().map(exited);
+        let (stdout, stderr) = last_attempt
+            .map(|output| (output.stdout, output.stderr))
+            .unwrap_or_default();
+
+        let (e, stdout, stderr) = match outcome {
+            Ok(CheckAttempt::JobFailed(job, e)) => {
+                let remaining = crate::live::format_duration(
+                    deadline.saturating_duration_since(Instant::now()),
+                );
+                let e = anyhow::anyhow!("stopped {remaining} before the deadline: {job}\n{e:#}");
+                (e, failed_stdout(stdout, bind, ctx), stderr)
+            }
+            Ok(CheckAttempt::Done(output)) if let Some(refusal) = refusal => {
+                let Err(why) = command_verdict(task_id, refusal, &output, ctx) else {
+                    return Ok(());
+                };
+                let e = anyhow::anyhow!(
+                    "check command '{}' {why}",
+                    crate::output::command_headline(&rendered_command)
+                );
+                (e, stdout, stderr)
+            }
+            Ok(CheckAttempt::Done(_)) => {
+                if let Some(window) = remains {
+                    self.hold_check(task_id, &command, window, deadline, start, ctx)
+                        .await?;
+                }
+
+                // From the attempt that passed, which is the last one. `bind:` never comes with
+                // `remains:`, so no attempt of a hold replaces it.
+                let Err(why) = bind_output(task_id, bind, &stdout, ctx) else {
+                    let _ = ctx.event_tx.send(Event::CheckPassed {
+                        task_id: task_id.to_string(),
+                        command: rendered_command,
+                        elapsed: start.elapsed(),
+                        stdout,
+                        stderr,
+                    });
+                    announce_bound(task_id, bind, ctx);
+                    return Ok(());
+                };
+                let e = anyhow::anyhow!(
+                    "check command '{}' {why}",
+                    crate::output::command_headline(&rendered_command)
+                );
+                (e, failed_stdout(stdout, bind, ctx), stderr)
+            }
+            Err(_) if crate::interrupt::is_interrupted() => {
+                return Err(interrupted_waiting(
+                    &format!("'{described}'"),
+                    last_reported.as_deref(),
+                ));
+            }
+            Err(e) => {
+                if refusal.is_some()
+                    && let Some(how) = refused_otherwise
+                {
+                    let _ = ctx.event_tx.send(Event::RejectionAnswered {
+                        task_id: task_id.to_string(),
+                        object: None,
+                        outcome: RejectionOutcome::RejectedOtherwise,
+                        message: Some(how),
+                    });
+                }
+                let (e, stdout, stderr) = cut_off_check(
+                    e,
+                    last_reported.as_deref(),
+                    &rendered_command,
+                    (stdout, stderr),
+                );
+                (e, failed_stdout(stdout, bind, ctx), stderr)
+            }
+        };
+        let error = self
+            .report_check_failed(
+                task_id,
+                rendered_command,
+                &e,
+                start,
+                (&stdout, &stderr),
+                ctx,
+            )
+            .await;
+        anyhow::bail!(error)
+    }
+
+    /// Runs a `check:` command until an attempt is done or a Job gives up, and returns that
+    /// outcome with the last attempt that ran and the last "not yet" reported.
+    async fn poll_check(
+        &self,
+        task_id: &str,
+        command: &ResolvedCommand,
+        refusal: Option<&Refusal>,
+        bind: &[Bind],
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> (Result<CheckAttempt>, Option<CommandOutput>, Option<String>) {
         let failed_before = self.failed_jobs_now(ctx.namespace).await;
 
         // Remembers the last attempt so a failure can report what the command actually said,
@@ -3382,7 +3484,7 @@ impl Runner {
         let mut last_reported: Option<String> = None;
         let outcome = poll_until_reporting(
             deadline,
-            interval,
+            ctx.opts.poll_interval,
             || async {
                 // Looked for before the attempt, so the attempt has seen the Job failed. An
                 // attempt in progress is not cut short, since it may be waiting for exactly that.
@@ -3390,34 +3492,8 @@ impl Runner {
                     Some(known) => self.newly_failed_job(ctx.namespace, known).await,
                     None => None,
                 };
-                let attempt = async {
-                    // Prepared on every attempt: a pod replaced while the check polls has lost the
-                    // program, and one that does not exist yet is "not yet", not a failed step.
-                    let (line, stdin) = self.prepare_command(&command, deadline, ctx).await?;
-                    let output = self
-                        .reactor
-                        .run_command(&line, ctx.case_dir, stdin, Some(deadline))
-                        .await?;
-
-                    treat_as_secret(&output.stdout, bind, ctx);
-                    *last_attempt.lock().expect("the lock must not be poisoned") =
-                        Some(output.clone());
-
-                    // With `rejected:`, an attempt that exits 0 ends the polling too, and fails
-                    // below.
-                    match refusal {
-                        _ if output.exit_code == 0 => Ok(output),
-                        None => anyhow::bail!(exited(&output)),
-                        Some(refusal) if refusal_line(refusal, &output).is_some() => Ok(output),
-                        Some(refusal) => {
-                            anyhow::bail!(
-                                "failed without {}: {}",
-                                refusal.describe(),
-                                exited(&output)
-                            )
-                        }
-                    }
-                };
+                let attempt =
+                    self.check_attempt(command, refusal, bind, deadline, &last_attempt, ctx);
                 match (attempt.await, gave_up) {
                     (Ok(output), _) => Ok(CheckAttempt::Done(output)),
                     (Err(e), Some(job)) if !crate::interrupt::is_interrupted() => {
@@ -3433,140 +3509,37 @@ impl Runner {
         let last_attempt = last_attempt
             .into_inner()
             .expect("the lock must not be poisoned");
-        // An attempt that exited non-zero without the text, if the polling ended on one.
-        let refused_otherwise = last_attempt.as_ref().map(exited);
-        let (stdout, stderr) = last_attempt
-            .map(|output| (output.stdout, output.stderr))
-            .unwrap_or_default();
+        (outcome, last_attempt, last_reported)
+    }
 
-        match outcome {
-            Ok(CheckAttempt::JobFailed(job, e)) => {
-                let remaining = crate::live::format_duration(
-                    deadline.saturating_duration_since(Instant::now()),
-                );
-                let e = anyhow::anyhow!("stopped {remaining} before the deadline: {job}\n{e:#}");
-                let error = self
-                    .report_check_failed(
-                        task_id,
-                        rendered_command,
-                        &e,
-                        start,
-                        (&failed_stdout(stdout, bind, ctx), &stderr),
-                        ctx,
-                    )
-                    .await;
-                anyhow::bail!(error)
-            }
-            Ok(CheckAttempt::Done(output)) if let Some(refusal) = refusal => {
-                let Err(why) = command_verdict(task_id, refusal, &output, ctx) else {
-                    return Ok(());
-                };
-                let e = anyhow::anyhow!(
-                    "check command '{}' {why}",
-                    crate::output::command_headline(&rendered_command)
-                );
-                let error = self
-                    .report_check_failed(
-                        task_id,
-                        rendered_command,
-                        &e,
-                        start,
-                        (&stdout, &stderr),
-                        ctx,
-                    )
-                    .await;
-                anyhow::bail!(error)
-            }
-            Ok(CheckAttempt::Done(_)) => {
-                if let Some(window) = remains {
-                    self.hold_check(task_id, &command, window, deadline, start, ctx)
-                        .await?;
-                }
+    /// One run of a `check:` command, kept in `last_attempt` when it ran. Fails for an attempt worth
+    /// repeating; with `rejected:`, one that exits 0 passes here and fails the step afterwards.
+    async fn check_attempt(
+        &self,
+        command: &ResolvedCommand,
+        refusal: Option<&Refusal>,
+        bind: &[Bind],
+        deadline: Instant,
+        last_attempt: &std::sync::Mutex<Option<CommandOutput>>,
+        ctx: &RunContext<'_>,
+    ) -> Result<CommandOutput> {
+        // Prepared on every attempt: a pod replaced while the check polls has lost the program, and
+        // one that does not exist yet is "not yet", not a failed step.
+        let (line, stdin) = self.prepare_command(command, deadline, ctx).await?;
+        let output = self
+            .reactor
+            .run_command(&line, ctx.case_dir, stdin, Some(deadline))
+            .await?;
 
-                // From the attempt that passed, which is the last one. `bind:` never comes with
-                // `remains:`, so no attempt of a hold replaces it.
-                if let Err(why) = bind_output(task_id, bind, &stdout, ctx) {
-                    let e = anyhow::anyhow!(
-                        "check command '{}' {why}",
-                        crate::output::command_headline(&rendered_command)
-                    );
-                    let error = self
-                        .report_check_failed(
-                            task_id,
-                            rendered_command,
-                            &e,
-                            start,
-                            (&failed_stdout(stdout, bind, ctx), &stderr),
-                            ctx,
-                        )
-                        .await;
-                    anyhow::bail!(error)
-                }
-                let _ = ctx.event_tx.send(Event::CheckPassed {
-                    task_id: task_id.to_string(),
-                    command: rendered_command,
-                    elapsed: start.elapsed(),
-                    stdout,
-                    stderr,
-                });
-                announce_bound(task_id, bind, ctx);
-                Ok(())
-            }
-            Err(_) if crate::interrupt::is_interrupted() => Err(interrupted_waiting(
-                &format!("'{described}'"),
-                last_reported.as_deref(),
-            )),
-            Err(e) => {
-                if refusal.is_some()
-                    && let Some(how) = refused_otherwise
-                {
-                    let _ = ctx.event_tx.send(Event::RejectionAnswered {
-                        task_id: task_id.to_string(),
-                        object: None,
-                        outcome: RejectionOutcome::RejectedOtherwise,
-                        message: Some(how),
-                    });
-                }
-                // An attempt the deadline ended is reported as such, with the reason the one before
-                // it failed, which may be a copy into the pod rather than the program. When it was
-                // the only attempt, its partial output is all there is.
-                let (e, stdout, stderr) = match (
-                    e.downcast_ref::<CommandCutOff>(),
-                    last_reported.as_deref(),
-                ) {
-                    (Some(cut_off), None) => (
-                        anyhow::anyhow!(
-                            "check command '{}' did not finish: the deadline ended its only \
-                             attempt after {:.1}s",
-                            crate::output::command_headline(&rendered_command),
-                            cut_off.ran_for.as_secs_f64()
-                        ),
-                        cut_off.stdout.clone(),
-                        cut_off.stderr.clone(),
-                    ),
-                    (Some(cut_off), Some(before)) => (
-                        anyhow::anyhow!(
-                            "check command '{}' did not pass: the deadline ended the attempt in \
-                             progress after {:.1}s; the one before it {before}",
-                            crate::output::command_headline(&rendered_command),
-                            cut_off.ran_for.as_secs_f64(),
-                        ),
-                        stdout,
-                        stderr,
-                    ),
-                    (None, _) => (e, stdout, stderr),
-                };
-                let error = self
-                    .report_check_failed(
-                        task_id,
-                        rendered_command,
-                        &e,
-                        start,
-                        (&failed_stdout(stdout, bind, ctx), &stderr),
-                        ctx,
-                    )
-                    .await;
-                anyhow::bail!(error)
+        treat_as_secret(&output.stdout, bind, ctx);
+        *last_attempt.lock().expect("the lock must not be poisoned") = Some(output.clone());
+
+        match refusal {
+            _ if output.exit_code == 0 => Ok(output),
+            None => anyhow::bail!(exited(&output)),
+            Some(refusal) if refusal_line(refusal, &output).is_some() => Ok(output),
+            Some(refusal) => {
+                anyhow::bail!("failed without {}: {}", refusal.describe(), exited(&output))
             }
         }
     }
@@ -5121,6 +5094,42 @@ fn waiting<'a>(task_id: &'a str, ctx: &'a RunContext<'_>) -> impl FnMut(&anyhow:
             });
             last = detail;
         }
+    }
+}
+
+/// The error that ends a `check:` whose polling failed with `e`, and the output to report with it.
+///
+/// An attempt the deadline ended is reported as such, with the reason the one before it failed,
+/// `before`, which may be a copy into the pod rather than the program. When it was the only
+/// attempt, its partial output is all there is.
+fn cut_off_check(
+    e: anyhow::Error,
+    before: Option<&str>,
+    command: &str,
+    (stdout, stderr): (String, String),
+) -> (anyhow::Error, String, String) {
+    match (e.downcast_ref::<CommandCutOff>(), before) {
+        (Some(cut_off), None) => (
+            anyhow::anyhow!(
+                "check command '{}' did not finish: the deadline ended its only attempt after \
+                 {:.1}s",
+                crate::output::command_headline(command),
+                cut_off.ran_for.as_secs_f64()
+            ),
+            cut_off.stdout.clone(),
+            cut_off.stderr.clone(),
+        ),
+        (Some(cut_off), Some(before)) => (
+            anyhow::anyhow!(
+                "check command '{}' did not pass: the deadline ended the attempt in progress after \
+                 {:.1}s; the one before it {before}",
+                crate::output::command_headline(command),
+                cut_off.ran_for.as_secs_f64(),
+            ),
+            stdout,
+            stderr,
+        ),
+        (None, _) => (e, stdout, stderr),
     }
 }
 
