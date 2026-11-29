@@ -119,6 +119,8 @@ struct MockState {
     /// Status checks left that report `namespace_conditions`; `None` reports them on every one.
     namespace_conditions_checks: Option<usize>,
     warning_events: Vec<ClusterEvent>,
+    /// Warning Events of the namespaces whose name ends in the first field only.
+    warning_events_in: Vec<(String, ClusterEvent)>,
     pods: PodStates,
     /// By pod and container, whichever instance is asked for. A container not in here has no log.
     logs: HashMap<(String, String), String>,
@@ -214,6 +216,7 @@ impl MockReactor {
                 namespace_conditions: Vec::new(),
                 namespace_conditions_checks: None,
                 warning_events: Vec::new(),
+                warning_events_in: Vec::new(),
                 pods: PodStates::default(),
                 logs: HashMap::new(),
                 later_logs: HashMap::new(),
@@ -347,6 +350,16 @@ impl MockReactor {
     /// What the cluster would report as going wrong, for tests that check diagnostics are reported.
     pub fn set_warning_events(&self, events: &[ClusterEvent]) {
         self.state().warning_events = events.to_vec();
+    }
+
+    /// Warning Events only the namespaces whose name ends in `suffix` report, such as
+    /// `-tenant` for a case's `namespaces: [tenant]`.
+    pub fn set_warning_events_in(&self, suffix: &str, events: &[ClusterEvent]) {
+        self.state().warning_events_in.extend(
+            events
+                .iter()
+                .map(|event| (suffix.to_string(), event.clone())),
+        );
     }
 
     pub fn set_unready_pods(&self, pods: &[PodTrouble]) {
@@ -1373,10 +1386,18 @@ impl Reactor for MockReactor {
         Ok(all[all.len().saturating_sub(lines)..].concat().into_bytes())
     }
 
-    async fn warning_events(&self, _namespace: &str) -> Result<Vec<ClusterEvent>> {
+    async fn warning_events(&self, namespace: &str) -> Result<Vec<ClusterEvent>> {
         let (hangs, events) = {
             let state = self.state();
-            (state.cluster_reads_hang, state.warning_events.clone())
+            let mut events = state.warning_events.clone();
+            events.extend(
+                state
+                    .warning_events_in
+                    .iter()
+                    .filter(|(suffix, _)| namespace.ends_with(suffix.as_str()))
+                    .map(|(_, event)| event.clone()),
+            );
+            (state.cluster_reads_hang, events)
         };
         if hangs {
             std::future::pending::<()>().await;

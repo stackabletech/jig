@@ -535,6 +535,46 @@ async fn a_warning_about_a_stackable_object_after_the_upgrade_fails_the_tasks_th
     assert!(task_failure(&events, "unrelated").is_none());
 }
 
+/// A case's `namespaces:` hold stacklets the new operators reconcile as much as the run's own.
+#[tokio::test]
+async fn a_warning_in_one_of_the_cases_namespaces_fails_it_too() {
+    let reactor = Arc::new(MockReactor::new());
+    cluster_with_26_7(&reactor);
+    upgrade_to_dev(&reactor, Duration::from_millis(800));
+    reactor.set_discoverable_kinds(&[KindRef::new(
+        "zookeeper.stackable.tech/v1alpha1",
+        "ZookeeperCluster",
+    )]);
+    reactor.set_warning_events_in(
+        "-tenant",
+        &[warning(
+            "ZookeeperCluster/tenant-zk",
+            "ReconcileError",
+            Duration::ZERO,
+        )],
+    );
+    let scenario: Scenario = yaml_serde::from_str(
+        "exclusive: true
+operators: {release: \"26.7\", install: [zookeeper]}
+namespaces: [tenant]
+tasks:
+  - id: upgrade
+    steps:
+      - operators: {release: dev}",
+    )
+    .expect("the scenario parses");
+
+    let (result, events) = run(&reactor, &scenario, CleanupMode::Always).await;
+
+    assert!(!result.passed, "{events:#?}");
+    let error = task_failure(&events, "upgrade").expect("the upgrade's task fails");
+    assert!(
+        error.contains("ZookeeperCluster/tenant-zk ReconcileError"),
+        "{error}"
+    );
+    assert!(error.contains("-tenant)"), "{error}");
+}
+
 #[tokio::test]
 async fn warnings_from_before_the_upgrade_or_about_other_objects_do_not_fail_it() {
     let reactor = Arc::new(MockReactor::new());

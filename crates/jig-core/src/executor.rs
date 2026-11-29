@@ -931,22 +931,37 @@ impl Runner {
             .map(|kind| kind.kind)
             .collect();
         let since = started.elapsed();
-        let events = self
-            .reactor
-            .warning_events(ctx.namespace)
-            .await
-            .context("failed to read the Warning Events since the operators changed")?;
-        let lines: Vec<String> = events
-            .iter()
-            .filter(|event| event.age.is_some_and(|age| age < since))
-            .filter(|event| {
-                event
-                    .object
-                    .split_once('/')
-                    .is_some_and(|(kind, _)| kinds.contains(kind))
-            })
-            .map(|event| format!("  {event}"))
-            .collect();
+        let mut lines = Vec::new();
+        for namespace in ctx.namespaces {
+            let events = self
+                .reactor
+                .warning_events(namespace)
+                .await
+                .with_context(|| {
+                    format!(
+                        "failed to read the Warning Events in {namespace} since the operators \
+                         changed"
+                    )
+                })?;
+            // The run's own namespace is the one the reader assumes.
+            let place = if namespace == ctx.namespace {
+                String::new()
+            } else {
+                format!(" (in {namespace})")
+            };
+            lines.extend(
+                events
+                    .iter()
+                    .filter(|event| event.age.is_some_and(|age| age < since))
+                    .filter(|event| {
+                        event
+                            .object
+                            .split_once('/')
+                            .is_some_and(|(kind, _)| kinds.contains(kind))
+                    })
+                    .map(|event| format!("  {event}{place}")),
+            );
+        }
         if lines.is_empty() {
             return Ok(());
         }
