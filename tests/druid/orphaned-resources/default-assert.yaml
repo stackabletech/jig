@@ -12,3 +12,14 @@ status:
   readyReplicas: 1
   replicas: 1
 {%- endfor %}
+{%- for kind in [["v1", "ConfigMap"], ["v1", "Service"], ["v1", "Pod"]] %}
+---
+# The labels orphans-absent.yaml selects by, on the other kinds it claims none of is left.
+apiVersion: {{ kind[0] }}
+kind: {{ kind[1] }}
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/role-group: default
+{%- endfor %}

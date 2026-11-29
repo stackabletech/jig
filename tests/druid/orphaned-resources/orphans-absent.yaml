@@ -1,6 +1,6 @@
 # Nothing of the kinds the operator makes per rolegroup is labelled for `default`, under any name.
-# default-assert.yaml shows the StatefulSets carried these labels, so this cannot pass on a
-# selector that never matched.
+# default-assert.yaml found every one of these kinds carrying these labels, so this cannot pass on
+# a selector that never matched.
 {%- for kind in [["apps/v1", "StatefulSet"], ["v1", "ConfigMap"], ["v1", "Service"], ["v1", "Pod"]] %}
 ---
 apiVersion: {{ kind[0] }}

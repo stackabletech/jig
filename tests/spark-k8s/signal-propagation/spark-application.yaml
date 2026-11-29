@@ -60,6 +60,17 @@ spec:
       configMap:
         name: failing-job
 ---
+# The driver pod exists from submission until the reconcile that sets the terminal phase, so it is
+# seen here, before the phase below. Without it, driver-gone.yaml would also pass on a selector no
+# driver pod ever carried.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    spark-role: driver
+    app.kubernetes.io/instance: failure-propagation
+---
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkApplication
 metadata:
