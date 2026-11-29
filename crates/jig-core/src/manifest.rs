@@ -1006,6 +1006,7 @@ fn any_event_claim(value: &Value, metadata: &Value, kind: &str) -> Result<Claim>
              type and reason, and this one declares nothing beside metadata"
         );
     }
+    reject_unknown_event_fields(value)?;
     let about = ["involvedObject", "regarding"].iter().find_map(|field| {
         let object = value.get(*field)?;
         let kind = object.get("kind")?.as_str()?;
@@ -1013,6 +1014,96 @@ fn any_event_claim(value: &Value, metadata: &Value, kind: &str) -> Result<Claim>
         Some(format!("{kind}/{name}"))
     });
     Ok(Claim::Any { none, about })
+}
+
+/// No Event carries a field its view does not have, so a count of 0 declaring one, mistyped or
+/// named as the other view names it, passes whatever the Events say.
+fn reject_unknown_event_fields(value: &Value) -> Result<()> {
+    const CORE: [&str; 14] = [
+        "action",
+        "count",
+        "eventTime",
+        "firstTimestamp",
+        "involvedObject",
+        "lastTimestamp",
+        "message",
+        "reason",
+        "related",
+        "reportingComponent",
+        "reportingInstance",
+        "series",
+        "source",
+        "type",
+    ];
+    const EVENTS_K8S_IO: [&str; 14] = [
+        "action",
+        "deprecatedCount",
+        "deprecatedFirstTimestamp",
+        "deprecatedLastTimestamp",
+        "deprecatedSource",
+        "eventTime",
+        "note",
+        "reason",
+        "regarding",
+        "related",
+        "reportingController",
+        "reportingInstance",
+        "series",
+        "type",
+    ];
+    const OBJECT_REFERENCE: [&str; 7] = [
+        "apiVersion",
+        "fieldPath",
+        "kind",
+        "name",
+        "namespace",
+        "resourceVersion",
+        "uid",
+    ];
+    let api_version = value
+        .get("apiVersion")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let (fields, other_view, other_fields) = match api_version {
+        "v1" => (CORE, "events.k8s.io/v1", EVENTS_K8S_IO),
+        "events.k8s.io/v1" => (EVENTS_K8S_IO, "v1", CORE),
+        _ => bail!(
+            "an 'any' assertion reads Events as apiVersion v1 or events.k8s.io/v1, and this one \
+             declares {api_version:?}"
+        ),
+    };
+    let keys = |value: Option<&Value>| -> Vec<String> {
+        value
+            .and_then(Value::as_mapping)
+            .into_iter()
+            .flat_map(|map| map.keys())
+            .filter_map(|key| key.as_str().map(ToString::to_string))
+            .collect()
+    };
+    for key in keys(Some(value)) {
+        if matches!(key.as_str(), "apiVersion" | "kind" | "metadata")
+            || fields.contains(&key.as_str())
+        {
+            continue;
+        }
+        if other_fields.contains(&key.as_str()) {
+            bail!(
+                "'{key}' is a field of Events as {other_view}, and this 'any' assertion reads them \
+                 as {api_version}, where no Event has it. Use {api_version}'s name for it, or \
+                 apiVersion {other_view}"
+            );
+        }
+        bail!("an Event as {api_version} has no field '{key}', so no Event matches it");
+    }
+    for field in ["involvedObject", "regarding", "related"] {
+        if let Some(key) = keys(value.get(field))
+            .into_iter()
+            .find(|key| !key.starts_with("$jig/") && !OBJECT_REFERENCE.contains(&key.as_str()))
+        {
+            bail!("an object reference has no field '{key}', so no Event's {field} matches it");
+        }
+    }
+    Ok(())
 }
 
 /// The labels of an `all` assertion other than the assertion label, which select the objects.

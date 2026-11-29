@@ -395,6 +395,26 @@ fn an_any_assertion_parses_with_what_it_is_about() {
     "apiVersion: v1\nkind: Event\nmetadata:\n  labels: {jig.stackable.tech/assertion: any}\n",
     "declares nothing beside metadata"
 )]
+#[case::other_views_field(
+    "apiVersion: v1\nkind: Event\nmetadata:\n  labels: {jig.stackable.tech/assertion: any, jig.stackable.tech/count: \"0\"}\nregarding: {kind: TrinoCluster, name: trino}\n",
+    "'regarding' is a field of Events as events.k8s.io/v1"
+)]
+#[case::other_views_field_the_other_way(
+    "apiVersion: events.k8s.io/v1\nkind: Event\nmetadata:\n  labels: {jig.stackable.tech/assertion: any}\nmessage: {$jig/contains: trino}\n",
+    "'message' is a field of Events as v1"
+)]
+#[case::mistyped_field(
+    "apiVersion: v1\nkind: Event\nmetadata:\n  labels: {jig.stackable.tech/assertion: any, jig.stackable.tech/count: \"0\"}\nreasn: Boom\n",
+    "an Event as v1 has no field 'reasn'"
+)]
+#[case::mistyped_object_field(
+    "apiVersion: v1\nkind: Event\nmetadata:\n  labels: {jig.stackable.tech/assertion: any, jig.stackable.tech/count: \"0\"}\ninvolvedObject: {kind: TrinoCluster, nmae: trino}\n",
+    "an object reference has no field 'nmae'"
+)]
+#[case::other_api_version(
+    "apiVersion: events.k8s.io/v1beta1\nkind: Event\nmetadata:\n  labels: {jig.stackable.tech/assertion: any}\ntype: Warning\n",
+    "reads Events as apiVersion v1 or events.k8s.io/v1"
+)]
 fn an_any_assertion_that_cannot_say_which_event_is_refused(
     #[case] manifest: &str,
     #[case] expected: &str,
