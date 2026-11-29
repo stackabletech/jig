@@ -2281,12 +2281,18 @@ fn parse_refusal(value: yaml_serde::Value) -> std::result::Result<Refusal, Strin
             let Some(pattern) = pattern.as_str() else {
                 return Err(format!("'{REGEX_KEY}' under 'rejected' must be a string"));
             };
-            crate::assertion::compile_pattern(pattern)
-                .map(|compiled| Refusal::Line {
-                    pattern: pattern.to_string(),
-                    compiled,
-                })
-                .map_err(|e| format!("'{REGEX_KEY}' pattern {pattern:?} does not compile: {e}"))
+            let compiled = crate::assertion::compile_pattern(pattern)
+                .map_err(|e| format!("'{REGEX_KEY}' pattern {pattern:?} does not compile: {e}"))?;
+            if compiled.is_match("") {
+                return Err(format!(
+                    "'{REGEX_KEY}' pattern {pattern:?} under 'rejected' matches an empty line, \
+                     which is in almost every refusal, so it says nothing about why"
+                ));
+            }
+            Ok(Refusal::Line {
+                pattern: pattern.to_string(),
+                compiled,
+            })
         }
         other => Err(format!(
             "'rejected' takes a string or {{{REGEX_KEY}: '<pattern>'}}, got {other:?}"

@@ -551,6 +551,19 @@ fn a_refusal_text_any_failure_prints_is_a_warning() {
     }
 }
 
+/// A pattern matching every line passes on any refusal, on `patch:` and `manifests:` as on a
+/// command.
+#[test]
+fn a_rejected_pattern_matching_any_refusal_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'refuse', patch ConfigMap/settings: 'rejected' pattern '.+' matches any refusal"
+        ),
+        "{out}"
+    );
+}
+
 #[test]
 fn an_exclusive_case_lints_clean() {
     let (out, ok) = lint("tests/fixtures/exclusive", &["--deny-warnings"]);

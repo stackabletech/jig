@@ -13,3 +13,5 @@ tasks:
         rejected: {$jig/regex: '.*(certificate_required|bad_certificate).*'}
       - manifests: topic.yaml
         rejected: invalid
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: settings}, data: {a: b}}
+        rejected: {$jig/regex: '.+'}

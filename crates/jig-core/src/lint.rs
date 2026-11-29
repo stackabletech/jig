@@ -426,13 +426,35 @@ fn check_service_accounts(
 }
 
 fn claims_refusal(step: &Step) -> bool {
+    declared_refusal(step).is_some()
+}
+
+fn declared_refusal(step: &Step) -> Option<&Refusal> {
     match step {
-        Step::Manifests(step) => step.rejected.is_some(),
-        Step::Run(step) => step.rejected.is_some(),
-        Step::Check(step) => step.rejected.is_some(),
-        Step::Patch(step) => step.rejected.is_some(),
-        Step::Helm(_) | Step::Delete(_) | Step::Operators(_) | Step::Operator(_) => false,
+        Step::Manifests(step) => step.rejected.as_ref(),
+        Step::Run(step) => step.rejected.as_ref(),
+        Step::Check(step) => step.rejected.as_ref(),
+        Step::Patch(step) => step.rejected.as_ref(),
+        Step::Helm(_) | Step::Delete(_) | Step::Operators(_) | Step::Operator(_) => None,
     }
+}
+
+/// A `rejected:` pattern that matches any line, `.+` and its spellings, which every refusal has.
+/// One that matches an empty line is a parse error.
+fn check_catch_all_refusal(at: &str, task: &str, step: &Step) -> Option<Finding> {
+    let Some(Refusal::Line { pattern, .. }) = declared_refusal(step) else {
+        return None;
+    };
+    (!matches!(classify_pattern(pattern), Vacuity::Real)).then(|| {
+        Finding::warning(
+            at,
+            format!(
+                "task '{task}', {}: 'rejected' pattern '{pattern}' matches any refusal, so the \
+                 step passes whatever refused it — say what the refusal must hold",
+                step.label()
+            ),
+        )
+    })
 }
 
 /// A count of 0 passes on a selector that matches nothing, so a mistyped label passes it whether
@@ -592,6 +614,8 @@ fn check_step(
             format!("task '{task}', {}: {error:#}", step.label()),
         ));
     }
+
+    findings.extend(check_catch_all_refusal(at, task, step));
 
     match step {
         Step::Manifests(manifests) => {

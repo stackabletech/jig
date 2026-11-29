@@ -1135,7 +1135,8 @@ Where the text is looked for depends on the step:
 
 A string is a fixed substring of that text, as `grep --fixed-strings` reads it.
 `{$jig/regex: '<pattern>'}` has to match one whole line of it, as a [`$jig/regex`](#matchers-and-directives) matches a whole value, which is how alternatives such as `certificate_required|bad_certificate` are written.
-An empty text, and a pattern that does not compile, are parse errors.
+An empty text, a pattern that matches an empty line, such as `.*`, and a pattern that does not compile are parse errors.
+`jig lint` warns about a pattern that matches any line, such as `.+`, on every step.
 
 `forbidden` is the one string that is a name rather than a substring: the authorizer refused the request, as RBAC does.
 It needs a `403 Forbidden` whose message has the authorizer's sentence, `User "…" cannot <verb> resource "…"`, and on a command a line of the output with that sentence, which `kubectl` prints after `Error from server (Forbidden)`.

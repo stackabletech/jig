@@ -288,6 +288,14 @@ fn the_text_and_the_pattern_parse() {
     "manifests: a.yaml\n        rejected: {$jig/regex: '('}",
     "does not compile"
 )]
+#[case::a_catch_all_pattern(
+    "manifests: a.yaml\n        rejected: {$jig/regex: '.*'}",
+    "matches an empty line"
+)]
+#[case::a_pattern_with_an_empty_alternative(
+    "patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: a}}\n        rejected: {$jig/regex: 'immutable|'}",
+    "matches an empty line"
+)]
 #[case::another_directive(
     "manifests: a.yaml\n        rejected: {$jig/notEmpty: true}",
     "'rejected' takes a string or {$jig/regex: '<pattern>'}"
