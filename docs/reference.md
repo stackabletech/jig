@@ -1042,7 +1042,8 @@ Both wait within the step's deadline.
 **Whatever the task does, an operator it stopped is started again when the task ends**: passed, failed, past its deadline, or cancelled by Ctrl+C or SIGTERM.
 That happens before the next task and before teardown, under every `--cleanup` mode, also when the namespace is kept for debugging, so the namespace a failed task leaves has seen the operator run again after the failure.
 The failure report and the output name it: `restored commons-operator (1 replica) after the task failed`.
-After an interrupt, jig only sends the patch and does not wait for the rollout.
+After an interrupt, jig only sends the patch and does not wait for the rollout; a second Ctrl+C sends it too before it exits.
+A run refuses to start while another run has an operator stopped, or left one stopped when it was killed.
 A start at the task's end that fails stops the run with [exit code 3](operations.md#a-failure-that-is-not-the-tests), because every combination still to run would run without the operator.
 
 - **The name is the Service the operator's conversion webhook names**, as the startup block prints it under `operator`, such as `commons-operator` or `zookeeper-operator`. jig looks through the conversion webhooks of every `*.stackable.tech` CRD on the cluster, not only of the kinds the case applies, then follows the Service's pods to their ReplicaSet and its Deployment. A name no webhook leads to, a Service with no pod behind it, as for an operator run from a local build, and pods that do not all belong to one Deployment are refused, so a typo never stops an unrelated Deployment. The name is not rendered.

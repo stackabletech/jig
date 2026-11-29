@@ -691,6 +691,19 @@ pub fn is_notable(event: &crate::events::Event) -> bool {
         )
 }
 
+/// Whether an event is printed after an interrupt too, when [`LiveDisplay::log`] drops routine
+/// events. That an operator runs again is what the reader of an interrupted run needs to know about
+/// the cluster, and the run's end does not say it.
+pub fn outlives_interrupt(event: &crate::events::Event) -> bool {
+    matches!(
+        event,
+        crate::events::Event::OperatorStarted {
+            restored_after: Some(_),
+            ..
+        }
+    )
+}
+
 /// Which part of a run's lifecycle is happening now.
 ///
 /// Only meaningful for a single-case run. A matrix run has no single phase, since its combinations
@@ -921,6 +934,17 @@ impl LiveDisplay {
         }
         let lines = self.compose();
         self.present(Some(line), lines);
+    }
+
+    /// Print a line above the block even after an interrupt, for an event
+    /// [`outlives_interrupt`] picks.
+    pub fn log_through_interrupt(&mut self, line: &str) {
+        if crate::interrupt::is_interrupted() {
+            self.stand_down();
+            crate::outln!("{line}");
+        } else {
+            self.log(line);
+        }
     }
 
     pub fn refresh(&mut self) {

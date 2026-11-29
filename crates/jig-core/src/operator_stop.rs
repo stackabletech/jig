@@ -214,20 +214,24 @@ pub async fn wait_until_gone(
         deadline,
         interval,
         || async {
-        let pods = reactor
-            .list(namespace, "v1", "Pod", Some(&selector))
-            .await
-            .with_context(|| format!("failed to list the pods of {namespace}/{deployment}"))?;
-        let names: Vec<String> = pods.iter().filter_map(name_of).collect();
-        if names.is_empty() {
-            Ok(())
-        } else {
-            bail!(
-                "Deployment {namespace}/{deployment} is at 0 replicas and pod {} is still there",
-                names.join(", ")
-            )
-        }
-    },
+            let pods = reactor
+                .list(namespace, "v1", "Pod", Some(&selector))
+                .await
+                .with_context(|| format!("failed to list the pods of {namespace}/{deployment}"))?;
+            let names: Vec<String> = pods.iter().filter_map(name_of).collect();
+            if names.is_empty() {
+                Ok(())
+            } else {
+                bail!(
+                    "Deployment {namespace}/{deployment} is at 0 replicas and {} still there",
+                    if names.len() == 1 {
+                        format!("pod {} is", names[0])
+                    } else {
+                        format!("pods {} are", names.join(", "))
+                    }
+                )
+            }
+        },
         on_retry,
     )
     .await
@@ -349,6 +353,21 @@ pub async fn find_stopped(reactor: &dyn Reactor, selector: &str) -> Result<Vec<S
             stopped_deployment(object, namespace)
         })
         .collect())
+}
+
+/// Restores every Deployment `run_id` left stopped, one patch each and without waiting for it to
+/// be available, for an exit that cannot wait for a rollout. Fails only when the Deployments cannot
+/// be listed; each restore's own result is returned beside its Deployment.
+pub async fn restore_run(
+    reactor: &dyn Reactor,
+    run_id: &str,
+) -> Result<Vec<(StoppedDeployment, Result<Started>)>> {
+    let mut restored = Vec::new();
+    for stopped in find_stopped(reactor, &run_selector(run_id)).await? {
+        let result = restore(reactor, &stopped).await;
+        restored.push((stopped, result));
+    }
+    Ok(restored)
 }
 
 /// The selector [`find_stopped`] takes for one run's stops.

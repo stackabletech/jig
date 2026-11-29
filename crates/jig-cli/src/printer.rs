@@ -213,7 +213,10 @@ impl MatrixPrinter {
         // Formatted unconditionally, then printed or not: the formatter learns the combination
         // count from `Planned`, which is never notable.
         let output_line = self.formatter.format(event);
-        if worth_printing {
+        if matches!(event, MatrixEvent::Scenario { event, .. } if jig_core::live::outlives_interrupt(event))
+        {
+            live.log_through_interrupt(&output_line);
+        } else if worth_printing {
             live.log(&output_line);
         } else {
             live.refresh();
@@ -349,7 +352,10 @@ impl SinglePrinter {
             _ => {}
         }
 
-        if !self.live.is_enabled() || jig_core::live::is_notable(event) {
+        if jig_core::live::outlives_interrupt(event) {
+            self.live
+                .log_through_interrupt(&self.formatter.format(event));
+        } else if !self.live.is_enabled() || jig_core::live::is_notable(event) {
             self.live.log(&self.formatter.format(event));
         } else {
             self.live.refresh();

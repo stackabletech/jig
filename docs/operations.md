@@ -281,7 +281,9 @@ An identity that may not list Leases in `kube-system` cleans up without them, an
 
 ### An operator a killed run left stopped
 
-An [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step's stop is undone when its task ends, also after a failure, a deadline or a first Ctrl+C, so only a jig that did not reach the end of the task leaves an operator stopped: one killed by SIGKILL, an OOM kill or a CI runner that went away, a second Ctrl+C, or the forced exit after `--cleanup-timeout`.
+An [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step's stop is undone when its task ends, also after a failure, a deadline or a first Ctrl+C.
+A second Ctrl+C and the forced exit after `--cleanup-timeout` do not wait for the task, so before they exit they send the patches that start every operator the run stopped, for at most 5 seconds and without waiting for the rollout, and name any they could not start.
+Only a jig killed by SIGKILL, an OOM kill or a CI runner that went away, or one whose patches failed, leaves an operator stopped.
 The operator's Deployment then still carries `jig.stackable.tech/stopped-by: <run id>` and the replica count in the annotation `jig.stackable.tech/replicas`.
 
 `jig cleanup --run <id>` finds every Deployment in every namespace labelled with that run, scales each back to its count, removes the label and the annotation, and waits until it is available, before it tears down any namespace, since objects of the operator's CRDs may need its conversion webhook to be deleted.
@@ -290,7 +292,8 @@ The operator's Deployment then still carries `jig.stackable.tech/stopped-by: <ru
 A Deployment whose `spec.replicas` something else changed meanwhile keeps that count and loses only jig's label and annotation.
 One that cannot be started counts as not removed, and the cleanup exits `1`.
 
-The Lease of the killed run expires after 60 seconds whatever it stopped, so a run started after that, before `jig cleanup`, finds the operator stopped and fails on whatever needs it.
+A run refuses to start, with exit `2`, while any Deployment carries `jig.stackable.tech/stopped-by`, naming the run and the `jig cleanup --run <id>` that starts it, because the Lease of a killed run expires after 60 seconds and its results would describe a cluster without that operator.
+jig cannot tell a run still going from a killed one, so the message offers both readings.
 A start at a task's end that fails stops the run with exit `3`, naming the `jig cleanup --run <id>` that starts it.
 
 ## A namespace that will not delete
@@ -343,6 +346,7 @@ A combination that had already finished keeps what its own teardown left.
 Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
 A `helm uninstall` that teardown is already running when the signal arrives is left to finish, bounded by the teardown deadline, because ending it partway leaks what the chart had not deleted yet.
 A second Ctrl+C exits immediately and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
+Before it exits it starts any operator an [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step left stopped, as [An operator a killed run left stopped](#an-operator-a-killed-run-left-stopped) describes, and so does the forced exit below.
 If the run has not ended by itself 10 seconds after `--cleanup-timeout` has passed since the signal, or 10 seconds after the signal under `--cleanup never`, jig exits without writing the reports and prints the same delete command.
 An interrupted run prints no failure report and exits with 130.
 Its last lines name each namespace the signal stopped a combination in, `(deleted)` or what to do about it, and each other namespace the run left behind, each with any warning its teardown gave.

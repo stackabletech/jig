@@ -701,3 +701,22 @@ metadata:
     let errors = progress.lock().expect("the mock answers");
     assert!(errors[0].contains("without a readable"), "{errors:?}");
 }
+
+#[tokio::test]
+async fn an_exit_that_cannot_wait_starts_only_its_own_runs_operators() {
+    let reactor = commons_operator();
+    left_stopped_by(&reactor, "otherrun").await;
+
+    let restored = jig_core::operator_stop::restore_run(reactor.as_ref(), "testrun")
+        .await
+        .expect("the mock answers");
+    assert!(restored.is_empty(), "{restored:?}");
+    assert_eq!(replicas(&reactor).await, Some(0));
+
+    let restored = jig_core::operator_stop::restore_run(reactor.as_ref(), "otherrun")
+        .await
+        .expect("the mock answers");
+    assert_eq!(restored.len(), 1);
+    assert!(restored[0].1.is_ok(), "{restored:?}");
+    assert_restored(&reactor).await;
+}

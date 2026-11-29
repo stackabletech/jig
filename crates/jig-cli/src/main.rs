@@ -682,24 +682,23 @@ fn exit_if_interrupted() {
 ///
 /// A second signal exits at once and leaves the namespaces behind, since teardown can hang on the
 /// namespace being escaped. Without one, this exits at [`fallback_exit_after`], which covers a run
-/// that hangs and cannot cut off a teardown that keeps to its deadline.
-async fn handle_interrupt(opts: RunOptions, style: Style) {
+/// that hangs and cannot cut off a teardown that keeps to its deadline. Either exit first starts
+/// the operators this run stopped, since a stopped operator breaks every later run on the cluster.
+async fn handle_interrupt(
+    opts: RunOptions,
+    reactor: Arc<dyn jig_core::reactor::Reactor>,
+    style: Style,
+) {
     wait_for_stop_signal().await;
     jig_core::interrupt::mark_interrupted();
     // Commands run in their own process groups, so the signal reached only jig. Teardown's keep
     // running to their deadline.
     jig_core::interrupt::terminate_test_process_groups();
 
-    let run_id = opts.run_id.clone();
-    let leave = move || {
-        jig_core::interrupt::terminate_process_groups();
-        outln!("leaving namespaces behind — jig cleanup --run {run_id}");
-        std::process::exit(130);
-    };
-    let on_second_signal = leave.clone();
+    let (run_id, second_reactor) = (opts.run_id.clone(), reactor.clone());
     tokio::spawn(async move {
         wait_for_stop_signal().await;
-        on_second_signal();
+        leave(&run_id, second_reactor.as_ref(), style).await;
     });
 
     // The live block repaints on a ticker from the printer task. It stands down as soon as it sees
@@ -716,7 +715,51 @@ async fn handle_interrupt(opts: RunOptions, style: Style) {
     }
 
     tokio::time::sleep(fallback_exit_after(opts.cleanup, opts.cleanup_timeout)).await;
-    leave();
+    leave(&opts.run_id, reactor.as_ref(), style).await;
+}
+
+/// How long an exit that cannot wait for the run spends starting the operators the run stopped.
+const RESTORE_ON_EXIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Exits 130 without waiting for the run, after sending the patches that start the operators it
+/// left stopped. An operator still stopped is named with the `jig cleanup` that starts it.
+async fn leave(run_id: &str, reactor: &dyn jig_core::reactor::Reactor, style: Style) -> ! {
+    jig_core::interrupt::terminate_process_groups();
+    let restored = tokio::time::timeout(
+        RESTORE_ON_EXIT_LIMIT,
+        jig_core::operator_stop::restore_run(reactor, run_id),
+    )
+    .await;
+    match restored {
+        Ok(Ok(restored)) => {
+            for (stopped, result) in restored {
+                let deployment = format!("{}/{}", stopped.namespace, stopped.name);
+                match result {
+                    Ok(_) => outln!(
+                        "{} Deployment {deployment}, without waiting for it to be available",
+                        style.green("started")
+                    ),
+                    Err(error) => outln!(
+                        "{} Deployment {deployment} stopped: {} — jig cleanup --run {run_id}",
+                        style.red("left"),
+                        jig_core::output::sanitize(&format!("{error:#}"))
+                    ),
+                }
+            }
+        }
+        Ok(Err(error)) => outln!(
+            "{} whether this run left an operator stopped: {} — jig cleanup --run {run_id} --dry-run",
+            style.red("could not check"),
+            jig_core::output::sanitize(&format!("{error:#}"))
+        ),
+        Err(_) => outln!(
+            "{} the operators this run stopped within {}s — jig cleanup --run {run_id}",
+            style.red("could not start"),
+            RESTORE_ON_EXIT_LIMIT.as_secs()
+        ),
+    }
+    outln!("leaving namespaces behind — jig cleanup --run {run_id}");
+    std::process::exit(130);
 }
 
 /// How long after the signal the handler exits for a run that has not: [`RUN_EXIT_GRACE`] past the
@@ -1809,6 +1852,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         live_enabled: progress == ProgressArg::Auto && std::io::stdout().is_terminal(),
         style,
     };
+    refuse_stopped_operators(&setup).await;
     let operators = preflight(&setup, &planned, preset_line.as_deref()).await?;
     if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
         dump.operator_pods = found.pods_by_namespace();
@@ -1820,7 +1864,11 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .map(jig_core::exclusive::RunLease::keep_renewed);
 
     STARTED.store(true, Ordering::SeqCst);
-    tokio::spawn(handle_interrupt(setup.opts.clone(), style));
+    tokio::spawn(handle_interrupt(
+        setup.opts.clone(),
+        setup.reactor.clone(),
+        style,
+    ));
     let run_started = std::time::Instant::now();
 
     let ended = if queued {
@@ -2027,6 +2075,45 @@ fn operators_cases(cases: &[TestCase]) -> anyhow::Result<Vec<String>> {
         }
     }
     Ok(installing)
+}
+
+/// Exits refusing the run when an operator Deployment carries an `operator:` step's stop marker,
+/// since every result would describe a cluster without that operator. The run that set it is either
+/// still going, and keeps the cluster to itself, or was killed before it could start it again.
+async fn refuse_stopped_operators(setup: &RunSetup) {
+    let stopped = jig_core::operator_stop::find_stopped(
+        setup.reactor.as_ref(),
+        jig_core::operator_stop::STOPPED_BY_KEY,
+    )
+    .await;
+    let stopped = match stopped {
+        Ok(stopped) => stopped,
+        // Not a warning on every run of an identity that may not list Deployments across
+        // namespaces. The Lease still keeps it out while a run has an operator stopped.
+        Err(error) if jig_core::reactor::is_forbidden(&error) => return,
+        Err(error) => {
+            errln!(
+                "{} could not check for operators another run stopped: {error:#}",
+                setup.style.yellow("warning:"),
+            );
+            return;
+        }
+    };
+    if stopped.is_empty() {
+        return;
+    }
+    for operator in &stopped {
+        errln!(
+            "{} Deployment {}/{} is stopped by run {}; if that run is still going, wait for it, \
+             otherwise jig cleanup --run {} starts it",
+            setup.style.red("refused:"),
+            operator.namespace,
+            operator.name,
+            operator.run_id,
+            operator.run_id,
+        );
+    }
+    std::process::exit(EXIT_REFUSED);
 }
 
 /// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run

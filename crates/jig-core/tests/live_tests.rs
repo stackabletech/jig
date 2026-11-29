@@ -1350,4 +1350,9 @@ fn an_operator_started_at_the_end_of_the_task_is_logged_and_one_started_by_a_ste
 
     assert!(jig_core::live::is_notable(&started(Some("failed"))));
     assert!(!jig_core::live::is_notable(&started(None)));
+    assert!(
+        jig_core::live::outlives_interrupt(&started(Some("cancelled"))),
+        "an interrupted run still says the operator runs again"
+    );
+    assert!(!jig_core::live::outlives_interrupt(&started(None)));
 }
