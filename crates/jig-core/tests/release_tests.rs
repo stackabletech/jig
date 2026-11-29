@@ -226,6 +226,34 @@ async fn the_release_is_installed_before_the_first_task_and_removed_after_the_na
     );
 }
 
+/// Recorded before stackablectl runs, so a jig killed during or after the install still names
+/// its operators to `jig cleanup`.
+#[tokio::test]
+async fn the_install_is_recorded_on_the_operators_namespace_before_it_runs() {
+    let reactor = Arc::new(MockReactor::new());
+    cluster_with_26_7(&reactor);
+    reactor.set_command_result(INSTALL_26_7, 1, "", "killed");
+
+    let (result, events) = run(&reactor, &scenario("true"), CleanupMode::Never).await;
+
+    assert!(!result.passed, "{events:#?}");
+    let recorded = reactor.applied_resources().into_iter().find(|object| {
+        object["kind"].as_str() == Some("Namespace")
+            && object["metadata"]["name"].as_str() == Some("stackable-operators")
+    });
+    let Some(recorded) = recorded else {
+        panic!("no record in {:?}", reactor.applied_resources());
+    };
+    assert_eq!(
+        recorded["metadata"]["labels"]["jig.stackable.tech/installed-by"].as_str(),
+        Some("testrun")
+    );
+    assert_eq!(
+        recorded["metadata"]["annotations"]["jig.stackable.tech/operators"].as_str(),
+        Some("zookeeper")
+    );
+}
+
 /// The namespace is gone when the uninstall fails, so the report must not call it kept.
 #[tokio::test]
 async fn a_failed_uninstall_says_the_namespace_is_gone() {

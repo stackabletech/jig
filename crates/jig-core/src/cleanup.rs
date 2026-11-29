@@ -32,6 +32,14 @@ impl Target {
         }
     }
 
+    /// Picks [`crate::release::OPERATOR_NAMESPACE`] when the target's runs installed into it.
+    pub fn installed_selector(&self) -> String {
+        match self {
+            Self::Run(id) => format!("{}={id}", crate::release::INSTALLED_BY_KEY),
+            Self::All => crate::release::INSTALLED_BY_KEY.to_string(),
+        }
+    }
+
     /// Picks the operator Deployments the target's runs stopped.
     pub fn stopped_selector(&self) -> String {
         match self {
@@ -55,7 +63,8 @@ pub struct Found {
     /// The runs' Leases in [`exclusive::NAMESPACE`], by name. A run still going writes its own
     /// again at its next renewal.
     pub leases: Vec<String>,
-    /// The SDP operators those Leases kept after a failed case, as stackablectl names them.
+    /// The SDP operators those Leases kept after a failed case, and those the runs recorded on
+    /// [`crate::release::OPERATOR_NAMESPACE`] before installing them, as stackablectl names them.
     pub operators: Vec<String>,
     /// Operator Deployments an `operator:` step stopped and no run started again, because jig was
     /// killed.
@@ -69,6 +78,7 @@ impl Found {
         self.namespaces.is_empty()
             && self.objects.is_empty()
             && self.leases.is_empty()
+            && self.operators.is_empty()
             && self.stopped.is_empty()
     }
 }
@@ -100,6 +110,7 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
             found.not_owned.push(object);
         }
     }
+    let mut operators = std::collections::BTreeSet::new();
     match reactor
         .list(
             exclusive::NAMESPACE,
@@ -111,11 +122,11 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
     {
         Ok(leases) => {
             found.leases = leases.iter().filter_map(object_name).collect();
-            let operators: std::collections::BTreeSet<String> = leases
-                .iter()
-                .flat_map(exclusive::OtherRun::kept_operators_of)
-                .collect();
-            found.operators = operators.into_iter().collect();
+            operators.extend(
+                leases
+                    .iter()
+                    .flat_map(exclusive::OtherRun::kept_operators_of),
+            );
         }
         // A run under this identity could not have written one, and another's expires by itself.
         Err(error) if crate::reactor::is_forbidden(&error) => {}
@@ -123,6 +134,12 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
             .problems
             .push(format!("Leases in {}: {error:#}", exclusive::NAMESPACE)),
     }
+    // A jig killed before its teardown leaves the operators without a kept Lease.
+    match crate::release::recorded_installs(reactor, &target.installed_selector()).await {
+        Ok(recorded) => operators.extend(recorded),
+        Err(error) => found.problems.push(format!("{error:#}")),
+    }
+    found.operators = operators.into_iter().collect();
     match operator_stop::find_stopped(reactor, &target.stopped_selector()).await {
         Ok(stopped) => found.stopped = stopped,
         Err(error) => found.problems.push(format!("{error:#}")),
@@ -148,12 +165,13 @@ pub enum Progress {
         remaining: Option<Remaining>,
     },
     ObjectDeleted(ResourceRef),
-    /// The operators a Lease kept were uninstalled, and with them these Stackable CRDs.
+    /// The operators a Lease kept or a run recorded were uninstalled, and with them these Stackable
+    /// CRDs.
     OperatorsRemoved {
         operators: Vec<String>,
         crds: Vec<String>,
     },
-    /// The operators a Lease kept could not be removed, so the Leases stay.
+    /// The operators could not be removed, so the Leases stay.
     OperatorsFailed {
         operators: Vec<String>,
         error: String,
@@ -183,7 +201,7 @@ pub enum Progress {
 
 /// Starts the operators a killed run left stopped and waits until they are available, tears down
 /// every namespace at once, the way a run's teardown does, waiting up to `timeout` for them, then
-/// deletes the cluster-scoped objects, removes the operators a Lease kept as a run's teardown does,
+/// deletes the cluster-scoped objects, removes the operators a Lease kept or a run recorded as a run's teardown does,
 /// and deletes the Leases. Only the operators are waited for.
 ///
 /// The Leases stay when the operators could not be removed, so no run starts on them.

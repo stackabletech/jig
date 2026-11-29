@@ -2987,6 +2987,8 @@ impl Runner {
         let command = match &step.action {
             OperatorsAction::Install { .. } => {
                 ctx.applied.record_operators(&operators);
+                crate::release::record_install(self.reactor.as_ref(), &ctx.opts.run_id, &operators)
+                    .await?;
                 crate::release::install_command(&release, &operators, release_file.as_deref())
             }
             OperatorsAction::Upgrade => {

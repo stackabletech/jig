@@ -8,6 +8,7 @@ use jig_core::{
         parallel_refusal,
     },
     reactor::{MockReactor, Reactor, is_forbidden},
+    release::INSTALLED_BY_KEY,
 };
 use yaml_serde::Value;
 
@@ -439,6 +440,69 @@ async fn cleanup_removes_the_kept_operators_before_their_lease() {
 
     assert_eq!(failed, 0);
     assert!(lease_names(&reactor).await.is_empty());
+    assert!(
+        reactor
+            .teardown_log()
+            .iter()
+            .any(|entry| entry.contains("CustomResourceDefinition/zookeeperclusters")),
+        "{:?}",
+        reactor.teardown_log()
+    );
+    assert_eq!(reactor.deleted_namespaces(), ["stackable-operators"]);
+}
+
+/// A second Ctrl+C, the forced exit or SIGKILL ends a run before it keeps its Lease, so the
+/// record on the operators' namespace is all that names what it installed.
+#[tokio::test]
+async fn cleanup_removes_the_operators_a_killed_run_recorded_on_their_namespace() {
+    let reactor = cluster_with(&[]);
+    reactor.set_resource(
+        "v1",
+        "Namespace",
+        "stackable-operators",
+        yaml_serde::from_str(&format!(
+            "metadata:
+  name: stackable-operators
+  labels: {{{INSTALLED_BY_KEY}: bbbb2222}}
+  annotations: {{{OPERATORS_KEY}: 'commons,zookeeper'}}"
+        ))
+        .unwrap(),
+    );
+    reactor.set_command_result(
+        "stackablectl operator uninstall 'commons' 'zookeeper' --no-cache",
+        0,
+        "",
+        "",
+    );
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        "zookeeperclusters.zookeeper.stackable.tech",
+        yaml_serde::from_str(
+            "metadata: {name: zookeeperclusters.zookeeper.stackable.tech}\nspec: {group: zookeeper.stackable.tech}",
+        )
+        .unwrap(),
+    );
+
+    let other = find(reactor.as_ref(), &Target::Run("cccc3333".to_string()))
+        .await
+        .unwrap();
+    assert!(other.is_empty(), "{other:?}");
+    let found = find(reactor.as_ref(), &Target::Run("bbbb2222".to_string()))
+        .await
+        .unwrap();
+    assert_eq!(found.operators, ["commons", "zookeeper"]);
+    assert!(!found.is_empty());
+    let failed = remove(
+        reactor.as_ref(),
+        &found,
+        std::time::Duration::from_secs(1),
+        std::time::Duration::from_millis(10),
+        &|_| {},
+    )
+    .await;
+
+    assert_eq!(failed, 0);
     assert!(
         reactor
             .teardown_log()

@@ -22,6 +22,12 @@ pub const OPERATOR_NAMESPACE: &str = "stackable-operators";
 
 pub const STACKABLE_GROUP_SUFFIX: &str = ".stackable.tech";
 
+/// Set on [`OPERATOR_NAMESPACE`] before the install runs, so `jig cleanup` finds the operators of
+/// a jig killed before its teardown. The value is the run; the operators are in
+/// [`crate::exclusive::OPERATORS_KEY`]. The namespace is deleted with the operators, and the record
+/// with it.
+pub const INSTALLED_BY_KEY: &str = "jig.stackable.tech/installed-by";
+
 fn crd_kind() -> KindRef {
     KindRef::new("apiextensions.k8s.io/v1", "CustomResourceDefinition")
 }
@@ -217,6 +223,51 @@ pub async fn stackable_crd_names(reactor: &dyn Reactor) -> Result<Vec<String>> {
         .await?
         .iter()
         .filter_map(name_of)
+        .collect())
+}
+
+/// Writes [`OPERATOR_NAMESPACE`] labelled with `run_id` and annotated with `operators`.
+/// stackablectl installs into it as it is.
+pub async fn record_install(
+    reactor: &dyn Reactor,
+    run_id: &str,
+    operators: &[String],
+) -> Result<()> {
+    let namespace = serde_json::json!({
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+            "name": OPERATOR_NAMESPACE,
+            "labels": {INSTALLED_BY_KEY: run_id},
+            "annotations": {crate::exclusive::OPERATORS_KEY: operators.join(",")},
+        },
+    });
+    let namespace: Value =
+        yaml_serde::to_value(namespace).context("failed to build the operators' namespace")?;
+    reactor.apply("", &namespace).await.with_context(|| {
+        format!("failed to record the operators on namespace {OPERATOR_NAMESPACE} before installing them")
+    })
+}
+
+/// The operators [`record_install`] recorded on a namespace `selector` picks, as stackablectl
+/// names them.
+pub async fn recorded_installs(reactor: &dyn Reactor, selector: &str) -> Result<Vec<String>> {
+    let namespaces = reactor
+        .list("", "v1", "Namespace", Some(selector))
+        .await
+        .with_context(|| format!("failed to list the namespaces labelled {selector}"))?;
+    Ok(namespaces
+        .iter()
+        .filter_map(|namespace| {
+            namespace
+                .get("metadata")?
+                .get("annotations")?
+                .get(crate::exclusive::OPERATORS_KEY)?
+                .as_str()
+        })
+        .flat_map(|operators| operators.split(','))
+        .filter(|operator| !operator.is_empty())
+        .map(str::to_string)
         .collect())
 }
 

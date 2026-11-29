@@ -1126,23 +1126,24 @@ async fn cleanup_command(
         found.objects.len(),
         plural(found.objects.len())
     );
-    let counts = if found.leases.is_empty() {
-        format!("{namespaces} and {objects}")
-    } else if found.operators.is_empty() {
-        format!(
-            "{namespaces}, {objects} and {} run Lease{}",
-            found.leases.len(),
-            plural(found.leases.len())
-        )
-    } else {
-        format!(
-            "{namespaces}, {objects}, {} operator{}, every Stackable CRD and {} run Lease{}",
+    let mut parts = vec![namespaces, objects];
+    if !found.operators.is_empty() {
+        parts.push(format!(
+            "{} operator{}",
             found.operators.len(),
-            plural(found.operators.len()),
+            plural(found.operators.len())
+        ));
+        parts.push("every Stackable CRD".to_string());
+    }
+    if !found.leases.is_empty() {
+        parts.push(format!(
+            "{} run Lease{}",
             found.leases.len(),
             plural(found.leases.len())
-        )
-    };
+        ));
+    }
+    let last = parts.pop().unwrap_or_default();
+    let counts = format!("{} and {last}", parts.join(", "));
     let starts = if found.stopped.is_empty() {
         String::new()
     } else {
@@ -1184,7 +1185,7 @@ async fn cleanup_command(
         }
         if !found.operators.is_empty() {
             outln!(
-                "  {}  {}, kept by a failed case, with every Stackable CRD",
+                "  {}  {}, with every Stackable CRD",
                 style.dim("operators"),
                 found.operators.join(", ")
             );
