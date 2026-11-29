@@ -62,14 +62,11 @@ tasks:
           program: reconnect.py
           pod: test-nifi-0
           args: [synced, "{{ namespace }}", admin, supersecretpassword]
-      # The exception names the bug where the cluster state above only shows its effect. Shell
-      # because jig has no assertion on a container's log. Piped into `grep` inside the `if`, a
-      # failed `kubectl logs` would read as no match, so the log is read first.
-      - run: |
-          for pod in test-nifi-node-default-0 test-nifi-node-default-1; do
-            log=$(kubectl -n {{ namespace }} logs "$pod" -c nifi)
-            if grep -E 'Cannot modify configuration of|currently not disabled|FlowSynchronizationException' <<<"$log"; then
-              echo "[FAIL] $pod logged the controller-service sync failure"
-              exit 1
-            fi
-          done
+      # The exception names the bug where the cluster state above only shows its effect.
+      - run:
+          log: {labels: {app.kubernetes.io/instance: test-nifi, app.kubernetes.io/component: node}}
+          container: nifi
+          lacks:
+            - Cannot modify configuration of
+            - currently not disabled
+            - FlowSynchronizationException
