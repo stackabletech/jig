@@ -58,6 +58,7 @@ jig/
 │   │   │   ├── kube_reactor.rs # Real Kubernetes client (kube crate)
 │   │   │   ├── cluster_status.rs # Why a pod is not ready, and an event as the report shows it
 │   │   │   ├── schema_keys.rs  # Which lists a kind's OpenAPI schema keys, and by which fields
+│   │   │   ├── kubeconfig.rs   # The token-only kubeconfig an `as:` step's commands get
 │   │   │   ├── render.rs       # `jig render`: one combination, templated and parsed without a cluster
 │   │   │   ├── teardown.rs     # Ordered teardown of what a run applied
 │   │   │   ├── cleanup.rs      # `jig cleanup`: what earlier runs left, found by jig's labels

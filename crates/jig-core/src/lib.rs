@@ -19,6 +19,7 @@ pub mod http;
 pub mod interrupt;
 pub mod junit;
 pub mod kube_reactor;
+pub mod kubeconfig;
 pub mod lint;
 pub mod live;
 pub mod log;

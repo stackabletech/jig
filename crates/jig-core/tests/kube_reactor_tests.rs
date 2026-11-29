@@ -506,7 +506,7 @@ fn a_service_account_s_kubeconfig_carries_the_cluster_and_the_token_only() {
     .unwrap();
 
     let written =
-        jig_core::kube_reactor::kubeconfig_for(&config, "jig-x-tenant", "the-token").unwrap();
+        jig_core::kubeconfig::kubeconfig_for(&config, "jig-x-tenant", "the-token").unwrap();
 
     let parsed = kube::config::Kubeconfig::from_yaml(&written).expect("a valid kubeconfig");
     let cluster = parsed.clusters[0].cluster.as_ref().unwrap();
