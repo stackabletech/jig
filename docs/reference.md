@@ -849,7 +849,8 @@ Pair it with a `contains:` line that proves the container got past the point, or
 A log that goes on past that fails a `lacks:` claim, since the rest cannot be checked, and a `contains:` line not in the first 16 MiB, instead of polling on.
 The kubelet rotates a log at its `containerLogMaxSize`, 10 MiB by default, and the API returns only the current file, so a `lacks:` claim cannot see what was rotated away.
 
-The log is decoded as UTF-8, a byte that is not valid becoming `�`, and colour codes and other escape sequences are stripped before matching.
+The log is decoded as UTF-8, a byte that is not valid becoming `�`, and colour codes and other escape sequences are stripped from each line before matching.
+An escape sequence a container leaves open ends with its line, so it hides no line after it, and a `lacks:` entry is looked for in the line as written too.
 A [secret binding](#secrets) is replaced in everything a failure shows.
 
 A failure names the pod and the container.

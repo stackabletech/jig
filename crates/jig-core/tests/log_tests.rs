@@ -238,6 +238,28 @@ async fn a_forbidden_line_fails_a_check_at_once_with_the_line_before_it() {
     );
 }
 
+/// An escape sequence the container never ends, such as an OSC without BEL, once swallowed every
+/// line after it, the forbidden one included.
+#[rstest::rstest]
+#[case::osc_to_the_next_line("x \x1b]0;title\nERROR boom\n")]
+#[case::csi_to_the_next_line("x \x1b[12\nERROR boom\n")]
+#[case::osc_in_the_line("x \x1b]0;title ERROR boom\n")]
+#[tokio::test]
+async fn an_unended_escape_sequence_hides_no_line_from_lacks(#[case] log: &str) {
+    let reactor = with_pod("nifi-0", &["nifi"], &[]);
+    reactor.set_log("nifi-0", "nifi", log);
+    let (passed, events) = run(
+        reactor,
+        &step("- run:\n    log: nifi-0\n    lacks: [ERROR]"),
+    )
+    .await;
+    assert!(!passed, "{events:#?}");
+    assert!(
+        task_error(&events).contains("log of nifi-0/nifi has a line containing \"ERROR\""),
+        "{events:#?}"
+    );
+}
+
 #[tokio::test]
 async fn every_pod_a_label_selects_has_to_have_the_line() {
     let reactor = Arc::new(MockReactor::new());

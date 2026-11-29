@@ -447,15 +447,12 @@ fn parse_entry(entry: &Value, key: &str) -> Result<Refusal, String> {
     }
 }
 
-/// A container's log as matched: at most [`LOG_CAP_BYTES`], decoded lossily, escape sequences
-/// and control characters stripped. `true` when the log went on past the cap.
+/// A container's log as [`judge`] takes it: at most [`LOG_CAP_BYTES`], decoded lossily, escape
+/// sequences left in. `true` when the log went on past the cap.
 pub fn decode(bytes: &[u8]) -> (String, bool) {
     let cut = bytes.len() > LOG_CAP_BYTES;
     let bytes = &bytes[..bytes.len().min(LOG_CAP_BYTES)];
-    (
-        crate::output::sanitize(&String::from_utf8_lossy(bytes)),
-        cut,
-    )
+    (String::from_utf8_lossy(bytes).into_owned(), cut)
 }
 
 /// What one container's log says about the step's entries.
@@ -470,7 +467,13 @@ pub struct Verdict {
 
 /// Judges the log of `origin`, `<pod>/<container>`, against `step`'s entries.
 pub fn judge(step: &LogStep, origin: &str, text: &str, cut: bool) -> Verdict {
-    let lines: Vec<&str> = text.lines().collect();
+    let raw: Vec<&str> = text.lines().collect();
+    // Line by line, so an escape sequence the log never ends cannot swallow the lines after it.
+    let clean: Vec<String> = raw
+        .iter()
+        .map(|line| crate::output::sanitize(line))
+        .collect();
+    let lines: Vec<&str> = clean.iter().map(String::as_str).collect();
     let read = if cut {
         format!("{} lines read, cut at {LOG_CAP}", lines.len())
     } else {
@@ -484,7 +487,9 @@ pub fn judge(step: &LogStep, origin: &str, text: &str, cut: bool) -> Verdict {
     }
     for entry in &step.lacks {
         let hits: Vec<usize> = (0..lines.len())
-            .filter(|at| entry.found_in(lines[*at]))
+            // The raw line too: an escape sequence never ended hides the rest of its line from the
+            // clean one.
+            .filter(|at| entry.found_in(lines[*at]) || entry.found_in(raw[*at]))
             .collect();
         if let Some(&first) = hits.first() {
             let mut message = format!(
