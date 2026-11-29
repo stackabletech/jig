@@ -206,6 +206,14 @@ fn an_empty_list_the_api_server_drops_is_a_warning() {
         );
     }
     assert!(!out.contains("objectOverrides"), "{out}");
+    assert!(
+        out.contains("Ingress/demo: 'spec.rules: []' cannot match"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("Gateway/demo"),
+        "a custom resource in a .k8s.io group keeps an empty list: {out}"
+    );
 }
 
 /// A count of 0 under a selector nothing matched passes whether or not the objects are left. Only

@@ -21,3 +21,23 @@ metadata:
     jig.stackable.tech/assertion: match
 spec:
   objectOverrides: []
+---
+# A group ending in .k8s.io is not built in by that alone: Gateway is a custom resource.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: demo
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  listeners: []
+---
+# A built-in kind in a dotted group drops an empty list like a Pod does.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: demo
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  rules: []

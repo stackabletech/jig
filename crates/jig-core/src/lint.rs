@@ -1300,6 +1300,30 @@ fn walk_observed_generations(
     }
 }
 
+/// The kube-apiserver's own groups with a dot in the name. `.k8s.io` alone does not make a group
+/// built in: `gateway.networking.k8s.io` and `snapshot.storage.k8s.io` are custom resources, which
+/// keep an empty list.
+const BUILT_IN_K8S_IO_GROUPS: &[&str] = &[
+    "admissionregistration.k8s.io",
+    "apiextensions.k8s.io",
+    "apiregistration.k8s.io",
+    "authentication.k8s.io",
+    "authorization.k8s.io",
+    "certificates.k8s.io",
+    "coordination.k8s.io",
+    "discovery.k8s.io",
+    "events.k8s.io",
+    "flowcontrol.apiserver.k8s.io",
+    "internal.apiserver.k8s.io",
+    "networking.k8s.io",
+    "node.k8s.io",
+    "rbac.authorization.k8s.io",
+    "resource.k8s.io",
+    "scheduling.k8s.io",
+    "storage.k8s.io",
+    "storagemigration.k8s.io",
+];
+
 /// An empty list where the API server never keeps one: in any object's `metadata`, and anywhere in
 /// a built-in kind, whose Go types leave an empty list out. An empty list matches only an empty
 /// one, so the field is missing and the assertion fails to its deadline.
@@ -1311,7 +1335,7 @@ fn check_dropped_empty_lists(
 ) -> Vec<Finding> {
     let built_in = match api_version.rsplit_once('/') {
         None => true,
-        Some((group, _)) => !group.contains('.') || group.ends_with(".k8s.io"),
+        Some((group, _)) => !group.contains('.') || BUILT_IN_K8S_IO_GROUPS.contains(&group),
     };
     let mut findings = Vec::new();
     let Some(fields) = expected.as_mapping() else {
