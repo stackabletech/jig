@@ -5,16 +5,18 @@
 # Recapture this file when the image's curl changes, and keep the old one if its texts differ.
 
 failures:
+  # curl 8 prints this line for a refused port and an unreachable host alike, so it gets its name
+  # from the connect probe below.
   - case: nothing listens on the port
     url: http://localhost:1/
     exit: 7
     stderr: "curl: (7) Failed to connect to localhost port 1 after 0 ms: Could not connect to server"
-    expected: "connection refused"
+    expected: null
   - case: nothing listens on the port, https
     url: https://localhost:1/
     exit: 7
     stderr: "curl: (7) Failed to connect to localhost port 1 after 0 ms: Could not connect to server"
-    expected: "connection refused"
+    expected: null
   - case: the name does not resolve
     url: http://no-such-host.invalid/
     exit: 6
@@ -109,6 +111,21 @@ probes:
     exit: 35
     stderr: "curl: (35) TLS connect error: error:0A00010B:SSL routines::wrong version number"
     tls: false
+
+# The second request a request curl could not connect for gets, with `--verbose` and nothing else
+# of the request's: `curl -q --silent --verbose --max-time 10 --output /dev/null <url>`.
+# `expected` is the name jig gives the first request from it. Captured on k3d-test2.
+connect_probes:
+  - case: nothing listens on the port, on IPv6 and IPv4
+    url: http://localhost:1/
+    exit: 7
+    stderr: "* Host localhost:1 was resolved.\n* IPv6: ::1\n* IPv4: 127.0.0.1\n*   Trying [::1]:1...\n* connect to ::1 port 1 from ::1 port 38682 failed: Connection refused\n*   Trying 127.0.0.1:1...\n* connect to 127.0.0.1 port 1 from 127.0.0.1 port 38776 failed: Connection refused\n* Failed to connect to localhost port 1 after 0 ms: Could not connect to server\n* closing connection #0"
+    expected: "connection refused"
+  - case: an address in the pod CIDR nothing answers for
+    url: http://10.42.0.250:80/
+    exit: 7
+    stderr: "*   Trying 10.42.0.250:80...\n* connect to 10.42.0.250 port 80 from 10.42.0.48 port 40512 failed: No route to host\n* Failed to connect to 10.42.0.250 port 80 after 3066 ms: Could not connect to server\n* closing connection #0"
+    expected: null
 
 # `kubectl exec` failing before curl runs, on the host.
 not_run:

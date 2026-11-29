@@ -308,6 +308,15 @@ impl Runner {
             .await?;
         let exchange = crate::http::curl::read(&output, request.is_https())
             .map_err(|why| anyhow::anyhow!("{}: {why}", request.describe()))?;
+        if let Some(probe) = crate::http::curl::connect_probe(request, &exchange, ctx.namespace) {
+            let probed = self
+                .reactor
+                .run_command(&probe, ctx.case_dir, Stdin::Closed, Some(deadline))
+                .await?;
+            if let crate::http::Exchange::NoAnswer { raw, .. } = exchange {
+                return Ok(crate::http::curl::after_connect_probe(raw, &probed));
+            }
+        }
         if let Some(probe) = crate::http::curl::tls_probe(request, &exchange, ctx.namespace) {
             let probed = self
                 .reactor

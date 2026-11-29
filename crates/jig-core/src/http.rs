@@ -1121,9 +1121,9 @@ pub mod curl {
     pub fn failure(https: bool, exit_code: i32, raw: &str) -> Option<Transport> {
         match exit_code {
             6 => Some(Transport::HostNotFound),
-            7 if !raw.contains("No route to host") && !raw.contains("Network is unreachable") => {
-                Some(Transport::ConnectionRefused)
-            }
+            // curl 7 says why it could not connect, and curl 8 only with `--verbose`, which
+            // [`connect_probe`] asks for.
+            7 if raw.contains("Connection refused") => Some(Transport::ConnectionRefused),
             28 => Some(Transport::TimedOut),
             60 if raw.contains("subject name") => Some(Transport::CertificateNameMismatch),
             60 => Some(Transport::CertificateNotTrusted),
@@ -1171,6 +1171,69 @@ pub mod curl {
             exec(request, namespace),
             shell_quote(&format!("https://{authority}/"))
         ))
+    }
+
+    /// For a request curl could not connect for without saying why, as curl 8 does not without
+    /// `--verbose`: the line that connects again with it, sending no credentials and no body.
+    pub fn connect_probe(
+        request: &Request,
+        exchange: &Exchange,
+        namespace: &str,
+    ) -> Option<String> {
+        let Exchange::NoAnswer { failure: None, raw } = exchange else {
+            return None;
+        };
+        if !raw.starts_with("curl: (7)") {
+            return None;
+        }
+        Some(format!(
+            "{} curl -q --silent --verbose --max-time {REQUEST_TIMEOUT_SECS} --output /dev/null {}",
+            exec(request, namespace),
+            shell_quote(&request.url)
+        ))
+    }
+
+    /// Why each connection a [`connect_probe`] tried failed, from curl's verbose
+    /// `* connect to 10.42.0.250 port 80 from 10.42.0.9 port 41234 failed: No route to host`.
+    /// Empty when it connected after all.
+    pub fn connect_errors(output: &CommandOutput) -> Vec<String> {
+        output
+            .stderr
+            .lines()
+            .filter_map(|line| {
+                let (attempt, why) = line.split_once(" failed: ")?;
+                attempt
+                    .contains("connect to ")
+                    .then(|| why.trim().to_string())
+            })
+            .collect()
+    }
+
+    /// The failure a request curl could not connect for gets from its [`connect_probe`]: connection
+    /// refused when an address refused and no other was reached, and no name otherwise, with the
+    /// reasons added to curl's line.
+    pub fn after_connect_probe(raw: String, probed: &CommandOutput) -> Exchange {
+        const REFUSED: &str = "Connection refused";
+        // An address of a family the pod has no route for, such as `::1` for `localhost` without
+        // IPv6, was never tried.
+        const NOT_TRIED: [&str; 2] = [
+            "Cannot assign requested address",
+            "Address family not supported by protocol",
+        ];
+        let errors = connect_errors(probed);
+        let refused = errors.iter().any(|error| error == REFUSED)
+            && errors
+                .iter()
+                .all(|error| error == REFUSED || NOT_TRIED.contains(&error.as_str()));
+        let raw = if errors.is_empty() {
+            raw
+        } else {
+            format!("{raw} ({})", crate::output::sanitize(&errors.join(", ")))
+        };
+        Exchange::NoAnswer {
+            failure: refused.then_some(Transport::ConnectionRefused),
+            raw,
+        }
     }
 
     /// Whether the port a [`tls_probe`] was sent to completed a TLS handshake, or got far enough

@@ -65,6 +65,58 @@ fn each_captured_failure_gets_its_name() {
     }
 }
 
+/// curl 8 says why it could not connect only with `--verbose`, so a refused port and a host
+/// nothing answers for differ only in the probe's reason.
+#[test]
+fn a_connect_failure_is_named_by_its_probe() {
+    let rows = captured("connect_probes");
+    assert!(rows.len() >= 2, "the fixture lost its rows");
+    for row in rows {
+        let case = row["case"].as_str().unwrap_or_default();
+        let url = row["url"].as_str().unwrap_or_default();
+        let first = CommandOutput {
+            exit_code: 7,
+            stdout: String::new(),
+            stderr: "curl: (7) Failed to connect: Could not connect to server".to_string(),
+        };
+        let exchange = curl::read(&first, false).expect("curl ran");
+        let probe = curl::connect_probe(&request(url), &exchange, "ns").expect(case);
+        assert!(probe.contains(" --verbose "), "{case}: {probe}");
+        assert!(!probe.contains("--config"), "{case}: {probe}");
+        let Exchange::NoAnswer { raw, .. } = exchange else {
+            panic!("{case}: read as an answer");
+        };
+        let Exchange::NoAnswer { failure, .. } = curl::after_connect_probe(raw, &output(&row))
+        else {
+            panic!("{case}: read as an answer");
+        };
+        assert_eq!(
+            failure.map(|failure| failure.name()).as_deref(),
+            row["expected"].as_str(),
+            "{case}"
+        );
+    }
+}
+
+/// curl 7 says why on its own line, so it needs no probe.
+#[test]
+fn a_connect_failure_curl_7_explains_needs_no_probe() {
+    let refused = CommandOutput {
+        exit_code: 7,
+        stdout: String::new(),
+        stderr: "curl: (7) Failed to connect to localhost port 1: Connection refused".to_string(),
+    };
+    let exchange = curl::read(&refused, false).expect("curl ran");
+    assert!(curl::connect_probe(&request("http://localhost:1/"), &exchange, "ns").is_none());
+    let Exchange::NoAnswer { failure, .. } = exchange else {
+        panic!("read as an answer");
+    };
+    assert_eq!(
+        failure.map(|failure| failure.name()).as_deref(),
+        Some("connection refused")
+    );
+}
+
 #[test]
 fn an_http_request_answered_with_other_than_http_sends_the_tls_probe() {
     for row in captured("failures") {

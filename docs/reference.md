@@ -729,7 +729,7 @@ Response to GET https://test-opensearch…:9200/test-index/_search (in checks-0)
 
 | `rejected:` | what happened |
 | --- | --- |
-| `connection refused` | nothing listens on the port |
+| `connection refused` | nothing listens on the port: the host refused the connection, on every address it has |
 | `host not found` | the name does not resolve |
 | `timed out` | no answer within the request's 10 seconds |
 | `certificate not trusted` | the server's certificate does not verify against `ca:` |
@@ -745,6 +745,8 @@ A string has to be one of these names whole, so `TLS alert` alone is an error, a
 An answer fails the step at once, `run:` or `check:`, since the request got through.
 A `check:` retries a failure with another name, and fails at the deadline saying which it got: `GET https://… (in checks-0) got no answer, but not with "certificate not trusted": timed out (curl: (28) …)`.
 A failure jig has no name for is reported with curl's own line, and fails every `rejected:`.
+A host that cannot be reached, such as an address nothing answers for, is one of those.
+curl 8 does not say why it could not connect, so jig sends a request it could not connect for once more with `--verbose`, without credentials or a body, and names it by the reason that run gives.
 
 #### `control:` — the same request has to get through first
 

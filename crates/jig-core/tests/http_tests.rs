@@ -119,6 +119,13 @@ fn stdins(reactor: &MockReactor) -> Vec<String> {
         .collect()
 }
 
+/// What curl 8 prints for a refused port only with `--verbose`.
+const REFUSED_VERBOSE: &str = "*   Trying 10.43.0.10:1...\n* connect to 10.43.0.10 port 1 from \
+                               10.42.0.9 port 52442 failed: Connection refused\n* Failed to \
+                               connect to svc port 1 after 0 ms: Could not connect to server\n\
+                               curl: (7) Failed to connect to svc port 1 after 0 ms: Could not \
+                               connect to server";
+
 fn curl_lines(reactor: &MockReactor) -> Vec<String> {
     reactor
         .command_log()
@@ -231,6 +238,7 @@ async fn an_answer_that_does_not_match_fails_a_run_with_its_diff() {
 #[tokio::test]
 async fn a_check_retries_until_the_answer_matches() {
     let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing("--verbose", &[(7, "", REFUSED_VERBOSE)]);
     reactor.answer_commands_containing(
         " curl ",
         &[
@@ -254,7 +262,11 @@ async fn a_check_retries_until_the_answer_matches() {
     );
     // Only the attempt that ended the check is reported as an answer.
     assert_eq!(answers(&events).len(), 1);
-    assert_eq!(curl_lines(&reactor).len(), 3);
+    assert_eq!(
+        curl_lines(&reactor).len(),
+        4,
+        "three attempts and one connect probe"
+    );
 }
 
 #[tokio::test]
@@ -323,6 +335,7 @@ async fn a_rejected_request_passes_on_the_failure_it_names(
     #[case] rejected: &str,
 ) {
     let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing("--verbose", &[(7, "", REFUSED_VERBOSE)]);
     reactor.answer_commands_containing(" curl ", &[(exit, "", stderr)]);
     let (passed, events) = run(
         reactor,
@@ -335,6 +348,57 @@ async fn a_rejected_request_passes_on_the_failure_it_names(
     let outcomes = outcomes(&events);
     assert_eq!(outcomes.len(), 1);
     assert_eq!(outcomes[0].0, RejectionOutcome::Rejected);
+}
+
+/// curl 8 prints the same line for a host it cannot reach as for a refused port, so only the
+/// connect probe's reason tells them apart.
+#[tokio::test]
+async fn an_unreachable_host_is_no_connection_refused() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing(
+        "--verbose",
+        &[(
+            7,
+            "",
+            "*   Trying 10.42.0.250:80...\n* connect to 10.42.0.250 port 80 from 10.42.0.9 port \
+             41234 failed: No route to host\ncurl: (7) Failed to connect to 10.42.0.250 port 80 \
+             after 3090 ms: Could not connect to server",
+        )],
+    );
+    reactor.answer_commands_containing(
+        " curl ",
+        &[(
+            7,
+            "",
+            "curl: (7) Failed to connect to 10.42.0.250 port 80 after 3090 ms: Could not connect \
+             to server",
+        )],
+    );
+    let (passed, events) = run(
+        reactor.clone(),
+        &step(
+            "- run:\n    http: http://10.42.0.250:80/\n    pod: p\n  rejected: connection refused",
+        ),
+    )
+    .await;
+    assert!(!passed, "{events:#?}");
+    let probe = curl_lines(&reactor)
+        .into_iter()
+        .find(|line| line.contains("--verbose"))
+        .expect("the connect probe is sent");
+    assert!(
+        probe.ends_with("--output /dev/null 'http://10.42.0.250:80/'"),
+        "{probe}"
+    );
+    let error = task_error(&events);
+    assert!(
+        error.contains(
+            "got no answer, but not with \"connection refused\": a failure jig has no name for \
+             (curl: (7) Failed to connect to 10.42.0.250 port 80 after 3090 ms: Could not connect \
+             to server (No route to host))"
+        ),
+        "{error}"
+    );
 }
 
 #[tokio::test]
@@ -485,6 +549,7 @@ async fn the_control_is_sent_first_with_its_keys_changed() {
 #[tokio::test]
 async fn a_control_without_its_answer_fails_the_step_naming_the_control() {
     let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing("--verbose", &[(7, "", REFUSED_VERBOSE)]);
     reactor.answer_commands_containing(
         " curl ",
         &[(
@@ -505,6 +570,7 @@ async fn a_control_without_its_answer_fails_the_step_naming_the_control() {
     assert!(
         curl_lines(&reactor)
             .iter()
+            .filter(|line| !line.contains("--verbose"))
             .all(|line| line.contains("--head")),
         "the request is never sent while its control fails"
     );
