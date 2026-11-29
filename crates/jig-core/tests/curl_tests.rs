@@ -98,6 +98,28 @@ fn a_connect_failure_is_named_by_its_probe() {
     }
 }
 
+/// curl writes the status it read before a failure, so a server that answered and then stalled
+/// is no `timed out`.
+#[test]
+fn an_answer_that_stalls_has_no_name() {
+    let stalled = CommandOutput {
+        exit_code: 28,
+        stdout: "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhello\n--jig-http-answer--\n200\n40"
+            .to_string(),
+        stderr: "curl: (28) Operation timed out after 10002 milliseconds with 5 out of 100 bytes \
+                 received\n"
+            .to_string(),
+    };
+    let Exchange::NoAnswer { failure, raw } = curl::read(&stalled, false).expect("curl ran") else {
+        panic!("read as an answer");
+    };
+    assert_eq!(failure, None);
+    assert!(
+        raw.ends_with("after the server had started answering with HTTP 200"),
+        "{raw}"
+    );
+}
+
 /// curl 7 says why on its own line, so it needs no probe.
 #[test]
 fn a_connect_failure_curl_7_explains_needs_no_probe() {

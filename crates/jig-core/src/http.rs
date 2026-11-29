@@ -1055,10 +1055,29 @@ pub mod curl {
                 format!("curl did not run: {said}")
             });
         };
+        // curl writes the status it read before it failed, so a server that answered and then
+        // stalled or broke off is told from one that never answered.
+        if let Some(status) = started_answer(&output.stdout) {
+            return Ok(Exchange::NoAnswer {
+                failure: None,
+                raw: format!(
+                    "{}, after the server had started answering with HTTP {status}",
+                    crate::output::sanitize(raw)
+                ),
+            });
+        }
         Ok(Exchange::NoAnswer {
             failure: failure(https, output.exit_code, raw),
             raw: crate::output::sanitize(raw),
         })
+    }
+
+    /// The status of an answer curl read part of, from what it wrote after [`MARKER`].
+    fn started_answer(stdout: &str) -> Option<u16> {
+        let at = stdout.rfind(MARKER)?;
+        let rest = &stdout[at + MARKER.len()..];
+        let status: u16 = rest.lines().next()?.trim().parse().ok()?;
+        (status != 0).then_some(status)
     }
 
     fn answer(stdout: &str) -> Result<Answer, String> {
