@@ -786,6 +786,26 @@ fn a_parse_directive_needs_a_structure_to_match() {
 }
 
 #[test]
+fn json_and_yaml_take_a_list_or_a_scalar() {
+    for body in [
+        "  f:\n    $jig/json:\n      - n: 6\n",
+        "  f:\n    $jig/json: true\n",
+        "  f:\n    $jig/yaml: [a, b]\n",
+    ] {
+        parse_manifest_documents(&assertion_with(body)).unwrap_or_else(|e| panic!("{body}: {e:#}"));
+    }
+}
+
+#[test]
+fn a_selector_inside_a_json_list_is_still_rejected() {
+    let err = parse_manifest_documents(&assertion_with(
+        "  f:\n    $jig/json:\n      - item[id=a]: {}\n",
+    ))
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("selector"), "{err:#}");
+}
+
+#[test]
 fn a_parse_directive_replaces_the_value_so_it_takes_no_siblings() {
     let err = parse_manifest_documents(&assertion_with(
         "  f.xml:\n    $jig/xml:\n      c: {}\n    other: 1\n",

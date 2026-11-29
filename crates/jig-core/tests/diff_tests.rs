@@ -1140,3 +1140,19 @@ fn a_positional_list_of_the_wrong_length_names_each_extra_or_missing_element() {
          rules[0].resources[1] is <missing>, expected secrets"
     );
 }
+
+/// A JSON body whose top level is a list: the index is the path, and an element past the declared
+/// ones reads as one the assertion did not allow.
+#[test]
+fn a_json_list_body_of_the_wrong_length_names_the_extra_element() {
+    let expected = yaml("body:\n  $jig/json:\n    - name: a\n      attempts: [{completed: true}]");
+    let actual =
+        yaml(r#"body: '[{"name": "a", "attempts": [{"completed": false}]}, {"name": "b"}]'"#);
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        summarise_diff("GET", "/api/v1/applications", &diff),
+        "GET//api/v1/applications: 2 fields do not match:\n    \
+         body[0].attempts[0].completed is false, expected true\n    \
+         body[1] is {name: b}, expected <absent>"
+    );
+}

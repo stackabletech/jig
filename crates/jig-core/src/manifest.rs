@@ -641,7 +641,9 @@ fn validate_embedded(map: &yaml_serde::Mapping, val: &Value, format: Format) -> 
         Format::Json => JSON_KEY,
     };
 
-    if val.as_mapping().is_none() {
+    // An XML document always parses to a mapping keyed by its root element. A YAML or JSON
+    // document can be a list or a scalar, such as Druid SQL's `[{"n":6}]`.
+    if format == Format::Xml && val.as_mapping().is_none() {
         bail!(
             "'{directive}' takes the structure to match against the parsed document, so it must be \
              a mapping, got {val:?}"

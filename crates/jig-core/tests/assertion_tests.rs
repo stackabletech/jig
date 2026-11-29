@@ -1053,6 +1053,33 @@ fn yaml_matches_a_list_by_position() {
     assert!(match_fields(&expected, &actual).is_ok());
 }
 
+/// Druid SQL and Spark's `/api/v1/applications` answer with a list at the top.
+#[test]
+fn json_matches_a_document_that_is_a_list() {
+    let expected = yaml("$jig/json:\n  - n: 6");
+    assert!(match_fields(&expected, &Value::String(r#"[{"n": 6, "x": 1}]"#.into())).is_ok());
+    let diff = match_fields(&expected, &Value::String(r#"[{"n": 5}]"#.into())).unwrap_err();
+    assert_eq!(diff.mismatches[0].path(), "[0].n");
+}
+
+/// A declared list without keys is positional, so it is strict on length at the top as anywhere.
+#[test]
+fn json_list_at_the_top_is_strict_on_length() {
+    let expected = yaml("$jig/json:\n  - id: a");
+    let actual = Value::String(r#"[{"id": "a"}, {"id": "b"}]"#.into());
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(diff.mismatches[0].expected, "<absent>");
+    let empty = match_fields(&expected, &Value::String("[]".into())).unwrap_err();
+    assert_eq!(empty.mismatches[0].actual, "<missing>");
+}
+
+#[test]
+fn json_matches_a_document_that_is_a_scalar() {
+    assert!(match_fields(&yaml("$jig/json: true"), &Value::String("true\n".into())).is_ok());
+    assert!(match_fields(&yaml("$jig/json: 42"), &Value::String("42".into())).is_ok());
+    assert!(match_fields(&yaml("$jig/json: 42"), &Value::String(r#""42""#.into())).is_err());
+}
+
 #[test]
 fn json_keeps_scalar_types() {
     let expected = yaml("$jig/json:\n  port: 8443");

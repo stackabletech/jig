@@ -136,6 +136,25 @@ fn step(step: &str) -> String {
     format!("tasks:\n  - id: request\n    steps:\n{indented}\n")
 }
 
+/// Spark's `/api/v1/applications` answers with a list, pretty-printed.
+#[tokio::test]
+async fn a_body_whose_json_is_a_list_is_matched_as_one() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.answer_commands_containing(
+        " curl ",
+        &[(0, &answer(200, "[ {\n  \"id\" : \"spark-1\"\n} ]"), "")],
+    );
+    let (passed, events) = run(
+        reactor,
+        &step(
+            "- run:\n    http: http://svc:18080/api/v1/applications\n    pod: checks-0\n    \
+             response:\n      status: 200\n      body: {$jig/json: [{id: spark-1}]}",
+        ),
+    )
+    .await;
+    assert!(passed, "{events:#?}");
+}
+
 #[tokio::test]
 async fn a_request_is_sent_with_curl_from_the_pod_and_its_answer_matched() {
     let reactor = Arc::new(MockReactor::new());

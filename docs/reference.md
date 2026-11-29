@@ -1666,6 +1666,7 @@ identity, and `property[2]` would be a claim about generated ordering.
 **YAML and JSON** parse straight to the same shape the matcher already walks, so none of the above
 applies. There are no attributes, no text-versus-children distinction and no one-or-many coercion.
 JSON keeps scalar types, so a port is `8443` and not `"8443"`.
+The document may be a list or a scalar, as an HTTP body often is: `body: {$jig/json: [{n: 6}]}` matches Druid SQL's `[{"n":6}]`, and a whole list has to have the declared length.
 
 Inside a parsed document, selectors are **XML only**.
 An XML element name cannot contain `[`, so `property[@name=x]` is unambiguous; a YAML or JSON key can contain it literally.
