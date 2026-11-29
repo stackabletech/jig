@@ -1133,6 +1133,11 @@ A string is a fixed substring of that text, as `grep --fixed-strings` reads it.
 `{$jig/regex: '<pattern>'}` has to match one whole line of it, as a [`$jig/regex`](#matchers-and-directives) matches a whole value, which is how alternatives such as `certificate_required|bad_certificate` are written.
 An empty text, and a pattern that does not compile, are parse errors.
 
+`forbidden` is the one string that is a name rather than a substring: the authorizer refused the request, as RBAC does.
+It needs a `403 Forbidden` whose message has the authorizer's sentence, `User "…" cannot <verb> resource "…"`, and on a command a line of the output with that sentence, which `kubectl` prints after `Error from server (Forbidden)`.
+PodSecurity admission, a ResourceQuota, an OpenShift SCC and a namespace being deleted answer `403 Forbidden` and `is forbidden` too, and do not match it.
+Claim one of those by its own text: `violates PodSecurity`, `exceeded quota`, `unable to validate against any security context constraint` or `because it is being terminated`.
+
 On `manifests:` the file has to render to exactly one document to apply, and no assertion, since a refused object is not there to assert on.
 An accepted object exists, so it fails the step and stays in the record teardown works from.
 On `patch:`, the merge patch is what has to be refused, and a patch naming an object that does not exist fails as it does without `rejected:`.
@@ -1193,7 +1198,7 @@ jig creates the namespaces and nothing else: the ServiceAccount, its Role and th
 A ServiceAccount an operator creates is a valid `as:` too.
 Objects applied as the ServiceAccount are deleted by teardown as any other, with jig's identity, and what a failure report shows, the namespace's pods, Warning events and container logs, is read with jig's identity too.
 
-It combines with [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason), which is how a refusal by RBAC is claimed: `rejected: forbidden` on `manifests:` and `patch:` matches the API server's `... is forbidden: User "system:serviceaccount:..." cannot ...`, and on a `kubectl` command its `Error from server (Forbidden)`.
+It combines with [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason), which is how a refusal by RBAC is claimed: `rejected: forbidden` matches the authorizer's `User "system:serviceaccount:..." cannot ...`, in the API server's answer to `manifests:` and `patch:` and in what a `kubectl` command prints, and not a PodSecurity or quota refusal of a request RBAC allowed.
 A step that fails to get a token fails, with or without `rejected:`: a ServiceAccount that does not exist is not a refusal.
 
 - **Not on a `manifests:` file with an assertion.** A read the identity may not make would let an `absent` assertion pass; claim a refused read with a `check:` with `as:` and `rejected: forbidden`.

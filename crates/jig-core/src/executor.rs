@@ -3794,7 +3794,7 @@ fn refusal_line(refusal: &Refusal, output: &CommandOutput) -> Option<String> {
         .stdout
         .lines()
         .chain(output.stderr.lines())
-        .find(|line| refusal.found_in(line))
+        .find(|line| refusal.refused_by(line))
         .map(|line| crate::output::sanitize(line.trim()))
 }
 
@@ -4076,7 +4076,14 @@ fn rejection_verdict(
     let Some(refused) = error.downcast_ref::<Refused>() else {
         return Err(error);
     };
-    if refusal.found_in(&refused.message) {
+    // `forbidden` is the authorizer's 403. Admission refuses with 403 Forbidden too, so the code
+    // and the reason alone do not tell PodSecurity or a quota from RBAC.
+    let refused_as_declared = if refusal.is_forbidden() {
+        refused.code == 403 && refused.reason == "Forbidden" && refusal.refused_by(&refused.message)
+    } else {
+        refusal.found_in(&refused.message)
+    };
+    if refused_as_declared {
         answered(RejectionOutcome::Rejected, Some(refused.message.clone()));
         return Ok(());
     }

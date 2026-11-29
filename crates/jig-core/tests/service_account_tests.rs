@@ -172,6 +172,81 @@ async fn a_patch_rbac_refuses_passes_with_rejected_forbidden() {
     );
 }
 
+/// Admission answers 403 Forbidden and `is forbidden` as RBAC does. RBAC allowed these requests, so
+/// `forbidden` claimed nothing about the Role.
+#[rstest::rstest]
+#[case::pod_security(
+    "pods \"settings\" is forbidden: violates PodSecurity \"restricted:latest\": privileged \
+     (container \"main\" must not set securityContext.privileged=true)"
+)]
+#[case::quota(
+    "configmaps \"settings\" is forbidden: exceeded quota: q, requested: count/configmaps=1, used: count/configmaps=1, limited: count/configmaps=1"
+)]
+#[case::scc(
+    "pods \"settings\" is forbidden: unable to validate against any security context constraint: []"
+)]
+#[tokio::test]
+async fn an_admission_refusal_is_not_forbidden(#[case] message: &str) {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource(
+        "v1",
+        "ConfigMap",
+        "settings",
+        yaml_serde::from_str("{metadata: {name: settings}}").unwrap(),
+    );
+    reactor.forbid_as("-tenant/intruder", "ConfigMap", "settings", message);
+    let dir = case_dir("admission", &[]);
+
+    let (passed, events) = run(
+        reactor,
+        "namespaces: [tenant]\ntasks:\n  - id: t\n    steps:\n      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: settings}, data: {a: b}}\n        as: tenant/intruder\n        rejected: forbidden\n",
+        &dir,
+    )
+    .await;
+
+    assert!(!passed, "{events:#?}");
+    let error = task_error(&events);
+    assert!(
+        error.starts_with(
+            "ConfigMap/settings was rejected, but not with \"forbidden\" by the authorizer:\n403 \
+             Forbidden: "
+        ),
+        "{error}"
+    );
+}
+
+/// What kubectl prints for the same refusals: only the authorizer's line is `forbidden`.
+#[rstest::rstest]
+#[case::rbac(
+    "Error from server (Forbidden): configmaps is forbidden: User \
+     \"system:serviceaccount:t:intruder\" cannot list resource \"configmaps\" in API group \"\" in \
+     the namespace \"t\"",
+    true
+)]
+#[case::pod_security(
+    "Error from server (Forbidden): error when creating \"STDIN\": pods \"p\" is forbidden: \
+     violates PodSecurity \"restricted:latest\": privileged",
+    false
+)]
+#[tokio::test]
+async fn a_command_is_forbidden_only_with_the_authorizers_line(
+    #[case] stderr: &str,
+    #[case] passes: bool,
+) {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_command_result("kubectl get cm", 1, "", stderr);
+    let dir = case_dir("kubectl-forbidden", &[]);
+
+    let (passed, events) = run(
+        reactor,
+        "tasks:\n  - id: t\n    steps:\n      - run: kubectl get cm\n        as: intruder\n        rejected: forbidden\n",
+        &dir,
+    )
+    .await;
+
+    assert_eq!(passed, passes, "{events:#?}");
+}
+
 #[tokio::test]
 async fn an_object_applied_as_the_account_is_deleted_by_jig_at_teardown() {
     let reactor = Arc::new(MockReactor::new());

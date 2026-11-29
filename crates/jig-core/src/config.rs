@@ -2201,8 +2201,13 @@ pub enum Refusal {
     },
 }
 
+/// The `rejected:` text that names the authorizer's refusal rather than a substring: PodSecurity,
+/// a ResourceQuota, an OpenShift SCC and a terminating namespace refuse with `is forbidden` too.
+pub const FORBIDDEN: &str = "forbidden";
+
 impl Refusal {
-    /// Whether `message` says what this refusal has to say.
+    /// Whether `message` says what this refusal has to say, as a substring or a line. `forbidden`
+    /// is a substring here; [`Self::refused_by`] is what reads it as the authorizer's refusal.
     pub fn found_in(&self, message: &str) -> bool {
         match self {
             Self::Text(text) => message.contains(text.as_str()),
@@ -2210,9 +2215,27 @@ impl Refusal {
         }
     }
 
+    /// Whether this is `forbidden`, the authorizer's refusal.
+    pub fn is_forbidden(&self) -> bool {
+        matches!(self, Self::Text(text) if text.trim() == FORBIDDEN)
+    }
+
+    /// Whether `message`, a refusal's `Status` message or a line a command printed, is what this
+    /// refusal has to say. `forbidden` takes the sentence the API server's authorizer writes,
+    /// `User "..." cannot <verb> resource|path ...`, which no admission refusal carries.
+    pub fn refused_by(&self, message: &str) -> bool {
+        if self.is_forbidden() {
+            return authorizer_refused(message);
+        }
+        self.found_in(message)
+    }
+
     /// For output: the text quoted, or the pattern as written.
     pub fn describe(&self) -> String {
         match self {
+            Self::Text(_) if self.is_forbidden() => {
+                format!("{FORBIDDEN:?} by the authorizer")
+            }
             Self::Text(text) => format!("{text:?}"),
             Self::Line { pattern, .. } => format!("a line matching '{pattern}'"),
         }
@@ -2228,6 +2251,16 @@ impl Refusal {
             }
         }
     }
+}
+
+/// Whether `message` holds the authorizer's refusal, as kube-apiserver's `forbiddenMessage` words
+/// it for RBAC, Node and webhook authorizers alike.
+fn authorizer_refused(message: &str) -> bool {
+    static SENTENCE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"User "[^"]*" cannot \S+ (resource|path) ""#)
+            .expect("the authorizer's sentence compiles")
+    });
+    SENTENCE.is_match(message)
 }
 
 fn parse_refusal(value: yaml_serde::Value) -> std::result::Result<Refusal, String> {
