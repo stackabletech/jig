@@ -15,12 +15,35 @@ use jig_core::interrupt::{
 };
 
 /// A shell that backgrounds a `sleep` and waits on it, so the group holds a grandchild too.
+///
+/// Returns once the `sleep` runs. A SIGTERM sent to the group while bash is still forking the
+/// `sleep` kills bash and misses the child, which then outlives the shell with no handler that
+/// caught anything: about one group in a thousand under load, and not what these tests are about.
 fn spawn_group() -> Child {
-    Command::new("bash")
+    let child = Command::new("bash")
         .args(["-c", "sleep 30 & wait"])
         .process_group(0)
         .spawn()
-        .expect("bash must be on PATH")
+        .expect("bash must be on PATH");
+    let start = Instant::now();
+    while !group_runs_sleep(child.id()) {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the group's sleep did not start"
+        );
+        sleep(Duration::from_millis(10));
+    }
+    child
+}
+
+/// Whether the group's `sleep` has been exec'd, so a signal to the group reaches it.
+fn group_runs_sleep(pgid: u32) -> bool {
+    Command::new("pgrep")
+        .args(["-g", &pgid.to_string(), "-x", "sleep"])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("pgrep must be on PATH")
+        .success()
 }
 
 fn group_alive(pgid: u32) -> bool {
