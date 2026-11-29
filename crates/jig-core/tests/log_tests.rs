@@ -381,10 +381,10 @@ async fn a_restart_while_a_check_reads_fails_a_lacks_claim() {
     );
 }
 
-/// A restart before the step is the container's history, not the window: `lacks:` claims what
-/// the current container wrote, as a test of a restarted container wants.
+/// The lines the earlier instance wrote are out of reach whether it restarted before the step or
+/// during it, and a crash that wrote the forbidden line would pass if only the window counted.
 #[tokio::test]
-async fn a_restart_before_the_first_read_leaves_lacks_to_the_current_container() {
+async fn a_restart_before_the_first_read_fails_a_lacks_claim() {
     let reactor = Arc::new(MockReactor::new());
     reactor.set_resource(
         "v1",
@@ -398,7 +398,67 @@ async fn a_restart_before_the_first_read_leaves_lacks_to_the_current_container()
         &step("- run:\n    log: scheduler-0\n    lacks: [migration done]"),
     )
     .await;
+    assert!(!passed);
+    let error = task_error(&events);
+    assert!(
+        error.contains(
+            "scheduler-0/airflow had already restarted (restartCount 1) when the step first read \
+             it"
+        ),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn an_empty_log_fails_a_lacks_run() {
+    let reactor = with_pod("opa-0", &["opa"], &[]);
+    reactor.set_log("opa-0", "opa", "");
+    let (passed, events) = run(
+        reactor,
+        &step("- run:\n    log: opa-0\n    lacks: [decision_id]"),
+    )
+    .await;
+    assert!(!passed);
+    let error = task_error(&events);
+    assert!(
+        error.contains("log of opa-0/opa is empty, so 'lacks:' has nothing to check yet"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_lacks_check_waits_for_the_container_to_write_something() {
+    let reactor = with_pod("opa-0", &["opa"], &[]);
+    reactor.set_log("opa-0", "opa", "");
+    reactor.set_log_after("opa-0", "opa", Duration::from_millis(100), "started\n");
+    let (passed, events) = run(
+        reactor,
+        &step("- check:\n    log: opa-0\n    lacks: [decision_id]"),
+    )
+    .await;
     assert!(passed, "{events:#?}");
+    assert_eq!(
+        retries(&events),
+        ["log of opa-0/opa is empty, so 'lacks:' has nothing to check yet"]
+    );
+}
+
+#[tokio::test]
+async fn a_container_name_that_is_not_in_the_pod_fails_a_lacks_check_at_once() {
+    let reactor = with_pod("opa-0", &["opa"], &[]);
+    reactor.set_log("opa-0", "opa", "started\n");
+    let (passed, events) = run(
+        reactor,
+        &step("- check:\n    log: opa-0\n    container: oap\n    lacks: [decision_id]"),
+    )
+    .await;
+    assert!(!passed);
+    let error = task_error(&events);
+    assert!(
+        error.contains("pod opa-0 has no container oap, only opa"),
+        "{error}"
+    );
+    assert!(retries(&events).is_empty(), "{events:#?}");
 }
 
 #[tokio::test]

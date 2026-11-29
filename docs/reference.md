@@ -818,11 +818,12 @@ A terminating pod is read as long as the API server still returns it.
 **Which instance.** The current container's whole log, as `kubectl logs` reads it.
 A container that restarted between two reads is read afresh, which is right for `contains:`.
 With `lacks:` the step fails instead, naming the restart, because what the earlier instance wrote is out of reach, and a crash that wrote the forbidden line would otherwise pass.
-So does a pod replaced by one of the same name during the step.
-A restart before the step's first read is not one: `lacks:` claims what the current container wrote, which is what a test of a restarted container, such as Airflow's scheduler that must not migrate the database again, asks.
+That holds for a container whose `restartCount` is above 0 at the step's first read too, and for a pod replaced by one of the same name during the step.
+A test that restarts a container on purpose and claims what the next one wrote reads a pod created after the restart, as Airflow's `cluster-operation` does by stopping and restarting the cluster before its `lacks:` read.
 There is no `since:` or `previous:`, and a pod that is gone cannot be read.
 
-**A negative claim needs a moment.** `lacks:` passes on a container that has not logged anything yet.
+**A negative claim needs a moment.** An empty log is not yet for `lacks:` under `check:`, and fails it under `run:`, since a container that wrote nothing proves nothing by not writing the line.
+A log of a few lines passes, though the container may not have got to the point yet.
 Pair it with a `contains:` line that proves the container got past the point, or put the step after one that proves it.
 `jig lint` does not warn about `lacks:` alone, because the proof is often the step before.
 

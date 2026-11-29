@@ -461,8 +461,8 @@ pub fn decode(bytes: &[u8]) -> (String, bool) {
 /// What one container's log says about the step's entries.
 #[derive(Debug, Default)]
 pub struct Verdict {
-    /// `contains:` lines not in the log, worth another read under `check:`. Each is the short
-    /// form, for `not yet:`, and the full one with the log's end.
+    /// `contains:` lines not in the log, or an empty log under `lacks:`, worth another read under
+    /// `check:`. Each is the short form, for `not yet:`, and the full one with the log's end.
     pub missing: Vec<(String, String)>,
     /// What fails the step at once: a `lacks:` line in the log, or a log cut at the cap.
     pub broken: Vec<String>,
@@ -477,6 +477,11 @@ pub fn judge(step: &LogStep, origin: &str, text: &str, cut: bool) -> Verdict {
         format!("{} lines read", lines.len())
     };
     let mut verdict = Verdict::default();
+    // A container that wrote nothing has not run far enough for its silence to mean anything.
+    if !step.lacks.is_empty() && text.trim().is_empty() {
+        let short = format!("log of {origin} is empty, so 'lacks:' has nothing to check yet");
+        verdict.missing.push((short.clone(), short));
+    }
     for entry in &step.lacks {
         let hits: Vec<usize> = (0..lines.len())
             .filter(|at| entry.found_in(lines[*at]))

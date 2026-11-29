@@ -3378,8 +3378,8 @@ impl Runner {
     /// A `log:` step: `run:` reads the logs once, `check:` until every `contains:` line is there.
     ///
     /// A `lacks:` line fails the step at once, since a written line does not go away. So does a
-    /// log cut at the cap, and with `lacks:` a container that restarts while the step reads it,
-    /// whose lines from before are out of reach.
+    /// log cut at the cap, and with `lacks:` a container that has restarted at all, before or
+    /// while the step reads it, whose lines from before are out of reach.
     async fn execute_log_step(
         &self,
         task_id: &str,
@@ -3569,6 +3569,13 @@ impl Runner {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 match seen.get(&(name.clone(), container.clone())) {
                     None => {
+                        if restarts > 0 {
+                            broken.push(format!(
+                                "{origin} had already restarted (restartCount {restarts}) when \
+                                 the step first read it, so the lines it wrote before are out of \
+                                 reach and 'lacks:' cannot be checked"
+                            ));
+                        }
                         seen.insert((name.clone(), container.clone()), (uid, restarts));
                     }
                     Some((first_uid, _)) if *first_uid != uid => broken.push(format!(
