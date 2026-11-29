@@ -35,7 +35,10 @@ tasks:
       address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-0, field: "status.ingressAddresses[0].address"}
       port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-0, field: "status.ingressAddresses[0].ports.https"}
     steps:
+      # Over HTTPS verified against the `tls` CA, the address nginx's listener volume records has
+      # to be the address it was reached at.
       - check:
-          program: fetch_address.sh
+          http: https://{{ vars.address }}:{{ vars.port }}/listener/default-address/address
           pod: client
-          args: ["{{ vars.address }}", "{{ vars.port }}"]
+          ca: /stackable/tls/ca.crt
+          response: {status: 200, body: "{{ vars.address }}"}
