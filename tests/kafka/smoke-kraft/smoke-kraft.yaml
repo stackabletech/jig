@@ -77,7 +77,12 @@ tasks:
     needs: [install-kafka, test-helper]
     timeout: 2m
     steps:
-      - check: {program: metrics.py, pod: test-helper-0}
+      # The broker's JMX exporter answers, and with the exporter's own metrics: an empty 200 is not
+      # enough.
+      - check:
+          http: http://test-kafka-broker-default-metrics:9606/metrics
+          pod: test-helper-0
+          response: {status: 200, body: {$jig/contains: jmx_scrape_error}}
 
   - id: check-log-aggregation
     needs: [install-kafka, test-helper]

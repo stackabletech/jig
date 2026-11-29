@@ -56,15 +56,23 @@ tasks:
       - manifests: test-helper.yaml
 
   - id: check-metrics
-    # After the round trip, because metrics.py expects the counter of the topic it wrote to.
+    # After the round trip, because the second claim is about the counter of the topic it wrote to.
     needs: [check-round-trip, test-helper]
     timeout: 2m
     steps:
-      # A Prometheus scrape and two claims about its text. A program only because jig has no way
-      # to assert a metric.
       - check:
-          program: metrics.py
+          http: &metrics http://test-kafka-broker-default-metrics:9606/metrics
           pod: python-0
+          response: {status: 200, body: {$jig/contains: jmx_scrape_error}}
+      # Not upstream's. `jmx_scrape_error` is the exporter's own metric and is there even when no
+      # Kafka MBean is exported. This counter is Kafka's, and has to be above 0.
+      - check:
+          http: *metrics
+          pod: python-0
+          response:
+            status: 200
+            body:
+              $jig/regex: '(?ms).*^kafka_server_brokertopicmetrics_messagesin_total\{topic="smoke"\} [1-9][0-9]*(\.[0-9]+)?(E[0-9]+)?$.*'
 
   # Last, so every check above ran against a live broker. A controlled shutdown that hangs keeps the
   # pod until its 1800s grace period, and teardown's force delete would hide it.
