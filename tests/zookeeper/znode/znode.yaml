@@ -48,12 +48,15 @@ tasks:
     needs: [check-znode-behaviour]
     timeout: 5m
     steps:
-      # The operator owns status.znodePath, so this writes through the status subresource.
-      - run: |
-          set -euo pipefail
-          kubectl get zookeeperznode/test-znode -o json -n {{ namespace }} \
-            | jq '.status.znodePath = "/znode-override"' \
-            | kubectl replace -f- --subresource=status
+      # The operator owns status.znodePath, so this stands in for it.
+      - patch:
+          apiVersion: zookeeper.stackable.tech/v1alpha1
+          kind: ZookeeperZnode
+          metadata:
+            name: test-znode
+          status:
+            znodePath: /znode-override
+        subresource: status
 
   - id: check-discovery-configmap
     needs: [override-znode-path]
