@@ -3239,6 +3239,37 @@ impl Runner {
         error
     }
 
+    /// Reports a failed `http:` or `log:` step as the `check:` or `run:` it is, and returns the
+    /// error that fails it, with what the cluster is complaining about. Neither has output of its
+    /// own to report.
+    async fn fail_step(
+        &self,
+        task_id: &str,
+        polled: bool,
+        command: String,
+        error: &anyhow::Error,
+        start: Instant,
+        ctx: &RunContext<'_>,
+    ) -> anyhow::Error {
+        if polled {
+            let error = self
+                .report_check_failed(task_id, command, error, start, ("", ""), ctx)
+                .await;
+            return anyhow::anyhow!(error);
+        }
+        let error = format!(
+            "{error:#}{}",
+            self.cluster_complaints(ctx.namespace, start).await
+        );
+        let _ = ctx.event_tx.send(Event::RunFailed {
+            task_id: task_id.to_string(),
+            error: error.clone(),
+            stdout: String::new(),
+            stderr: String::new(),
+        });
+        anyhow::anyhow!(error)
+    }
+
     /// Keeps `command` exiting 0 for `window`, after it first did. A failure is reported with the
     /// output of the attempt that failed, not of one that passed before it.
     async fn hold_check(
@@ -3581,17 +3612,7 @@ impl Runner {
         // What failure messages quote. Credentials and the body go to curl on stdin, not here.
         let line = crate::http::curl::call(&call.request, None, ctx.namespace).line;
         let verb = if polled { "check" } else { "run" };
-        let _ = ctx.event_tx.send(if polled {
-            Event::CheckStarted {
-                task_id: task_id.to_string(),
-                command: described.clone(),
-            }
-        } else {
-            Event::RunStarted {
-                task_id: task_id.to_string(),
-                command: described.clone(),
-            }
-        });
+        announce_step(task_id, polled, &described, ctx);
         if let Some(refusal) = refusal {
             expect_rejection(task_id, verb, &described, refusal, ctx);
         }
@@ -3632,14 +3653,7 @@ impl Runner {
             attempt().await.map(HttpOutcome::Done)
         };
 
-        let answered = std::mem::take(
-            &mut *answered
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
-        for event in answered {
-            let _ = ctx.event_tx.send(event);
-        }
+        send_held_back(&answered, ctx);
         let answered_with = |outcome, message| {
             let _ = ctx.event_tx.send(Event::RejectionAnswered {
                 task_id: task_id.to_string(),
@@ -3700,23 +3714,9 @@ impl Runner {
                 anyhow::anyhow!(http_failure(&e))
             }
         };
-        if polled {
-            let error = self
-                .report_check_failed(task_id, line, &error, start, ("", ""), ctx)
-                .await;
-            anyhow::bail!(error)
-        }
-        let error = format!(
-            "{error:#}{}",
-            self.cluster_complaints(ctx.namespace, start).await
-        );
-        let _ = ctx.event_tx.send(Event::RunFailed {
-            task_id: task_id.to_string(),
-            error: error.clone(),
-            stdout: String::new(),
-            stderr: String::new(),
-        });
-        anyhow::bail!(error)
+        Err(self
+            .fail_step(task_id, polled, line, &error, start, ctx)
+            .await)
     }
 
     /// A `log:` step: `run:` reads the logs once, `check:` until every `contains:` line is there.
@@ -3736,17 +3736,7 @@ impl Runner {
         let start = Instant::now();
         let read = log.resolve(ctx.renderer)?;
         let described = read.describe();
-        let _ = ctx.event_tx.send(if polled {
-            Event::CheckStarted {
-                task_id: task_id.to_string(),
-                command: described.clone(),
-            }
-        } else {
-            Event::RunStarted {
-                task_id: task_id.to_string(),
-                command: described.clone(),
-            }
-        });
+        announce_step(task_id, polled, &described, ctx);
 
         let seen = std::sync::Mutex::new(HashMap::new());
         // The reads of the latest attempt, sent once the step knows which attempt was its last.
@@ -3769,17 +3759,7 @@ impl Runner {
         } else {
             attempt().await
         };
-        let send_reads = |reads: &std::sync::Mutex<Vec<Event>>| {
-            let reads = std::mem::take(
-                &mut *reads
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-            );
-            for event in reads {
-                let _ = ctx.event_tx.send(event);
-            }
-        };
-        send_reads(&reads);
+        send_held_back(&reads, ctx);
 
         let error = match outcome {
             Ok(LogOutcome::Passed) => {
@@ -3803,7 +3783,7 @@ impl Runner {
                         },
                     )
                     .await;
-                    send_reads(&reads);
+                    send_held_back(&reads, ctx);
                     match held {
                         Ok(()) => {
                             let _ = ctx.event_tx.send(Event::Held {
@@ -3845,23 +3825,9 @@ impl Runner {
             }
             Err(e) => anyhow::anyhow!(log_failure(&e)),
         };
-        if polled {
-            let error = self
-                .report_check_failed(task_id, described, &error, start, ("", ""), ctx)
-                .await;
-            anyhow::bail!(error)
-        }
-        let error = format!(
-            "{error:#}{}",
-            self.cluster_complaints(ctx.namespace, start).await
-        );
-        let _ = ctx.event_tx.send(Event::RunFailed {
-            task_id: task_id.to_string(),
-            error: error.clone(),
-            stdout: String::new(),
-            stderr: String::new(),
-        });
-        anyhow::bail!(error)
+        Err(self
+            .fail_step(task_id, polled, described, &error, start, ctx)
+            .await)
     }
 
     /// One read of every selected container's log. Fails with a [`LogNotYet`] for a read worth
@@ -4079,12 +4045,7 @@ impl Runner {
                 Err(Interrupted(format!("interrupted while holding '{what}'")).into())
             }
             Err(e) => {
-                let answered = answered
-                    .into_inner()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                for event in answered {
-                    let _ = ctx.event_tx.send(event);
-                }
+                send_held_back(&answered, ctx);
                 let error = self
                     .report_check_failed(task_id, line.to_string(), &e, step_started, ("", ""), ctx)
                     .await;
@@ -5177,6 +5138,29 @@ fn waiting<'a>(task_id: &'a str, ctx: &'a RunContext<'_>) -> impl FnMut(&anyhow:
             });
             last = detail;
         }
+    }
+}
+
+/// Sends `CheckStarted` for a step polled until it passes, `RunStarted` for one run once.
+fn announce_step(task_id: &str, polled: bool, described: &str, ctx: &RunContext<'_>) {
+    let task_id = task_id.to_string();
+    let command = described.to_string();
+    let _ = ctx.event_tx.send(if polled {
+        Event::CheckStarted { task_id, command }
+    } else {
+        Event::RunStarted { task_id, command }
+    });
+}
+
+/// Sends what an attempt held back, once the step knows which attempt was its last.
+fn send_held_back(events: &std::sync::Mutex<Vec<Event>>, ctx: &RunContext<'_>) {
+    let events = std::mem::take(
+        &mut *events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    for event in events {
+        let _ = ctx.event_tx.send(event);
     }
 }
 
