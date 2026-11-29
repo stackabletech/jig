@@ -8,6 +8,7 @@ use jig_core::{
 use yaml_serde::Value;
 
 const CAPTURED: &str = include_str!("fixtures/curl/testing-tools-0.3.0.yaml");
+const CAPTURED_7_76: &str = include_str!("fixtures/curl/hbase-3.0.0-curl-7.76.1.yaml");
 
 fn captured(section: &str) -> Vec<Value> {
     let file: Value = yaml_serde::from_str(CAPTURED).expect("the fixture must parse");
@@ -101,10 +102,48 @@ fn a_kubectl_exec_that_never_ran_curl_is_no_answer_at_all() {
     }
 }
 
+/// An answer's status, headers and body, read from what each curl printed. 7.76 has no
+/// `%{header_json}`, which jig once relied on and then read as an answer without headers.
 #[test]
-fn an_answer_is_read_from_the_body_and_the_trailer() {
-    let stdout = "{\"ok\":true}\n--jig-http-answer--\n401\n{\"www-authenticate\":[\"Basic\"],\n\"set-cookie\":[\"a=1\",\"b=2\"]\n}";
-    let exchange = curl::read(
+fn each_captured_answer_is_read_with_its_headers() {
+    for (fixture, text) in [
+        ("testing-tools-0.3.0", CAPTURED),
+        ("hbase-3.0.0-curl-7.76.1", CAPTURED_7_76),
+    ] {
+        let file: Value = yaml_serde::from_str(text).expect("the fixture must parse");
+        let rows = file["answers"].as_sequence().expect("answers is a list");
+        assert_eq!(rows.len(), 3, "{fixture} lost its rows");
+        for row in rows {
+            let case = format!("{fixture}: {}", row["case"].as_str().unwrap_or_default());
+            let output = CommandOutput {
+                exit_code: 0,
+                stdout: row["stdout"].as_str().expect("stdout is text").to_string(),
+                stderr: row["stderr"].as_str().expect("stderr is text").to_string(),
+            };
+            let Ok(Exchange::Answered(answer)) = curl::read(&output, false) else {
+                panic!("{case}: not read as an answer");
+            };
+            assert_eq!(
+                u64::from(answer.status),
+                row["status"].as_u64().expect("status is a number"),
+                "{case}"
+            );
+            assert_eq!(
+                answer.body,
+                row["body"].as_str().expect("body is text"),
+                "{case}"
+            );
+            assert_eq!(answer.headers["www-authenticate"], "Negotiate", "{case}");
+            assert_eq!(answer.headers["set-cookie"], "a=1, b=2", "{case}");
+            assert_eq!(answer.headers["content-length"], "11", "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_header_size_that_does_not_fit_what_curl_printed_is_no_answer() {
+    let stdout = "HTTP/1.1 200 OK\r\n\r\nbody\n--jig-http-answer--\n200\n500";
+    let error = curl::read(
         &CommandOutput {
             exit_code: 0,
             stdout: stdout.to_string(),
@@ -112,19 +151,13 @@ fn an_answer_is_read_from_the_body_and_the_trailer() {
         },
         false,
     )
-    .expect("curl ran");
-    let Exchange::Answered(answer) = exchange else {
-        panic!("not read as an answer");
-    };
-    assert_eq!(answer.status, 401);
-    assert_eq!(answer.body, "{\"ok\":true}");
-    assert_eq!(answer.headers["www-authenticate"], "Basic");
-    assert_eq!(answer.headers["set-cookie"], "a=1, b=2");
+    .expect_err("the size does not fit");
+    assert!(error.contains("500 bytes"), "{error}");
 }
 
 #[test]
 fn a_body_holding_the_trailer_marker_is_cut_at_the_last_one() {
-    let stdout = "a\n--jig-http-answer--\nb\n--jig-http-answer--\n200\n{}";
+    let stdout = "HTTP/1.1 200 OK\r\n\r\na\n--jig-http-answer--\nb\n--jig-http-answer--\n200\n19";
     let Ok(Exchange::Answered(answer)) = curl::read(
         &CommandOutput {
             exit_code: 0,

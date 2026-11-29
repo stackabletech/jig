@@ -1,0 +1,21 @@
+# What curl 7.76.1 in oci.stackable.tech/sdp/hbase:3.0.0-stackable26.11.0 printed for an answer, run as jig
+# runs it, against a Python server in a testing-tools pod on k3d that answers 401 with
+# `WWW-Authenticate: Negotiate` and two `Set-Cookie` headers.
+# This curl predates `%{header_json}`, so jig reads the headers from `--dump-header -`.
+
+answers:
+  - case: a GET answered 401 with a repeated header
+    stdout: "HTTP/1.1 401 Unauthorized\r\nServer: BaseHTTP/0.6 Python/3.12.15\r\nDate: Sun, 29 Nov 2026 07:07:37 GMT\r\nWWW-Authenticate: Negotiate\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"ok\":true}\n--jig-http-answer--\n401\n218"
+    stderr: ""
+    status: 401
+    body: "{\"ok\":true}"
+  - case: a POST answered 100 Continue first
+    stdout: "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 401 Unauthorized\r\nServer: BaseHTTP/0.6 Python/3.12.15\r\nDate: Sun, 29 Nov 2026 07:07:37 GMT\r\nWWW-Authenticate: Negotiate\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"ok\":true}\n--jig-http-answer--\n401\n243"
+    stderr: ""
+    status: 401
+    body: "{\"ok\":true}"
+  - case: a HEAD
+    stdout: "HTTP/1.1 401 Unauthorized\r\nServer: BaseHTTP/0.6 Python/3.12.15\r\nDate: Sun, 29 Nov 2026 07:07:38 GMT\r\nWWW-Authenticate: Negotiate\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n\n--jig-http-answer--\n401\n218"
+    stderr: ""
+    status: 401
+    body: ""

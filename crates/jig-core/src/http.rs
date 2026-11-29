@@ -904,7 +904,12 @@ pub mod curl {
     };
     use crate::reactor::CommandOutput;
 
-    /// Ends the body on stdout, followed by the status and the headers as JSON.
+    /// Ends the body on stdout, followed by the status and the byte length of the headers curl
+    /// dumped ahead of the body.
+    ///
+    /// The headers come from `--dump-header -`, not `%{header_json}`: that variable is 7.83 and
+    /// newer, and an older curl leaves it empty with a warning and exit code 0, which read as an
+    /// answer without headers. Product images carry older ones, such as 7.76 in HBase's.
     const MARKER: &str = "\n--jig-http-answer--\n";
 
     /// The line jig runs, and the config curl reads from its stdin. Everything that can hold a
@@ -957,9 +962,10 @@ pub mod curl {
             "show-error".to_string(),
             "globoff".to_string(),
             format!("max-time = {REQUEST_TIMEOUT_SECS}"),
+            "dump-header = \"-\"".to_string(),
             format!(
                 "write-out = {}",
-                quote(&format!("{MARKER}%{{http_code}}\n%{{header_json}}"))
+                quote(&format!("{MARKER}%{{http_code}}\n%{{size_header}}"))
             ),
         ];
         if request.method == "HEAD" {
@@ -1059,9 +1065,8 @@ pub mod curl {
         let Some(at) = stdout.rfind(MARKER) else {
             return Err("curl exited 0 without saying what came back".to_string());
         };
-        let body = stdout[..at].to_string();
         let rest = &stdout[at + MARKER.len()..];
-        let (status, headers) = rest.split_once('\n').unwrap_or((rest, "{}"));
+        let (status, size) = rest.split_once('\n').unwrap_or((rest, ""));
         let status: u16 = status
             .trim()
             .parse()
@@ -1069,27 +1074,47 @@ pub mod curl {
         if status == 0 {
             return Err("curl exited 0 and got no answer".to_string());
         }
-        let headers: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(headers.trim()).unwrap_or_default();
-        let headers = headers
-            .into_iter()
-            .map(|(name, values)| {
-                let joined = match values {
-                    serde_json::Value::Array(values) => values
-                        .iter()
-                        .map(|value| value.as_str().unwrap_or_default().to_string())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    other => other.as_str().unwrap_or_default().to_string(),
-                };
-                (name.to_ascii_lowercase(), joined)
-            })
-            .collect();
+        let size: usize = size
+            .trim()
+            .parse()
+            .map_err(|_| format!("curl gave no header size, but {size:?}"))?;
+        let Some(dumped) = stdout[..at].get(..size) else {
+            return Err(format!(
+                "curl said its headers were {size} bytes, which does not split what it printed"
+            ));
+        };
         Ok(Answer {
             status,
-            headers,
-            body,
+            headers: headers(dumped),
+            body: stdout[size..at].to_string(),
         })
+    }
+
+    /// The final response's headers from what `--dump-header` wrote, with the names in lower case
+    /// and a repeated header's values joined with `, `. The dump holds one block per response, so
+    /// a `100 Continue` comes ahead of the final one.
+    fn headers(dumped: &str) -> std::collections::BTreeMap<String, String> {
+        let last = dumped
+            .split("\r\n\r\n")
+            .filter(|block| !block.trim().is_empty())
+            .last()
+            .unwrap_or_default();
+        let mut headers = std::collections::BTreeMap::<String, String>::new();
+        // The first line is the status line.
+        for line in last.lines().skip(1) {
+            let Some((name, value)) = line.split_once(':') else {
+                continue;
+            };
+            let value = value.trim();
+            headers
+                .entry(name.trim().to_ascii_lowercase())
+                .and_modify(|joined| {
+                    joined.push_str(", ");
+                    joined.push_str(value);
+                })
+                .or_insert_with(|| value.to_string());
+        }
+        headers
     }
 
     /// jig's name for curl's error, from its exit code and its `curl: (N) ...` line.

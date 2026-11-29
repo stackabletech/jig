@@ -789,6 +789,7 @@ A literal `password:` in the scenario is not replaced: it is in the scenario alr
 jig runs `curl -q --config -` in the pod with `kubectl exec -i`, and reads the status, the headers and the body back from curl's output.
 `-q` keeps an image's `.curlrc` out.
 The image needs `curl`: `oci.stackable.tech/sdp/testing-tools` has it, and so do the Airflow webserver and the OPA user-info-fetcher images.
+The headers are read from `--dump-header`, so an older curl in a product image works too: the fixtures pin 7.76.1 from the HBase image beside 8.12.1.
 A pod curl cannot run in, such as one that does not exist yet, fails the attempt with what `kubectl exec` said.
 The names above are read from curl's exit code and its error line, which `crates/jig-core/tests/fixtures/curl` pins against what curl 8.12.1 with OpenSSL 3.5 in `testing-tools` printed.
 `TLS only` takes a second request: an `http` request that got something other than HTTP back, an empty reply or a reset connection, is followed by a `GET /` to the same port as `https`, without verification, credentials, headers or body, and a port that completes a handshake or sends an alert is TLS only.

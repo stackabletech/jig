@@ -57,7 +57,11 @@ async fn run(reactor: Arc<MockReactor>, scenario: &str) -> (bool, Vec<Event>) {
 
 /// What curl writes on stdout for an answer, as jig asks it to.
 fn answer(status: u16, body: &str) -> String {
-    format!("{body}\n--jig-http-answer--\n{status}\n{{\"content-type\":[\"application/json\"]}}")
+    let headers = format!("HTTP/1.1 {status} \r\ncontent-type: application/json\r\n\r\n");
+    format!(
+        "{headers}{body}\n--jig-http-answer--\n{status}\n{}",
+        headers.len()
+    )
 }
 
 fn task_error(events: &[Event]) -> String {
