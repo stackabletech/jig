@@ -50,19 +50,16 @@ tasks:
       - manifests: airflow-wrong-cert.yaml
       - manifests: wrong-cert-assert.yaml
 
-  # A shell check because jig cannot assert what a container logged. The init container is restarted
-  # after each refusal, so this reads the latest attempt, which may not have logged anything yet.
+  # The init container is restarted after each refusal, so this reads the latest attempt, which may
+  # not have logged anything yet.
   - id: check-wrong-cert
     needs: [install-airflow-wrong-cert]
     timeout: 3m
     steps:
-      - check: |
-          log=$(kubectl -n {{ namespace }} logs airflow-wrong-cert-dagprocessor-default-0 -c git-sync-0-init)
-          if ! grep -qF "SSL certificate problem: unable to get local issuer certificate" <<< "$log"; then
-            echo "git-sync was not refused for the server's certificate. Its log ends with:" >&2
-            tail -n 5 <<< "$log" >&2
-            exit 1
-          fi
+      - check:
+          log: airflow-wrong-cert-dagprocessor-default-0
+          container: git-sync-0-init
+          contains: ["SSL certificate problem: unable to get local issuer certificate"]
 
   # Upstream deletes it without waiting for it to go, as here. Its pods never get past their init
   # containers, so they only hold their resource requests.

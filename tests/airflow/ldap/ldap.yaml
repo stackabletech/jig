@@ -178,8 +178,7 @@ tasks:
       - check:
           program: login_refused.py
           pod: python-0
-      - check: |
-          if ! kubectl -n {{ namespace }} logs airflow-webserver-default-0 -c airflow | grep --fixed-strings 'certificate verify failed'; then
-            echo "The webserver's log names no failed certificate verification for the refused login" >&2
-            exit 1
-          fi
+      - check:
+          log: airflow-webserver-default-0
+          container: airflow
+          contains: [certificate verify failed]

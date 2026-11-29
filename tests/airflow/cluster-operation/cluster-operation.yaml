@@ -51,11 +51,11 @@ tasks:
       - manifests: ../credentials.yaml
       - manifests: airflow.yaml
       - manifests: running-assert.yaml
-      # The control for the check after the restart, which requires this line to be missing. Shell,
-      # because jig cannot assert on a container's log.
-      - check: >-
-          kubectl -n {{ namespace }} logs airflow-scheduler-default-0 -c airflow
-          | grep -E "Database migrat(ing|ion) done!"
+      # The control for the check after the restart, which requires this line to be missing.
+      - check:
+          log: airflow-scheduler-default-0
+          container: airflow
+          contains: [{$jig/regex: '.*Database migrat(ing|ion) done!.*'}]
 
   - id: test-helper
     timeout: 5m
@@ -173,11 +173,11 @@ tasks:
           program: "{{ test_dir }}/dag_run.py"
           pod: python-0
           args: ["{{ dimensions.airflow_version.version }}", celery, "{{ namespace }}-restarted", check]
-      # After the DAG run, so the scheduler is past the point where it would have migrated. Shell,
-      # because jig cannot assert on a container's log.
-      - run: |
-          logs=$(kubectl -n {{ namespace }} logs airflow-scheduler-default-0 -c airflow)
-          ! grep -E "Database migrat(ing|ion) done!" <<<"$logs"
+      # After the DAG run, so the scheduler is past the point where it would have migrated.
+      - run:
+          log: airflow-scheduler-default-0
+          container: airflow
+          lacks: [{$jig/regex: '.*Database migrat(ing|ion) done!.*'}]
 
   # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
   # labels for airflow and has the AirflowCluster as controller owner, and each has to come back
