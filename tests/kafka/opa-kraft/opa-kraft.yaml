@@ -75,8 +75,10 @@ tasks:
       - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", created, test-topic]}
       - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", create, disallowed-topic]}
         rejected: TopicAuthorizationException
+        control: {args: ["{{ vars.bootstrap }}", created, test-topic]}
       - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", delete, test-topic]}
         rejected: TopicAuthorizationException
+        control: {args: ["{{ vars.bootstrap }}", created, test-topic]}
       - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
       # Not `rejected:`, which needs a non-zero exit: the console producer can exit 0 on a refused
       # record, so the script reads the refusal from its output.

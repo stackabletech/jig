@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: tls_client.sh <bootstrap> <check>
 #   round-trip              with the client certificate, a record is written and read back
-#   list-without-cert       lists the topics as a TLS client without a certificate
+#   list                    lists the topics with the client certificate
+#   list-without-cert       ... as a TLS client without a certificate
 #   list-untrusted-cert     ... with a certificate from a CA named like the client-auth CA
 #   list-by-ip              ... reaching a broker by IP address, which its certificate does not name
 #   list-untrusted-server   ... trusting only a CA named like the brokers'
@@ -9,7 +10,8 @@
 # Runs in tls-client.yaml, whose truststore holds the CA of the brokers' client listener.
 # Each `list-` check is one the brokers or the client have to refuse, and the step's `rejected:`
 # names the refusal: the brokers' alert for a client certificate, the client's hostname or
-# certificate path check for the brokers. Upstream's checks pass on any failure.
+# certificate path check for the brokers. `list` is their control. Upstream's checks pass on any
+# failure.
 set -euo pipefail
 
 bootstrap=$1
@@ -55,6 +57,10 @@ case $check in
       echo "record $record not read back" >&2
       exit 1
     fi
+    ;;
+  list)
+    config "$tls/keystore.p12" > "$dir/client.properties"
+    "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$dir/client.properties" --list
     ;;
   list-without-cert)
     config "" > "$dir/client.properties"

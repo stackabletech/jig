@@ -3,6 +3,7 @@
 #   created <topic>          creating the topic succeeds, or it exists already
 #   create <topic>           creates the topic
 #   delete <topic>           deletes the topic
+#   describe <topic>         describes the topic
 #   round-trip <topic>       a record produced is read back through a consumer group
 #   denied-produce <topic>   the authorizer refuses a record for the topic
 #   describe-plain <topic>   describes the topic, authenticating with SASL PLAIN
@@ -11,6 +12,9 @@
 # from kerberos-client.yaml. The OPA cases' policies grant it CREATE, DESCRIBE, READ and WRITE on
 # `test-topic` and nothing else.
 # `create`, `delete` and `describe-plain` are refused, and the step's `rejected:` says by what.
+# `created test-topic` is the control of the first two, a CREATE the policy allows, and `describe`
+# that of `describe-plain`. Not `describe` for the OPA cases, whose policy refuses the
+# DESCRIBE_CONFIGS it also sends.
 # `denied-produce` checks its refusal here, since the console producer can exit 0 on one. A refusal
 # has to be the authorizer's, for the topic: any other failure, a ticket the KDC never issued or a
 # refused IDEMPOTENT_WRITE on the cluster included, fails the check.
@@ -45,6 +49,10 @@ case $check in
   delete)
     "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$config" \
       --delete --topic "$topic"
+    ;;
+  describe)
+    "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$config" \
+      --describe --topic "$topic"
     ;;
   round-trip)
     record="developer-$RANDOM-$RANDOM"

@@ -113,10 +113,13 @@ tasks:
       # `bad_certificate` is what TLS 1.2 sends instead of `certificate_required`.
       - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-without-cert]}
         rejected: {$jig/regex: '.*Received fatal alert: (certificate_required|bad_certificate).*'}
+        control: {args: ["{{ vars.bootstrap }}", list]}
       - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-untrusted-cert]}
         rejected: {$jig/regex: '.*Received fatal alert: (certificate_unknown|bad_certificate|unknown_ca).*'}
+        control: {args: ["{{ vars.bootstrap }}", list]}
       - check: {program: ../tls_client.sh, pod: tls-client-0, args: ["{{ vars.bootstrap }}", list-by-ip]}
         rejected: No subject alternative names matching IP address
+        control: {args: ["{{ vars.bootstrap }}", list]}
 
   # Last, so every check above ran against a live cluster.
   - id: stop-kafka

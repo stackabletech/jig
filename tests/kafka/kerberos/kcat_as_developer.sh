@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: kcat_as_developer.sh <bootstrap> <check> <topic>
 #   round-trip       a record produced is read back through a new consumer group
-#   list-plain       lists the topic's metadata, authenticating with SASL PLAIN
+#   list             lists the topic's metadata
+#   list-plain       ... authenticating with SASL PLAIN
 #
 # kcat, as upstream, where the other Kerberos cases use the Kafka tools: with an external bootstrap
 # ListenerClass the bootstrap address is the node's IP, and the Java client asks the KDC for a ticket
@@ -44,6 +45,9 @@ case $check in
       echo "$received" | tail -20 >&2
       exit 1
     fi
+    ;;
+  list)
+    timeout 30 kcat -F "$config" -L -t "$topic"
     ;;
   list-plain)
     timeout 30 kcat -F "$config" -X sasl.mechanism=PLAIN -X sasl.username=developer -X sasl.password=developer -L -t "$topic"

@@ -57,6 +57,7 @@ tasks:
       - check: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", round-trip, test-topic]}
       - run: {program: ../kafka_as_developer.sh, pod: access-kafka-0, args: ["{{ vars.bootstrap }}", describe-plain, test-topic]}
         rejected: "Client SASL mechanism 'PLAIN' not enabled in the server, enabled mechanisms are [GSSAPI]"
+        control: {args: ["{{ vars.bootstrap }}", describe, test-topic]}
 
   - id: check-quorum
     needs: [install-kafka]
