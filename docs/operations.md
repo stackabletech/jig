@@ -277,6 +277,14 @@ It removes the same way the operators a run recorded on `stackable-operators` wi
 When that fails, the Lease stays, so no run starts on the operators, and the cleanup exits `1`.
 Use it for a run that was killed, so the next run does not wait up to 60 seconds for the Lease to expire.
 
+A run refuses to start, with exit `2`, while `stackable-operators` carries `jig.stackable.tech/installed-by`, because the Lease of a killed run expires after 60 seconds and the next install would meet the operators and CRDs it left:
+
+```text
+refused: namespace stackable-operators holds the operators commons, zookeeper that run 4a4abc57 installed; if that run is still going, wait for it, otherwise jig cleanup --run 4a4abc57 removes them
+```
+
+jig cannot tell a run still going from a killed one, so the message offers both readings.
+
 `jig cleanup --all` deletes every run's Lease, including one of a run still going, as it deletes that run's namespaces.
 That run writes its Lease again at its next renewal, within 15 seconds, and keeps the annotation if it is in an exclusive case, so a run started in that window is the only one that can miss it.
 
@@ -387,6 +395,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - `--parallel` is above 1 for a run that includes an [exclusive case](#an-exclusive-case).
 - Another run is in an exclusive case, or the run's first case is exclusive and another run is active.
 - Another run [kept the operators](#a-failed-case-that-installed-operators) of a failed case.
+- `stackable-operators` carries another run's [install record](#jig-cleanup-and-the-lease), or a Deployment carries the stop label of an [`operator:`](#an-operator-a-killed-run-left-stopped) step.
 - The run cannot write or read its [Lease](#an-exclusive-case) in `kube-system`, except for a 403 on a run with no exclusive case, which goes on without one.
 - A [cluster-scoped name](#cluster_scoped) does not vary per combination.
 - When the run starts, the kubeconfig's exec plugin or token file gives no credential.

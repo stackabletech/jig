@@ -136,7 +136,9 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
     }
     // A jig killed before its teardown leaves the operators without a kept Lease.
     match crate::release::recorded_installs(reactor, &target.installed_selector()).await {
-        Ok(recorded) => operators.extend(recorded),
+        Ok(recorded) => {
+            operators.extend(recorded.into_iter().flat_map(|install| install.operators));
+        }
         Err(error) => found.problems.push(format!("{error:#}")),
     }
     found.operators = operators.into_iter().collect();

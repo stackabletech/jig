@@ -8,7 +8,7 @@ use jig_core::{
         parallel_refusal,
     },
     reactor::{MockReactor, Reactor, is_forbidden},
-    release::INSTALLED_BY_KEY,
+    release::{INSTALLED_BY_KEY, RecordedInstall, recorded_installs},
 };
 use yaml_serde::Value;
 
@@ -512,6 +512,49 @@ async fn cleanup_removes_the_operators_a_killed_run_recorded_on_their_namespace(
         reactor.teardown_log()
     );
     assert_eq!(reactor.deleted_namespaces(), ["stackable-operators"]);
+}
+
+/// A killed run's Lease expires after 60 seconds, so the record is what keeps the next run off
+/// the operators and CRDs it left.
+#[tokio::test]
+async fn an_install_record_names_its_run_and_the_cleanup() {
+    let reactor = cluster_with(&[]);
+    reactor.set_resource(
+        "v1",
+        "Namespace",
+        "default",
+        yaml_serde::from_str("metadata: {name: default}").unwrap(),
+    );
+    reactor.set_resource(
+        "v1",
+        "Namespace",
+        "stackable-operators",
+        yaml_serde::from_str(&format!(
+            "metadata:
+  name: stackable-operators
+  labels: {{{INSTALLED_BY_KEY}: bbbb2222}}
+  annotations: {{{OPERATORS_KEY}: 'commons,zookeeper'}}"
+        ))
+        .unwrap(),
+    );
+
+    let installs = recorded_installs(reactor.as_ref(), INSTALLED_BY_KEY)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        installs,
+        [RecordedInstall {
+            run_id: "bbbb2222".to_string(),
+            operators: vec!["commons".to_string(), "zookeeper".to_string()],
+        }]
+    );
+    assert_eq!(
+        installs[0].to_string(),
+        "namespace stackable-operators holds the operators commons, zookeeper that run bbbb2222 \
+         installed; if that run is still going, wait for it, otherwise jig cleanup --run bbbb2222 \
+         removes them"
+    );
 }
 
 /// Deleting the Lease of operators that are still there would let the next run start on them.

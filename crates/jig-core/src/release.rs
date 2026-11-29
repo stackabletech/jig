@@ -249,9 +249,33 @@ pub async fn record_install(
     })
 }
 
-/// The operators [`record_install`] recorded on a namespace `selector` picks, as stackablectl
-/// names them.
-pub async fn recorded_installs(reactor: &dyn Reactor, selector: &str) -> Result<Vec<String>> {
+/// An install [`record_install`] recorded, which a teardown that removed the operators would have
+/// deleted with the namespace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedInstall {
+    pub run_id: String,
+    /// As stackablectl names them.
+    pub operators: Vec<String>,
+}
+
+impl std::fmt::Display for RecordedInstall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let run_id = &self.run_id;
+        write!(
+            f,
+            "namespace {OPERATOR_NAMESPACE} holds the operators {} that run {run_id} installed; \
+             if that run is still going, wait for it, otherwise jig cleanup --run {run_id} \
+             removes them",
+            self.operators.join(", "),
+        )
+    }
+}
+
+/// The installs [`record_install`] recorded on a namespace `selector` picks.
+pub async fn recorded_installs(
+    reactor: &dyn Reactor,
+    selector: &str,
+) -> Result<Vec<RecordedInstall>> {
     let namespaces = reactor
         .list("", "v1", "Namespace", Some(selector))
         .await
@@ -259,15 +283,22 @@ pub async fn recorded_installs(reactor: &dyn Reactor, selector: &str) -> Result<
     Ok(namespaces
         .iter()
         .filter_map(|namespace| {
-            namespace
-                .get("metadata")?
-                .get("annotations")?
-                .get(crate::exclusive::OPERATORS_KEY)?
-                .as_str()
+            let metadata = namespace.get("metadata")?;
+            let run_id = metadata.get("labels")?.get(INSTALLED_BY_KEY)?.as_str()?;
+            let operators = metadata
+                .get("annotations")
+                .and_then(|annotations| annotations.get(crate::exclusive::OPERATORS_KEY))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Some(RecordedInstall {
+                run_id: run_id.to_string(),
+                operators: operators
+                    .split(',')
+                    .filter(|operator| !operator.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+            })
         })
-        .flat_map(|operators| operators.split(','))
-        .filter(|operator| !operator.is_empty())
-        .map(str::to_string)
         .collect())
 }
 

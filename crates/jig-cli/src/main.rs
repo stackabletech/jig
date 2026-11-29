@@ -1855,6 +1855,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         style,
     };
     refuse_stopped_operators(&setup).await;
+    refuse_recorded_installs(&setup).await;
     let operators = preflight(&setup, &planned, preset_line.as_deref()).await?;
     if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
         dump.operator_pods = found.pods_by_namespace();
@@ -2114,6 +2115,36 @@ async fn refuse_stopped_operators(setup: &RunSetup) {
             operator.run_id,
             operator.run_id,
         );
+    }
+    std::process::exit(EXIT_REFUSED);
+}
+
+/// Exits refusing the run while `stackable-operators` carries an `operators:` install record. The
+/// run that wrote it either is still going, and keeps the cluster to itself, or was killed before its
+/// teardown and left the operators and their CRDs, which its expired Lease no longer guards.
+async fn refuse_recorded_installs(setup: &RunSetup) {
+    let installs = jig_core::release::recorded_installs(
+        setup.reactor.as_ref(),
+        jig_core::release::INSTALLED_BY_KEY,
+    )
+    .await;
+    let installs = match installs {
+        Ok(installs) => installs,
+        // As for the stopped operators: the Lease still keeps it out while a run is installing.
+        Err(error) if jig_core::reactor::is_forbidden(&error) => return,
+        Err(error) => {
+            errln!(
+                "{} could not check for operators another run installed: {error:#}",
+                setup.style.yellow("warning:"),
+            );
+            return;
+        }
+    };
+    if installs.is_empty() {
+        return;
+    }
+    for install in &installs {
+        errln!("{} {install}", setup.style.red("refused:"));
     }
     std::process::exit(EXIT_REFUSED);
 }
