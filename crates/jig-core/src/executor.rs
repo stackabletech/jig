@@ -3122,22 +3122,14 @@ impl Runner {
                     "command '{}' {e:#}",
                     crate::output::command_headline(&rendered_command)
                 );
-                let Some(cut_off) = e.downcast_ref::<CommandCutOff>() else {
-                    let _ = ctx.event_tx.send(Event::RunFailed {
-                        task_id: task_id.to_string(),
-                        error: error.clone(),
-                        stdout: String::new(),
-                        stderr: String::new(),
-                    });
-                    anyhow::bail!(error);
+                let (stdout, stderr) = match e.downcast_ref::<CommandCutOff>() {
+                    Some(cut_off) => (
+                        failed_stdout(cut_off.stdout.clone(), bind, ctx),
+                        cut_off.stderr.clone(),
+                    ),
+                    None => (String::new(), String::new()),
                 };
-                let _ = ctx.event_tx.send(Event::RunFailed {
-                    task_id: task_id.to_string(),
-                    error: error.clone(),
-                    stdout: failed_stdout(cut_off.stdout.clone(), bind, ctx),
-                    stderr: cut_off.stderr.clone(),
-                });
-                anyhow::bail!(error);
+                return Err(run_failed(task_id, error, (stdout, stderr), ctx));
             }
         };
 
@@ -3158,13 +3150,12 @@ impl Runner {
                 "command '{}' {why}{complaints}",
                 crate::output::command_headline(&rendered_command),
             );
-            let _ = ctx.event_tx.send(Event::RunFailed {
-                task_id: task_id.to_string(),
-                error: error.clone(),
-                stdout: output.stdout,
-                stderr: output.stderr,
-            });
-            anyhow::bail!(error)
+            return Err(run_failed(
+                task_id,
+                error,
+                (output.stdout, output.stderr),
+                ctx,
+            ));
         }
 
         if output.exit_code == 0 {
@@ -3175,13 +3166,12 @@ impl Runner {
                     "command '{}' {why}",
                     crate::output::command_headline(&rendered_command)
                 );
-                let _ = ctx.event_tx.send(Event::RunFailed {
-                    task_id: task_id.to_string(),
-                    error: error.clone(),
-                    stdout: failed_stdout(output.stdout, bind, ctx),
-                    stderr: output.stderr,
-                });
-                anyhow::bail!(error)
+                return Err(run_failed(
+                    task_id,
+                    error,
+                    (failed_stdout(output.stdout, bind, ctx), output.stderr),
+                    ctx,
+                ));
             }
             let _ = ctx.event_tx.send(Event::RunCompleted {
                 task_id: task_id.to_string(),
@@ -3202,13 +3192,12 @@ impl Runner {
                 exited(&output),
                 self.cluster_complaints(ctx.namespace, started).await
             );
-            let _ = ctx.event_tx.send(Event::RunFailed {
-                task_id: task_id.to_string(),
-                error: error.clone(),
-                stdout: failed_stdout(output.stdout.clone(), bind, ctx),
-                stderr: output.stderr.clone(),
-            });
-            anyhow::bail!(error)
+            Err(run_failed(
+                task_id,
+                error,
+                (failed_stdout(output.stdout, bind, ctx), output.stderr),
+                ctx,
+            ))
         }
     }
 
@@ -3261,13 +3250,7 @@ impl Runner {
             "{error:#}{}",
             self.cluster_complaints(ctx.namespace, start).await
         );
-        let _ = ctx.event_tx.send(Event::RunFailed {
-            task_id: task_id.to_string(),
-            error: error.clone(),
-            stdout: String::new(),
-            stderr: String::new(),
-        });
-        anyhow::anyhow!(error)
+        run_failed(task_id, error, (String::new(), String::new()), ctx)
     }
 
     /// Keeps `command` exiting 0 for `window`, after it first did. A failure is reported with the
@@ -5139,6 +5122,22 @@ fn waiting<'a>(task_id: &'a str, ctx: &'a RunContext<'_>) -> impl FnMut(&anyhow:
             last = detail;
         }
     }
+}
+
+/// Sends `RunFailed` with `error` and what the command wrote, and returns `error` to fail the step.
+fn run_failed(
+    task_id: &str,
+    error: String,
+    (stdout, stderr): (String, String),
+    ctx: &RunContext<'_>,
+) -> anyhow::Error {
+    let _ = ctx.event_tx.send(Event::RunFailed {
+        task_id: task_id.to_string(),
+        error: error.clone(),
+        stdout,
+        stderr,
+    });
+    anyhow::anyhow!(error)
 }
 
 /// Sends `CheckStarted` for a step polled until it passes, `RunStarted` for one run once.
