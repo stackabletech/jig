@@ -51,6 +51,8 @@ jig/
 │   │   │   ├── lint.rs         # Everything checkable without a cluster
 │   │   │   ├── preflight.rs    # Checks that need a cluster but run before anything is applied
 │   │   │   ├── executor.rs     # Task runner, assertion polling, run steps
+│   │   │   ├── executor/http_step.rs # The `http:` step: curl from a pod, and the answer judged
+│   │   │   ├── executor/log_step.rs  # The `log:` step: container logs read and judged
 │   │   │   ├── matrix_runner.rs# One case across every combination, several at a time
 │   │   │   ├── poll.rs         # poll-until-deadline, and the `remains:` hold
 │   │   │   ├── reactor.rs      # Reactor trait
@@ -248,7 +250,8 @@ Two things are expected alongside the test itself:
 
 1. Add variant to `Step` enum in `config.rs`
 2. Update `Step::deserialize` to parse the new key
-3. Add `execute_<type>_step` method in `executor.rs`
+3. Add `execute_<type>_step` method in `executor.rs`, or in a file of its own under `executor/`
+   when it brings its own types, as `http:` and `log:` do
 4. Call it from `execute_task`
 5. Add relevant events to `events.rs` if needed
 6. Update `EventFormatter` in `output.rs`
