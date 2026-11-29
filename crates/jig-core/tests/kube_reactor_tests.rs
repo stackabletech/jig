@@ -221,7 +221,7 @@ fn a_repeating_event_is_aged_by_its_latest_occurrence() {
         .parse()
         .expect("the fixture must be a valid timestamp");
 
-    let reported = jig_core::kube_reactor::cluster_event(&event, now);
+    let reported = jig_core::cluster_status::cluster_event(&event, now);
 
     assert_eq!(reported.age, Some(std::time::Duration::from_secs(10)));
     assert_eq!(reported.count, 7);
@@ -249,7 +249,7 @@ fn an_unschedulable_pod_reports_the_schedulers_reason() {
     }))
     .expect("the fixture must be a valid Pod");
 
-    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+    let troubles = jig_core::cluster_status::pod_troubles(&pod);
 
     assert_eq!(troubles.len(), 1, "{troubles:?}");
     let line = troubles[0].to_string();
@@ -274,7 +274,7 @@ fn a_pending_pod_without_a_scheduling_verdict_reports_its_phase() {
     }))
     .expect("the fixture must be a valid Pod");
 
-    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+    let troubles = jig_core::cluster_status::pod_troubles(&pod);
 
     assert_eq!(
         troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
@@ -314,7 +314,7 @@ fn a_stopped_container_points_at_the_instance_whose_log_says_why() {
     }))
     .expect("the fixture must be a valid Pod");
 
-    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+    let troubles = jig_core::cluster_status::pod_troubles(&pod);
 
     assert_eq!(
         troubles
@@ -356,7 +356,7 @@ fn a_running_container_is_listed_when_it_has_restarted_and_is_not_ready() {
     }))
     .expect("the fixture must be a valid Pod");
 
-    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+    let troubles = jig_core::cluster_status::pod_troubles(&pod);
 
     assert_eq!(
         troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
@@ -392,8 +392,9 @@ fn a_completed_container_is_listed_only_when_it_will_be_started_again() {
         .expect("the fixture must be a valid Pod")
     };
 
-    let server = jig_core::kube_reactor::pod_troubles(&pod("zookeeper-server-default-0", "Always"));
-    let job = jig_core::kube_reactor::pod_troubles(&pod("migrate-abcde", "OnFailure"));
+    let server =
+        jig_core::cluster_status::pod_troubles(&pod("zookeeper-server-default-0", "Always"));
+    let job = jig_core::cluster_status::pod_troubles(&pod("migrate-abcde", "OnFailure"));
     let finished: k8s_openapi::api::core::v1::Pod = serde_json::from_value(serde_json::json!({
         "metadata": {"name": "migrate-fghij"},
         "spec": {"restartPolicy": "Never", "containers": []},
@@ -415,7 +416,7 @@ fn a_completed_container_is_listed_only_when_it_will_be_started_again() {
     );
     assert_eq!(server[0].exited, Some(Instance::Current));
     assert!(job.is_empty(), "{job:?}");
-    let finished = jig_core::kube_reactor::pod_troubles(&finished);
+    let finished = jig_core::cluster_status::pod_troubles(&finished);
     assert!(finished.is_empty(), "{finished:?}");
 }
 
@@ -449,7 +450,7 @@ fn a_completed_native_sidecar_is_listed() {
     }))
     .expect("the fixture must be a valid Pod");
 
-    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+    let troubles = jig_core::cluster_status::pod_troubles(&pod);
     assert_eq!(
         troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
         ["Pod/spark-driver (vector) Completed: restarted 3 times"]
@@ -485,7 +486,7 @@ fn a_container_that_exits_0_because_its_pod_is_deleted_is_not_listed() {
     }))
     .expect("the fixture must be a valid Pod");
 
-    let troubles = jig_core::kube_reactor::pod_troubles(&pod);
+    let troubles = jig_core::cluster_status::pod_troubles(&pod);
     assert_eq!(
         troubles.iter().map(ToString::to_string).collect::<Vec<_>>(),
         ["Pod/zookeeper-server-default-0 (zookeeper) Completed: restarted 3 times"]

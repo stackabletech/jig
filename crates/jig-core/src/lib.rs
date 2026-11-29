@@ -5,6 +5,7 @@
 //! [`reactor::MockReactor`] without a cluster.
 pub mod assertion;
 pub mod cleanup;
+pub mod cluster_status;
 pub mod config;
 pub mod dag;
 pub mod dump;
