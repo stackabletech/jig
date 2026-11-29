@@ -1206,7 +1206,7 @@ pub mod curl {
             return None;
         }
         Some(format!(
-            "{} curl -q --silent --verbose --max-time {REQUEST_TIMEOUT_SECS} --output /dev/null {}",
+            "{} curl -q --silent --globoff --verbose --max-time {REQUEST_TIMEOUT_SECS} --output /dev/null {}",
             exec(request, namespace),
             shell_quote(&request.url)
         ))

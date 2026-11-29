@@ -82,6 +82,8 @@ fn a_connect_failure_is_named_by_its_probe() {
         let exchange = curl::read(&first, false).expect("curl ran");
         let probe = curl::connect_probe(&request(url), &exchange, "ns").expect(case);
         assert!(probe.contains(" --verbose "), "{case}: {probe}");
+        // The request's own line globs nothing, so a `[` or `{` in the URL must not send several.
+        assert!(probe.contains(" --globoff "), "{case}: {probe}");
         assert!(!probe.contains("--config"), "{case}: {probe}");
         let Exchange::NoAnswer { raw, .. } = exchange else {
             panic!("{case}: read as an answer");

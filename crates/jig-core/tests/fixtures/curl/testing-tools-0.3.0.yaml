@@ -113,7 +113,7 @@ probes:
     tls: false
 
 # The second request a request curl could not connect for gets, with `--verbose` and nothing else
-# of the request's: `curl -q --silent --verbose --max-time 10 --output /dev/null <url>`.
+# of the request's: `curl -q --silent --globoff --verbose --max-time 10 --output /dev/null <url>`.
 # `expected` is the name jig gives the first request from it. Captured on k3d-test2.
 connect_probes:
   - case: nothing listens on the port, on IPv6 and IPv4
