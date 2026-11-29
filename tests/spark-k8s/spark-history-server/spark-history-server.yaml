@@ -82,9 +82,17 @@ tasks:
     needs: [install-history-server, test-runner]
     timeout: 2m
     steps:
+      # Upstream passes when the text contains `jmx_scrape_error`, which the exporter reports with the
+      # value 1 when it cannot read JMX. Here the scrape has to have succeeded and the JVM's own
+      # metrics have to be there.
       - check:
-          program: metrics.py
+          http: &metrics http://spark-history-node-default-metrics:18081/metrics
           pod: test-runner-0
+          response: {status: 200, body: {$jig/regex: '(?ms).*^jmx_scrape_error(\{[^}]*\})? 0(\.0)?$.*'}}
+      - check:
+          http: *metrics
+          pod: test-runner-0
+          response: {status: 200, body: {$jig/regex: '(?ms).*^jvm_memory_\S+ .*'}}
 
   # Migrated from 40-delete-owned-resources.yaml. Each deletion starts from a quiet operator, the
   # StatefulSet rolled out and held for five seconds, so a reconcile set off by something else

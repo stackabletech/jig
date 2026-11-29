@@ -79,9 +79,17 @@ tasks:
     needs: [run-client, test-runner]
     timeout: 5m
     steps:
+      # The server's and the executors' Prometheus endpoints answer through the metrics Service and
+      # carry a metric each that only a live Spark exports. The server's path without the trailing
+      # slash answers a redirect to it.
       - check:
-          program: metrics.py
+          http: http://spark-connect-server-metrics:4040/metrics/prometheus/
           pod: test-runner-0
+          response: {status: 200, body: {$jig/contains: BlockManager_memory_remainingOnHeapMem_MB_Value}}
+      - check:
+          http: http://spark-connect-server-metrics:4040/metrics/executors/prometheus
+          pod: test-runner-0
+          response: {status: 200, body: {$jig/contains: metrics_executor_memoryUsed_bytes}}
 
   # Migrated from 60-delete-owned-resources.yaml. Every object the Connect controller applies carries
   # an owner reference and a watch: deleting it has to set off a reconcile that recreates it. Upstream
