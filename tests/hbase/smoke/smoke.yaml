@@ -100,11 +100,19 @@ tasks:
     needs: [check-round-trip]
     timeout: 2m
     steps:
-      # Scrapes and claims about their text. A program only because jig has no way to assert a metric.
+      # One metric per role, at the start of a line, so a `# HELP` line alone does not pass.
       - check:
-          program: test_prometheus_metrics.py
+          http: http://test-hbase-master-default-headless:16010/prometheus
           pod: test-runner-0
-          args: ["{{ namespace }}"]
+          response: {status: 200, body: {$jig/regex: '(?ms).*^master_queue_size.*'}}
+      - check:
+          http: http://test-hbase-regionserver-default-headless:16030/prometheus
+          pod: test-runner-0
+          response: {status: 200, body: {$jig/regex: '(?ms).*^region_server_queue_size.*'}}
+      - check:
+          http: http://test-hbase-restserver-default-headless:8085/prometheus
+          pod: test-runner-0
+          response: {status: 200, body: {$jig/regex: '(?ms).*^ugi_metrics_get_groups_num_ops.*'}}
 
   # Phoenix's example: load a CSV into a table and query it back.
   - id: check-phoenix

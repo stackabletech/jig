@@ -9,7 +9,7 @@
 # applied and requires each back, which is how a kind the operator applies but does not watch shows
 # up.
 #
-# Not upstream's: rows written through the REST server before the pause have to read back after
+# Not upstream's: a row written through the REST server before the pause has to read back after
 # the restart and after the sweep. Upstream stops at `readyReplicas` and the `Available` condition,
 # which say nothing about whether the region servers found the table again on HDFS.
 #
@@ -48,17 +48,28 @@ tasks:
     steps:
       - manifests: ../test-runner.yaml
 
-  - id: write-rows
+  - id: write-row
     needs: [install-hbase, test-runner]
     timeout: 5m
     steps:
+      # Creating the table answers 201, and a retry after that 200.
       - check:
-          program: rows.py
+          http: http://test-hbase-restserver-default-0.test-hbase-restserver-default-headless.{{ namespace }}.svc.cluster.local:8080/cluster_operation/schema
           pod: test-runner-0
-          args: [write, "{{ namespace }}"]
+          method: PUT
+          headers: {accept: application/json}
+          json: {name: cluster_operation, ColumnSchema: [{name: cf}]}
+          response: {status: {$jig/regex: '20[01]'}}
+      - check:
+          http: &row http://test-hbase-restserver-default-0.test-hbase-restserver-default-headless.{{ namespace }}.svc.cluster.local:8080/cluster_operation/row-0/cf:value
+          pod: test-runner-0
+          method: PUT
+          headers: {content-type: application/octet-stream}
+          body: written before the cluster stopped
+          response: {status: 200}
 
   - id: pause-hbase
-    needs: [write-rows]
+    needs: [write-row]
     timeout: 5m
     steps:
       # The second REST server alongside the pause is the experiment: the CR now asks for two, and
@@ -115,11 +126,12 @@ tasks:
               stopped: false
               reconciliationPaused: false
       - manifests: running-assert.yaml
-      - &read-rows
+      - &read-row
         check:
-          program: rows.py
+          http: *row
           pod: test-runner-0
-          args: [read, "{{ namespace }}"]
+          headers: {accept: application/octet-stream}
+          response: {status: 200, body: written before the cluster stopped}
 
   # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
   # labels for test-hbase and has the HbaseCluster as controller owner, and each has to come back
@@ -179,8 +191,8 @@ tasks:
       - manifests: running-assert.yaml
 
   # The recreated StatefulSets brought new pods, so the region servers had to open the table again.
-  - id: read-rows-after-sweep
+  - id: read-row-after-sweep
     needs: [delete-owned-resources]
     timeout: 5m
     steps:
-      - *read-rows
+      - *read-row

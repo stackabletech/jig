@@ -108,12 +108,24 @@ tasks:
         rejected: OPA denied the request
       - run: {program: hbase_as.sh, pod: access-hbase-0, args: [admin, refused-writes-absent]}
 
-  # A request without credentials. A program because jig cannot make an HTTP request from inside the
-  # cluster.
+  - id: test-runner
+    needs: [install-hdfs]
+    timeout: 5m
+    steps:
+      - manifests: ../test-runner.yaml
+
+  # A request without credentials has to be refused with an offer of Negotiate, so a server failing
+  # for another reason does not pass. The host is fully qualified: Jetty 12 (HBase 3.x) answers 400 to
+  # a host the server certificate does not name, and it names only fully qualified ones. From
+  # test-runner, since the curl in the HBase image is too old to report headers to jig.
   - id: check-rest-unauthenticated
-    needs: [client]
+    needs: [client, test-runner]
     timeout: 2m
     steps:
       - check:
-          program: rest_unauthenticated.sh
-          pod: access-hbase-0
+          http: https://test-hbase-restserver-default-headless.{{ namespace }}.svc.cluster.local:8080/
+          pod: test-runner-0
+          insecure: true
+          response:
+            status: 401
+            headers: {www-authenticate: {$jig/regex: '(?i)negotiate.*'}}

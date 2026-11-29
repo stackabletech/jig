@@ -54,10 +54,19 @@ tasks:
           spec:
             restServers: null
       - manifests: restserver-gone.yaml
+      # The active master's live region servers have to be exactly this one, registered under its
+      # pod's Listener Service as `<host>,<port>,<start code>`, entries joined by `;`. One that was
+      # shut down stays in the master's dead list, so that list says nothing here.
       - check:
-          program: region_servers.py
+          http: &master-server http://test-hbase-master-default-0.test-hbase-master-default-headless.{{ namespace }}.svc.cluster.local:16010/jmx?qry=Hadoop:service=HBase,name=Master,sub=Server
           pod: test-runner-0
-          args: ["{{ namespace }}", test-hbase-regionserver-default-0]
+          response:
+            status: 200
+            body:
+              $jig/json:
+                beans:
+                  - tag.isActiveMaster: "true"
+                    tag.liveRegionServers: {$jig/regex: 'test-hbase-regionserver-default-0-listener\.[^,;]*,[0-9]+,[0-9]+;?'}
 
   - id: replace-regionserver-rolegroup
     needs: [remove-restserver]
@@ -76,6 +85,12 @@ tasks:
                   replicas: 1
       - manifests: default-replaced.yaml
       - check:
-          program: region_servers.py
+          http: *master-server
           pod: test-runner-0
-          args: ["{{ namespace }}", test-hbase-regionserver-newrolegroup-0]
+          response:
+            status: 200
+            body:
+              $jig/json:
+                beans:
+                  - tag.isActiveMaster: "true"
+                    tag.liveRegionServers: {$jig/regex: 'test-hbase-regionserver-newrolegroup-0-listener\.[^,;]*,[0-9]+,[0-9]+;?'}
