@@ -1081,8 +1081,9 @@ const SHORTEST_SPECIFIC_REFUSAL: usize = 8;
 /// client prints its connection error for a dead one.
 ///
 /// Only a warning, so `--deny-warnings` enforces it in CI: the first request ever made to a server
-/// has nothing to compare against. Not for `rejected: forbidden`, which only the authorizer says,
-/// and whose identity the `as:` lint asks to see working.
+/// has nothing to compare against. Not for `rejected: forbidden` under `as:`, which only the
+/// authorizer says, and whose identity the `as:` lint asks to see working. Without `as:` nothing
+/// asks that, so the refused identity may be one that is refused everything.
 fn check_control(
     at: &str,
     task: &str,
@@ -1095,7 +1096,7 @@ fn check_control(
     let has_control = match command {
         crate::config::Command::Http(http) => http.control.is_some(),
         crate::config::Command::Shell(_) | crate::config::Command::Program(_) => {
-            if refusal.is_forbidden() {
+            if refusal.is_forbidden() && step.service_account().is_some() {
                 return None;
             }
             command_control

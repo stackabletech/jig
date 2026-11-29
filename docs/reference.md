@@ -1227,7 +1227,8 @@ A control with `as:` runs with a token of that account, requested as the step's 
 `as:` is an error in a program's control, as it is on the program.
 
 `control:` without `rejected:` is an error, since a command that has to succeed shows that itself, and so is a control on a `log:` step.
-`jig lint` warns about a command's `rejected:` without `control:`, as it does for an `http:` request, except `rejected: forbidden`, which only the authorizer prints, and where the [`as:` warning](#as--run-a-step-as-a-serviceaccount) asks for the account to be seen working instead.
+`jig lint` warns about a command's `rejected:` without `control:`, as it does for an `http:` request, except `rejected: forbidden` under `as:`, which only the authorizer prints, and where the [`as:` warning](#as--run-a-step-as-a-serviceaccount) asks for the account to be seen working instead.
+Without `as:` nothing asks that, so `rejected: forbidden` wants a control there too.
 A control that runs as the step's ServiceAccount, which one without `as:` beside a step with `as:` does, is that account seen working.
 `jig render` prints the control under its command.
 
@@ -2158,7 +2159,7 @@ run. Errors come before warnings.
 | a `match` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
 | an applied document declaring `status:`, which is [an assertion missing its label](#assertions) |
 | a [count of 0](#none-left) under labels no earlier assertion found objects under, in the same task or a task it needs |
-| a `rejected:` without `control:`, on an [`http:` request](#control--the-same-request-has-to-get-through-first) or [a command](#control-on-a-command--the-same-command-has-to-succeed-first), other than `rejected: forbidden` |
+| a `rejected:` without `control:`, on an [`http:` request](#control--the-same-request-has-to-get-through-first) or [a command](#control-on-a-command--the-same-command-has-to-succeed-first), other than `rejected: forbidden` under `as:` |
 
 Warnings do not fail: a suite that works is not broken because one pattern is lazy. `--deny-warnings`
 disagrees, which is usually what CI wants.

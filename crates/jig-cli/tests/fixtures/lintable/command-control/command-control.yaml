@@ -17,3 +17,6 @@ tasks:
       - run: ./query.sh unrendered
         rejected: refused by the policy engine
         control: {env: {MODE: "{{ consts.missing }}"}}
+      # Without `as:`, nothing asks to see the refused identity working.
+      - run: kubectl get configmaps --as=system:serviceaccount:default:nobody
+        rejected: forbidden
