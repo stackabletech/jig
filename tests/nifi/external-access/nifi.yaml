@@ -13,7 +13,7 @@ kind: Secret
 metadata:
   name: simple-nifi-admin-credentials
 stringData:
-  # Same value as `consts.admin_password` in the scenario, which login.py is given.
+  # Same value as `consts.admin_password` in the scenario, which the login sends.
   admin: 'passwordWithSpecialCharacter\@<&>"'''
 ---
 apiVersion: v1

@@ -87,6 +87,9 @@ tasks:
             - "3"
 
       - check:
-          program: test_nifi_metrics.py
+          http: https://nifi-node-default-metrics.{{ namespace }}.svc.cluster.local:8443/nifi-api/flow/metrics/prometheus
           pod: test-nifi-0
-          args: ["-n", "{{ namespace }}"]
+          ca: /stackable/tls/ca.crt
+          cert: /stackable/tls/tls.crt
+          key: /stackable/tls/tls.key
+          response: {status: 200, body: {$jig/contains: nifi_amount_bytes_read}}

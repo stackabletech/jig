@@ -38,7 +38,13 @@ tasks:
     needs: [install-nifi, test-helper]
     timeout: 5m
     steps:
+      # Only a node that loaded both git-synced processors answers HELLO!: Greet writes "Hello!",
+      # Shout turns it upper case.
       - check:
-          program: check_greeting.sh
+          http: http://test-nifi-node-default-0.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8090/greeting
           pod: test-nifi-0
-          args: ["{{ namespace }}", test-nifi-node-default-0, test-nifi-node-default-1]
+          response: {status: 200, body: HELLO!}
+      - check:
+          http: http://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8090/greeting
+          pod: test-nifi-0
+          response: {status: 200, body: HELLO!}

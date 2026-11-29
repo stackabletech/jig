@@ -47,9 +47,11 @@ tasks:
       port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: test-nifi-node, field: "status.ingressAddresses[0].ports.https"}
     steps:
       # From a pod, since a node address is only reachable from inside the cluster's network.
-      # A program only because jig cannot send an HTTP request from inside the cluster and match the
-      # status and body it gets back.
+      # NiFi's certificate is issued by the secret operator's CA, which this pod does not have.
       - check:
-          program: "{{ test_dir }}/login.py"
+          http: https://{{ vars.address }}:{{ vars.port }}/nifi-api/access/token
           pod: test-nifi-0
-          args: ["https://{{ vars.address }}:{{ vars.port }}", "admin", "{{ consts.admin_password }}"]
+          insecure: true
+          method: POST
+          form: {username: admin, password: "{{ consts.admin_password }}"}
+          response: {status: 201, body: {$jig/notEmpty: true}}
