@@ -9,8 +9,11 @@
 #
 # Upstream asserts `generation: 1` once, at the moment `late` is ready, and checks `early` only for
 # readiness. Here the restarter is shown to have looked before each "did not restart" claim, and the
-# claim is held: its field manager on `late`, `early` rolling for a change made after the ones
-# `late` has to ignore, and `late` finally rolling for a change of its own.
+# claim is held: its field manager on `late`, `early` rolling for a change made while commons-operator
+# was stopped together with the ones `late` has to ignore, and `late` finally rolling for a change of
+# its own.
+#
+# Exclusive, because it stops commons-operator, which every namespace on the cluster depends on.
 #
 # Dropped from upstream: the headless Services, which nothing resolves, and the unpinned nginx
 # image, replaced by the testing-tools image the other suites already pull.
@@ -18,6 +21,7 @@
 # Left out: a change to a referenced ConfigMap's labels or annotations alone. It restarts the pods
 # on 26.7.0 and 26.11.0, because the restarter compares resourceVersions, which any metadata
 # write bumps. A claim that fails on every release would keep the case red.
+exclusive: true
 tasks:
   - id: setup
     timeout: 1m
@@ -36,17 +40,20 @@ tasks:
     steps:
       - manifests: late.yaml
 
-  # `unrelated` changes, and late-config gets a patch that writes nothing, before early-config
-  # changes. The restarter watches every ConfigMap through one stream, ordered by resourceVersion,
-  # and reconciles every enabled StatefulSet for each event, so the event that rolls `early` also
-  # reconciles `late`, with both earlier patches already in the restarter's cache.
+  # `unrelated` changes, late-config gets a patch that writes nothing, and early-config changes,
+  # all while commons-operator is stopped. The restarter that starts afterwards reconciles every
+  # enabled StatefulSet with all three changes in its cache, so `early` rolling shows it reconciled
+  # after them, and the sweep that rolls `early` covers `late` too. A restarter starting up is also
+  # what an operator upgrade does, and it must not restart `late` either.
   - id: change-early-config
     needs: [late]
-    timeout: 1m
+    timeout: 3m
     steps:
+      - operator: {stop: commons-operator}
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: unrelated}, data: {foo: baz}}
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: late-config}, data: {foo: bar}}
       - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: early-config}, data: {foo: baz}}
+      - operator: {start: commons-operator}
 
   # The hold starts once `early` has replaced all three pods, about 20 seconds on k3d after the
   # restarter reacted. The UIDs are bound after the patches, so a restart already under way by then
