@@ -366,3 +366,37 @@ async fn a_job_the_step_asserts_succeeded_still_stops_the_wait() {
         "{error}"
     );
 }
+
+/// The claim covers only the Job it names: another Job failing still ends the wait.
+#[tokio::test(start_paused = true)]
+async fn another_job_failing_still_stops_a_step_that_asserts_one_failed() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource("batch/v1", "Job", "client", retrying_job());
+    set_job_after(&reactor, Duration::from_secs(5), failed_job());
+    let later = Arc::clone(&reactor);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        let mut other = failed_job();
+        other["metadata"]["name"] = "other".into();
+        other["metadata"]["uid"] = "3d4e".into();
+        later.set_resource("batch/v1", "Job", "other", other);
+    });
+
+    let started = std::time::Instant::now();
+    let ended = run(
+        reactor,
+        Duration::from_secs(30),
+        manifests("job-failed-then-phase.yaml"),
+    )
+    .await;
+
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "waited for the deadline"
+    );
+    let error = ended.task_error.expect("the task must have failed");
+    assert!(
+        error.contains("before the deadline: Job/other has failed: BackoffLimitExceeded"),
+        "{error}"
+    );
+}
