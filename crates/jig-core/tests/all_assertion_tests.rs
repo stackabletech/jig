@@ -718,3 +718,46 @@ async fn remains_holds_a_count_of_zero() {
         "{diff}"
     );
 }
+
+/// A list the API server refuses is not an empty one.
+#[tokio::test]
+async fn a_count_of_zero_fails_on_a_refused_list() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.forbid_list("Job");
+
+    let outcome = run(
+        reactor,
+        "zero-forbidden",
+        NO_SETUP_JOB,
+        "",
+        Duration::from_millis(200),
+    )
+    .await;
+
+    assert!(!outcome.passed);
+    let error = outcome.task_error();
+    assert!(error.contains("Job is forbidden"), "{error}");
+}
+
+/// A kind the cluster does not serve has no objects to list, which is not the same as none left.
+#[tokio::test]
+async fn a_count_of_zero_fails_on_an_unserved_kind() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.mark_not_served("Job");
+
+    let outcome = run(
+        reactor,
+        "zero-unserved",
+        NO_SETUP_JOB,
+        "",
+        Duration::from_millis(200),
+    )
+    .await;
+
+    assert!(!outcome.passed);
+    let error = outcome.task_error();
+    assert!(
+        error.contains("failed to discover API resource for batch/v1/Job"),
+        "{error}"
+    );
+}

@@ -1013,6 +1013,10 @@ impl Reactor for MockReactor {
         label_selector: Option<&str>,
     ) -> Result<Vec<Value>> {
         let state = self.state();
+        // As discovery fails for the real client, so an unserved kind never lists as empty.
+        if state.unserved_kinds.contains(kind) {
+            anyhow::bail!("failed to discover API resource for {api_version}/{kind}");
+        }
         if state
             .forbidden_lists
             .iter()
