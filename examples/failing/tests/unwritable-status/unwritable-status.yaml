@@ -1,0 +1,10 @@
+# Shows a status write to a kind that has no status subresource: a ConfigMap has no status, and the
+# API server answers the status subresource of one with a 404.
+#
+# Needs a cluster, and no CRDs. Deliberately fails in about 15s, most of it teardown.
+tasks:
+  - id: write-status
+    steps:
+      - manifests: config.yaml
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: settings}, status: {ready: true}}
+        subresource: status

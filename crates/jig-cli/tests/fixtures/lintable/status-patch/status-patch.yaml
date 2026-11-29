@@ -1,0 +1,8 @@
+tasks:
+  - id: status
+    steps:
+      # The API server drops status from an ordinary patch to a kind with a status subresource.
+      - patch: {apiVersion: v1, kind: Service, metadata: {name: dropped}, status: {loadBalancer: {}}}
+      - patch: {apiVersion: v1, kind: Service, metadata: {name: written}, status: {loadBalancer: {}}}
+        subresource: status
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: plain}, data: {a: b}}

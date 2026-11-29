@@ -2721,7 +2721,10 @@ impl Runner {
             .with_context(|| format!("failed to render patch for {}", step.target()))?;
         let body: yaml_serde::Value = yaml_serde::from_str(&rendered)
             .with_context(|| format!("failed to parse rendered patch for {}", step.target()))?;
-        let target = crate::config::patch_target(&body);
+        let mut target = crate::config::patch_target(&body);
+        if step.status {
+            target.push_str("/status");
+        }
         let patch_ctx = RunContext {
             namespace: declared_namespace(&body, ctx)?,
             ..*ctx
@@ -2737,7 +2740,7 @@ impl Runner {
             let answer = crate::poll::with_deadline(
                 deadline,
                 &format!("patching {target}"),
-                self.reactor.patch(ctx.namespace, &body),
+                self.send_patch(step.status, ctx.namespace, &body),
             )
             .await;
             return rejection_verdict(task_id, &target, refusal, answer, ctx);
@@ -2747,7 +2750,7 @@ impl Runner {
         crate::poll::with_deadline(
             deadline,
             &format!("patching {target}"),
-            self.reactor.patch(ctx.namespace, &body),
+            self.send_patch(step.status, ctx.namespace, &body),
         )
         .await?;
 
@@ -2757,6 +2760,19 @@ impl Runner {
         });
 
         Ok(())
+    }
+
+    async fn send_patch(
+        &self,
+        status: bool,
+        namespace: &str,
+        body: &yaml_serde::Value,
+    ) -> Result<()> {
+        if status {
+            self.reactor.patch_status(namespace, body).await
+        } else {
+            self.reactor.patch(namespace, body).await
+        }
     }
 
     /// Delete every object `step.target` describes, then, with `recreated`, wait for each to be

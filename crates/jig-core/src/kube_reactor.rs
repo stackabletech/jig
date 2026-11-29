@@ -415,36 +415,11 @@ impl Reactor for KubeReactor {
     }
 
     async fn patch(&self, namespace: &str, resource: &Value) -> Result<()> {
-        let json_value: serde_json::Value =
-            yaml_serde::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
+        self.merge_patch(namespace, resource, false).await
+    }
 
-        let ObjectId {
-            api_version,
-            kind,
-            name,
-        } = object_id(resource, "patch")?;
-
-        let (ar, caps) = self.discover(api_version, kind).await?;
-        let api = api_for(&self.client, &ar, &caps, namespace);
-
-        // `Patch::Merge`, not the `Patch::Apply` that `apply` uses. Server-side apply owns every
-        // field it sends and removes the ones it stops sending, so patching `stopped: true` under
-        // jig's field manager would claim the object and strip the spec the manifest step put
-        // there.
-        let patched: Result<DynamicObject, _> = api
-            .patch(name, &PatchParams::default(), &Patch::Merge(&json_value))
-            .await;
-
-        match patched {
-            Ok(_) => Ok(()),
-            // A patch changes something. Naming an object that is not there is a typo in the test,
-            // and the short message says that without the Debug of ErrorResponse the raw kube error
-            // carries — see `get`, which has the same problem for the same reason.
-            Err(kube::Error::Api(e)) if e.code == 404 => {
-                anyhow::bail!("{kind}/{name} not found, so there is nothing to patch")
-            }
-            Err(e) => Err(refused(e, format!("failed to patch {kind}/{name}"))),
-        }
+    async fn patch_status(&self, namespace: &str, resource: &Value) -> Result<()> {
+        self.merge_patch(namespace, resource, true).await
     }
 
     async fn get(
@@ -1304,6 +1279,54 @@ pub fn api_for(
 }
 
 impl KubeReactor {
+    /// A JSON merge patch to the object `resource` names, or to its status subresource.
+    async fn merge_patch(&self, namespace: &str, resource: &Value, status: bool) -> Result<()> {
+        let json_value: serde_json::Value =
+            yaml_serde::from_value(resource.clone()).context("failed to convert YAML to JSON")?;
+
+        let ObjectId {
+            api_version,
+            kind,
+            name,
+        } = object_id(resource, "patch")?;
+
+        let (ar, caps) = self.discover(api_version, kind).await?;
+        let api = api_for(&self.client, &ar, &caps, namespace);
+
+        // `Patch::Merge`, not the `Patch::Apply` that `apply` uses. Server-side apply owns every
+        // field it sends and removes the ones it stops sending, so patching `stopped: true` under
+        // jig's field manager would claim the object and strip the spec the manifest step put
+        // there.
+        let params = PatchParams::default();
+        let patched: Result<DynamicObject, _> = if status {
+            api.patch_status(name, &params, &Patch::Merge(&json_value))
+                .await
+        } else {
+            api.patch(name, &params, &Patch::Merge(&json_value)).await
+        };
+        let target = if status {
+            format!("{kind}/{name}/status")
+        } else {
+            format!("{kind}/{name}")
+        };
+
+        match patched {
+            Ok(_) => Ok(()),
+            // A patch changes something. Naming an object that is not there is a typo in the test,
+            // and the short message says that without the Debug of ErrorResponse the raw kube error
+            // carries — see `get`, which has the same problem for the same reason.
+            // The API server answers a kind without a status subresource with a 404 too.
+            Err(kube::Error::Api(e)) if e.code == 404 && status => anyhow::bail!(
+                "{target} not found, so there is nothing to patch: {kind}/{name} does not exist, \
+                 or {kind} has no status subresource"
+            ),
+            Err(kube::Error::Api(e)) if e.code == 404 => {
+                anyhow::bail!("{target} not found, so there is nothing to patch")
+            }
+            Err(e) => Err(refused(e, format!("failed to patch {target}"))),
+        }
+    }
+
     /// Discovery for one kind, cached for the rest of the run once it succeeds.
     ///
     /// Fails when the cluster does not serve the kind, and asks again on the next call.

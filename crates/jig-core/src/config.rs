@@ -2129,13 +2129,20 @@ pub struct PatchStep {
     /// The API server has to refuse the patch, with this text.
     pub rejected: Option<Refusal>,
     pub service_account: Option<ServiceAccountRef>,
+    /// Sent to the status subresource, so the body is `status` and the object's identity only.
+    pub status: bool,
 }
 
 impl PatchStep {
     /// `Kind/name` of the unrendered body, so it can hold a template. Once the body is rendered,
     /// [`patch_target`] of the rendered body names what was patched.
     pub fn target(&self) -> String {
-        patch_target(&self.body)
+        let target = patch_target(&self.body);
+        if self.status {
+            format!("{target}/status")
+        } else {
+            target
+        }
     }
 }
 
@@ -2153,6 +2160,38 @@ pub fn patch_target(body: &yaml_serde::Value) -> String {
         .and_then(|name| name.as_str())
         .unwrap_or("?");
     format!("{}/{}", field("kind"), name)
+}
+
+/// The status subresource takes `status` from a patch and drops every other field without an error,
+/// so a body declaring one would pass having changed nothing of it.
+fn validate_status_patch(body: &yaml_serde::Value) -> Result<(), String> {
+    let keys = |value: Option<&yaml_serde::Value>| -> Vec<String> {
+        value
+            .and_then(yaml_serde::Value::as_mapping)
+            .into_iter()
+            .flat_map(|map| map.keys())
+            .filter_map(|key| key.as_str().map(ToString::to_string))
+            .collect()
+    };
+    let ignored = keys(Some(body))
+        .into_iter()
+        .find(|key| !matches!(key.as_str(), "apiVersion" | "kind" | "metadata" | "status"))
+        .or_else(|| {
+            keys(body.get("metadata"))
+                .into_iter()
+                .find(|key| !matches!(key.as_str(), "name" | "namespace"))
+                .map(|key| format!("metadata.{key}"))
+        });
+    if let Some(key) = ignored {
+        return Err(format!(
+            "a patch with 'subresource: status' writes only 'status', and the API server drops \
+             '{key}' from it. Patch '{key}' in a step of its own"
+        ));
+    }
+    if body.get("status").is_none() {
+        return Err("a patch with 'subresource: status' needs a 'status' to write".to_string());
+    }
+    Ok(())
 }
 
 /// A helm chart the test needs standing up before the thing under test.
@@ -2906,6 +2945,7 @@ impl<'de> Deserialize<'de> for Step {
             control: Option<yaml_serde::Value>,
             #[serde(rename = "as")]
             service_account: Option<String>,
+            subresource: Option<String>,
         }
 
         let raw = RawStep::deserialize(deserializer)?;
@@ -2933,6 +2973,21 @@ impl<'de> Deserialize<'de> for Step {
                 "'rejected' goes on a 'manifests', 'patch', 'run' or 'check' step",
             ));
         }
+
+        let status = match raw.subresource.as_deref() {
+            None => false,
+            Some(_) if raw.patch.is_none() => {
+                return Err(serde::de::Error::custom(
+                    "'subresource' goes on a 'patch' step",
+                ));
+            }
+            Some("status") => true,
+            Some(other) => {
+                return Err(serde::de::Error::custom(format!(
+                    "'subresource: {other}' is not one jig patches; it takes 'status'"
+                )));
+            }
+        };
 
         let bind = raw
             .bind
@@ -3252,11 +3307,15 @@ impl<'de> Deserialize<'de> for Step {
                     "'patch' needs a 'metadata.name' to say what it is patching",
                 ));
             }
+            if status {
+                validate_status_patch(&body).map_err(serde::de::Error::custom)?;
+            }
             return Ok(Self::Patch(PatchStep {
                 body,
                 timeout,
                 rejected,
                 service_account,
+                status,
             }));
         }
 

@@ -569,7 +569,7 @@ The binding step prints `bound token (secret)`.
 ## Steps
 
 A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:`, `operators:` or `operator:`, plus
-optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, [`as:`](#as--run-a-step-as-a-serviceaccount) on a `manifests:`, `patch:`, `delete:`, and a `run:` or `check:` with a shell command, and `control:` on an [`http:` request](#control--the-same-request-has-to-get-through-first) or [beside a command's `rejected:`](#control-on-a-command--the-same-command-has-to-succeed-first). Steps run in order.
+optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, [`subresource:`](#subresource-status--write-the-status) on a `patch:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, [`as:`](#as--run-a-step-as-a-serviceaccount) on a `manifests:`, `patch:`, `delete:`, and a `run:` or `check:` with a shell command, and `control:` on an [`http:` request](#control--the-same-request-has-to-get-through-first) or [beside a command's `rejected:`](#control-on-a-command--the-same-command-has-to-succeed-first). Steps run in order.
 
 ```yaml
 steps:
@@ -964,6 +964,29 @@ The object is looked for in the run's namespace, or in the one `metadata.namespa
 
 Missing `apiVersion`, `kind` or `metadata.name` is a parse error, caught before the run starts
 rather than after its fixtures are up.
+
+#### `subresource: status` — write the status
+
+```yaml
+- patch:
+    apiVersion: zookeeper.stackable.tech/v1alpha1
+    kind: ZookeeperZnode
+    metadata: {name: evil, namespace: "{{ namespaces.attacker }}"}
+    status: {znodePath: /znode-elsewhere}
+  subresource: status
+  as: attacker/mallory
+```
+
+On a kind with a status subresource, which built-in kinds with a status and most custom resources have, the API server drops `status` from an ordinary patch and the step passes having written nothing of it.
+`subresource: status` sends the same merge patch to the status subresource instead, as `kubectl patch --subresource=status` does, to stand in for a controller that writes the status, or for an identity that should not be able to.
+
+- **`status` and the object's identity only.** The status subresource drops every other field without an error too, so `spec`, or `metadata` beyond `name` and `namespace`, beside it is a parse error, and so is a body without `status`.
+- **A kind without a status subresource** answers `404`, which fails the step as a missing object does; patch its `status` without `subresource:`.
+- **RBAC grants it separately**, as `<resource>/status`, so `as:` with `rejected: forbidden` claims that an identity cannot write the status, in the authorizer's `cannot patch resource "zookeeperznodes/status"`.
+- The step is named `patch ZookeeperZnode/evil/status` in every output.
+
+`jig lint` warns about a `patch:` declaring `status` without `subresource: status`.
+`status` is the only subresource it takes.
 
 ### `delete:`
 
@@ -2457,6 +2480,7 @@ jig run --case not-recreated --test-directory examples/failing/tests  # a delete
 jig run --case not-rejected --test-directory examples/failing/tests  # rejected: accepted, and refused for another reason
 jig run --case not-refused --test-directory examples/failing/tests  # rejected: on commands, exiting 0 and failing for another reason
 jig run --case not-forbidden --test-directory examples/failing/tests  # rejected: forbidden as a ServiceAccount the Role allows
+jig run --case unwritable-status --test-directory examples/failing/tests  # subresource: status on a kind without one
 jig run --case failed-control --test-directory examples/failing/tests  # control: on a command, failing once and until the deadline
 jig run --case wrong-answer --test-directory examples/failing/tests  # http: a response that does not match, and rejected: answered and failing another way
 jig run --case wrong-log --test-directory examples/failing/tests  # log: a missing line, a forbidden line and a selector with no pod

@@ -788,11 +788,23 @@ fn check_step(
             case_dir,
             paths,
         )),
-        // Nothing to check statically: the target is named in the document itself, and the objects
-        // a patch or a delete acts on are created by earlier steps, which only a cluster can confirm.
-        // Whether an operator name leads to an operator jig can stop is the cluster's answer too,
-        // and the case-level rules (`exclusive: true`, a start after a stop) are refused when the
-        // case is parsed.
+        // A kind without a status subresource takes `status` in an ordinary patch, so this warns.
+        Step::Patch(patch) if !patch.status && patch.body.get("status").is_some() => {
+            findings.push(Finding::warning(
+                at,
+                format!(
+                    "task '{task}', {}: the patch declares status:, which the API server drops \
+                     from a patch to a kind with a status subresource. Add 'subresource: status' \
+                     to write it",
+                    step.label()
+                ),
+            ));
+        }
+        // Nothing else to check statically: the target is named in the document itself, and the
+        // objects a patch or a delete acts on are created by earlier steps, which only a cluster
+        // can confirm. Whether an operator name leads to an operator jig can stop is the
+        // cluster's answer too, and the case-level rules (`exclusive: true`, a start after a stop)
+        // are refused when the case is parsed.
         Step::Patch(_) | Step::Delete(_) | Step::Operator(_) => {}
         // Whether the release exists and names these operators is stackablectl's answer.
         Step::Operators(operators) => {

@@ -956,6 +956,7 @@ async fn a_patch_step_ends_at_the_task_deadline() {
         timeout: None,
         rejected: None,
         service_account: None,
+        status: false,
     });
 
     let events = run_bounded(reactor, step, Path::new(".")).await;
@@ -3567,6 +3568,7 @@ spec:
                 timeout: None,
                 rejected: None,
                 service_account: None,
+                status: false,
             })],
             if_condition: None,
             vars: HashMap::default(),
@@ -3633,6 +3635,7 @@ async fn a_patch_reports_its_target_by_the_rendered_name() {
                 timeout: None,
                 rejected: None,
                 service_account: None,
+                status: false,
             })],
             if_condition: None,
             vars: HashMap::default(),

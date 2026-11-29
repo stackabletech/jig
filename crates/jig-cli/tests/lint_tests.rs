@@ -647,3 +647,21 @@ fn a_command_s_refusal_wants_a_control() {
         assert!(!out.contains(absent), "{absent}: {out}");
     }
 }
+
+/// An ordinary patch to a kind with a status subresource loses its `status`, and passes.
+#[test]
+fn a_patch_declaring_status_without_the_subresource_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "warning  task 'status', patch Service/dropped: the patch declares status:, which the \
+             API server drops"
+        ),
+        "{out}"
+    );
+    assert!(
+        !out.contains("patch Service/written/status: the patch"),
+        "{out}"
+    );
+    assert!(!out.contains("patch ConfigMap/plain: the patch"), "{out}");
+}

@@ -374,6 +374,10 @@ pub trait Reactor: Send + Sync {
     /// Send `resource` as a JSON merge patch to the object it names. Fails if that object does not
     /// exist — a patch changes something, and creating it instead would hide a typo in the name.
     async fn patch(&self, namespace: &str, resource: &Value) -> Result<()>;
+    /// `patch` sent to the status subresource, which writes `status` and drops every other field.
+    /// Fails as `patch` does, and when the kind has no status subresource.
+    async fn patch_status(&self, namespace: &str, resource: &Value) -> Result<()>;
+
     async fn get(
         &self,
         namespace: &str,

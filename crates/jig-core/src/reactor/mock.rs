@@ -617,6 +617,43 @@ impl MockReactor {
             .insert(format!("{kind}/{name}"), (code, message.to_string()));
     }
 
+    /// The rest of `patch` and `patch_status` once the request is recorded: a refusal set up for
+    /// the object, or the patch merged into a resource set with `set_resource`.
+    async fn take_patch(&self, resource: &Value) -> Result<()> {
+        if let Some(refused) = self.refusal(resource, "patch") {
+            return Err(refused);
+        }
+        let hangs = {
+            let mut state = self.state();
+            state.patched.push(resource.clone());
+            // A resource set with `set_resource` takes the patch, so a later `get` sees it.
+            let key = format!(
+                "{}/{}/{}",
+                resource
+                    .get("apiVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                resource
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                resource
+                    .get("metadata")
+                    .and_then(|m| m.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            if let Some(stored) = state.resources.get_mut(&key) {
+                merge_patch(stored, resource);
+            }
+            state.patch_hangs
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
+        Ok(())
+    }
+
     fn record_request(&self, call: &str, namespace: &str, resource: &Value) {
         let field =
             |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or("?").to_string();
@@ -964,38 +1001,12 @@ impl Reactor for MockReactor {
 
     async fn patch(&self, namespace: &str, resource: &Value) -> Result<()> {
         self.record_request("patch", namespace, resource);
-        if let Some(refused) = self.refusal(resource, "patch") {
-            return Err(refused);
-        }
-        let hangs = {
-            let mut state = self.state();
-            state.patched.push(resource.clone());
-            // A resource set with `set_resource` takes the patch, so a later `get` sees it.
-            let key = format!(
-                "{}/{}/{}",
-                resource
-                    .get("apiVersion")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default(),
-                resource
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default(),
-                resource
-                    .get("metadata")
-                    .and_then(|m| m.get("name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default(),
-            );
-            if let Some(stored) = state.resources.get_mut(&key) {
-                merge_patch(stored, resource);
-            }
-            state.patch_hangs
-        };
-        if hangs {
-            std::future::pending::<()>().await;
-        }
-        Ok(())
+        self.take_patch(resource).await
+    }
+
+    async fn patch_status(&self, namespace: &str, resource: &Value) -> Result<()> {
+        self.record_request("patch status of", namespace, resource);
+        self.take_patch(resource).await
     }
 
     async fn get(

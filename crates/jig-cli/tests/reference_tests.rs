@@ -227,6 +227,7 @@ fn every_step_key_is_documented() {
         "delete",
         "timeout",
         "remains",
+        "subresource",
     ] {
         assert!(
             reference.contains(&format!("`{key}:`")),
