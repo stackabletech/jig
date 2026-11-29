@@ -52,5 +52,8 @@ tasks:
     timeout: 3m
     steps:
       - check:
-          program: applications.sh
+          http: http://spark-history-node:18080/api/v1/applications
           pod: test-runner-0
+          response:
+            status: 200
+            body: {$jig/json: [{name: Spark Pi, attempts: [{completed: true}]}]}
