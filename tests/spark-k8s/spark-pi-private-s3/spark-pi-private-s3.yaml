@@ -56,5 +56,9 @@ tasks:
     steps:
       - manifests: anonymous.yaml
       - manifests: anonymous-failed-assert.yaml
-      # A gap: no assertion reads a container's log.
-      - run: ./submit_refused.sh {{ namespace }} spark-pi-anonymous my-bucket
+      # MinIO refusing the upload to the bucket as access denied. The bucket is named because MinIO
+      # answers an anonymous request for a bucket that does not exist with AccessDenied too.
+      - run:
+          log: job/spark-pi-anonymous
+          container: spark-submit
+          contains: [{$jig/regex: '.*s3a://my-bucket/.*(AccessDenied|Access Denied).*'}]

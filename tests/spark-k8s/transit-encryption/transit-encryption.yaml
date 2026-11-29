@@ -29,5 +29,9 @@ tasks:
     needs: [run-application]
     timeout: 1m
     steps:
-      - run: ./verdict.sh {{ namespace }}
+      - run:
+          log: {labels: {spark-role: driver, app.kubernetes.io/instance: spark-encryption-crypto}}
+          container: spark
+          contains: [{$jig/regex: 'transit-encryption: .*'}]
+          lacks: [{$jig/regex: 'transit-encryption: .* FAILED .*'}]
       - manifests: succeeded-assert.yaml
