@@ -1329,7 +1329,7 @@ fn check_pod_namespace(
     }
     let declared = namespaces.iter().any(|name| name == prefix);
     // On an `http:` request, `daemonset/<name>` is a workload in the run's namespace.
-    if !declared && workload && !rest.contains('/') {
+    if !declared && workload && !rest.contains('/') && is_exec_kind(prefix) {
         return Ok(());
     }
     if !declared {
@@ -2480,6 +2480,38 @@ pub struct ProgramSpec {
     /// A list rather than a string, so nothing has to think about shell quoting.
     #[serde(default)]
     pub args: Vec<String>,
+}
+
+/// Whether `kubectl exec` takes `<kind>/<name>` for this kind, by its plural, singular or short name,
+/// with or without its API group: the kinds it finds a pod of.
+fn is_exec_kind(kind: &str) -> bool {
+    const KINDS: &[&str] = &[
+        "pod",
+        "pods",
+        "po",
+        "deployment",
+        "deployments",
+        "deploy",
+        "statefulset",
+        "statefulsets",
+        "sts",
+        "daemonset",
+        "daemonsets",
+        "ds",
+        "replicaset",
+        "replicasets",
+        "rs",
+        "replicationcontroller",
+        "replicationcontrollers",
+        "rc",
+        "job",
+        "jobs",
+        "service",
+        "services",
+        "svc",
+    ];
+    let kind = kind.split_once('.').map_or(kind, |(kind, _group)| kind);
+    KINDS.contains(&kind.to_ascii_lowercase().as_str())
 }
 
 /// A step's `pod:` as the namespace it names, by its declared name, and what `kubectl` takes in it.

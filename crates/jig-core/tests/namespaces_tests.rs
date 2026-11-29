@@ -459,6 +459,11 @@ async fn an_http_request_s_workload_stays_in_the_run_s_namespace() {
     "{http: 'http://svc/', pod: kube-system/daemonset/x, response: {status: 200}}",
     "'pod: kube-system/daemonset/x' names the namespace 'kube-system'"
 )]
+// Not a kind `kubectl exec` takes, so a misspelt or undeclared namespace rather than a workload.
+#[case::http_pod_elsewhere(
+    "{http: 'http://svc/', pod: kube-system/coredns, response: {status: 200}}",
+    "'pod: kube-system/coredns' names the namespace 'kube-system'"
+)]
 #[case::templated_namespace(
     "{program: probe.sh, pod: '{{ namespaces.tenant }}/client'}",
     "has a template before the '/', and the namespace there is not rendered"

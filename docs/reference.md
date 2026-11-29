@@ -667,7 +667,7 @@ tasks:
 `pod: <name>/<pod>` names a pod in the namespace [`namespaces:`](#namespaces) declares as `<name>`, on a `program:` and on an [`http:`](#http--a-request-from-a-pod) request, which is how a client in a namespace of its own, such as an attacker's, reaches a server in the run's.
 It is the form [`as:`](#as--run-a-step-as-a-serviceaccount) takes, `tenant/intruder`, so a step's pod and the ServiceAccount that created it read alike.
 The part before the first `/` is a namespace only when `namespaces:` declares it, and is not rendered; the pod's name after it is rendered.
-On an `http:` request, anything else before a `/` is a workload in the run's namespace, as `daemonset/<name>` is, and `tenant/daemonset/<name>` is one in `tenant`.
+On an `http:` request, a kind `kubectl exec` finds a pod of before the `/` is a workload in the run's namespace, as `daemonset/<name>` is, and `tenant/daemonset/<name>` is one in `tenant`: `pod`, `deployment`, `statefulset`, `daemonset`, `replicaset`, `replicationcontroller`, `job` and `service`, in their plural and short forms, with or without the API group.
 A namespace the case does not declare is an error when the case is parsed, and so in [`jig lint`](#jig-lint), so a step reaches the case's own namespaces and nothing else on the cluster.
 
 jig copies the program in, runs it and sends the request there with its own identity, as in the run's namespace.
