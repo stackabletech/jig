@@ -59,6 +59,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
                     timeout: None,
                     remains: None,
                     rejected: None,
+                    service_account: None,
                 })],
             ),
             task("check", &["install"], vec![]),

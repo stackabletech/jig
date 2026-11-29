@@ -491,3 +491,35 @@ fn a_container_that_exits_0_because_its_pod_is_deleted_is_not_listed() {
         ["Pod/zookeeper-server-default-0 (zookeeper) Completed: restarted 3 times"]
     );
 }
+
+/// What a `run:` with `as:` hands its command: the cluster jig talks to, and nothing of jig's own
+/// identity.
+#[test]
+fn a_service_account_s_kubeconfig_carries_the_cluster_and_the_token_only() {
+    let mut config = kube::Config::new("https://203.0.113.7:6443".parse().unwrap());
+    config.root_cert = Some(vec![b"not really DER".to_vec()]);
+    config.auth_info = serde_json::from_value(serde_json::json!({
+        "client-certificate-data": "amlnJ3M=",
+        "client-key-data": "amlnJ3M=",
+    }))
+    .unwrap();
+
+    let written =
+        jig_core::kube_reactor::kubeconfig_for(&config, "jig-x-tenant", "the-token").unwrap();
+
+    let parsed = kube::config::Kubeconfig::from_yaml(&written).expect("a valid kubeconfig");
+    let cluster = parsed.clusters[0].cluster.as_ref().unwrap();
+    assert_eq!(cluster.server.as_deref(), Some("https://203.0.113.7:6443/"));
+    let ca = cluster.certificate_authority_data.as_deref().unwrap();
+    let decoded: k8s_openapi::ByteString = serde_json::from_value(ca.into()).unwrap();
+    let pem = String::from_utf8(decoded.0).unwrap();
+    assert!(
+        pem.starts_with("-----BEGIN CERTIFICATE-----\nbm90IHJlYWxseSBERVI=\n"),
+        "{pem}"
+    );
+    let user = parsed.auth_infos[0].auth_info.as_ref().unwrap();
+    assert!(user.client_certificate_data.is_none() && user.client_key_data.is_none());
+    assert!(written.contains("token: the-token"), "{written}");
+    let context = parsed.contexts[0].context.as_ref().unwrap();
+    assert_eq!(context.namespace.as_deref(), Some("jig-x-tenant"));
+}

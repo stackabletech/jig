@@ -1263,8 +1263,8 @@ struct RawScenario {
 pub const MAX_NAMESPACE_NAME_LEN: usize = 8;
 
 /// Refuses a `namespaces:` entry that is not a short name both a namespace and a template can
-/// carry, and a repeated one.
-fn check_namespaces(namespaces: &[String]) -> std::result::Result<(), String> {
+/// carry, a repeated one, and an `as:` naming a namespace the case does not declare.
+fn check_namespaces(namespaces: &[String], tasks: &[Task]) -> std::result::Result<(), String> {
     for (index, name) in namespaces.iter().enumerate() {
         let valid = name.len() <= MAX_NAMESPACE_NAME_LEN
             && name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -1282,6 +1282,23 @@ fn check_namespaces(namespaces: &[String]) -> std::result::Result<(), String> {
             return Err(format!(
                 "namespace '{name}' is declared twice in 'namespaces'"
             ));
+        }
+    }
+    for task in tasks {
+        for step in &task.steps {
+            if let Some(ServiceAccountRef {
+                namespace: Some(namespace),
+                ..
+            }) = step.service_account()
+                && !namespaces.contains(namespace)
+            {
+                return Err(format!(
+                    "task '{}', {}: 'as' names the namespace '{namespace}', which 'namespaces' \
+                     does not declare",
+                    task.id,
+                    step.label()
+                ));
+            }
         }
     }
     Ok(())
@@ -1324,7 +1341,7 @@ impl TryFrom<RawScenario> for Scenario {
             ));
         }
         check_operator_steps(&tasks, raw.exclusive)?;
-        check_namespaces(&raw.namespaces)?;
+        check_namespaces(&raw.namespaces, &tasks)?;
         if let Some(operators) = raw.operators {
             if operators.install.is_empty() {
                 return Err("'operators.install' names no operator".to_string());
@@ -1922,6 +1939,7 @@ pub struct DeleteStep {
     /// How long each deleted object has to come back under its name, with a new UID and still
     /// matching `target`. `None` deletes and does not wait, not even for the object to go.
     pub recreated: Option<Duration>,
+    pub service_account: Option<ServiceAccountRef>,
 }
 
 impl DeleteStep {
@@ -2068,6 +2086,7 @@ pub struct PatchStep {
     pub timeout: Option<Duration>,
     /// The API server has to refuse the patch, with this text.
     pub rejected: Option<Refusal>,
+    pub service_account: Option<ServiceAccountRef>,
 }
 
 impl PatchStep {
@@ -2130,6 +2149,44 @@ pub struct ManifestsStep {
     /// The API server has to refuse the file's one document, with this text. Never set together
     /// with `remains`.
     pub rejected: Option<Refusal>,
+    /// Never set on a file holding an assertion, which the executor and `jig lint` refuse.
+    pub service_account: Option<ServiceAccountRef>,
+}
+
+/// A step's `as:`: the ServiceAccount whose token the step's requests and commands use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceAccountRef {
+    /// One of the case's `namespaces:` by its declared name, or `None` for the run's namespace.
+    pub namespace: Option<String>,
+    pub name: String,
+}
+
+impl std::fmt::Display for ServiceAccountRef {
+    /// As the step writes it.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.namespace {
+            Some(namespace) => write!(f, "{namespace}/{}", self.name),
+            None => write!(f, "{}", self.name),
+        }
+    }
+}
+
+/// `<name>` or `<namespace>/<name>`. Not rendered: both name something the case declares.
+fn parse_service_account(text: &str) -> std::result::Result<ServiceAccountRef, String> {
+    let (namespace, name) = match text.split_once('/') {
+        Some((namespace, name)) => (Some(namespace), name),
+        None => (None, text),
+    };
+    if name.is_empty() || name.contains('/') || namespace.is_some_and(str::is_empty) {
+        return Err(format!(
+            "'as' takes '<name>' for a ServiceAccount in the run's namespace, or \
+             '<namespace>/<name>' for one in a namespace 'namespaces' declares, got {text:?}"
+        ));
+    }
+    Ok(ServiceAccountRef {
+        namespace: namespace.map(str::to_string),
+        name: name.to_string(),
+    })
 }
 
 /// What a refusal has to say, from a step's `rejected:`.
@@ -2212,6 +2269,8 @@ pub struct RunStep {
     pub rejected: Option<Refusal>,
     /// Never set together with `rejected`.
     pub bind: Vec<Bind>,
+    /// Only on a shell command.
+    pub service_account: Option<ServiceAccountRef>,
 }
 
 /// One `bind:` entry: the command's stdout, without one trailing newline, as `{{ vars.<name> }}`
@@ -2351,6 +2410,8 @@ pub struct CheckStep {
     pub rejected: Option<Refusal>,
     /// Bound from the attempt that passed. Never set together with `remains` or `rejected`.
     pub bind: Vec<Bind>,
+    /// Only on a shell command.
+    pub service_account: Option<ServiceAccountRef>,
 }
 
 impl Step {
@@ -2407,9 +2468,30 @@ impl Step {
         }
     }
 
+    /// The step's `as:`.
+    pub fn service_account(&self) -> Option<&ServiceAccountRef> {
+        match self {
+            Self::Manifests(step) => step.service_account.as_ref(),
+            Self::Run(step) => step.service_account.as_ref(),
+            Self::Check(step) => step.service_account.as_ref(),
+            Self::Patch(step) => step.service_account.as_ref(),
+            Self::Delete(step) => step.service_account.as_ref(),
+            Self::Helm(_) | Self::Operators(_) | Self::Operator(_) => None,
+        }
+    }
+
     /// What the live view calls this step. Derived from the config rather than from an event, so a
     /// step can be listed before it runs — which is the point of listing them at all.
+    ///
+    /// Ends in `as <account>` for a step with `as:`.
     pub fn label(&self) -> String {
+        match self.service_account() {
+            Some(account) => format!("{} as {account}", self.kind_label()),
+            None => self.kind_label(),
+        }
+    }
+
+    fn kind_label(&self) -> String {
         match self {
             Self::Run(RunStep {
                 command: Command::Http(http),
@@ -2501,6 +2583,8 @@ impl<'de> Deserialize<'de> for Step {
             rejected: Option<yaml_serde::Value>,
             bind: Option<yaml_serde::Value>,
             control: Option<yaml_serde::Value>,
+            #[serde(rename = "as")]
+            service_account: Option<String>,
         }
 
         let raw = RawStep::deserialize(deserializer)?;
@@ -2610,6 +2694,43 @@ impl<'de> Deserialize<'de> for Step {
             ));
         }
 
+        let service_account = raw
+            .service_account
+            .as_deref()
+            .map(parse_service_account)
+            .transpose()
+            .map_err(serde::de::Error::custom)?;
+        if service_account.is_some() {
+            if raw.helm.is_some() || raw.operators.is_some() || raw.operator.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'as' goes on a 'manifests', 'patch', 'delete', 'run' or 'check' step, whose \
+                     requests or command jig can make with another identity",
+                ));
+            }
+            match &command {
+                Some(Command::Program(_)) => {
+                    return Err(serde::de::Error::custom(
+                        "'as' does not go on a 'program', which runs as its pod's ServiceAccount: \
+                         jig's kubectl exec is not the identity under test. Set \
+                         'serviceAccountName' on the pod instead",
+                    ));
+                }
+                Some(Command::Http(_)) => {
+                    return Err(serde::de::Error::custom(
+                        "'as' does not go on an 'http' request, which is sent from its pod: the \
+                         request carries the credentials the step gives it, not jig's",
+                    ));
+                }
+                Some(Command::Log(_)) => {
+                    return Err(serde::de::Error::custom(
+                        "'as' does not go on a 'log' step: a log jig may not read would look \
+                         like a log without the lines",
+                    ));
+                }
+                Some(Command::Shell(_)) | None => {}
+            }
+        }
+
         if let Some(value) = raw.operators {
             if remains.is_some() {
                 return Err(serde::de::Error::custom(
@@ -2655,6 +2776,7 @@ impl<'de> Deserialize<'de> for Step {
                 target,
                 timeout,
                 recreated: raw.recreated,
+                service_account,
             }));
         }
         if raw.recreated.is_some() {
@@ -2708,6 +2830,7 @@ impl<'de> Deserialize<'de> for Step {
                 timeout,
                 remains,
                 rejected,
+                service_account,
             }));
         }
 
@@ -2724,6 +2847,7 @@ impl<'de> Deserialize<'de> for Step {
                 remains,
                 rejected,
                 bind,
+                service_account,
             }));
         }
 
@@ -2742,6 +2866,7 @@ impl<'de> Deserialize<'de> for Step {
                 timeout,
                 rejected,
                 bind,
+                service_account,
             }));
         }
 
@@ -2781,6 +2906,7 @@ impl<'de> Deserialize<'de> for Step {
                 body,
                 timeout,
                 rejected,
+                service_account,
             }));
         }
 

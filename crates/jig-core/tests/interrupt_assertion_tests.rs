@@ -39,6 +39,7 @@ async fn an_interrupted_assertion_wait_cancels_the_step() {
                 timeout: None,
                 remains: None,
                 rejected: None,
+                service_account: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

@@ -22,6 +22,7 @@ fn task(id: &str, command: &str) -> Task {
             command: jig_core::config::Command::Shell(command.to_string()),
             timeout: None,
             rejected: None,
+            service_account: None,
             bind: Vec::new(),
         })],
         if_condition: None,

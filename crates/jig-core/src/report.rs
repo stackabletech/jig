@@ -105,6 +105,19 @@ pub struct TaskRecord {
     /// Each request a `rejected:` step sent, in order. Kept for a passed task too, since each one
     /// is a claim the run made.
     pub rejections: Vec<RejectionSummary>,
+    /// Each step that ran with `as:`, by its index, with the account as written.
+    pub service_accounts: Vec<StepAccount>,
+    /// The index of the step running or last run, for the `as` of a rejection.
+    step: Option<usize>,
+}
+
+/// A step that ran as a ServiceAccount.
+#[derive(Debug, Clone, Serialize)]
+pub struct StepAccount {
+    /// From 0, as `--otlp` counts steps.
+    pub step: usize,
+    /// As `as:` writes it.
+    pub service_account: String,
 }
 
 /// A request a `rejected:` step sent, and how the API server answered it or the command exited.
@@ -122,6 +135,9 @@ pub struct RejectionSummary {
     /// it exited.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The ServiceAccount the request was made as, from the step's `as:`.
+    #[serde(rename = "as", skip_serializing_if = "Option::is_none")]
+    pub service_account: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -488,6 +504,8 @@ impl RunReport {
                     outcome: TaskOutcome::Running,
                     log: BoundedLog::default(),
                     rejections: Vec::new(),
+                    service_accounts: Vec::new(),
+                    step: None,
                 });
             }
             Event::TaskCompleted { task_id } => {
@@ -514,12 +532,37 @@ impl RunReport {
                 expected,
             } => {
                 if let Some(task) = find_task(entry, task_id) {
+                    let service_account = task
+                        .service_accounts
+                        .last()
+                        .filter(|account| Some(account.step) == task.step)
+                        .map(|account| account.service_account.clone());
                     task.rejections.push(RejectionSummary {
                         request: request.clone(),
                         expected: crate::output::sanitize(&expected.declared()),
                         outcome: None,
                         message: None,
+                        service_account,
                     });
+                }
+            }
+            Event::StepStarted { task_id, index, .. } => {
+                if let Some(task) = find_task(entry, task_id) {
+                    task.step = Some(*index);
+                }
+            }
+            Event::ActingAs {
+                task_id,
+                index,
+                account,
+                ..
+            } => {
+                if let Some(task) = find_task(entry, task_id) {
+                    task.service_accounts.push(StepAccount {
+                        step: *index,
+                        service_account: account.clone(),
+                    });
+                    task.log.push(Detail::Output, format!("as {account}"));
                 }
             }
             // Sanitized because it quotes the API server.
@@ -542,6 +585,8 @@ impl RunReport {
                     outcome: TaskOutcome::Skipped(reason.clone()),
                     log: BoundedLog::default(),
                     rejections: Vec::new(),
+                    service_accounts: Vec::new(),
+                    step: None,
                 });
             }
             // Sanitized for the same reason as a failure: an interrupted wait quotes what the
@@ -1483,6 +1528,9 @@ pub struct TaskSummary {
     pub output: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rejections: Vec<RejectionSummary>,
+    /// Each step that ran as a ServiceAccount, from its `as:`.
+    #[serde(rename = "as", skip_serializing_if = "Vec::is_empty")]
+    pub service_accounts: Vec<StepAccount>,
 }
 
 impl RunSummary {
@@ -1595,6 +1643,7 @@ impl RunReport {
                             .join("\n")
                     }),
                     rejections: task.rejections.clone(),
+                    service_accounts: task.service_accounts.clone(),
                 })
                 .collect(),
             reproduce: self.reproduce_command(c),

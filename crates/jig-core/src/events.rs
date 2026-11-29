@@ -108,6 +108,16 @@ pub enum Event {
         index: usize,
         label: String,
     },
+    /// A step with `as:` got its ServiceAccount's token, and makes its requests and runs its
+    /// commands with it from here on. Follows `StepStarted`.
+    ActingAs {
+        task_id: String,
+        index: usize,
+        /// As `as:` writes it, such as `tenant/intruder`.
+        account: String,
+        /// The ServiceAccount's namespace, as created.
+        namespace: String,
+    },
     /// How many assertions a `manifests:` step turned out to hold. Separate from `StepStarted`
     /// because it is only known after the file is parsed, and a step row that says `12/17` is the
     /// difference between progress and a row that reads "running" for three minutes.
@@ -425,6 +435,7 @@ impl Event {
             | Self::TaskSkipped { task_id, .. }
             | Self::TaskCancelled { task_id, .. }
             | Self::StepStarted { task_id, .. }
+            | Self::ActingAs { task_id, .. }
             | Self::StepItems { task_id, .. }
             | Self::StepFinished { task_id, .. }
             | Self::ManifestApplying { task_id, .. }
@@ -493,6 +504,12 @@ impl Event {
                 all(&mut [task_id, reason]);
             }
             Self::StepStarted { task_id, label, .. } => all(&mut [task_id, label]),
+            Self::ActingAs {
+                task_id,
+                account,
+                namespace,
+                ..
+            } => all(&mut [task_id, account, namespace]),
             Self::StepItems { task_id, .. } | Self::StepFinished { task_id, .. } => {
                 all(&mut [task_id]);
             }

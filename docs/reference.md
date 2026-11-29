@@ -567,7 +567,7 @@ The binding step prints `bound token (secret)`.
 ## Steps
 
 A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:`, `operators:` or `operator:`, plus
-optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, and [`control:`](#control--the-same-request-has-to-get-through-first) on an `http:` request. Steps run in order.
+optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, [`as:`](#as--run-a-step-as-a-serviceaccount) on a `manifests:`, `patch:`, `delete:`, and a `run:` or `check:` with a shell command, and [`control:`](#control--the-same-request-has-to-get-through-first) on an `http:` request. Steps run in order.
 
 ```yaml
 steps:
@@ -1123,7 +1123,7 @@ Where the text is looked for depends on the step:
 
 | step | refused by | the text has to appear in |
 | --- | --- | --- |
-| `manifests:`, `patch:` | the API server: schema validation, a CEL rule or an admission webhook | the `message` of the `Status` it answered with |
+| `manifests:`, `patch:` | the API server: schema validation, a CEL rule, an admission webhook, or RBAC for a step with [`as:`](#as--run-a-step-as-a-serviceaccount) | the `message` of the `Status` it answered with |
 | `run:`, `check:` with a shell command or `program:` | the command, exiting non-zero | a line of its stdout or its stderr |
 | `run:`, `check:` with [`http:`](#http--a-request-from-a-pod) | the connection, before any HTTP answer | jig's [name for the failure](#rejected-on-an-http-request), whole |
 
@@ -1161,6 +1161,44 @@ Whether a longer text is specific takes a run to tell: point the step at a close
 
 `rejected:` is an error on `helm:`, `delete:` and `log:`, and together with `remains:`.
 `jig lint` reports all of these, a `manifests:` file of other than one document to apply included.
+
+### `as:` — run a step as a ServiceAccount
+
+```yaml
+namespaces: [tenant]
+tasks:
+  - id: intruder
+    steps:
+      - manifests: intruder.yaml          # the ServiceAccount, a Role on its own namespace, the RoleBinding
+      - run: kubectl create configmap own -n {{ namespaces.tenant }}
+        as: tenant/intruder
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: test-zk}, data: {ZOOKEEPER_HOSTS: elsewhere:2181}}
+        as: tenant/intruder
+        rejected: forbidden
+```
+
+Make a step's requests with a ServiceAccount's identity instead of jig's, for a claim about what that identity may do: that it is refused outside what its Role grants, or that an identity an operator created cannot reach another namespace.
+`as: <name>` is a ServiceAccount in the run's namespace, and `as: <name>/<account>` one in the namespace [`namespaces:`](#namespaces) declares as `<name>`. Neither is rendered.
+
+Before the step, jig asks the TokenRequest API for a token of the ServiceAccount, valid for 10 minutes or the step's deadline and a minute more, whichever is longer.
+
+- **`manifests:`, `patch:` and `delete:`** make every request with the token, discovery included. A server-side apply needs `create` and `patch` on the kind, and a `delete:` needs `get` or `list` to find what it deletes.
+- **`run:` and `check:` with a shell command** get `KUBECONFIG` pointing at a kubeconfig that holds the API server's address and CA and the token, and nothing of jig's own credentials, with the ServiceAccount's namespace as the context's namespace, as in a pod running as it. The file is readable only by the user and is removed when the step ends.
+
+The token is never printed: every output, the reports, `--otlp` and `--dump-dir` show `<secret token of tenant/intruder>` where it would appear, as for a [secret `bind:`](#secrets).
+jig creates the namespaces and nothing else: the ServiceAccount, its Role and the RoleBinding are the test's own manifests, since what the identity was granted is part of the claim and a reader has to see it.
+A ServiceAccount an operator creates is a valid `as:` too.
+Objects applied as the ServiceAccount are deleted by teardown as any other, with jig's identity.
+
+It combines with [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason), which is how a refusal by RBAC is claimed: `rejected: forbidden` on `manifests:` and `patch:` matches the API server's `... is forbidden: User "system:serviceaccount:..." cannot ...`, and on a `kubectl` command its `Error from server (Forbidden)`.
+A step that fails to get a token fails, with or without `rejected:`: a ServiceAccount that does not exist is not a refusal.
+
+- **Not on a `manifests:` file with an assertion.** A read the identity may not make would let an `absent` assertion pass; claim a refused read with a `check:` with `as:` and `rejected: forbidden`.
+- **Not on a `program:` or an `http:` request**, which run in a pod with that pod's identity, nor on a `log:` step, nor on `helm:`, `operators:` and `operator:`. A pod that has to act as a ServiceAccount sets `serviceAccountName`.
+- **A step's line ends in `as tenant/intruder`** in the live view, and the plain output prints the account and its namespace when the token is in hand. `--report-json` lists each such step of a task under `as`, and a rejection made as one carries it as `as`; `--otlp` puts it on the step's span as `jig.service_account`.
+
+`jig lint` warns about an `as:` naming a ServiceAccount no manifest of the case applies, which an operator may create, and about a `rejected:` with `as:` when no earlier step of the task or a task it needs succeeds as the same ServiceAccount: a token the API server does not accept is refused everything, so a refusal shows the Role refused only once the identity was seen to work.
+Whether the Role allows what the step does is not checked, and neither is whether this cluster's authorizer says `forbidden`.
 
 ## Assertions
 

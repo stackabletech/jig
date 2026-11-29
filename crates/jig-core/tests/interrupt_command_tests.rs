@@ -37,6 +37,7 @@ async fn a_terminated_command_cancels_the_step() {
                 command: jig_core::config::Command::Shell("sleep 600".to_string()),
                 timeout: None,
                 rejected: None,
+                service_account: None,
                 bind: Vec::new(),
             })],
             if_condition: None,

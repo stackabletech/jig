@@ -778,3 +778,78 @@ fn json_names_each_of_the_case_s_namespaces_by_its_name() {
         "a case without namespaces: has no key"
     );
 }
+
+/// A refusal is evidence only together with whom it refused.
+#[test]
+fn json_names_the_service_account_of_each_step_and_refusal() {
+    let mut report = RunReport::new("intrude", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    for event in [
+        Event::TaskStarted {
+            task_id: "intrude".to_string(),
+        },
+        Event::StepStarted {
+            task_id: "intrude".to_string(),
+            index: 0,
+            label: "run kubectl create configmap own".to_string(),
+        },
+        Event::ActingAs {
+            task_id: "intrude".to_string(),
+            index: 0,
+            account: "tenant/intruder".to_string(),
+            namespace: "jig-intrude-1-tenant".to_string(),
+        },
+        Event::StepStarted {
+            task_id: "intrude".to_string(),
+            index: 1,
+            label: "patch ConfigMap/settings".to_string(),
+        },
+        Event::RejectionExpected {
+            task_id: "intrude".to_string(),
+            request: "patch ConfigMap/settings".to_string(),
+            expected: jig_core::config::Refusal::Text("immutable".to_string()),
+        },
+        Event::StepStarted {
+            task_id: "intrude".to_string(),
+            index: 2,
+            label: "patch ConfigMap/settings".to_string(),
+        },
+        Event::ActingAs {
+            task_id: "intrude".to_string(),
+            index: 2,
+            account: "tenant/intruder".to_string(),
+            namespace: "jig-intrude-1-tenant".to_string(),
+        },
+        Event::RejectionExpected {
+            task_id: "intrude".to_string(),
+            request: "patch ConfigMap/settings".to_string(),
+            expected: jig_core::config::Refusal::Text("forbidden".to_string()),
+        },
+        Event::TaskCompleted {
+            task_id: "intrude".to_string(),
+        },
+    ] {
+        report.observe(0, &event);
+    }
+    report.finish(0, true, Duration::from_secs(1));
+
+    let json = serde_json::to_value(RunSummary::from_reports(
+        "4a4abc57",
+        &[report],
+        false,
+        None,
+        None,
+    ))
+    .unwrap();
+
+    let task = &json["cases"][0]["combinations"][0]["tasks"][0];
+    assert_eq!(
+        task["as"],
+        serde_json::json!([
+            {"step": 0, "service_account": "tenant/intruder"},
+            {"step": 2, "service_account": "tenant/intruder"},
+        ])
+    );
+    assert!(task["rejections"][0].get("as").is_none(), "{task}");
+    assert_eq!(task["rejections"][1]["as"], "tenant/intruder");
+}

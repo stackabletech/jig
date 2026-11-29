@@ -18,6 +18,7 @@ fn run_step(command: &str) -> Step {
         command: jig_core::config::Command::Shell(command.to_string()),
         timeout: None,
         rejected: None,
+        service_account: None,
         bind: Vec::new(),
     })
 }

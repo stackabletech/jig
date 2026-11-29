@@ -1217,3 +1217,47 @@ fn each_of_the_case_s_namespaces_is_an_event_on_the_combination() {
         Some("jig-smoke-1-tenant")
     );
 }
+
+#[test]
+fn a_step_run_as_a_service_account_names_it_on_its_span() {
+    let (telemetry, exporter) = sink("smoke");
+    telemetry.record(
+        None,
+        &Event::TaskStarted {
+            task_id: "intrude".into(),
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::StepStarted {
+            task_id: "intrude".into(),
+            index: 0,
+            label: "patch ConfigMap/settings as tenant/intruder".into(),
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::ActingAs {
+            task_id: "intrude".into(),
+            index: 0,
+            account: "tenant/intruder".into(),
+            namespace: "jig-smoke-1-tenant".into(),
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::StepFinished {
+            task_id: "intrude".into(),
+            index: 0,
+            outcome: jig_core::events::StepOutcome::Passed,
+        },
+    );
+    telemetry.finish();
+
+    let spans = spans(&exporter);
+    let step = named(&spans, "step patch ConfigMap/settings as tenant/intruder");
+    assert_eq!(
+        attribute(step, "jig.service_account").as_deref(),
+        Some("tenant/intruder")
+    );
+}

@@ -359,6 +359,45 @@ fn a_namespace_the_case_does_not_declare_is_an_error() {
     );
 }
 
+/// A read the account may not make would let an `absent` assertion pass.
+#[test]
+fn a_file_with_an_assertion_applied_as_an_account_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "task 'intrude', absent.yaml: 'as: tenant/intruder' does not go on a file with an \
+             assertion"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_account_no_manifest_applies_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains("no manifest of this case applies the ServiceAccount 'tenant/stranger'"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("applies the ServiceAccount 'tenant/intruder'"),
+        "account.yaml applies it in the tenant namespace: {out}"
+    );
+}
+
+/// A token the API server does not accept is refused everything, so the refusal alone does not
+/// show the Role refused it.
+#[test]
+fn a_refusal_as_an_account_never_shown_to_work_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "no earlier step in this task or a task it needs succeeds as 'tenant/intruder'"
+        ),
+        "{out}"
+    );
+}
+
 /// `{{ consts.coordinator-heap }}` is a subtraction to Tera.
 #[test]
 fn a_hyphenated_name_is_an_error() {

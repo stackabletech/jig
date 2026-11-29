@@ -67,6 +67,8 @@ mod attr {
         CONDITION = "jig.condition";
         VAR_NAME = "jig.var.name";
         VAR_VALUE = "jig.var.value";
+        /// A step's `as:`, as written, such as `tenant/intruder`.
+        SERVICE_ACCOUNT = "jig.service_account";
         /// The name a case's `namespaces:` gives one of its namespaces, such as `tenant`.
         NAMESPACE = "jig.namespace";
         /// The task whose `bind:` a carried value comes from.
@@ -544,6 +546,22 @@ impl State {
                 let open = self.combinations.entry(index).or_default();
                 open.steps.insert(*step, cx);
                 open.rejection_expected = false;
+            }
+            // On the step's span, whose standing `k8s.namespace.name` is the run's namespace, so the
+            // ServiceAccount's namespace is in the account as written.
+            Event::ActingAs {
+                index: step,
+                account,
+                ..
+            } => {
+                if let Some(cx) = self
+                    .combinations
+                    .get(&index)
+                    .and_then(|open| open.steps.get(step))
+                {
+                    cx.span()
+                        .set_attribute(KeyValue::new(attr::SERVICE_ACCOUNT, account.clone()));
+                }
             }
             Event::StepItems {
                 index: step, total, ..

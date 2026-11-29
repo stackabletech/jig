@@ -98,6 +98,21 @@ fn each_of_the_case_s_namespaces_gets_a_line_naming_it() {
 }
 
 #[test]
+fn a_step_run_as_a_service_account_says_which() {
+    let output = format_event(&Event::ActingAs {
+        task_id: "intrude".to_string(),
+        index: 1,
+        account: "tenant/intruder".to_string(),
+        namespace: "jig-smoke-abc-tenant".to_string(),
+    });
+    assert!(
+        output.ends_with("tenant/intruder (ServiceAccount in jig-smoke-abc-tenant)"),
+        "{output}"
+    );
+    assert!(output.contains("[intrude]"), "{output}");
+}
+
+#[test]
 fn format_assertion_failed_shows_diff() {
     let event = Event::AssertionFailed {
         task_id: "hdfs".to_string(),

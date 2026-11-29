@@ -6,6 +6,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -314,6 +315,15 @@ impl std::fmt::Display for ClusterEvent {
     }
 }
 
+/// What [`Reactor::as_service_account`] hands back. No `Debug`, which would print the token.
+pub struct ServiceAccountClient {
+    /// Never printed: whoever holds it acts as the ServiceAccount until it expires.
+    pub token: String,
+    /// Makes every request with `token`, and gives every command it runs a kubeconfig holding the
+    /// token as `KUBECONFIG`, which exists for as long as this reactor does.
+    pub reactor: Arc<dyn Reactor>,
+}
+
 /// Whether to wait out an object's termination grace period.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteGrace {
@@ -391,6 +401,18 @@ pub trait Reactor: Send + Sync {
     /// Delete the namespace. A namespace that is already gone is success, not an error — teardown
     /// runs after a failure that may have removed it.
     async fn delete_namespace(&self, name: &str) -> Result<()>;
+
+    /// A token for the ServiceAccount `name` in `namespace` from the TokenRequest API, and a
+    /// reactor acting with it on the same cluster.
+    ///
+    /// The token is valid for `lifetime`, unless the API server shortens it. Fails when the
+    /// ServiceAccount does not exist or this identity may not create tokens for it.
+    async fn as_service_account(
+        &self,
+        namespace: &str,
+        name: &str,
+        lifetime: Duration,
+    ) -> Result<ServiceAccountClient>;
 
     /// Run a shell command with `cwd` as its working directory.
     ///

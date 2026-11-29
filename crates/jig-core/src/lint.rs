@@ -274,6 +274,9 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         }
     };
     let mut assertions = HashMap::new();
+    // `(namespace, name)` of every ServiceAccount a manifest of the case applies, the namespace as
+    // lint renders it.
+    let mut declared_accounts: HashSet<(String, String)> = HashSet::new();
     for task in &scenario.tasks {
         let mut names: Vec<&String> = task.vars.keys().collect();
         names.sort();
@@ -322,19 +325,114 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             if let Step::Manifests(manifests) = step
                 && let Ok(file) = read_manifest_file(&case.dir, &manifests.path, &renderer)
             {
-                task_assertions.extend(file.documents.into_iter().filter_map(|document| {
+                for document in file.documents {
                     match document {
-                        ManifestDocument::Assert(spec) => Some((manifests.path.clone(), spec)),
-                        ManifestDocument::Apply(_) => None,
+                        ManifestDocument::Assert(spec) => {
+                            task_assertions.push((manifests.path.clone(), spec));
+                        }
+                        ManifestDocument::Apply(value) => {
+                            declared_accounts.extend(service_account_of(&value));
+                        }
                     }
-                }));
+                }
             }
         }
         assertions.insert(task.id.clone(), task_assertions);
     }
     findings.extend(check_none_left_selectors(at, &scenario, &assertions));
+    findings.extend(check_service_accounts(at, &scenario, &declared_accounts));
 
     findings
+}
+
+/// `(namespace, name)` of an applied ServiceAccount, the namespace the run's when it declares none.
+fn service_account_of(value: &Value) -> Option<(String, String)> {
+    if value.get("apiVersion").and_then(Value::as_str) != Some("v1")
+        || value.get("kind").and_then(Value::as_str) != Some("ServiceAccount")
+    {
+        return None;
+    }
+    let metadata = value.get("metadata")?;
+    let name = metadata.get("name")?.as_str()?;
+    let namespace = metadata
+        .get("namespace")
+        .and_then(Value::as_str)
+        .unwrap_or(LINT_NAMESPACE);
+    Some((namespace.to_string(), name.to_string()))
+}
+
+/// Warns about an `as:` naming a ServiceAccount no manifest of the case applies, which may be an
+/// operator's or a typo, and about a refusal claimed `as:` an account no earlier step, in the same
+/// task or a task it needs, used successfully: a token the API server does not accept is refused
+/// everything, so the refusal alone does not show the Role is what refused it.
+fn check_service_accounts(
+    at: &str,
+    scenario: &Scenario,
+    declared: &HashSet<(String, String)>,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let mut warned_undeclared = HashSet::new();
+    for task in &scenario.tasks {
+        let before = ancestors(scenario, &task.id);
+        for (index, step) in task.steps.iter().enumerate() {
+            let Some(account) = step.service_account() else {
+                continue;
+            };
+            let namespace = match &account.namespace {
+                Some(name) => format!("{LINT_NAMESPACE}-{name}"),
+                None => LINT_NAMESPACE.to_string(),
+            };
+            if !declared.contains(&(namespace, account.name.clone()))
+                && warned_undeclared.insert(account.to_string())
+            {
+                findings.push(Finding::warning(
+                    at,
+                    format!(
+                        "task '{}', {}: no manifest of this case applies the ServiceAccount \
+                         '{account}', so it has to come from something else, such as an operator",
+                        task.id,
+                        step.label()
+                    ),
+                ));
+            }
+            if !claims_refusal(step) {
+                continue;
+            }
+            let earlier = scenario
+                .tasks
+                .iter()
+                .filter(|other| before.contains(&other.id))
+                .flat_map(|other| other.steps.iter())
+                .chain(task.steps[..index].iter());
+            let shown_to_work = earlier
+                .into_iter()
+                .any(|other| other.service_account() == Some(account) && !claims_refusal(other));
+            if !shown_to_work {
+                findings.push(Finding::warning(
+                    at,
+                    format!(
+                        "task '{}', {}: no earlier step in this task or a task it needs succeeds \
+                         as '{account}', and a token the API server does not accept is refused \
+                         everything. Show the account can do something first, such as in its own \
+                         namespace",
+                        task.id,
+                        step.label()
+                    ),
+                ));
+            }
+        }
+    }
+    findings
+}
+
+fn claims_refusal(step: &Step) -> bool {
+    match step {
+        Step::Manifests(step) => step.rejected.is_some(),
+        Step::Run(step) => step.rejected.is_some(),
+        Step::Check(step) => step.rejected.is_some(),
+        Step::Patch(step) => step.rejected.is_some(),
+        Step::Helm(_) | Step::Delete(_) | Step::Operators(_) | Step::Operator(_) => false,
+    }
 }
 
 /// A count of 0 passes on a selector that matches nothing, so a mistyped label passes it whether
@@ -533,6 +631,22 @@ fn check_step(
                     crate::executor::rejected_document(&manifests.path, &file.documents)
             {
                 findings.push(Finding::error(at, format!("task '{task}', {why}")));
+            }
+            if let Some(account) = &manifests.service_account
+                && file
+                    .documents
+                    .iter()
+                    .any(|document| matches!(document, ManifestDocument::Assert(_)))
+            {
+                findings.push(Finding::error(
+                    at,
+                    format!(
+                        "task '{task}', {}: 'as: {account}' does not go on a file with an \
+                         assertion, since a read the account may not make would look like an \
+                         object that is not there",
+                        manifests.path
+                    ),
+                ));
             }
             findings.extend(check_from_files(
                 at,

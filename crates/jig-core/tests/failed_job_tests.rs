@@ -54,6 +54,7 @@ fn manifests(file: &str) -> Step {
         timeout: None,
         remains: None,
         rejected: None,
+        service_account: None,
     })
 }
 
@@ -63,6 +64,7 @@ fn check(command: &str) -> Step {
         timeout: None,
         remains: None,
         rejected: None,
+        service_account: None,
         bind: Vec::new(),
     })
 }

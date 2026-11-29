@@ -50,6 +50,10 @@ const RECREATION_INTERVAL: Duration = Duration::from_secs(1);
 /// teardown outlast a short test. One request a second per namespace is no load on an API server.
 const TEARDOWN_INTERVAL: Duration = Duration::from_secs(1);
 
+/// The shortest life of a token for a step's `as:`, which is also the shortest the TokenRequest API
+/// issues. A step that may run longer gets a token for its deadline and a minute more.
+const TOKEN_LIFETIME: Duration = Duration::from_mins(10);
+
 /// How long a pod has to keep failing to pull an image its registry says does not exist before an
 /// assertion stops waiting for its deadline.
 ///
@@ -226,6 +230,9 @@ pub const IN_POD_WATCHDOG: &[&str] = &[
 
 pub struct Runner {
     reactor: Arc<dyn Reactor>,
+    /// What explains a failure, such as the namespace's pods and events, is read with jig's own
+    /// identity, also in a step with `as:`, whose account may not read them.
+    diagnostics: Arc<dyn Reactor>,
 }
 
 /// Everything that is fixed for the duration of one scenario.
@@ -451,7 +458,10 @@ pub struct RunResult {
 
 impl Runner {
     pub fn new(reactor: Arc<dyn Reactor>) -> Self {
-        Self { reactor }
+        Self {
+            diagnostics: reactor.clone(),
+            reactor,
+        }
     }
 
     #[expect(
@@ -1184,7 +1194,8 @@ impl Runner {
         // Named here so their events can be left out below: a pod's current status says the same
         // thing more briefly and more accurately than its event history does.
         let mut covered: Vec<String> = Vec::new();
-        let pods = match tokio::time::timeout(READ_TIMEOUT, self.reactor.pods(namespace)).await {
+        let pods = match tokio::time::timeout(READ_TIMEOUT, self.diagnostics.pods(namespace)).await
+        {
             Ok(Ok(pods)) => pods,
             Ok(Err(e)) => {
                 let _ = write!(out, "\n\ncould not read pods: {e:#}");
@@ -1211,26 +1222,24 @@ impl Runner {
             }
         }
 
-        let events = match tokio::time::timeout(
-            READ_TIMEOUT,
-            self.reactor.warning_events(namespace),
-        )
-        .await
-        {
-            Ok(Ok(events)) => events,
-            Ok(Err(e)) => {
-                let _ = write!(out, "\n\ncould not read cluster events: {e:#}");
-                return out;
-            }
-            Err(_) => {
-                let _ = write!(
-                    out,
-                    "\n\ncould not read cluster events: no answer within {}s",
-                    READ_TIMEOUT.as_secs()
-                );
-                return out;
-            }
-        };
+        let events =
+            match tokio::time::timeout(READ_TIMEOUT, self.diagnostics.warning_events(namespace))
+                .await
+            {
+                Ok(Ok(events)) => events,
+                Ok(Err(e)) => {
+                    let _ = write!(out, "\n\ncould not read cluster events: {e:#}");
+                    return out;
+                }
+                Err(_) => {
+                    let _ = write!(
+                        out,
+                        "\n\ncould not read cluster events: no answer within {}s",
+                        READ_TIMEOUT.as_secs()
+                    );
+                    return out;
+                }
+            };
 
         // An event with no usable timestamp is treated as stale: it cannot be shown to be current,
         // and the alternative is letting undatable events back in as noise. An event about a pod
@@ -1302,7 +1311,7 @@ impl Runner {
 
         let mut logs = HashMap::new();
         for (trouble, instance) in exited.into_iter().take(MAX_CONTAINERS) {
-            let fetch = self.reactor.log_tail(
+            let fetch = self.diagnostics.log_tail(
                 namespace,
                 &trouble.pod,
                 &trouble.container,
@@ -1332,7 +1341,7 @@ impl Runner {
         // The runtime's clock rather than `std`'s, so a test can pause it through the grace.
         let mut since: HashMap<(String, String), tokio::time::Instant> = HashMap::new();
         loop {
-            if let Ok(pods) = self.reactor.pods(namespace).await {
+            if let Ok(pods) = self.diagnostics.pods(namespace).await {
                 let now = tokio::time::Instant::now();
                 let missing: Vec<PodTrouble> = pods
                     .unready
@@ -1478,7 +1487,73 @@ impl Runner {
         Ok(())
     }
 
+    /// Runs `step`, as the ServiceAccount its `as:` names when it has one: every request the step
+    /// makes goes through a reactor holding that ServiceAccount's token, and every command it runs
+    /// gets a kubeconfig holding it.
     async fn execute_step(
+        &self,
+        task_id: &str,
+        step: &Step,
+        index: usize,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let Some(account) = step.service_account() else {
+            return self
+                .dispatch_step(task_id, step, index, deadline, ctx)
+                .await;
+        };
+        // A read the API server forbids would let an `absent` assertion pass.
+        if let Step::Manifests(manifests) = step {
+            let file = read_manifest_file(ctx.case_dir, &manifests.path, ctx.renderer)?;
+            if let Some(ManifestDocument::Assert(spec)) = file
+                .documents
+                .iter()
+                .find(|document| matches!(document, ManifestDocument::Assert(_)))
+            {
+                anyhow::bail!(
+                    "'as' does not go on a file with an assertion, and {} asserts {}/{}: a read \
+                     this identity may not make would look like an object that is not there. \
+                     Claim a refused read with a 'check' with 'as' and 'rejected: forbidden'",
+                    manifests.path,
+                    spec.kind,
+                    spec.subject()
+                );
+            }
+        }
+        // As `Scenario::extra_namespaces` names them, and parsing refused an undeclared one.
+        let namespace = match &account.namespace {
+            Some(name) => format!("{}-{name}", ctx.namespace),
+            None => ctx.namespace.to_string(),
+        };
+        let lifetime = TOKEN_LIFETIME
+            .max(deadline.saturating_duration_since(Instant::now()) + Duration::from_mins(1));
+        let identity = crate::poll::with_deadline(
+            deadline,
+            &format!("requesting a token for {account}"),
+            self.reactor
+                .as_service_account(&namespace, &account.name, lifetime),
+        )
+        .await?;
+        // Before anything the step does can print it.
+        ctx.event_tx
+            .add_secret(&format!("token of {account}"), &identity.token);
+        let _ = ctx.event_tx.send(Event::ActingAs {
+            task_id: task_id.to_string(),
+            index,
+            account: account.to_string(),
+            namespace,
+        });
+        let runner = Self {
+            reactor: identity.reactor,
+            diagnostics: self.diagnostics.clone(),
+        };
+        runner
+            .dispatch_step(task_id, step, index, deadline, ctx)
+            .await
+    }
+
+    async fn dispatch_step(
         &self,
         task_id: &str,
         step: &Step,

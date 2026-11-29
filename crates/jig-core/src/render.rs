@@ -75,6 +75,9 @@ pub fn render(
         values.extend(crate::template::var_placeholders(task, ""));
         let renderer = renderer.with_vars(&values);
         for step in &task.steps {
+            if let Some(account) = step.service_account() {
+                let _ = writeln!(out, "# as: {account}");
+            }
             render_step(step, &renderer, &case.dir, &mut release_file, out)?;
         }
         out.push('\n');

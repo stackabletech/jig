@@ -41,6 +41,7 @@ async fn an_interrupted_hold_cancels_the_step() {
                 timeout: None,
                 remains: Some(Duration::from_mins(1)),
                 rejected: None,
+                service_account: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

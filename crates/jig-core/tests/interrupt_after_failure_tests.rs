@@ -39,6 +39,7 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
                 timeout: None,
                 remains: None,
                 rejected: None,
+                service_account: None,
             })],
             if_condition: None,
             vars: HashMap::default(),

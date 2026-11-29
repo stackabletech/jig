@@ -497,6 +497,15 @@ impl EventFormatter {
                 s.cyan("apply "),
                 elapsed.as_secs_f64()
             ),
+            Event::ActingAs {
+                task_id,
+                account,
+                namespace,
+                ..
+            } => format!(
+                "{ts} [{task_id}] {} {account} (ServiceAccount in {namespace})",
+                s.cyan("as    ")
+            ),
             Event::Patched { task_id, target } => {
                 format!("{ts} [{task_id}] {} {target}", s.cyan("patch "))
             }

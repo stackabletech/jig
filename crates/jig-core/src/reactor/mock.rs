@@ -3,7 +3,7 @@
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -14,11 +14,15 @@ use yaml_serde::Value;
 use super::{
     ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObject,
     LabelledObjects, NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind,
-    Reactor, Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
+    Reactor, Remaining, RemainingObject, ResourceRef, ResourceScope, ServiceAccountClient, Stdin,
 };
 
 pub struct MockReactor {
-    state: Mutex<MockState>,
+    /// Shared with every reactor [`Reactor::as_service_account`] hands out, so a test reads what
+    /// each identity did in one place.
+    state: Arc<Mutex<MockState>>,
+    /// `<namespace>/<name>` of the ServiceAccount this reactor acts as, `None` for jig's own.
+    identity: Option<String>,
 }
 
 /// Behind one lock, so a method that reads two fields sees them consistent. A method holding it
@@ -74,8 +78,16 @@ struct MockState {
     command_stdins: Vec<Stdin>,
     /// Each command run, in call order.
     command_log: Vec<String>,
-    /// `apply`, `patch` and `delete` calls in order, as `<call> <Kind>/<name> in <namespace>`.
+    /// `apply`, `patch` and `delete` calls in order, as `<call> <Kind>/<name> in <namespace>`, and
+    /// what a ServiceAccount's reactor did, each ending in `as <namespace>/<name>`.
     requests: Vec<String>,
+    /// Each token requested, as `<namespace>/<name>`, with its lifetime.
+    token_requests: Vec<(String, Duration)>,
+    /// Ends of `<namespace>/<name>`: the token request of an account whose name ends so fails.
+    token_failures: Vec<String>,
+    /// `(end of <namespace>/<name>, Kind/name, message)`: an account's apply and patch of the
+    /// object are answered with 403 and the message.
+    forbidden_as: Vec<(String, String, String)>,
     /// Each `get`, as `<Kind>/<name> in <namespace>`.
     reads: Vec<String>,
     /// Working directory each command was given, in call order. Recorded rather than acted on: the
@@ -146,7 +158,8 @@ struct MockObject {
 impl MockReactor {
     pub fn new() -> Self {
         Self {
-            state: Mutex::new(MockState {
+            identity: None,
+            state: Arc::new(Mutex::new(MockState {
                 applied: Vec::new(),
                 patched: Vec::new(),
                 resources: HashMap::new(),
@@ -178,6 +191,9 @@ impl MockReactor {
                 command_stdins: Vec::new(),
                 command_log: Vec::new(),
                 requests: Vec::new(),
+                token_requests: Vec::new(),
+                token_failures: Vec::new(),
+                forbidden_as: Vec::new(),
                 reads: Vec::new(),
                 delayed_resources: HashMap::new(),
                 changing_resources: HashMap::new(),
@@ -208,8 +224,37 @@ impl MockReactor {
                 dump: (Duration::ZERO, Vec::new()),
                 dump_files: Vec::new(),
                 containing_results: Vec::new(),
-            }),
+            })),
         }
+    }
+
+    /// Make the token request fail for every ServiceAccount whose `<namespace>/<name>` ends in
+    /// `account`, as for one that does not exist. An end, since the namespace is generated.
+    pub fn fail_token_request(&self, account: &str) {
+        self.state().token_failures.push(account.to_string());
+    }
+
+    /// Each token requested, as `<namespace>/<name>`, with the lifetime asked for.
+    pub fn token_requests(&self) -> Vec<(String, Duration)> {
+        self.state().token_requests.clone()
+    }
+
+    /// Make the API server answer with 403 and `message` the apply and patch of `Kind/name` by
+    /// every ServiceAccount whose `<namespace>/<name>` ends in `account`, as RBAC refuses it.
+    pub fn forbid_as(&self, account: &str, kind: &str, name: &str, message: &str) {
+        self.state().forbidden_as.push((
+            account.to_string(),
+            format!("{kind}/{name}"),
+            message.to_string(),
+        ));
+    }
+
+    /// ` as <namespace>/<name>` for a ServiceAccount's reactor, empty for jig's own.
+    fn acting_as(&self) -> String {
+        self.identity
+            .as_ref()
+            .map(|identity| format!(" as {identity}"))
+            .unwrap_or_default()
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, MockState> {
@@ -553,15 +598,34 @@ impl MockReactor {
             |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or("?").to_string();
         let kind = field(resource.get("kind"));
         let name = field(resource.get("metadata").and_then(|m| m.get("name")));
+        let acting_as = self.acting_as();
         self.state()
             .requests
-            .push(format!("{call} {kind}/{name} in {namespace}"));
+            .push(format!("{call} {kind}/{name} in {namespace}{acting_as}"));
     }
 
     /// The refusal set up with `refuse` for the object `resource` names, as the API server's error.
     fn refusal(&self, resource: &Value, request: &str) -> Option<anyhow::Error> {
         let kind = resource.get("kind")?.as_str()?;
         let name = resource.get("metadata")?.get("name")?.as_str()?;
+        let object = format!("{kind}/{name}");
+        if let Some(identity) = &self.identity
+            && let Some(message) = self
+                .state()
+                .forbidden_as
+                .iter()
+                .find(|(account, forbidden, _)| {
+                    identity.ends_with(account.as_str()) && *forbidden == object
+                })
+                .map(|(_, _, message)| message.clone())
+        {
+            return Some(anyhow::Error::new(super::Refused {
+                request: format!("failed to {request} {kind}/{name}"),
+                code: 403,
+                reason: "Forbidden".to_string(),
+                message,
+            }));
+        }
         let (code, message) = self
             .state()
             .refusals
@@ -990,6 +1054,36 @@ impl Reactor for MockReactor {
         Ok(format!("uid-{name}"))
     }
 
+    async fn as_service_account(
+        &self,
+        namespace: &str,
+        name: &str,
+        lifetime: Duration,
+    ) -> Result<ServiceAccountClient> {
+        let identity = format!("{namespace}/{name}");
+        {
+            let mut state = self.state();
+            state.token_requests.push((identity.clone(), lifetime));
+            if state
+                .token_failures
+                .iter()
+                .any(|account| identity.ends_with(account.as_str()))
+            {
+                anyhow::bail!(
+                    "failed to request a token for ServiceAccount {identity}: serviceaccounts \
+                     \"{name}\" not found"
+                );
+            }
+        }
+        Ok(ServiceAccountClient {
+            token: format!("mock-token-of-{name}-0123456789"),
+            reactor: Arc::new(Self {
+                state: self.state.clone(),
+                identity: Some(identity),
+            }),
+        })
+    }
+
     async fn delete_namespace(&self, name: &str) -> Result<()> {
         let mut state = self.state();
         if let Some(error) = state.namespace_deletion_error.clone() {
@@ -1184,9 +1278,10 @@ impl Reactor for MockReactor {
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()> {
         let mut state = self.state();
         state.teardown_log.push(format!("delete {resource}"));
+        let acting_as = self.acting_as();
         state
             .requests
-            .push(format!("delete {resource} in {namespace}"));
+            .push(format!("delete {resource} in {namespace}{acting_as}"));
 
         let key = format!(
             "{}/{}/{}",
@@ -1478,7 +1573,11 @@ impl Reactor for MockReactor {
     ) -> Result<CommandOutput> {
         let started = Instant::now();
         let hangs_with = {
+            let acting_as = self.acting_as();
             let mut state = self.state();
+            if !acting_as.is_empty() {
+                state.requests.push(format!("run {command}{acting_as}"));
+            }
             state.command_stdins.push(stdin);
             state.command_log.push(command.to_string());
             state.command_dirs.push(cwd.to_path_buf());

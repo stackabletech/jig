@@ -13,7 +13,10 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use k8s_openapi::{
-    api::core::v1::{Event, Namespace, Pod},
+    api::{
+        authentication::v1::{TokenRequest, TokenRequestSpec},
+        core::v1::{Event, Namespace, Pod, ServiceAccount},
+    },
     apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition,
 };
 use kube::{
@@ -37,12 +40,18 @@ use crate::{
     reactor::{
         ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObject,
         LabelledObjects, NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind,
-        Reactor, Refused, Remaining, RemainingObject, ResourceRef, ResourceScope, Stdin,
+        Reactor, Refused, Remaining, RemainingObject, ResourceRef, ResourceScope,
+        ServiceAccountClient, Stdin,
     },
 };
 
 pub struct KubeReactor {
     client: Client,
+    /// What the client was built from, for a client acting as a ServiceAccount.
+    config: kube::Config,
+    /// Set on a reactor acting as a ServiceAccount: every command it runs gets this file as
+    /// `KUBECONFIG`.
+    kubeconfig: Option<KubeconfigFile>,
     cluster: String,
     /// One OpenAPI document per api_version. ~640KB each, and every assertion would otherwise refetch.
     schema_cache: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
@@ -84,7 +93,7 @@ impl KubeReactor {
         config.default_retry = false;
         let retry = RetryPolicy::new(Duration::from_millis(250), Duration::from_secs(1), 3, true)
             .context("invalid retry policy")?;
-        let client = ClientBuilder::try_from(config)
+        let client = ClientBuilder::try_from(config.clone())
             .context("failed to create Kubernetes client")?
             // `Retry` clones the service it wraps, and kube's boxed one is not `Clone`.
             .with_layer(&BufferLayer::new(1024))
@@ -92,6 +101,8 @@ impl KubeReactor {
             .build();
         Ok(Self {
             client,
+            config,
+            kubeconfig: None,
             cluster,
             schema_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             discovery_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -532,6 +543,52 @@ impl Reactor for KubeReactor {
             Err(kube::Error::Api(e)) if e.code == 404 => Ok(()),
             Err(e) => Err(readable(e, format!("failed to delete namespace: {name}"))),
         }
+    }
+
+    async fn as_service_account(
+        &self,
+        namespace: &str,
+        name: &str,
+        lifetime: Duration,
+    ) -> Result<ServiceAccountClient> {
+        let api: Api<ServiceAccount> = Api::namespaced(self.client.clone(), namespace);
+        let request = TokenRequest {
+            spec: Some(TokenRequestSpec {
+                expiration_seconds: Some(i64::try_from(lifetime.as_secs()).unwrap_or(i64::MAX)),
+                ..TokenRequestSpec::default()
+            }),
+            ..TokenRequest::default()
+        };
+        let answer = api
+            .create_token_request(name, &PostParams::default(), &request)
+            .await
+            .map_err(|e| {
+                readable(
+                    e,
+                    format!("failed to request a token for ServiceAccount {namespace}/{name}"),
+                )
+            })?;
+        let token = answer
+            .status
+            .and_then(|status| status.token)
+            .filter(|token| !token.is_empty())
+            .with_context(|| {
+                format!("the token request for ServiceAccount {namespace}/{name} returned no token")
+            })?;
+
+        let mut config = self.config.clone();
+        // Only the token: a client certificate or an exec plugin beside it would authenticate as
+        // jig's own identity first.
+        config.auth_info = serde_json::from_value(serde_json::json!({ "token": token }))
+            .context("failed to build the ServiceAccount's credentials")?;
+        config.default_namespace = namespace.to_string();
+        let kubeconfig = KubeconfigFile::write(&kubeconfig_for(&self.config, namespace, &token)?)?;
+        let mut reactor = Self::from_config(config)?;
+        reactor.kubeconfig = Some(kubeconfig);
+        Ok(ServiceAccountClient {
+            token,
+            reactor: Arc::new(reactor),
+        })
     }
 
     async fn run_command(
@@ -1449,6 +1506,88 @@ pub fn helm_uninstall_command(release: &str, namespace: &str) -> String {
 /// means owner-reference GC already removed the object.
 ///
 /// Public so the scope decision can be tested without a cluster.
+/// A kubeconfig only the user can read, removed when this is dropped.
+struct KubeconfigFile {
+    path: std::path::PathBuf,
+}
+
+impl KubeconfigFile {
+    fn write(contents: &str) -> Result<Self> {
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        let path =
+            std::env::temp_dir().join(format!("jig-kubeconfig-{:016x}", rand::random::<u64>()));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .with_context(|| format!("failed to create {}", path.display()))?;
+        // Owned before the write, so a failed write still removes the file.
+        let written = Self { path };
+        file.write_all(contents.as_bytes())
+            .with_context(|| format!("failed to write {}", written.path.display()))?;
+        Ok(written)
+    }
+}
+
+impl Drop for KubeconfigFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// A kubeconfig for the cluster `config` points at, authenticating with `token` only, with
+/// `namespace` as the context's namespace, as a pod running as the ServiceAccount would have.
+pub fn kubeconfig_for(config: &kube::Config, namespace: &str, token: &str) -> Result<String> {
+    let mut cluster = serde_json::json!({ "server": config.cluster_url.to_string() });
+    if let Some(certificates) = &config.root_cert {
+        let mut pem = String::new();
+        for der in certificates {
+            let encoded = base64(der);
+            let lines: Vec<&str> = encoded
+                .as_bytes()
+                .chunks(64)
+                .map(|line| std::str::from_utf8(line).unwrap_or_default())
+                .collect();
+            pem.push_str("-----BEGIN CERTIFICATE-----\n");
+            pem.push_str(&lines.join("\n"));
+            pem.push_str("\n-----END CERTIFICATE-----\n");
+        }
+        cluster["certificate-authority-data"] = base64(pem.as_bytes()).into();
+    } else if let Some(file) = &config.root_cert_file {
+        cluster["certificate-authority"] = file.display().to_string().into();
+    }
+    if config.accept_invalid_certs {
+        cluster["insecure-skip-tls-verify"] = true.into();
+    }
+    if let Some(name) = &config.tls_server_name {
+        cluster["tls-server-name"] = name.clone().into();
+    }
+    if let Some(proxy) = &config.proxy_url {
+        cluster["proxy-url"] = proxy.to_string().into();
+    }
+    let kubeconfig = serde_json::json!({
+        "apiVersion": "v1",
+        "kind": "Config",
+        "clusters": [{ "name": "jig", "cluster": cluster }],
+        "users": [{ "name": "service-account", "user": { "token": token } }],
+        "contexts": [{
+            "name": "jig",
+            "context": { "cluster": "jig", "user": "service-account", "namespace": namespace },
+        }],
+        "current-context": "jig",
+    });
+    yaml_serde::to_string(&kubeconfig).context("failed to write the kubeconfig")
+}
+
+/// The same encoding Kubernetes uses for bytes in JSON.
+fn base64(bytes: &[u8]) -> String {
+    serde_json::to_value(k8s_openapi::ByteString(bytes.to_vec()))
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
 pub fn api_for(
     client: &Client,
     ar: &kube::api::ApiResource,
@@ -1474,6 +1613,9 @@ impl KubeReactor {
     ) -> Result<CommandOutput> {
         let started = std::time::Instant::now();
         let mut builder = tokio::process::Command::new("bash");
+        if let Some(kubeconfig) = &self.kubeconfig {
+            builder.env("KUBECONFIG", &kubeconfig.path);
+        }
         builder
             .args(["-euo", "pipefail", "-c", command])
             .current_dir(cwd)
