@@ -403,6 +403,45 @@ async fn a_restart_while_a_check_reads_fails_a_lacks_claim() {
     );
 }
 
+/// A Deployment's pod replaced under a new name within one poll interval is never read again, and
+/// what it wrote after the first read could be the forbidden line.
+#[tokio::test]
+async fn a_pod_that_left_the_selection_fails_a_lacks_hold() {
+    let web = [("app", "web")];
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource("v1", "Pod", "web-a", pod("web-a", &["web"], &web, 0));
+    reactor.change_resource_after(
+        "v1",
+        "Pod",
+        "web-a",
+        Duration::from_millis(100),
+        pod("web-a", &["web"], &[("app", "gone")], 0),
+    );
+    reactor.set_resource_after(
+        "v1",
+        "Pod",
+        "web-b",
+        Duration::from_millis(100),
+        pod("web-b", &["web"], &web, 0),
+    );
+    reactor.set_log("web-a", "web", "started\n");
+    reactor.set_log("web-b", "web", "started\n");
+    let (passed, events) = run(
+        reactor,
+        &step(
+            "- check:\n    log: {labels: {app: web}}\n    lacks: [panic]\n  remains: 1s\n  \
+             timeout: 10s",
+        ),
+    )
+    .await;
+    assert!(!passed, "{events:#?}");
+    let error = task_error(&events);
+    assert!(
+        error.contains("pod web-a left the selection after the step read it"),
+        "{error}"
+    );
+}
+
 /// The lines the earlier instance wrote are out of reach whether it restarted before the step or
 /// during it, and a crash that wrote the forbidden line would pass if only the window counted.
 #[tokio::test]

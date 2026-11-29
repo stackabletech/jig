@@ -219,6 +219,25 @@ impl Runner {
             missing.extend(verdict.missing);
             broken.extend(verdict.broken);
         }
+        if !log.lacks.is_empty() {
+            let current: Vec<String> = pods.iter().map(pod_name).collect();
+            let seen = seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut gone: Vec<&String> = seen
+                .keys()
+                .map(|(name, _)| name)
+                .filter(|name| !current.contains(name))
+                .collect();
+            gone.sort();
+            gone.dedup();
+            for name in gone {
+                broken.push(format!(
+                    "pod {name} left the selection after the step read it, so the lines it wrote \
+                     since are out of reach and 'lacks:' cannot be checked"
+                ));
+            }
+        }
         *reads
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = events;

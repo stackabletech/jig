@@ -839,6 +839,7 @@ A terminating pod is read as long as the API server still returns it.
 A container that restarted between two reads is read afresh, which is right for `contains:`.
 With `lacks:` the step fails instead, naming the restart, because what the earlier instance wrote is out of reach, and a crash that wrote the forbidden line would otherwise pass.
 That holds for a container whose `restartCount` is above 0 at the step's first read too, and for a pod replaced by one of the same name during the step.
+So does a pod the step read that has left the selection at a later read, such as a Deployment's pod replaced under a new name, since what it wrote between the two reads was never read.
 A test that restarts a container on purpose and claims what the next one wrote reads a pod created after the restart, as Airflow's `cluster-operation` does by stopping and restarting the cluster before its `lacks:` read.
 There is no `since:` or `previous:`, and a pod that is gone cannot be read.
 
