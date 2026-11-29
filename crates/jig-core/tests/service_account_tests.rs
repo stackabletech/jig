@@ -185,6 +185,12 @@ async fn a_patch_rbac_refuses_passes_with_rejected_forbidden() {
 #[case::scc(
     "pods \"settings\" is forbidden: unable to validate against any security context constraint: []"
 )]
+#[case::rbac_escalation(
+    "roles.rbac.authorization.k8s.io \"settings\" is forbidden: user \
+     \"system:serviceaccount:t:intruder\" (groups=[\"system:serviceaccounts\"]) is attempting to \
+     grant RBAC permissions not currently held:\n{APIGroups:[\"\"], Resources:[\"secrets\"], \
+     Verbs:[\"get\"]}"
+)]
 #[tokio::test]
 async fn an_admission_refusal_is_not_forbidden(#[case] message: &str) {
     let reactor = Arc::new(MockReactor::new());

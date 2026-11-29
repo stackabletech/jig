@@ -1142,6 +1142,8 @@ An empty text, a pattern that matches an empty line, such as `.*`, and a pattern
 It needs a `403 Forbidden` whose message has the authorizer's sentence, `User "…" cannot <verb> resource "…"`, and on a command a line of the output with that sentence, which `kubectl` prints after `Error from server (Forbidden)`.
 PodSecurity admission, a ResourceQuota, an OpenShift SCC and a namespace being deleted answer `403 Forbidden` and `is forbidden` too, and do not match it.
 Claim one of those by its own text: `violates PodSecurity`, `exceeded quota`, `unable to validate against any security context constraint` or `because it is being terminated`.
+So is RBAC's escalation check, which refuses a Role or binding granting more than its author holds with `is attempting to grant RBAC permissions not currently held`, and is claimed by that text.
+The API server writes the sentence whichever authorizer refused, a webhook such as OPA included, and only appends the authorizer's reason, so it holds on OpenShift too.
 
 On `manifests:` the file has to render to exactly one document to apply, and no assertion, since a refused object is not there to assert on.
 An accepted object exists, so it fails the step and stays in the record teardown works from.
