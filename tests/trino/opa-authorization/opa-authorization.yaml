@@ -81,8 +81,8 @@ tasks:
 
   # The worker's preStop hook asks Trino to shut down gracefully, which is an authorization
   # decision like any other. The log line is the only trace of it, and it lasts only while the pod
-  # is terminating, gracefulShutdownTimeout plus Trino's grace periods. The sed strips the colour
-  # Trino puts into its log where TERM is set, as on OpenShift.
+  # is terminating, gracefulShutdownTimeout plus Trino's grace periods. Trino puts colour into its
+  # log where TERM is set, as on OpenShift, which jig strips before matching.
   - id: graceful-shutdown
     needs: [check-opa]
     timeout: 5m
@@ -95,7 +95,7 @@ tasks:
           spec:
             clusterOperation:
               stopped: true
-      - check: >-
-          kubectl -n {{ namespace }} logs trino-worker-default-0
-          | sed 's/\x1b\[[0-9;]*m//g'
-          | grep --count -P 'io.trino.server.NodeStateManager\h*Shutdown requested'
+      - check:
+          log: trino-worker-default-0
+          container: trino
+          contains: [{$jig/regex: '.*io.trino.server.NodeStateManager[ \t]*Shutdown requested.*'}]

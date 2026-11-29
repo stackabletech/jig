@@ -58,6 +58,7 @@ tasks:
     needs: [check-fte]
     timeout: 2m
     steps:
-      - check: >-
-          kubectl -n {{ namespace }} logs deploy/garage -c nginx
-          | grep --count '"PUT /trino/exchange/[^ ]* HTTP/1.1" 200 '
+      - check:
+          log: deploy/garage
+          container: nginx
+          contains: [{$jig/regex: '.*"PUT /trino/exchange/[^ ]* HTTP/1.1" 200 .*'}]
