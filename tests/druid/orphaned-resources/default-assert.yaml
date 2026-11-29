@@ -6,6 +6,8 @@ metadata:
   name: derby-druid-{{ role }}-default
   labels:
     jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/role-group: default
 status:
   readyReplicas: 1
   replicas: 1

@@ -9,13 +9,14 @@
 # be gone, every role-level object has to be the one that was there before (same UID), and Druid
 # itself has to see exactly one process per role, all in `newrg`.
 #
-# orphans-absent.yaml and survivors-assert.yaml name the 25 and 12 objects 26.11.0 makes, for a
-# readable diff. They go stale silently when the operator adds an object type, so the two
-# owned_objects.sh steps after them check every kind the API server lists, by label: nothing may be
-# labelled for `default` any more, and the role-level objects have to be the same ones, UIDs
-# included, as `record-role-level` saw. Neither has a count or a list of kinds to maintain.
+# orphans-absent.yaml selects the four kinds 26.11.0 makes per rolegroup by label, and
+# survivors-assert.yaml names the 12 role-level objects, for a readable diff. Both go stale silently
+# when the operator adds an object type, so the two owned_objects.sh steps after them check every
+# kind the API server lists, by label: nothing may be labelled for `default` any more, and the
+# role-level objects have to be the same ones, UIDs included, as `record-role-level` saw. Neither has
+# a count or a list of kinds to maintain.
 #
-# What this case wanted from jig, and does in shell instead: `absent` by label selector across
+# What this case wanted from jig, and does in shell instead: a count of 0 by label selector across
 # kinds, and a claim that a set of objects selected by label is unchanged across a step. The list
 # from before the patch reaches the comparison through `bind:`.
 #

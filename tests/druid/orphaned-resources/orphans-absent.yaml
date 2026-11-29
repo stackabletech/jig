@@ -1,38 +1,14 @@
-# Everything the operator makes per rolegroup, and the pod it ran.
-{%- for role in ["broker", "coordinator", "historical", "middlemanager", "router"] %}
+# Nothing of the kinds the operator makes per rolegroup is labelled for `default`, under any name.
+# default-assert.yaml shows the StatefulSets carried these labels, so this cannot pass on a
+# selector that never matched.
+{%- for kind in [["apps/v1", "StatefulSet"], ["v1", "ConfigMap"], ["v1", "Service"], ["v1", "Pod"]] %}
 ---
-apiVersion: apps/v1
-kind: StatefulSet
+apiVersion: {{ kind[0] }}
+kind: {{ kind[1] }}
 metadata:
-  name: derby-druid-{{ role }}-default
   labels:
-    jig.stackable.tech/assertion: absent
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: derby-druid-{{ role }}-default
-  labels:
-    jig.stackable.tech/assertion: absent
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: derby-druid-{{ role }}-default-headless
-  labels:
-    jig.stackable.tech/assertion: absent
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: derby-druid-{{ role }}-default-metrics
-  labels:
-    jig.stackable.tech/assertion: absent
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: derby-druid-{{ role }}-default-0
-  labels:
-    jig.stackable.tech/assertion: absent
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"
+    app.kubernetes.io/instance: derby-druid
+    app.kubernetes.io/role-group: default
 {%- endfor %}
