@@ -65,10 +65,27 @@ tasks:
       coordinator_address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: druid-coordinator, field: "status.ingressAddresses[0].address"}
       coordinator_port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: druid-coordinator, field: "status.ingressAddresses[0].ports.https"}
     steps:
+      # Each address has to answer over HTTPS with a certificate that verifies for that address, and
+      # the router's has to run a query.
       - check:
-          program: access.py
+          http: https://{{ vars.router }}/status/health
           pod: checks-0
-          args:
-            - "{{ vars.router }}"
-            - "{{ vars.broker_address }}:{{ vars.broker_port }}"
-            - "{{ vars.coordinator_address }}:{{ vars.coordinator_port }}"
+          ca: /stackable/tls/ca.crt
+          response: {status: 200, body: "true"}
+      - check:
+          http: https://{{ vars.broker_address }}:{{ vars.broker_port }}/status/health
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          response: {status: 200, body: "true"}
+      - check:
+          http: https://{{ vars.coordinator_address }}:{{ vars.coordinator_port }}/status/health
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          response: {status: 200, body: "true"}
+      - check:
+          http: https://{{ vars.router }}/druid/v2/sql
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          method: POST
+          json: {query: "SELECT COUNT(*) AS n FROM sys.servers"}
+          response: {status: 200, body: {$jig/lines: ['[{"n":6}]']}}

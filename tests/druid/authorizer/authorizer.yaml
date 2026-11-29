@@ -50,23 +50,73 @@ tasks:
     steps:
       - manifests: ../checks.yaml
 
+  # Every process polls the coordinator for the user database, so a user is known everywhere only
+  # some time after it is created. alice comes last: once a process knows alice, it knows eve, which
+  # is what lets `check-eve` be a single attempt after `check-alice` has passed.
   - id: create-users
     needs: [install-druid, checks]
     timeout: 3m
     steps:
       - run:
-          program: authcheck.py
+          http: https://derby-druid-coordinator-default-headless.{{ namespace }}.svc.cluster.local:8281/druid-ext/basic-security/authentication/db/MyBasicMetadataAuthenticator/users/eve
           pod: checks-0
-          args: [users, "{{ namespace }}"]
+          ca: /stackable/tls/ca.crt
+          method: POST
+          basic: &admin {user: admin, password: password1}
+          response: {status: 200}
+      - run:
+          http: https://derby-druid-coordinator-default-headless.{{ namespace }}.svc.cluster.local:8281/druid-ext/basic-security/authentication/db/MyBasicMetadataAuthenticator/users/eve/credentials
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          method: POST
+          basic: *admin
+          json: {password: eve}
+          response: {status: 200}
+      - run:
+          http: https://derby-druid-coordinator-default-headless.{{ namespace }}.svc.cluster.local:8281/druid-ext/basic-security/authentication/db/MyBasicMetadataAuthenticator/users/alice
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          method: POST
+          basic: *admin
+          response: {status: 200}
+      - run:
+          http: https://derby-druid-coordinator-default-headless.{{ namespace }}.svc.cluster.local:8281/druid-ext/basic-security/authentication/db/MyBasicMetadataAuthenticator/users/alice/credentials
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          method: POST
+          basic: *admin
+          json: {password: alice}
+          response: {status: 200}
 
   - id: check-anonymous
     needs: [create-users]
     timeout: 2m
     steps:
       - run:
-          program: authcheck.py
+          http: &broker https://derby-druid-broker-default-headless.{{ namespace }}.svc.cluster.local:8282/status
           pod: checks-0
-          args: [anonymous, "{{ namespace }}"]
+          ca: /stackable/tls/ca.crt
+          response: {status: 401}
+      - run:
+          http: &coordinator https://derby-druid-coordinator-default-headless.{{ namespace }}.svc.cluster.local:8281/status
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          response: {status: 401}
+      - run:
+          http: &historical https://derby-druid-historical-default-headless.{{ namespace }}.svc.cluster.local:8283/status
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          response: {status: 401}
+      - run:
+          http: &middlemanager https://derby-druid-middlemanager-default-headless.{{ namespace }}.svc.cluster.local:8291/status
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          response: {status: 401}
+      - run:
+          http: &router https://derby-druid-router-default-headless.{{ namespace }}.svc.cluster.local:9088/status
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          response: {status: 401}
 
   # Polls, because each process learns of a new user from the coordinator at its own pace.
   - id: check-alice
@@ -74,17 +124,85 @@ tasks:
     timeout: 3m
     steps:
       - check:
-          program: authcheck.py
+          http: *broker
           pod: checks-0
-          args: [alice, "{{ namespace }}"]
+          ca: /stackable/tls/ca.crt
+          basic: {user: alice, password: alice}
+          response: {status: 200}
+      - check:
+          http: *coordinator
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          basic: {user: alice, password: alice}
+          response: {status: 200}
+      - check:
+          http: *historical
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          basic: {user: alice, password: alice}
+          response: {status: 200}
+      - check:
+          http: *middlemanager
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          basic: {user: alice, password: alice}
+          response: {status: 200}
+      - check:
+          http: *router
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          basic: {user: alice, password: alice}
+          response: {status: 200}
 
   # One attempt after alice passed everywhere, so a process that knows alice knows eve, and a 401
-  # here is a failure rather than a user database still being synced.
+  # here is a failure rather than a user database still being synced. alice asked the same process
+  # just before makes the 403 OPA's refusal of eve, not one for everybody.
   - id: check-eve
     needs: [check-alice]
     timeout: 2m
     steps:
       - run:
-          program: authcheck.py
+          http: *broker
           pod: checks-0
-          args: [eve, "{{ namespace }}"]
+          ca: /stackable/tls/ca.crt
+          basic: {user: eve, password: eve}
+          response: {status: 403}
+        control:
+          basic: {user: alice, password: alice}
+          response: {status: 200}
+      - run:
+          http: *coordinator
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          basic: {user: eve, password: eve}
+          response: {status: 403}
+        control:
+          basic: {user: alice, password: alice}
+          response: {status: 200}
+      - run:
+          http: *historical
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          basic: {user: eve, password: eve}
+          response: {status: 403}
+        control:
+          basic: {user: alice, password: alice}
+          response: {status: 200}
+      - run:
+          http: *middlemanager
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          basic: {user: eve, password: eve}
+          response: {status: 403}
+        control:
+          basic: {user: alice, password: alice}
+          response: {status: 200}
+      - run:
+          http: *router
+          pod: checks-0
+          ca: /stackable/tls/ca.crt
+          basic: {user: eve, password: eve}
+          response: {status: 403}
+        control:
+          basic: {user: alice, password: alice}
+          response: {status: 200}
