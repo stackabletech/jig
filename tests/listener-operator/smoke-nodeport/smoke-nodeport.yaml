@@ -68,13 +68,29 @@ tasks:
       port1: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: listener-nginx-long-name-approaching-k8s-limits-1, field: "status.ingressAddresses[0].ports.http"}
     steps:
       - manifests: podlisteners.yaml
+      # Each pod has to answer at the address and port its Listener reports, and its listener
+      # volume has to record that same address and port.
       - check:
-          program: check_listeners.sh
+          http: http://{{ vars.address0 }}:{{ vars.port0 }}/pod/name
           pod: client
-          args:
-            - nginx-long-name-approaching-k8s-limits-0
-            - "{{ vars.address0 }}"
-            - "{{ vars.port0 }}"
-            - nginx-long-name-approaching-k8s-limits-1
-            - "{{ vars.address1 }}"
-            - "{{ vars.port1 }}"
+          response: {status: 200, body: nginx-long-name-approaching-k8s-limits-0}
+      - check:
+          http: http://{{ vars.address0 }}:{{ vars.port0 }}/listener/default-address/address
+          pod: client
+          response: {status: 200, body: "{{ vars.address0 }}"}
+      - check:
+          http: http://{{ vars.address0 }}:{{ vars.port0 }}/listener/default-address/ports/http
+          pod: client
+          response: {status: 200, body: "{{ vars.port0 }}"}
+      - check:
+          http: http://{{ vars.address1 }}:{{ vars.port1 }}/pod/name
+          pod: client
+          response: {status: 200, body: nginx-long-name-approaching-k8s-limits-1}
+      - check:
+          http: http://{{ vars.address1 }}:{{ vars.port1 }}/listener/default-address/address
+          pod: client
+          response: {status: 200, body: "{{ vars.address1 }}"}
+      - check:
+          http: http://{{ vars.address1 }}:{{ vars.port1 }}/listener/default-address/ports/http
+          pod: client
+          response: {status: 200, body: "{{ vars.port1 }}"}
