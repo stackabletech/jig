@@ -258,6 +258,33 @@ async fn a_token_that_cannot_be_had_fails_the_step_naming_the_account() {
     );
 }
 
+/// An expired token is answered 401, so a step outliving its token fails without saying why.
+#[tokio::test]
+async fn a_token_shorter_than_the_step_fails_before_the_step_runs() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.cap_tokens(Duration::from_secs(1));
+    let dir = case_dir("short-token", &[]);
+
+    let (passed, events) = run(
+        reactor.clone(),
+        "tasks:\n  - id: t\n    steps:\n      - run: kubectl get cm\n        as: intruder\n        rejected: forbidden\n",
+        &dir,
+    )
+    .await;
+
+    assert!(!passed, "{events:#?}");
+    let error = task_error(&events);
+    assert!(
+        error.contains("issued a token for intruder valid for 1s, shorter than the"),
+        "{error}"
+    );
+    assert!(
+        reactor.command_log().is_empty(),
+        "{:?}",
+        reactor.command_log()
+    );
+}
+
 /// A forbidden read would let an `absent` assertion pass.
 #[tokio::test]
 async fn a_file_with_an_assertion_is_not_applied_as_an_account() {

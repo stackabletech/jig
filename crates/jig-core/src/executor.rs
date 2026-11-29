@@ -1369,7 +1369,7 @@ impl Runner {
     /// fails later. `None` when the Jobs cannot be read, which leaves the step to its deadline.
     async fn failed_jobs_now(&self, namespace: &str) -> Option<HashSet<FailedJobKey>> {
         let jobs = self
-            .reactor
+            .diagnostics
             .list(namespace, "batch/v1", "Job", None)
             .await
             .ok()?;
@@ -1384,7 +1384,7 @@ impl Runner {
         known: &HashSet<FailedJobKey>,
     ) -> Option<FailedJob> {
         let jobs = self
-            .reactor
+            .diagnostics
             .list(namespace, "batch/v1", "Job", None)
             .await
             .ok()?;
@@ -1538,6 +1538,18 @@ impl Runner {
         // Before anything the step does can print it.
         ctx.event_tx
             .add_secret(&format!("token of {account}"), &identity.token);
+        // An expired token is answered 401, which no `rejected: forbidden` matches, but which
+        // would otherwise fail the step without saying why.
+        let needed = deadline.saturating_duration_since(Instant::now());
+        if identity.valid_for < needed {
+            anyhow::bail!(
+                "the API server issued a token for {account} valid for {}s, shorter than the {}s \
+                 left before the step's deadline; its --service-account-max-token-expiration is \
+                 below what this step needs, so shorten the task's timeout",
+                identity.valid_for.as_secs(),
+                needed.as_secs()
+            );
+        }
         let _ = ctx.event_tx.send(Event::ActingAs {
             task_id: task_id.to_string(),
             index,

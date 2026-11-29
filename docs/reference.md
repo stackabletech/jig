@@ -1181,14 +1181,15 @@ Make a step's requests with a ServiceAccount's identity instead of jig's, for a 
 `as: <name>` is a ServiceAccount in the run's namespace, and `as: <name>/<account>` one in the namespace [`namespaces:`](#namespaces) declares as `<name>`. Neither is rendered.
 
 Before the step, jig asks the TokenRequest API for a token of the ServiceAccount, valid for 10 minutes or the step's deadline and a minute more, whichever is longer.
+When the API server issues a shorter token than the step's deadline needs, because of its `--service-account-max-token-expiration`, the step fails before it runs: an expired token is answered `401 Unauthorized`, which `rejected: forbidden` does not match, so the step would otherwise fail without saying why.
 
 - **`manifests:`, `patch:` and `delete:`** make every request with the token, discovery included. A server-side apply needs `create` and `patch` on the kind, and a `delete:` needs `get` or `list` to find what it deletes.
-- **`run:` and `check:` with a shell command** get `KUBECONFIG` pointing at a kubeconfig that holds the API server's address and CA and the token, and nothing of jig's own credentials, with the ServiceAccount's namespace as the context's namespace, as in a pod running as it. The file is readable only by the user and is removed when the step ends.
+- **`run:` and `check:` with a shell command** get `KUBECONFIG` pointing at a kubeconfig that holds the API server's address and CA and the token, and nothing of jig's own credentials, with the ServiceAccount's namespace as the context's namespace, as in a pod running as it. The file is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created readable only by the user, and removed when the step ends or jig exits on a second Ctrl+C. A jig killed with SIGKILL leaves it, holding a token valid until it expires or [`jig cleanup`](operations.md#jig-cleanup-and-the-lease) deletes the namespace and with it the ServiceAccount.
 
 The token is never printed: every output, the reports, `--otlp` and `--dump-dir` show `<secret token of tenant/intruder>` where it would appear, as for a [secret `bind:`](#secrets).
 jig creates the namespaces and nothing else: the ServiceAccount, its Role and the RoleBinding are the test's own manifests, since what the identity was granted is part of the claim and a reader has to see it.
 A ServiceAccount an operator creates is a valid `as:` too.
-Objects applied as the ServiceAccount are deleted by teardown as any other, with jig's identity.
+Objects applied as the ServiceAccount are deleted by teardown as any other, with jig's identity, and what a failure report shows, the namespace's pods, Warning events and container logs, is read with jig's identity too.
 
 It combines with [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason), which is how a refusal by RBAC is claimed: `rejected: forbidden` on `manifests:` and `patch:` matches the API server's `... is forbidden: User "system:serviceaccount:..." cannot ...`, and on a `kubectl` command its `Error from server (Forbidden)`.
 A step that fails to get a token fails, with or without `rejected:`: a ServiceAccount that does not exist is not a refusal.

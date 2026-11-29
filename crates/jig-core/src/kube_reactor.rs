@@ -568,13 +568,20 @@ impl Reactor for KubeReactor {
                     format!("failed to request a token for ServiceAccount {namespace}/{name}"),
                 )
             })?;
-        let token = answer
-            .status
-            .and_then(|status| status.token)
+        let status = answer.status.unwrap_or_default();
+        let token = status
+            .token
             .filter(|token| !token.is_empty())
             .with_context(|| {
                 format!("the token request for ServiceAccount {namespace}/{name} returned no token")
             })?;
+        // The API server shortens a token to `--service-account-max-token-expiration`.
+        let valid_for = status.expiration_timestamp.map_or(lifetime, |expires| {
+            let left = expires
+                .0
+                .duration_since(k8s_openapi::jiff::Timestamp::now());
+            Duration::try_from(left).unwrap_or(Duration::ZERO)
+        });
 
         let mut config = self.config.clone();
         // Only the token: a client certificate or an exec plugin beside it would authenticate as
@@ -587,6 +594,7 @@ impl Reactor for KubeReactor {
         reactor.kubeconfig = Some(kubeconfig);
         Ok(ServiceAccountClient {
             token,
+            valid_for,
             reactor: Arc::new(reactor),
         })
     }
@@ -1499,13 +1507,6 @@ pub fn helm_uninstall_command(release: &str, namespace: &str) -> String {
     )
 }
 
-/// The right `Api` for a resource, namespaced or not, decided by discovery rather than by the caller.
-///
-/// Every method must go through here. Building a namespaced path for a cluster-scoped resource
-/// requests a URL that cannot exist, and the resulting 404 is indistinguishable from the one that
-/// means owner-reference GC already removed the object.
-///
-/// Public so the scope decision can be tested without a cluster.
 /// A kubeconfig only the user can read, removed when this is dropped.
 struct KubeconfigFile {
     path: std::path::PathBuf,
@@ -1522,6 +1523,10 @@ impl KubeconfigFile {
             .mode(0o600)
             .open(&path)
             .with_context(|| format!("failed to create {}", path.display()))?;
+        live_kubeconfigs()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(path.clone());
         // Owned before the write, so a failed write still removes the file.
         let written = Self { path };
         file.write_all(contents.as_bytes())
@@ -1533,6 +1538,29 @@ impl KubeconfigFile {
 impl Drop for KubeconfigFile {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
+        live_kubeconfigs()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.path);
+    }
+}
+
+fn live_kubeconfigs() -> &'static std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> {
+    static LIVE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>>,
+    > = std::sync::OnceLock::new();
+    LIVE.get_or_init(Default::default)
+}
+
+/// Removes every kubeconfig a step with `as:` still holds, for a process about to exit without
+/// dropping them. A SIGKILL leaves them behind, each with a token valid until it expires or its
+/// ServiceAccount is deleted.
+pub fn remove_kubeconfigs() {
+    let live = live_kubeconfigs()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for path in live.iter() {
+        let _ = std::fs::remove_file(path);
     }
 }
 
@@ -1588,6 +1616,13 @@ fn base64(bytes: &[u8]) -> String {
         .unwrap_or_default()
 }
 
+/// The right `Api` for a resource, namespaced or not, decided by discovery rather than by the caller.
+///
+/// Every method must go through here. Building a namespaced path for a cluster-scoped resource
+/// requests a URL that cannot exist, and the resulting 404 is indistinguishable from the one that
+/// means owner-reference GC already removed the object.
+///
+/// Public so the scope decision can be tested without a cluster.
 pub fn api_for(
     client: &Client,
     ar: &kube::api::ApiResource,

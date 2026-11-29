@@ -725,6 +725,7 @@ const RESTORE_ON_EXIT_LIMIT: std::time::Duration = std::time::Duration::from_sec
 /// left stopped. An operator still stopped is named with the `jig cleanup` that starts it.
 async fn leave(run_id: &str, reactor: &dyn jig_core::reactor::Reactor, style: Style) -> ! {
     jig_core::interrupt::terminate_process_groups();
+    jig_core::kube_reactor::remove_kubeconfigs();
     let restored = tokio::time::timeout(
         RESTORE_ON_EXIT_LIMIT,
         jig_core::operator_stop::restore_run(reactor, run_id),

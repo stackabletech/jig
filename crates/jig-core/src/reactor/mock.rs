@@ -85,6 +85,9 @@ struct MockState {
     token_requests: Vec<(String, Duration)>,
     /// Ends of `<namespace>/<name>`: the token request of an account whose name ends so fails.
     token_failures: Vec<String>,
+    /// What every token is issued for, as an API server capping its expiration does, instead of
+    /// the lifetime asked for.
+    token_cap: Option<Duration>,
     /// `(end of <namespace>/<name>, Kind/name, message)`: an account's apply and patch of the
     /// object are answered with 403 and the message.
     forbidden_as: Vec<(String, String, String)>,
@@ -193,6 +196,7 @@ impl MockReactor {
                 requests: Vec::new(),
                 token_requests: Vec::new(),
                 token_failures: Vec::new(),
+                token_cap: None,
                 forbidden_as: Vec::new(),
                 reads: Vec::new(),
                 delayed_resources: HashMap::new(),
@@ -232,6 +236,11 @@ impl MockReactor {
     /// `account`, as for one that does not exist. An end, since the namespace is generated.
     pub fn fail_token_request(&self, account: &str) {
         self.state().token_failures.push(account.to_string());
+    }
+
+    /// Issue every token valid for `cap`, whatever the lifetime asked for.
+    pub fn cap_tokens(&self, cap: Duration) {
+        self.state().token_cap = Some(cap);
     }
 
     /// Each token requested, as `<namespace>/<name>`, with the lifetime asked for.
@@ -1077,6 +1086,7 @@ impl Reactor for MockReactor {
         }
         Ok(ServiceAccountClient {
             token: format!("mock-token-of-{name}-0123456789"),
+            valid_for: self.state().token_cap.unwrap_or(lifetime),
             reactor: Arc::new(Self {
                 state: self.state.clone(),
                 identity: Some(identity),

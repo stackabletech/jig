@@ -319,6 +319,9 @@ impl std::fmt::Display for ClusterEvent {
 pub struct ServiceAccountClient {
     /// Never printed: whoever holds it acts as the ServiceAccount until it expires.
     pub token: String,
+    /// How long the token is valid from now, which the API server may have made shorter than
+    /// asked for.
+    pub valid_for: Duration,
     /// Makes every request with `token`, and gives every command it runs a kubeconfig holding the
     /// token as `KUBECONFIG`, which exists for as long as this reactor does.
     pub reactor: Arc<dyn Reactor>,
