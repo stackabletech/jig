@@ -36,7 +36,10 @@ tasks:
     steps:
       - manifests: ../test-runner.yaml
 
-  # A program because jig cannot send a request to a Service inside the cluster.
+  # alice and bob looked up by id through the user-info-fetcher, with the claims aas.py derives from
+  # the subject and scope it was asked for. The AAS has no usernames, so the fetcher reports none.
+  # The fetcher always asks for the `openid` scope, and `sub` is the id, not an attribute.
+  # `strict-builtin-errors` turns a failed lookup into an error rather than an undefined rule.
   - id: check-user-info
     needs: [install-opa, test-runner]
     timeout: 3m
@@ -44,21 +47,52 @@ tasks:
       opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
       - check:
-          program: user_info.py
+          http: &lookup "{{ vars.opa }}v1/data/test?strict-builtin-errors=true"
           pod: test-runner-0
-          args: ["{{ vars.opa }}"]
+          method: POST
+          json: {input: {id: alice}}
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result:
+                  currentUserInfoById:
+                    $jig/exact: true
+                    id: alice
+                    username: null
+                    groups: []
+                    customAttributes: {$jig/exact: true, e-mail: alice@example.com, company: openid}
+      - check:
+          http: *lookup
+          pod: test-runner-0
+          method: POST
+          json: {input: {id: bob}}
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result:
+                  currentUserInfoById:
+                    $jig/exact: true
+                    id: bob
+                    username: null
+                    groups: []
+                    customAttributes: {$jig/exact: true, e-mail: bob@example.com, company: openid}
 
   # The policy sees no user info for a lookup the backend cannot serve and for one that failed, such
   # as the AAS being unreachable, alike. The fetcher tells them apart by status, 501 against 500, so
-  # ask it directly. It listens on localhost only. Shell because `program:` needs a pod name, and a
-  # DaemonSet's pod has a generated one.
+  # ask it directly. It listens on localhost only.
   - id: check-by-username-refused
     needs: [check-user-info]
     timeout: 3m
     steps:
-      - check: |
-          status=$(kubectl exec -n {{ namespace }} --container user-info-fetcher daemonset/test-opa-server-default -- \
-            curl --silent --output /dev/stderr --write-out '%{http_code}' \
-              --header 'Content-Type: application/json' --data '{"username": "alice"}' http://127.0.0.1:9476/user)
-          echo "HTTP $status"
-          test "$status" = 501
+      - check:
+          http: http://127.0.0.1:9476/user
+          pod: daemonset/test-opa-server-default
+          container: user-info-fetcher
+          method: POST
+          json: {username: alice}
+          response: {status: 501}
+        control:
+          json: {id: alice}
+          response: {status: 200}

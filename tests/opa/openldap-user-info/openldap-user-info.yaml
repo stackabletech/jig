@@ -77,17 +77,57 @@ tasks:
           pod: test-runner-0
           args: ["{{ vars.posixgroup_tls }}", posixgroup, "false"]
 
+  # Through OPA every failed lookup is alike undefined, so the fetcher is asked directly, on
+  # localhost, where it listens: 404 is an unknown user, 503 a backend it could not reach.
+  #
   # After `check-user-info`, so each fetcher has shown it can reach OpenLDAP and a 404 is about the
   # user. An unknown id is a different LDAP filter from an unknown username.
   - id: check-unknown-user
     needs: [check-user-info]
     timeout: 3m
     steps:
-      - check: |
-          for cluster in {% for cluster in consts.clusters %}{% if cluster.name != "wrong-ca" %}test-opa-{{ cluster.name }} {% endif %}{% endfor %}; do
-            ./fetcher_status.sh {{ namespace }} "$cluster" '{"username": "carol"}' 404
-            ./fetcher_status.sh {{ namespace }} "$cluster" '{"id": "00000000-0000-0000-0000-000000000000"}' 404
-          done
+      - check:
+          http: &fetcher http://127.0.0.1:9476/user
+          pod: daemonset/test-opa-groupofnames-tls-server-default
+          container: user-info-fetcher
+          method: POST
+          json: {username: carol}
+          response: {status: 404}
+      - check:
+          http: *fetcher
+          pod: daemonset/test-opa-groupofnames-tls-server-default
+          container: user-info-fetcher
+          method: POST
+          json: {id: 00000000-0000-0000-0000-000000000000}
+          response: {status: 404}
+      - check:
+          http: *fetcher
+          pod: daemonset/test-opa-groupofnames-notls-server-default
+          container: user-info-fetcher
+          method: POST
+          json: {username: carol}
+          response: {status: 404}
+      - check:
+          http: *fetcher
+          pod: daemonset/test-opa-groupofnames-notls-server-default
+          container: user-info-fetcher
+          method: POST
+          json: {id: 00000000-0000-0000-0000-000000000000}
+          response: {status: 404}
+      - check:
+          http: *fetcher
+          pod: daemonset/test-opa-posixgroup-tls-server-default
+          container: user-info-fetcher
+          method: POST
+          json: {username: carol}
+          response: {status: 404}
+      - check:
+          http: *fetcher
+          pod: daemonset/test-opa-posixgroup-tls-server-default
+          container: user-info-fetcher
+          method: POST
+          json: {id: 00000000-0000-0000-0000-000000000000}
+          response: {status: 404}
 
   # After `check-user-info`, so OpenLDAP serves TLS to a client that trusts its CA, and the refusal
   # is about the certificate.
@@ -95,5 +135,10 @@ tasks:
     needs: [check-user-info]
     timeout: 3m
     steps:
-      - check: |
-          ./fetcher_status.sh {{ namespace }} test-opa-wrong-ca '{"username": "alice"}' 503 'certificate verify failed'
+      - check:
+          http: *fetcher
+          pod: daemonset/test-opa-wrong-ca-server-default
+          container: user-info-fetcher
+          method: POST
+          json: {username: alice}
+          response: {status: 503, body: {$jig/contains: certificate verify failed}}

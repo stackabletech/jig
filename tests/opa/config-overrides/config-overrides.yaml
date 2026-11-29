@@ -29,7 +29,9 @@ tasks:
     steps:
       - manifests: ../test-runner.yaml
 
-  # A program because jig cannot send a request to a Service inside the cluster.
+  # The running server took the overridden config.json, not only the operator wrote it: the bundle
+  # polling delays (min 3 from the role, max 5 from the rolegroup over the role) and the label as OPA
+  # reports its own configuration, and `default_decision` by asking the default decision endpoint.
   - id: check-running-config
     needs: [install-opa, test-runner]
     timeout: 3m
@@ -37,6 +39,26 @@ tasks:
       opa: {apiVersion: v1, kind: ConfigMap, name: test-opa, field: data.OPA}
     steps:
       - check:
-          program: config_overrides.py
+          http: "{{ vars.opa }}v1/config"
           pod: test-runner-0
-          args: ["{{ vars.opa }}"]
+          response:
+            status: 200
+            body:
+              $jig/json:
+                result:
+                  bundles: {stackable: {polling: {$jig/exact: true, min_delay_seconds: 3, max_delay_seconds: 5}}}
+                  labels: {rolegroup: default}
+                  default_decision: test/hello
+      # The default decision endpoint takes the whole body as input and answers with the bare value.
+      # Without `default_decision` it asks `system.main`, which this bundle does not define, and
+      # answers 404. With it, any input but hello is undefined, which an unconditional rule would
+      # answer `true` to.
+      - check:
+          http: "{{ vars.opa }}"
+          pod: test-runner-0
+          method: POST
+          json: {greeting: bye}
+          response: {status: 404}
+        control:
+          json: {greeting: hello}
+          response: {status: 200, body: {$jig/lines: ["true"]}}
