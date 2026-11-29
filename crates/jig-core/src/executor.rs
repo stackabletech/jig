@@ -2603,109 +2603,30 @@ impl Runner {
             .renderer
             .render_string(&raw)
             .with_context(|| format!("failed to render delete target {}", step.target()))?;
-        let target: yaml_serde::Value = yaml_serde::from_str(&rendered)
+        let rendered: yaml_serde::Value = yaml_serde::from_str(&rendered)
             .with_context(|| format!("failed to parse rendered delete target {}", step.target()))?;
-        let field = |key: &str| {
-            target
-                .get(key)
-                .and_then(yaml_serde::Value::as_str)
-                .map(str::to_string)
-                .with_context(|| format!("delete target has no '{key}'"))
-        };
-        let (api_version, kind) = (field("apiVersion")?, field("kind")?);
+        let target = DeleteTarget::from_rendered(&rendered)?;
+        let kind = &target.kind;
         let delete_ctx = RunContext {
-            namespace: declared_namespace(&target, ctx)?,
+            namespace: declared_namespace(&rendered, ctx)?,
             ..*ctx
         };
         let ctx = &delete_ctx;
 
-        if self.reactor.scope_of(&api_version, &kind).await? == ResourceScope::Cluster {
+        if self.reactor.scope_of(&target.api_version, kind).await? == ResourceScope::Cluster {
             anyhow::bail!(
                 "{kind} is cluster-scoped, and 'delete' acts in the case's namespaces only"
             );
         }
 
-        // Only the metadata is matched: a listed object need not carry apiVersion and kind.
-        let mut wanted = yaml_serde::Mapping::new();
-        if let Some(metadata) = target.get("metadata") {
-            wanted.insert("metadata".into(), metadata.clone());
-        }
-        let wanted = yaml_serde::Value::Mapping(wanted);
-        let keys = owner_reference_keys();
-
-        let name = target
-            .get("metadata")
-            .and_then(|metadata| metadata.get("name"))
-            .and_then(yaml_serde::Value::as_str);
-        let selector = crate::config::label_selector(&target);
-        let candidates = match name {
-            Some(name) => match self
-                .reactor
-                .get(ctx.namespace, &api_version, &kind, name)
-                .await
-            {
-                Ok(object) => vec![object],
-                Err(e) => {
-                    let absent = matches!(
-                        self.reactor
-                            .resource_exists(ctx.namespace, &api_version, &kind, name)
-                            .await,
-                        Ok(false)
-                    );
-                    if absent {
-                        anyhow::bail!("{e:#}, so there is nothing to delete");
-                    }
-                    return Err(e);
-                }
-            },
-            None => {
-                self.reactor
-                    .list(ctx.namespace, &api_version, &kind, selector.as_deref())
-                    .await?
-            }
-        };
-
-        let mut doomed: Vec<(String, String)> = Vec::new();
-        let mut passed_over: Vec<(String, crate::assertion::FieldDiff)> = Vec::new();
-        for candidate in &candidates {
-            let object_name = object_name(candidate);
-            match match_fields_with_keys(&wanted, candidate, &keys) {
-                Ok(()) => {
-                    let uid = candidate
-                        .get("metadata")
-                        .and_then(|m| m.get("uid"))
-                        .and_then(yaml_serde::Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
-                    doomed.push((object_name, uid));
-                }
-                Err(diff) => passed_over.push((object_name, redact_diff(diff, ctx.event_tx))),
-            }
-        }
-
-        if doomed.is_empty() {
-            let selection = match (name, &selector) {
-                (Some(name), _) => format!("{kind}/{name}"),
-                (None, Some(selector)) => format!("{kind} -l {selector}"),
-                (None, None) => kind.clone(),
-            };
-            let mut message =
-                format!("'delete' {selection} matched nothing, so nothing was deleted");
-            for (object_name, diff) in &passed_over {
-                let _ = write!(
-                    message,
-                    "\n\n{kind}/{object_name} does not match the target  (- actual, + expected)\n{diff}"
-                );
-            }
-            anyhow::bail!(message);
-        }
-
+        let candidates = self.delete_candidates(&target, ctx).await?;
+        let doomed = doomed_objects(&target, &candidates, ctx)?;
         for (object_name, _) in &doomed {
             self.reactor
                 .delete(
                     ctx.namespace,
                     &ResourceRef {
-                        kind: KindRef::new(&api_version, &kind),
+                        kind: KindRef::new(&target.api_version, kind),
                         name: object_name.clone(),
                     },
                 )
@@ -2729,53 +2650,16 @@ impl Runner {
         });
 
         let window_ends = deleted_at + window;
-        let pending = std::sync::Mutex::new(doomed);
-        let outcome = poll_until(
-            deadline.min(window_ends),
-            ctx.opts.poll_interval.min(RECREATION_INTERVAL),
-            || async {
-                let waiting = pending
-                    .lock()
-                    .expect("the lock must not be poisoned")
-                    .clone();
-                let mut still = Vec::new();
-                let mut reasons = Vec::new();
-                for (object_name, old_uid) in waiting {
-                    match self
-                        .recreation(
-                            ctx,
-                            &api_version,
-                            &kind,
-                            &object_name,
-                            &old_uid,
-                            &wanted,
-                            &keys,
-                        )
-                        .await
-                    {
-                        Ok(()) => {
-                            let _ = ctx.event_tx.send(Event::Recreated {
-                                task_id: task_id.to_string(),
-                                kind: kind.clone(),
-                                name: object_name,
-                                elapsed: deleted_at.elapsed(),
-                            });
-                        }
-                        Err(reason) => {
-                            reasons.push(reason);
-                            still.push((object_name, old_uid));
-                        }
-                    }
-                }
-                *pending.lock().expect("the lock must not be poisoned") = still;
-                if reasons.is_empty() {
-                    Ok(())
-                } else {
-                    Err(anyhow::anyhow!(reasons.join("\n")))
-                }
-            },
-        )
-        .await;
+        let outcome = self
+            .poll_recreation(
+                task_id,
+                &target,
+                doomed,
+                deleted_at,
+                deadline.min(window_ends),
+                ctx,
+            )
+            .await;
 
         // Whatever keeps the object from coming back, a crash-looping replica or a controller's
         // warning, is in the namespace, as it is for an assertion that never matched.
@@ -2801,25 +2685,104 @@ impl Runner {
         }
     }
 
-    /// Whether `name` is back as a different object than the one deleted, matching `wanted`.
+    /// The objects a `delete:` step looks at: the one it names, or those its labels select.
+    async fn delete_candidates(
+        &self,
+        target: &DeleteTarget,
+        ctx: &RunContext<'_>,
+    ) -> Result<Vec<yaml_serde::Value>> {
+        let DeleteTarget {
+            api_version, kind, ..
+        } = target;
+        let Some(name) = &target.name else {
+            return self
+                .reactor
+                .list(ctx.namespace, api_version, kind, target.selector.as_deref())
+                .await;
+        };
+        match self
+            .reactor
+            .get(ctx.namespace, api_version, kind, name)
+            .await
+        {
+            Ok(object) => Ok(vec![object]),
+            Err(e) => {
+                let absent = matches!(
+                    self.reactor
+                        .resource_exists(ctx.namespace, api_version, kind, name)
+                        .await,
+                    Ok(false)
+                );
+                if absent {
+                    anyhow::bail!("{e:#}, so there is nothing to delete");
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Polls until every deleted object is back as [`Self::recreation`] describes, or `until`
+    /// passes. Each that comes back is reported as it does; the error names what is still missing.
+    async fn poll_recreation(
+        &self,
+        task_id: &str,
+        target: &DeleteTarget,
+        doomed: Vec<(String, String)>,
+        deleted_at: Instant,
+        until: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let pending = std::sync::Mutex::new(doomed);
+        poll_until(
+            until,
+            ctx.opts.poll_interval.min(RECREATION_INTERVAL),
+            || async {
+                let waiting = pending
+                    .lock()
+                    .expect("the lock must not be poisoned")
+                    .clone();
+                let mut still = Vec::new();
+                let mut reasons = Vec::new();
+                for (object_name, old_uid) in waiting {
+                    match self.recreation(ctx, target, &object_name, &old_uid).await {
+                        Ok(()) => {
+                            let _ = ctx.event_tx.send(Event::Recreated {
+                                task_id: task_id.to_string(),
+                                kind: target.kind.clone(),
+                                name: object_name,
+                                elapsed: deleted_at.elapsed(),
+                            });
+                        }
+                        Err(reason) => {
+                            reasons.push(reason);
+                            still.push((object_name, old_uid));
+                        }
+                    }
+                }
+                *pending.lock().expect("the lock must not be poisoned") = still;
+                if reasons.is_empty() {
+                    Ok(())
+                } else {
+                    Err(anyhow::anyhow!(reasons.join("\n")))
+                }
+            },
+        )
+        .await
+    }
+
+    /// Whether `name` is back as a different object than the one deleted, matching the target.
     /// The error says what is there instead, naming the object.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one object's identity and the target it has to match, all from the same step"
-    )]
     async fn recreation(
         &self,
         ctx: &RunContext<'_>,
-        api_version: &str,
-        kind: &str,
+        target: &DeleteTarget,
         name: &str,
         old_uid: &str,
-        wanted: &yaml_serde::Value,
-        keys: &crate::assertion::ListKeys,
     ) -> std::result::Result<(), String> {
+        let kind = &target.kind;
         let object = self
             .reactor
-            .get(ctx.namespace, api_version, kind, name)
+            .get(ctx.namespace, &target.api_version, kind, name)
             .await
             .map_err(|e| format!("{e:#}"))?;
         let metadata = object.get("metadata");
@@ -2838,7 +2801,7 @@ impl Runner {
                 }
             ));
         }
-        match_fields_with_keys(wanted, &object, keys).map_err(|diff| {
+        match_fields_with_keys(&target.wanted, &object, &target.keys).map_err(|diff| {
             let diff = redact_diff(diff, ctx.event_tx);
             format!(
                 "{kind}/{name} is back with a new uid, but not as the target describes it  \
@@ -5095,6 +5058,91 @@ fn waiting<'a>(task_id: &'a str, ctx: &'a RunContext<'_>) -> impl FnMut(&anyhow:
             last = detail;
         }
     }
+}
+
+/// What a rendered `delete:` target selects, and what each object has to match.
+struct DeleteTarget {
+    api_version: String,
+    kind: String,
+    name: Option<String>,
+    selector: Option<String>,
+    /// Only the metadata: a listed object need not carry apiVersion and kind.
+    wanted: yaml_serde::Value,
+    keys: crate::assertion::ListKeys,
+}
+
+impl DeleteTarget {
+    fn from_rendered(target: &yaml_serde::Value) -> Result<Self> {
+        let field = |key: &str| {
+            target
+                .get(key)
+                .and_then(yaml_serde::Value::as_str)
+                .map(str::to_string)
+                .with_context(|| format!("delete target has no '{key}'"))
+        };
+        let (api_version, kind) = (field("apiVersion")?, field("kind")?);
+        let mut wanted = yaml_serde::Mapping::new();
+        if let Some(metadata) = target.get("metadata") {
+            wanted.insert("metadata".into(), metadata.clone());
+        }
+        let name = target
+            .get("metadata")
+            .and_then(|metadata| metadata.get("name"))
+            .and_then(yaml_serde::Value::as_str)
+            .map(str::to_string);
+        Ok(Self {
+            api_version,
+            kind,
+            name,
+            selector: crate::config::label_selector(target),
+            wanted: yaml_serde::Value::Mapping(wanted),
+            keys: owner_reference_keys(),
+        })
+    }
+}
+
+/// The candidates that match `target`, with their UIDs. Fails when none does, quoting why each
+/// candidate did not match.
+fn doomed_objects(
+    target: &DeleteTarget,
+    candidates: &[yaml_serde::Value],
+    ctx: &RunContext<'_>,
+) -> Result<Vec<(String, String)>> {
+    let mut doomed: Vec<(String, String)> = Vec::new();
+    let mut passed_over: Vec<(String, crate::assertion::FieldDiff)> = Vec::new();
+    for candidate in candidates {
+        let object_name = object_name(candidate);
+        match match_fields_with_keys(&target.wanted, candidate, &target.keys) {
+            Ok(()) => {
+                let uid = candidate
+                    .get("metadata")
+                    .and_then(|m| m.get("uid"))
+                    .and_then(yaml_serde::Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                doomed.push((object_name, uid));
+            }
+            Err(diff) => passed_over.push((object_name, redact_diff(diff, ctx.event_tx))),
+        }
+    }
+    if !doomed.is_empty() {
+        return Ok(doomed);
+    }
+
+    let kind = &target.kind;
+    let selection = match (&target.name, &target.selector) {
+        (Some(name), _) => format!("{kind}/{name}"),
+        (None, Some(selector)) => format!("{kind} -l {selector}"),
+        (None, None) => kind.clone(),
+    };
+    let mut message = format!("'delete' {selection} matched nothing, so nothing was deleted");
+    for (object_name, diff) in &passed_over {
+        let _ = write!(
+            message,
+            "\n\n{kind}/{object_name} does not match the target  (- actual, + expected)\n{diff}"
+        );
+    }
+    anyhow::bail!(message)
 }
 
 /// The error that ends a `check:` whose polling failed with `e`, and the output to report with it.
