@@ -1,0 +1,11 @@
+# Shows that a Job the step claims fails ends no wait: the Job fails within seconds as asserted,
+# and the step still waits its 30s for the ConfigMap nothing writes, rather than stopping early at
+# the Job's failure.
+#
+# Needs a cluster that can pull busybox, and no CRDs. Deliberately fails in about 45s.
+tasks:
+  - id: submit-fails
+    timeout: 30s
+    steps:
+      - manifests: job.yaml
+      - manifests: failed-assert.yaml

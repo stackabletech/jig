@@ -2370,6 +2370,27 @@ The Job does not have to be one the step is about.
 A Job that had already failed when the step began counts only for an assertion that names it, such as `kind: Job` with `name: client` expecting `succeeded: 1`, which then stops at its first look rather than its deadline.
 Any other Job failed before does not count, so a test can make one fail on purpose and go on waiting for something else, and neither does one a `check:` waits for, since jig cannot tell which Job a command is about.
 An assertion is checked once more, so one waiting for the failure itself still matches.
+A Job that an assertion of the same file names and matches as it is once failed ends no wait in that file, so a step claiming a Job fails can wait in the same file for what the failure should lead to, such as an application's phase:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-pi-submit-fails
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  conditions[type=Failed]: {status: "True"}
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-submit-fails
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  phase: Failed
+```
+
+The order of the two does not matter. An assertion naming the Job that does not match it failed, such as one expecting `succeeded: 1`, leaves the early stop as it is, and so does an `all` assertion on Jobs, which names none.
 A `check:` attempt running when the Job fails is not cut short, since it may be waiting for exactly that; the check stops after the next attempt that fails, with that attempt's error and output.
 
 ### What a failure says about the cluster
@@ -2498,6 +2519,7 @@ jig run --case whole-list --test-directory examples/failing/tests  # a list long
 jig run --case one-job-fails --test-directory examples/failing/tests  # an `all` assertion, one Job of two failing
 jig run --case too-few-pods --test-directory examples/failing/tests  # an `all` assertion with a count, two pods of three
 jig run --case left-over --test-directory examples/failing/tests  # a count of 0, with a terminating pod
+jig run --case waits-past-a-failed-job --test-directory examples/failing/tests  # a Job the step claims fails, and the wait that goes on past it
 jig run --case line-endings --test-directory examples/failing/tests  # a file differing only in CRLF
 jig run --case wrong-level --test-directory examples/failing/tests  # $jig/lines on a short line
 jig run --case shared-name --test-directory examples/failing/tests  # the cluster-scoped name check

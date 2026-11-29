@@ -1,0 +1,16 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: submit
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  conditions[type=Failed]: {status: "True"}
+---
+# What the failure should have led to, which nothing in this case writes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: application
+  labels: {jig.stackable.tech/assertion: match}
+data:
+  phase: Failed

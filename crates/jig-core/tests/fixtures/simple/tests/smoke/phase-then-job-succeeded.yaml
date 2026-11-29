@@ -1,0 +1,18 @@
+# The application first, and a Job expected to succeed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: application
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  phase: Failed
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: client
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  succeeded: 1

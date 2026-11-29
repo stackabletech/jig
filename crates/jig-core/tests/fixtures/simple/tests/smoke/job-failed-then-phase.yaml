@@ -1,0 +1,19 @@
+# The application, rather than the Job, comes second, so it is waited for after the Job failed.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: client
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Failed]:
+    status: "True"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: application
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  phase: Failed

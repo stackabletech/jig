@@ -310,3 +310,59 @@ async fn an_assertion_the_failed_job_satisfies_matches() {
     assert_eq!(ended.step_failure, None);
     assert_eq!(ended.task_error, None);
 }
+
+/// A step claiming the Job fails waits for the rest of its claims after it does, in whichever order
+/// the file declares them.
+#[rstest::rstest]
+#[case::job_first("job-failed-then-phase.yaml")]
+#[case::job_last("phase-then-job-failed.yaml")]
+#[tokio::test(start_paused = true)]
+async fn a_job_the_step_asserts_failed_stops_no_wait(#[case] file: &str) {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource("batch/v1", "Job", "client", retrying_job());
+    set_job_after(&reactor, Duration::from_secs(5), failed_job());
+    let later = Arc::clone(&reactor);
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        later.set_resource(
+            "v1",
+            "ConfigMap",
+            "application",
+            yaml_serde::from_str(
+                "{apiVersion: v1, kind: ConfigMap, metadata: {name: application}, data: {phase: Failed}}",
+            )
+            .expect("the fixture must parse"),
+        );
+    });
+
+    let ended = run(reactor, Duration::from_secs(30), manifests(file)).await;
+
+    assert_eq!(ended.step_failure, None);
+    assert_eq!(ended.task_error, None);
+}
+
+/// Naming the Job is not enough: an assertion expecting it to succeed still stops at its failure.
+#[tokio::test(start_paused = true)]
+async fn a_job_the_step_asserts_succeeded_still_stops_the_wait() {
+    let reactor = Arc::new(MockReactor::new());
+    reactor.set_resource("batch/v1", "Job", "client", retrying_job());
+    set_job_after(&reactor, Duration::from_secs(5), failed_job());
+
+    let started = std::time::Instant::now();
+    let ended = run(
+        reactor,
+        Duration::from_secs(30),
+        manifests("phase-then-job-succeeded.yaml"),
+    )
+    .await;
+
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "waited for the deadline"
+    );
+    let error = ended.task_error.expect("the task must have failed");
+    assert!(
+        error.contains("before the deadline: Job/client has failed: BackoffLimitExceeded"),
+        "{error}"
+    );
+}

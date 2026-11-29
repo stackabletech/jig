@@ -1500,21 +1500,45 @@ impl Runner {
 
     /// Resolves once a Job in `namespace` fails that is not in `known`, with that Job. Never
     /// resolves otherwise, nor when `known` is `None`.
+    ///
+    /// A Job that one of `claims` names and matches failed is the failure the step waits for, so
+    /// it is added to `known` instead.
     async fn job_gave_up(
         &self,
-        namespace: &str,
         known: Option<&HashSet<FailedJobKey>>,
-        interval: Duration,
+        claims: &[&crate::manifest::AssertionSpec],
+        ctx: &RunContext<'_>,
     ) -> FailedJob {
         let Some(known) = known else {
             return std::future::pending().await;
         };
+        let mut known = known.clone();
         loop {
-            if let Some(job) = self.newly_failed_job(namespace, known).await {
-                return job;
+            while let Some(job) = self.newly_failed_job(ctx.namespace, &known).await {
+                if !self.claims_failure(&job, claims, ctx).await {
+                    return job;
+                }
+                known.insert(job.key());
             }
-            tokio::time::sleep(interval).await;
+            tokio::time::sleep(ctx.opts.poll_interval).await;
         }
+    }
+
+    /// Whether an assertion in `claims` names `job` and matches it as it is now, failed.
+    async fn claims_failure(
+        &self,
+        job: &FailedJob,
+        claims: &[&crate::manifest::AssertionSpec],
+        ctx: &RunContext<'_>,
+    ) -> bool {
+        for spec in claims {
+            if asserted_job(spec, ctx.namespace) == Some(job.name.as_str())
+                && self.check_assertion(spec, ctx).await.is_ok()
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// `values` are what the steps read as `vars.<name>`. Each `bind:` adds to them for the steps
@@ -2338,6 +2362,16 @@ impl Runner {
             path: path.to_string(),
         });
 
+        // A Job one of these names and matches failed is the step's own claim, and ends no wait.
+        let job_claims: Vec<&crate::manifest::AssertionSpec> = docs
+            .iter()
+            .filter_map(|doc| match doc {
+                ManifestDocument::Assert(spec) if asserted_job(spec, ctx.namespace).is_some() => {
+                    Some(spec)
+                }
+                _ => None,
+            })
+            .collect();
         let mut assertion_deadline = deadline;
         for doc in &docs {
             match doc {
@@ -2360,6 +2394,7 @@ impl Runner {
                             // Once stopped, the rest of the file is looked at once each, and a
                             // Job's failure is already the step's verdict.
                             failed_before.as_ref().filter(|_| stopped_early.is_none()),
+                            &job_claims,
                             ctx,
                         )
                         .await
@@ -2503,6 +2538,7 @@ impl Runner {
         first_failure: bool,
         step_started: Instant,
         failed_before: Option<&HashSet<FailedJobKey>>,
+        job_claims: &[&crate::manifest::AssertionSpec],
         ctx: &RunContext<'_>,
     ) -> PollOutcome {
         let _ = ctx.event_tx.send(Event::AssertionPolling {
@@ -2561,7 +2597,7 @@ impl Runner {
                 // Once more, so the failure carries a diff as fresh as the deadline's would.
                 self.check_assertion(spec, ctx).await
             }
-            job = self.job_gave_up(ctx.namespace, failed_before.as_ref(), ctx.opts.poll_interval) => {
+            job = self.job_gave_up(failed_before.as_ref(), job_claims, ctx) => {
                 let remaining =
                     crate::live::format_duration(deadline.saturating_duration_since(Instant::now()));
                 stopped_early = Some(format!("stopped {remaining} before the deadline: {job}"));
