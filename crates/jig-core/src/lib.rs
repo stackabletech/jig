@@ -31,6 +31,7 @@ pub mod output;
 pub mod plan;
 pub mod poll;
 pub mod preflight;
+pub mod process;
 pub mod reactor;
 pub mod release;
 pub mod render;
