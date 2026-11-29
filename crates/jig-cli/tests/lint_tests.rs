@@ -665,3 +665,20 @@ fn a_patch_declaring_status_without_the_subresource_is_a_warning() {
     );
     assert!(!out.contains("patch ConfigMap/plain: the patch"), "{out}");
 }
+
+/// "No such Event" about a mistyped object passes, so it wants the object asserted first.
+#[test]
+fn no_such_event_about_an_object_nothing_asserted_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains(
+            "warning  task 'unseen', no-warning-about-trnio.yaml, Event/*[about \
+             TrinoCluster/trnio]: no such Event also passes when TrinoCluster/trnio is mistyped"
+        ),
+        "{out}"
+    );
+    assert!(
+        !out.contains("about TrinoCluster/trino]: no such Event"),
+        "{out}"
+    );
+}

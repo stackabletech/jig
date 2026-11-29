@@ -69,6 +69,8 @@ enum AssertionMode {
     /// Every object of the kind in the namespace carrying the document's other labels must match,
     /// and there must be at least one, or exactly as many as the count label says.
     All,
+    /// An Event matching the declared fields must exist, or with a count of 0 none may.
+    Any,
 }
 
 impl AssertionMode {
@@ -77,6 +79,7 @@ impl AssertionMode {
             "match" => Some(Self::Match),
             "absent" => Some(Self::Absent),
             "all" => Some(Self::All),
+            "any" => Some(Self::Any),
             _ => None,
         }
     }
@@ -110,6 +113,9 @@ pub enum Claim {
         labels: Vec<(String, String)>,
         count: Option<usize>,
     },
+    /// An Event in the namespace matches the declared fields, or with `none` no Event does.
+    /// `about` is the `Kind/name` the fields say the Event is about, when they say it plainly.
+    Any { none: bool, about: Option<String> },
 }
 
 impl AssertionSpec {
@@ -120,6 +126,10 @@ impl AssertionSpec {
             Claim::Match { name } | Claim::Absent { name } => name.clone(),
             Claim::All { labels, .. } if labels.is_empty() => "*".to_string(),
             Claim::All { .. } => format!("*[{}]", self.label_selector().unwrap_or_default()),
+            Claim::Any {
+                about: Some(about), ..
+            } => format!("*[about {about}]"),
+            Claim::Any { about: None, .. } => "*".to_string(),
         }
     }
 
@@ -322,17 +332,18 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
             .trim_end()
             .to_string(),
     };
-    bail!("label '{ASSERTION_LABEL_KEY}' must be 'match', 'absent' or 'all', got {got}")
+    bail!("label '{ASSERTION_LABEL_KEY}' must be 'match', 'absent', 'all' or 'any', got {got}")
 }
 
-/// Without 'all', the count label would be ignored, or applied to the cluster as an ordinary label.
+/// Without 'all' or 'any', the count label would be ignored, or applied to the cluster as an
+/// ordinary label.
 fn reject_count_without_all(value: &Value, mode: Option<AssertionMode>) -> Result<()> {
     let has_count = value
         .get("metadata")
         .and_then(|m| m.get("labels"))
         .and_then(|l| l.get(COUNT_LABEL_KEY))
         .is_some();
-    if has_count && mode != Some(AssertionMode::All) {
+    if has_count && !matches!(mode, Some(AssertionMode::All | AssertionMode::Any)) {
         bail!(
             "label '{COUNT_LABEL_KEY}' counts the objects an 'all' assertion selects, and this \
              document is not one. Set '{ASSERTION_LABEL_KEY}: all', or remove the count"
@@ -924,6 +935,7 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
                 count,
             }
         }
+        AssertionMode::Any => any_event_claim(value, metadata, &kind)?,
         AssertionMode::Match | AssertionMode::Absent => {
             let Some(name) = name.and_then(Value::as_str) else {
                 if mode == AssertionMode::Match {
@@ -950,6 +962,57 @@ fn extract_assertion_spec(value: &Value, mode: AssertionMode) -> Result<Assertio
         namespace,
         expected_fields: value.clone(),
     })
+}
+
+/// An `any` assertion reads Events, whose names are generated, which carry no labels, and which the
+/// API server keeps as one object however often the same thing repeats. So the declared fields are
+/// what selects, and a count other than 0 would count objects, not occurrences.
+fn any_event_claim(value: &Value, metadata: &Value, kind: &str) -> Result<Claim> {
+    if kind != "Event" {
+        bail!(
+            "an 'any' assertion reads Events, and this one declares kind {kind}. Use 'match' for \
+             one object or 'all' for every object carrying some labels"
+        );
+    }
+    if metadata.get("name").is_some() {
+        bail!(
+            "an 'any' assertion finds an Event by what it says, and an Event's name is generated, \
+             but this one declares metadata.name. Remove it"
+        );
+    }
+    if let Some((key, _)) = selector_labels(metadata)?.first() {
+        bail!(
+            "an 'any' assertion finds an Event by what it says, and Events carry no labels, but \
+             this one declares label {key:?}. Select by involvedObject or regarding instead"
+        );
+    }
+    let none = match expected_count(metadata)? {
+        None => false,
+        Some(0) => true,
+        Some(count) => bail!(
+            "'{COUNT_LABEL_KEY}: \"{count}\"' on an 'any' assertion would count Event objects, \
+             and the API server folds a repeated Event into one object with a count. Only \"0\" \
+             is taken, for no such Event"
+        ),
+    };
+    let declares_fields = value.as_mapping().is_some_and(|map| {
+        map.keys()
+            .filter_map(Value::as_str)
+            .any(|key| !matches!(key, "apiVersion" | "kind" | "metadata"))
+    });
+    if !declares_fields {
+        bail!(
+            "an 'any' assertion has to say which Event it means, such as its involvedObject, \
+             type and reason, and this one declares nothing beside metadata"
+        );
+    }
+    let about = ["involvedObject", "regarding"].iter().find_map(|field| {
+        let object = value.get(*field)?;
+        let kind = object.get("kind")?.as_str()?;
+        let name = object.get("name")?.as_str()?;
+        Some(format!("{kind}/{name}"))
+    });
+    Ok(Claim::Any { none, about })
 }
 
 /// The labels of an `all` assertion other than the assertion label, which select the objects.

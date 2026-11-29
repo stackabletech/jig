@@ -1328,6 +1328,7 @@ data:
 | `match` | poll until the declared fields match, or the deadline passes |
 | `absent` | poll until the named resource is gone (kuttl's `*-errors.yaml`); for objects it cannot name, see [None left](#none-left) |
 | `all` | poll until every object of the kind carrying the other labels matches, and, with `jig.stackable.tech/count`, until exactly that many do; see [Every object of a kind](#every-object-of-a-kind) |
+| `any` | poll until an Event matches the declared fields, or with `jig.stackable.tech/count: "0"` until none does; see [Events](#events) |
 
 `absent` matches on name only. Declaring fields is an error: ignoring them silently would be a false
 pass.
@@ -1396,7 +1397,7 @@ status:
 
 - **Exactly that many**, and every one of them matching. The assertion polls until both hold, and too many fails as well as too few. A rolling update's surge or terminating pods count until they are gone: a plain poll waits for that, but under `remains:` they fail the assertion.
 - **Not part of the selector**, like the assertion label.
-- **A whole number written as a string**, so `"3"` or `"{{ consts.replicas }}"`; `"0"` is [None left](#none-left). An unquoted `3` is rejected with a hint to quote it, and so is the count on a document that is not an `all` assertion, by `jig lint` and before a run applies the file.
+- **A whole number written as a string**, so `"3"` or `"{{ consts.replicas }}"`; `"0"` is [None left](#none-left). An unquoted `3` is rejected with a hint to quote it, and so is the count on a document that is neither an `all` nor an [`any`](#events) assertion, by `jig lint` and before a run applies the file.
 - **A wrong count is reported first**, as `3 expected, 1 found`, naming the objects found, each terminating one with its `deletionTimestamp`, followed by the diffs of any of them that do not match.
 
 There is no "at least n". A count is a fixed replica count's claim, and a minimum would need a different design.
@@ -1431,6 +1432,45 @@ metadata:
 No labels selects every object of the kind in the namespace.
 One kind per document: "nothing of any kind carries these labels" has no form, and neither has a set-based selector such as `!app.kubernetes.io/role-group`.
 A cluster-scoped kind is refused, as for every `all` assertion.
+
+### Events
+
+An Event has a generated name and no labels, so neither `match` nor `all` can pick the one a test means.
+`any` picks it by what it says: the declared fields select, and the assertion polls until one Event in the namespace matches them.
+
+```yaml
+apiVersion: v1
+kind: Event
+metadata:
+  labels:
+    jig.stackable.tech/assertion: any
+involvedObject:
+  kind: TrinoCluster
+  name: trino
+type: Warning
+message: {$jig/contains: no-such-s3-connection}
+```
+
+With `jig.stackable.tech/count: "0"` it polls until no Event matches, which under [`remains:`](#remains--the-claim-has-to-keep-being-true) is the claim that none appears for the window.
+
+- **Either view.** The API server serves every Event as core `v1`, with `involvedObject`, `message`, `count` and `lastTimestamp`, and as `events.k8s.io/v1`, with `regarding`, `note`, `series` and `eventTime`. The assertion reads the view its `apiVersion` names, so its fields are that view's. A recorder writing either API shows up in both.
+- **The fields are subset-matched** like any assertion's, with the matchers. Say what makes the Event the one meant: the object, the `type`, the `reason`, and a `message` with `$jig/contains` or `$jig/regex`.
+- **Not `metadata.name` and no labels**, which are errors, and nothing beside `metadata` is an error too.
+- **A repeated Event is one object.** A recorder folds the same Event into the one it wrote before, counting up `count` or `series.count`, and client-go's, after ten similar Events within ten minutes, writes one whose message starts `(combined from similar events): `. So a count other than `"0"` would count objects and not occurrences, and is an error; assert `count` itself for how often.
+- **Events expire.** The API server deletes each about an hour after it was last seen, by its `--event-ttl`. An Event the test means was usually written during the run, but one older than the TTL is gone and a count of 0 then passes.
+- **No time window.** Every Event in the namespace counts, whenever it was written, so a presence claim can be met by one from an earlier step. Make the message specific to what the step caused.
+- **The run's namespace**, or the one `metadata.namespace` names. An Event about a cluster-scoped object is written to `default`, which the assertion cannot read.
+
+A failure lists the Events about the object, or every Event in the namespace when the fields name none, newest last, with how often each repeated:
+
+```text
+Assertion failed: Event/*[about TrinoCluster/trino], none of the 2 Events about TrinoCluster/trino matches:
+  Normal TrinoCluster/trino Applied: applied
+  Warning TrinoCluster/trino ReconcileError: S3Connection other not found (x4)
+```
+
+A count of 0 lists the Events that match.
+`jig lint` warns about a count of 0 on an Event about an object no earlier assertion of the task or a task it needs names with `match`, since a mistyped name passes it.
 
 ### Subset matching
 
@@ -2519,6 +2559,7 @@ jig run --case whole-list --test-directory examples/failing/tests  # a list long
 jig run --case one-job-fails --test-directory examples/failing/tests  # an `all` assertion, one Job of two failing
 jig run --case too-few-pods --test-directory examples/failing/tests  # an `all` assertion with a count, two pods of three
 jig run --case left-over --test-directory examples/failing/tests  # a count of 0, with a terminating pod
+jig run --case unsaid-event --test-directory examples/failing/tests  # an `any` Event assertion: no Event says it, and one says what none may
 jig run --case waits-past-a-failed-job --test-directory examples/failing/tests  # a Job the step claims fails, and the wait that goes on past it
 jig run --case line-endings --test-directory examples/failing/tests  # a file differing only in CRLF
 jig run --case wrong-level --test-directory examples/failing/tests  # $jig/lines on a short line

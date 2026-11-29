@@ -1,0 +1,9 @@
+# The kubelet backs off restarting the container, with a Warning.
+apiVersion: v1
+kind: Event
+metadata:
+  labels:
+    jig.stackable.tech/assertion: any
+    jig.stackable.tech/count: "0"
+involvedObject: {kind: Pod, name: talks}
+type: Warning

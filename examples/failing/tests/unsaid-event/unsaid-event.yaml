@@ -1,0 +1,22 @@
+# Shows the two ways an Event assertion fails: no Event about the pod says what the first claims,
+# and the failure lists what was said about it instead; and a Warning about the pod appears where
+# none may, and the failure names it.
+#
+# Needs a cluster that can pull busybox, and no CRDs. Deliberately fails in about 45s.
+tasks:
+  - id: crashing
+    timeout: 30s
+    steps:
+      - manifests: pod.yaml
+
+  - id: said-something-else
+    needs: [crashing]
+    timeout: 15s
+    steps:
+      - manifests: said-assert.yaml
+
+  - id: said-nothing-wrong
+    needs: [crashing]
+    timeout: 30s
+    steps:
+      - manifests: no-warning-assert.yaml

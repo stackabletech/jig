@@ -210,6 +210,33 @@ pub fn cluster_event(event: &Event, now: k8s_openapi::jiff::Timestamp) -> Cluste
     }
 }
 
+/// `event` read as core `v1`, from either view the API server serves Events in: `events.k8s.io/v1`
+/// names the same fields `regarding`, `note` and `deprecated…`. `None` for what is no Event.
+pub fn core_event(event: &yaml_serde::Value) -> Option<Event> {
+    const RENAMED: [(&str, &str); 6] = [
+        ("regarding", "involvedObject"),
+        ("note", "message"),
+        ("deprecatedCount", "count"),
+        ("deprecatedFirstTimestamp", "firstTimestamp"),
+        ("deprecatedLastTimestamp", "lastTimestamp"),
+        ("deprecatedSource", "source"),
+    ];
+    let mut event = event.clone();
+    let map = event.as_mapping_mut()?;
+    for (from, to) in RENAMED {
+        if let Some(value) = map.remove(from) {
+            map.insert(to.into(), value);
+        }
+    }
+    // k8s-openapi refuses any other apiVersion for the core kind.
+    map.insert("apiVersion".into(), "v1".into());
+    // Optional in `events.k8s.io/v1`, required in core.
+    if !map.contains_key("involvedObject") {
+        map.insert("involvedObject".into(), yaml_serde::Mapping::new().into());
+    }
+    yaml_serde::from_value(event).ok()
+}
+
 /// How long ago each Ready pod became Ready, by pod name. A pod without a `lastTransitionTime` on
 /// its `Ready` condition, or one stamped after `now`, is left out.
 pub(crate) fn ready_for(

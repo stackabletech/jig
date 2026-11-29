@@ -472,8 +472,8 @@ fn check_catch_all_refusal(at: &str, task: &str, step: &Step) -> Option<Finding>
     })
 }
 
-/// A count of 0 passes on a selector that matches nothing, so a mistyped label passes it whether
-/// or not the objects are left. Only a claim that found objects under the same labels, earlier in
+/// A count of 0 passes on a selector that matches nothing, so a mistyped label, or the mistyped
+/// object an Event is about, passes it whether or not the objects or the Events are there. Only a claim that found objects under the same labels, earlier in
 /// the same task or in a task it needs, shows the selector can match. No selector is not checked:
 /// a mistyped kind fails discovery rather than listing nothing.
 fn check_none_left_selectors(
@@ -493,6 +493,30 @@ fn check_none_left_selectors(
             .map(|(_, spec)| spec)
             .collect();
         for (index, (path, spec)) in own.iter().enumerate() {
+            if let Claim::Any {
+                none: true,
+                about: Some(about),
+            } = &spec.claim
+            {
+                let earlier = before
+                    .iter()
+                    .copied()
+                    .chain(own[..index].iter().map(|(_, spec)| spec));
+                if !earlier.into_iter().any(|positive| names(positive, about)) {
+                    findings.push(Finding::warning(
+                        at,
+                        format!(
+                            "task '{}', {path}, {}/{}: no such Event also passes when {about} is \
+                             mistyped, and no earlier assertion in this task or a task it needs \
+                             names {about}. Assert it with 'match' first",
+                            task.id,
+                            spec.kind,
+                            spec.subject(),
+                        ),
+                    ));
+                }
+                continue;
+            }
             let Claim::All {
                 labels,
                 count: Some(0),
@@ -559,8 +583,13 @@ fn shows_selector_matches(
                     == Some(value.as_str())
             })
         }
-        Claim::Absent { .. } => false,
+        Claim::Absent { .. } | Claim::Any { .. } => false,
     }
+}
+
+/// Whether `positive` is a `match` on the object `about` names as `Kind/name`.
+fn names(positive: &AssertionSpec, about: &str) -> bool {
+    matches!(&positive.claim, Claim::Match { name } if format!("{}/{name}", positive.kind) == about)
 }
 
 /// Every task `task` needs, directly or through another. Unknown names and cycles are

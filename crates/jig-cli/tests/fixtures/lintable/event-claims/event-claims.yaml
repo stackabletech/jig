@@ -1,0 +1,8 @@
+tasks:
+  - id: seen
+    steps:
+      - manifests: trino-assert.yaml
+      - manifests: no-warning-about-trino.yaml
+  - id: unseen
+    steps:
+      - manifests: no-warning-about-trnio.yaml

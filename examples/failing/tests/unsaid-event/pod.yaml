@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: talks
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: main
+      image: busybox:1.36
+      command: ["sh", "-c", "exit 1"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: talks
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  containerStatuses[name=main]:
+    restartCount: {$jig/regex: '[1-9][0-9]*'}

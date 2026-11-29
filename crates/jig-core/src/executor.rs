@@ -2130,6 +2130,10 @@ impl Runner {
                 }
                 Ok(())
             }
+            Claim::Any { none, about } => {
+                self.check_any_event(spec, namespace, *none, about.as_deref(), ctx)
+                    .await
+            }
             Claim::All { count, .. } => {
                 let selector = spec.label_selector();
                 let objects = self
@@ -2182,6 +2186,111 @@ impl Runner {
                         &selected,
                         &failing,
                     ),
+                }))
+            }
+        }
+    }
+
+    /// An `any` assertion: an Event matching the declared fields exists, or with `none` none does.
+    ///
+    /// Listed in the view `spec.api_version` names, so the fields are matched as the test wrote them.
+    async fn check_any_event(
+        &self,
+        spec: &crate::manifest::AssertionSpec,
+        namespace: &str,
+        none: bool,
+        about: Option<&str>,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        // Enough to see what the operator did say without burying the failure.
+        const MAX_EVENTS_LISTED: usize = 10;
+        let events = self
+            .reactor
+            .list(namespace, &spec.api_version, &spec.kind, None)
+            .await?;
+        let keys = self
+            .reactor
+            .list_keys(&spec.api_version, &spec.kind)
+            .await
+            .unwrap_or_default();
+        // Read as the failure report reads Warning Events, oldest first.
+        let now = k8s_openapi::jiff::Timestamp::now();
+        let mut read: Vec<_> = events
+            .iter()
+            .filter_map(|value| {
+                let event = crate::cluster_status::core_event(value)?;
+                let matches = match_fields_with_keys(&spec.expected_fields, value, &keys).is_ok();
+                Some((
+                    crate::dump::last_seen(&event),
+                    crate::cluster_status::cluster_event(&event, now),
+                    matches,
+                ))
+            })
+            .collect();
+        read.sort_by_key(|(when, _, _)| *when);
+        let matching: Vec<crate::reactor::ClusterEvent> = read
+            .iter()
+            .filter(|(_, _, matches)| *matches)
+            .map(|(_, event, _)| event.clone())
+            .collect();
+        let (kind, subject) = (&spec.kind, spec.subject());
+        let line = |event: &crate::reactor::ClusterEvent| {
+            ctx.event_tx.redact(&crate::output::sanitize(&format!(
+                "{} {event}",
+                event.event_type
+            )))
+        };
+        let listing = |listed: &[crate::reactor::ClusterEvent]| {
+            let skipped = listed.len().saturating_sub(MAX_EVENTS_LISTED);
+            let mut lines: Vec<String> = listed[skipped..]
+                .iter()
+                .map(|event| format!("  {}", line(event)))
+                .collect();
+            if skipped > 0 {
+                lines.insert(0, format!("  and {skipped} older"));
+            }
+            lines.join("\n")
+        };
+        match (none, matching.is_empty()) {
+            (false, false) | (true, true) => Ok(()),
+            (true, false) => Err(anyhow::Error::new(AssertionFailure {
+                summary: format!(
+                    "{kind}/{subject}: 0 expected, {} found: {}",
+                    matching.len(),
+                    line(&matching[matching.len() - 1])
+                ),
+                diff: format!(
+                    "Assertion failed: {kind}/{subject}, 0 expected, {} found:\n{}\n",
+                    matching.len(),
+                    listing(&matching)
+                ),
+            })),
+            (false, true) => {
+                let considered: Vec<crate::reactor::ClusterEvent> = read
+                    .into_iter()
+                    .map(|(_, event, _)| event)
+                    .filter(|event| about.is_none_or(|about| event.object == about))
+                    .collect();
+                let place = match about {
+                    Some(about) => format!("about {about}"),
+                    None => "in the namespace".to_string(),
+                };
+                let diff = if considered.is_empty() {
+                    format!("Assertion failed: {kind}/{subject}, no Event {place} at all\n")
+                } else {
+                    format!(
+                        "Assertion failed: {kind}/{subject}, none of the {} Events {place} \
+                         matches:\n{}\n",
+                        considered.len(),
+                        listing(&considered)
+                    )
+                };
+                Err(anyhow::Error::new(AssertionFailure {
+                    summary: format!(
+                        "{kind}/{subject}: no matching Event, of {} {place}",
+                        considered.len()
+                    ),
+                    diff,
                 }))
             }
         }

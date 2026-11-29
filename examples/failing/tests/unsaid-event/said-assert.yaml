@@ -1,0 +1,8 @@
+# The kubelet says it started the container, with other words.
+apiVersion: v1
+kind: Event
+metadata:
+  labels: {jig.stackable.tech/assertion: any}
+involvedObject: {kind: Pod, name: talks}
+reason: Started
+message: {$jig/contains: started happily}
