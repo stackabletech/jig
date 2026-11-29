@@ -173,6 +173,8 @@ enum Teardown {
     Completed,
     /// Failed before it deleted the namespace, so the namespace is there and nothing deletes it.
     FailedBeforeDelete,
+    /// Deleted the namespace, then failed removing the case's operators.
+    FailedAfterDelete,
     /// Deleted the namespace, which was still there, held by these conditions, with these objects
     /// in it.
     Terminating {
@@ -326,6 +328,7 @@ impl CombinationReport {
             || (namespace_kept
                 && !self.namespace_deleted_empty
                 && self.terminating().is_none()
+                && !matches!(self.teardown, Teardown::FailedAfterDelete)
                 && self.outcome.is_failure())
     }
 
@@ -488,6 +491,7 @@ impl RunReport {
                 error,
                 terminating,
                 remaining,
+                namespace_gone,
             } => {
                 entry.teardown_error = Some(crate::output::sanitize(error));
                 entry.teardown = match terminating {
@@ -495,6 +499,7 @@ impl RunReport {
                         conditions: conditions.clone(),
                         remaining: remaining.clone().unwrap_or_default(),
                     },
+                    None if *namespace_gone => Teardown::FailedAfterDelete,
                     None => Teardown::FailedBeforeDelete,
                 };
             }
@@ -863,7 +868,7 @@ impl RunReport {
                 Teardown::Completed if !interrupted && combination.cleanup_warnings.is_empty() => {
                     continue;
                 }
-                Teardown::Completed => style.green("(deleted)"),
+                Teardown::Completed | Teardown::FailedAfterDelete => style.green("(deleted)"),
                 Teardown::Terminating { conditions, .. } => {
                     left_behind(&combination.every_namespace(namespace), Some(conditions))
                 }
@@ -882,6 +887,11 @@ impl RunReport {
             let _ = writeln!(out, "  {tag}  {namespace}  {note}");
             if let Some(remaining) = combination.remaining() {
                 out.push_str(&remaining_lines(remaining, "    ", style));
+            }
+            if let (Teardown::FailedAfterDelete, Some(error)) =
+                (&combination.teardown, &combination.teardown_error)
+            {
+                let _ = writeln!(out, "    {}  {error}", style.red("cleanup"));
             }
             for warning in &combination.cleanup_warnings {
                 let _ = writeln!(out, "    {}  {warning}", style.yellow("cleanup"));

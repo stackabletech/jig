@@ -275,6 +275,7 @@ fn a_passed_combination_is_kept_when_its_teardown_did_not_finish(
                 error: "pods still present: wedged-0".to_string(),
                 terminating: None,
                 remaining: None,
+                namespace_gone: false,
             },
         );
     }
@@ -303,6 +304,7 @@ fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
             error: "pods still present: wedged-0".to_string(),
             terminating: None,
             remaining: None,
+            namespace_gone: false,
         },
     );
 
@@ -318,6 +320,54 @@ fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
 
     assert_eq!(combination["namespace_kept"], true);
     assert_eq!(combination["namespace_terminating"], false);
+}
+
+/// Teardown that deleted the namespace and then failed to remove the case's operators left no
+/// namespace to look at or delete.
+#[test]
+fn a_namespace_deleted_before_teardown_failed_is_not_kept() {
+    let mut report = RunReport::new("upgrade", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    report.observe(
+        0,
+        &Event::ScenarioStarted {
+            name: "upgrade".to_string(),
+            namespace: "jig-upgrade-1".to_string(),
+        },
+    );
+    report.observe(0, &Event::CleanupStarted);
+    report.observe(
+        0,
+        &Event::CleanupFailed {
+            error: "the namespace is gone, but the operators zookeeper were not removed"
+                .to_string(),
+            terminating: None,
+            remaining: None,
+            namespace_gone: true,
+        },
+    );
+    report.skip(0, "interrupted".to_string());
+
+    let interrupted = report.render_interrupted(jig_core::style::Style::plain());
+    assert!(
+        interrupted.contains("jig-upgrade-1  (deleted)"),
+        "{interrupted}"
+    );
+    assert!(
+        interrupted.contains("operators zookeeper were not removed"),
+        "{interrupted}"
+    );
+    assert!(!interrupted.contains("kubectl delete ns"), "{interrupted}");
+
+    let json = serde_json::to_value(RunSummary::from_reports(
+        "4a4abc57",
+        &[report],
+        true,
+        None,
+        None,
+    ))
+    .unwrap();
+    assert_eq!(json["cases"][0]["combinations"][0]["namespace_kept"], false);
 }
 
 /// A namespace teardown deleted is going away by itself, so a harness that deletes kept namespaces
@@ -354,6 +404,7 @@ fn a_namespace_still_terminating_is_not_kept(#[case] passed: bool) {
                 total: 3,
                 problems: vec![],
             }),
+            namespace_gone: false,
         },
     );
     report.finish(0, passed, Duration::from_secs(1));

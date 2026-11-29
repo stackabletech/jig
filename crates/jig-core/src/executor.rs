@@ -1002,6 +1002,7 @@ impl Runner {
             }
         }
         let operators = applied.operators();
+        let namespace_gone = result.is_ok();
         let result = match result {
             Ok(()) if !operators.is_empty() => {
                 crate::release::remove(self.reactor.as_ref(), &operators, deadline, interval, &warn)
@@ -1043,6 +1044,7 @@ impl Runner {
                     error: format!("{e:#}"),
                     terminating: still.map(|still| still.conditions.clone()),
                     remaining: still.map(|still| still.remaining.clone()),
+                    namespace_gone,
                 });
                 Teardown {
                     elapsed: started.elapsed(),

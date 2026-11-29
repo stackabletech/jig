@@ -433,6 +433,12 @@ pub trait Reactor: Send + Sync {
         deadline: Option<Instant>,
     ) -> Result<CommandOutput>;
 
+    /// [`Self::run_command`] for teardown, in `.` with stdin closed. The first Ctrl+C leaves it
+    /// running until `deadline`, where it ends a test's command at once, and teardown runs after
+    /// that Ctrl+C.
+    async fn run_teardown_command(&self, command: &str, deadline: Instant)
+    -> Result<CommandOutput>;
+
     /// Deletable, namespaced kinds whose API group ends with `group_suffix`. Lets teardown find
     /// every Stackable CR without hardcoding product names.
     async fn discover_kinds(&self, group_suffix: &str) -> Result<Vec<KindRef>>;

@@ -11,6 +11,8 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use yaml_serde::Value;
 
+use crate::interrupt::OnInterrupt;
+
 use super::{
     ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObject,
     LabelledObjects, NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind,
@@ -1573,13 +1575,45 @@ impl Reactor for MockReactor {
         Ok(self.state().list_keys.clone())
     }
 
-    /// The mock spawns nothing, so `cwd` and `stdin` are recorded rather than applied.
     async fn run_command(
         &self,
         command: &str,
         cwd: &Path,
         stdin: Stdin,
         deadline: Option<Instant>,
+    ) -> Result<CommandOutput> {
+        self.run_mock_command(command, cwd, stdin, deadline, OnInterrupt::Terminate)
+            .await
+    }
+
+    async fn run_teardown_command(
+        &self,
+        command: &str,
+        deadline: Instant,
+    ) -> Result<CommandOutput> {
+        self.run_mock_command(
+            command,
+            Path::new("."),
+            Stdin::Closed,
+            Some(deadline),
+            OnInterrupt::RunToDeadline,
+        )
+        .await
+    }
+}
+
+impl MockReactor {
+    /// The mock spawns nothing, so `cwd` and `stdin` are recorded rather than applied.
+    ///
+    /// A command run as a test's after the interrupt fails as the real one does, terminated as it
+    /// starts.
+    async fn run_mock_command(
+        &self,
+        command: &str,
+        cwd: &Path,
+        stdin: Stdin,
+        deadline: Option<Instant>,
+        on_interrupt: OnInterrupt,
     ) -> Result<CommandOutput> {
         let started = Instant::now();
         let hangs_with = {
@@ -1595,6 +1629,13 @@ impl Reactor for MockReactor {
                 .command_attempts
                 .entry(command.to_string())
                 .or_insert(0) += 1;
+            if on_interrupt == OnInterrupt::Terminate && crate::interrupt::is_interrupted() {
+                return Ok(CommandOutput {
+                    exit_code: -1,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                });
+            }
 
             let attempts = state.command_attempts.get(command).copied().unwrap_or(0);
             let hangs_from = state.hanging_commands.get(command).copied();

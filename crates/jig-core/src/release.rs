@@ -237,7 +237,7 @@ pub async fn remove(
 ) -> Result<Vec<String>> {
     let command = uninstall_command(operators);
     let output = reactor
-        .run_command(&command, Path::new("."), Stdin::Closed, Some(deadline))
+        .run_teardown_command(&command, deadline)
         .await
         .with_context(|| format!("failed to run {command}"))?;
     if output.exit_code != 0 {

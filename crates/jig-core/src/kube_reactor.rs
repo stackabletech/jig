@@ -612,6 +612,22 @@ impl Reactor for KubeReactor {
         .await
     }
 
+    async fn run_teardown_command(
+        &self,
+        command: &str,
+        deadline: std::time::Instant,
+    ) -> Result<CommandOutput> {
+        process::run_in_group(
+            command,
+            std::path::Path::new("."),
+            Stdin::Closed,
+            Some(deadline),
+            OnInterrupt::RunToDeadline,
+            self.kubeconfig.as_ref().map(KubeconfigFile::path),
+        )
+        .await
+    }
+
     async fn uninstall_release(
         &self,
         namespace: &str,

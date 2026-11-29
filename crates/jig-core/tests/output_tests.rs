@@ -190,6 +190,7 @@ fn a_namespace_that_will_not_go_is_reported_with_what_is_left_in_it() {
             total: 1,
             problems: vec![],
         }),
+        namespace_gone: false,
     });
     let lines: Vec<&str> = output.lines().collect();
     assert_eq!(lines.len(), 2, "{output}");

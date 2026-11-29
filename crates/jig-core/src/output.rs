@@ -843,6 +843,7 @@ impl EventFormatter {
                 error,
                 terminating: Some(_),
                 remaining,
+                ..
             } => {
                 let mut line = format!("{ts} Cleanup {}: {error}", s.red("FAILED"));
                 if let Some(remaining) = remaining {
@@ -857,6 +858,13 @@ impl EventFormatter {
             Event::CleanupFailed {
                 error,
                 terminating: None,
+                namespace_gone: true,
+                ..
+            } => format!("{ts} Cleanup {}: {error}", s.red("FAILED")),
+            Event::CleanupFailed {
+                error,
+                terminating: None,
+                namespace_gone: false,
                 ..
             } => {
                 format!(

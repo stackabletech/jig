@@ -414,6 +414,9 @@ pub enum Event {
         terminating: Option<Vec<NamespaceCondition>>,
         /// `Some` alongside `terminating`: what was still in the namespace.
         remaining: Option<Remaining>,
+        /// The namespaces are gone, and what failed came after them: removing the operators of the
+        /// case's `operators:`.
+        namespace_gone: bool,
     },
     /// Something teardown could not do but carried on past, such as a delete the cluster refused.
     /// Whatever it names may be left on the cluster.

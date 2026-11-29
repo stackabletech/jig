@@ -226,6 +226,31 @@ async fn the_release_is_installed_before_the_first_task_and_removed_after_the_na
     );
 }
 
+/// The namespace is gone when the uninstall fails, so the report must not call it kept.
+#[tokio::test]
+async fn a_failed_uninstall_says_the_namespace_is_gone() {
+    let reactor = Arc::new(MockReactor::new());
+    cluster_with_26_7(&reactor);
+    reactor.set_command_result(UNINSTALL, 1, "", "no such release");
+    reactor.set_command_result("true", 0, "", "");
+
+    let (_, events) = run(&reactor, &scenario("true"), CleanupMode::Always).await;
+
+    let failed = events.iter().find_map(|event| match event {
+        Event::CleanupFailed {
+            error,
+            namespace_gone,
+            ..
+        } => Some((error.as_str(), *namespace_gone)),
+        _ => None,
+    });
+    let Some((error, namespace_gone)) = failed else {
+        panic!("no CleanupFailed in {events:#?}");
+    };
+    assert!(error.contains("the namespace is gone"), "{error}");
+    assert!(namespace_gone);
+}
+
 #[tokio::test]
 async fn the_operators_stay_with_a_failed_combinations_namespace() {
     let reactor = Arc::new(MockReactor::new());

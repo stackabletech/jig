@@ -329,6 +329,7 @@ fn passed_terminating_in(
             error: format!("namespace {namespace} cannot finish terminating"),
             terminating: Some(conditions),
             remaining: Some(remaining),
+            namespace_gone: false,
         },
     );
     report.finish(index, true, Duration::from_secs(1));
@@ -457,6 +458,7 @@ fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
             error: "pods still present: wedged-0".into(),
             terminating: None,
             remaining: None,
+            namespace_gone: false,
         },
     );
     report.finish(0, false, Duration::from_secs(2));
@@ -479,6 +481,7 @@ fn a_failed_namespace_still_terminating_is_not_called_deleted() {
             error: "namespace jig-c-1 cannot finish terminating".into(),
             terminating: Some(discovery_failure()),
             remaining: Some(Remaining::default()),
+            namespace_gone: false,
         },
     );
     report.finish(0, false, Duration::from_secs(2));
@@ -998,6 +1001,7 @@ fn an_empty_namespace_whose_teardown_failed_is_still_kept() {
             error: "pods still present: wedged-0".into(),
             terminating: None,
             remaining: None,
+            namespace_gone: false,
         },
     );
     report.finish(0, false, Duration::from_secs(2));
@@ -1611,6 +1615,7 @@ fn failed_by_teardown() -> RunReport {
                 total: 1,
                 problems: vec![],
             }),
+            namespace_gone: false,
         },
     );
     report.finish(0, false, Duration::from_secs(2));
