@@ -1,0 +1,4 @@
+tasks:
+  - id: check
+    steps:
+      - manifests: assert.yaml

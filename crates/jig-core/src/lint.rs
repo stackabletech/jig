@@ -675,6 +675,12 @@ fn check_step(
                     }
                     let where_ = format!("{}, {}/{}", manifests.path, spec.kind, spec.subject());
                     findings.extend(check_vacuous_patterns(at, &where_, &spec.expected_fields));
+                    findings.extend(check_dropped_empty_lists(
+                        at,
+                        &where_,
+                        &spec.api_version,
+                        &spec.expected_fields,
+                    ));
                     // An `absent` assertion reads no fields.
                     if !matches!(spec.claim, Claim::Absent { .. }) {
                         findings.extend(check_cluster_counters(
@@ -1271,6 +1277,72 @@ fn walk_observed_generations(
 }
 
 /// Every `$jig/regex` pattern in a value, at any depth.
+/// An empty list where the API server never keeps one: in any object's `metadata`, and anywhere in
+/// a built-in kind, whose Go types leave an empty list out. An empty list matches only an empty
+/// one, so the field is missing and the assertion fails to its deadline.
+fn check_dropped_empty_lists(
+    at: &str,
+    where_: &str,
+    api_version: &str,
+    expected: &Value,
+) -> Vec<Finding> {
+    let built_in = match api_version.rsplit_once('/') {
+        None => true,
+        Some((group, _)) => !group.contains('.') || group.ends_with(".k8s.io"),
+    };
+    let mut findings = Vec::new();
+    let Some(fields) = expected.as_mapping() else {
+        return findings;
+    };
+    for (key, value) in fields {
+        let Some(key) = key.as_str() else {
+            continue;
+        };
+        if built_in || key == "metadata" {
+            walk_empty_lists(value, key, &mut |path| {
+                findings.push(Finding::warning(
+                    at,
+                    format!(
+                        "{where_}: '{path}: []' cannot match, because the API server leaves an \
+                         empty list out of {}, so the field is missing — \
+                         '{{$jig/absent: true}}' says there is none",
+                        if built_in {
+                            "a built-in kind"
+                        } else {
+                            "metadata"
+                        }
+                    ),
+                ));
+            });
+        }
+    }
+    findings
+}
+
+/// Calls `found` with the path of every empty list in `value`, not looking into a directive.
+fn walk_empty_lists(value: &Value, path: &str, found: &mut impl FnMut(&str)) {
+    match value {
+        Value::Sequence(items) if items.is_empty() => found(path),
+        Value::Sequence(items) => {
+            for (index, item) in items.iter().enumerate() {
+                walk_empty_lists(item, &format!("{path}[{index}]"), found);
+            }
+        }
+        Value::Mapping(map) => {
+            for (key, child) in map {
+                let Some(key) = key.as_str() else {
+                    continue;
+                };
+                if key.starts_with("$jig/") {
+                    continue;
+                }
+                walk_empty_lists(child, &format!("{path}.{key}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn walk_patterns(value: &Value, found: &mut impl FnMut(&str)) {
     match value {
         Value::Mapping(map) => {

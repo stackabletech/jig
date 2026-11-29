@@ -419,6 +419,18 @@ fn an_empty_positional_list_requires_an_empty_live_list() {
     assert!(match_fields(&expected, &yaml("finalizers: [kafka.stackable.tech/topic]")).is_err());
 }
 
+/// An empty list declares no element to find by key, so it is the whole list, and says there are
+/// none.
+#[test]
+fn an_empty_keyed_list_requires_an_empty_live_list() {
+    let expected = yaml("env: []");
+    let k = keys(&[("env", &["name"])]);
+    assert!(match_fields_with_keys(&expected, &yaml("env: []"), &k).is_ok());
+    let diff = match_fields_with_keys(&expected, &yaml("env:\n  - name: A\n    value: one"), &k)
+        .unwrap_err();
+    assert_eq!(diff.mismatches[0].path(), "env[0]");
+}
+
 #[test]
 fn each_extra_element_of_a_positional_list_is_a_mismatch() {
     let expected = yaml("rules:\n  - verbs: [get]");

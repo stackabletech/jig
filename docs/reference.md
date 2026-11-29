@@ -1357,7 +1357,11 @@ Declare one entry and its position doesn't matter, and entries the assertion doe
 
 Every other list is matched by position and whole: it has to hold exactly the declared elements, in order, and an element more or less is a mismatch.
 That covers lists the schema calls atomic (`command`, `args`, RBAC `verbs`), lists in a Stackable custom resource, which carry no keys, and lists inside a [parsed document](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document).
-`command: [sh, -c]` fails against `[sh, -c, echo hi]`, and `finalizers: []` asserts that there are none.
+`command: [sh, -c]` fails against `[sh, -c, echo hi]`.
+
+An empty list, keyed or not, asserts that the live list is there and empty, such as `objectOverrides: []` in a Stackable custom resource.
+The API server leaves an empty list out of a built-in kind and out of any object's `metadata`, so there `env: []` or `finalizers: []` meets a missing field and fails.
+Say there are none with `{$jig/absent: true}`; `jig lint` warns about an empty list in either place.
 
 A keyed list is matched by key only when every declared element carries all of its key fields.
 Otherwise it is matched by position, and so whole: `ownerReferences` is keyed by `uid`, which an assertion leaves out because it is random per install, so declaring one owner asserts that there is exactly one.

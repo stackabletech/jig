@@ -195,6 +195,19 @@ fn a_pattern_that_matches_anything_is_a_warning() {
     );
 }
 
+/// An empty list matches only an empty one, which a Pod and any object's metadata never carry.
+#[test]
+fn an_empty_list_the_api_server_drops_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    for path in ["metadata.finalizers", "spec.containers[0].env"] {
+        assert!(
+            out.contains(&format!("Pod/demo: '{path}: []' cannot match")),
+            "{path}: {out}"
+        );
+    }
+    assert!(!out.contains("objectOverrides"), "{out}");
+}
+
 /// A count of 0 under a selector nothing matched passes whether or not the objects are left. Only
 /// an assertion that found objects under those labels, before it in the same task or in a task it
 /// needs, clears it. A count of 0 with no selector cannot be mistyped into matching nothing.

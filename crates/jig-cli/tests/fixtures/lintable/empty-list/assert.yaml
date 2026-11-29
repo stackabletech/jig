@@ -1,0 +1,23 @@
+# The API server leaves an empty list out of a Pod, so `env: []` and `finalizers: []` meet a
+# missing field.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo
+  finalizers: []
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  containers:
+    - name: main
+      env: []
+---
+# A custom resource keeps an empty list in its spec, so the linter must stay quiet about it.
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: demo
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  objectOverrides: []

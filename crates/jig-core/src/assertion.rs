@@ -1175,11 +1175,13 @@ fn compare_values(
             // is keyed by `uid` and every assertion in the suite omits it deliberately — the uid is
             // random per install — so without this the element can never be found and the assertion
             // polls to its deadline instead of matching. Positional is the only thing that can be
-            // right when the assertion has not said which element it means.
+            // right when the assertion has not said which element it means. An empty list declares
+            // no element to key on, and says there are none, which only the whole list can check.
             let usable = keys.get(&schema_path(path)).filter(|key_fields| {
-                exp_seq
-                    .iter()
-                    .all(|item| key_of(item, key_fields).is_some())
+                !exp_seq.is_empty()
+                    && exp_seq
+                        .iter()
+                        .all(|item| key_of(item, key_fields).is_some())
             });
 
             match usable {
