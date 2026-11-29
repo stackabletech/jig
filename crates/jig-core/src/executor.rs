@@ -3035,7 +3035,6 @@ impl Runner {
         )
         .await?;
 
-        let mut last = String::new();
         poll_until_reporting(
             deadline,
             ctx.opts.poll_interval,
@@ -3047,16 +3046,7 @@ impl Runner {
                 }
                 anyhow::bail!("operators not at release {release}: {}", behind.join("; "))
             },
-            |error| {
-                let detail = format!("{error:#}");
-                if detail != last {
-                    let _ = ctx.event_tx.send(Event::AssertionRetrying {
-                        task_id: task_id.to_string(),
-                        detail: detail.clone(),
-                    });
-                    last = detail;
-                }
-            },
+            waiting(task_id, ctx),
         )
         .await?;
 
@@ -3422,17 +3412,7 @@ impl Runner {
                     (Err(e), _) => Err(e),
                 }
             },
-            |error| {
-                let detail = error.to_string();
-                if last_reported.as_deref() == Some(detail.as_str()) {
-                    return;
-                }
-                last_reported = Some(detail.clone());
-                let _ = ctx.event_tx.send(Event::AssertionRetrying {
-                    task_id: task_id.to_string(),
-                    detail,
-                });
-            },
+            |error| report_not_yet(&mut last_reported, error, task_id, ctx),
         )
         .await;
 
@@ -3638,17 +3618,7 @@ impl Runner {
                         (Err(e), _) => Err(e),
                     }
                 },
-                |error| {
-                    let detail = error.to_string();
-                    if last_reported.as_deref() == Some(detail.as_str()) {
-                        return;
-                    }
-                    last_reported = Some(detail.clone());
-                    let _ = ctx.event_tx.send(Event::AssertionRetrying {
-                        task_id: task_id.to_string(),
-                        detail,
-                    });
-                },
+                |error| report_not_yet(&mut last_reported, error, task_id, ctx),
             )
             .await;
             if outcome.is_err() && crate::interrupt::is_interrupted() {
@@ -3786,15 +3756,7 @@ impl Runner {
             let mut last_reported: Option<String> = None;
             let outcome =
                 poll_until_reporting(deadline, ctx.opts.poll_interval, attempt, |error| {
-                    let detail = error.to_string();
-                    if last_reported.as_deref() == Some(detail.as_str()) {
-                        return;
-                    }
-                    last_reported = Some(detail.clone());
-                    let _ = ctx.event_tx.send(Event::AssertionRetrying {
-                        task_id: task_id.to_string(),
-                        detail,
-                    });
+                    report_not_yet(&mut last_reported, error, task_id, ctx);
                 })
                 .await;
             if outcome.is_err() && crate::interrupt::is_interrupted() {
@@ -5216,6 +5178,27 @@ fn waiting<'a>(task_id: &'a str, ctx: &'a RunContext<'_>) -> impl FnMut(&anyhow:
             last = detail;
         }
     }
+}
+
+/// Reports a polled step's latest "not yet" as its detail, unless it is the one reported last, and
+/// keeps it in `last_reported` for the error that ends the step.
+///
+/// Reports the outermost message only, where [`waiting`] reports the whole chain.
+fn report_not_yet(
+    last_reported: &mut Option<String>,
+    error: &anyhow::Error,
+    task_id: &str,
+    ctx: &RunContext<'_>,
+) {
+    let detail = error.to_string();
+    if last_reported.as_deref() == Some(detail.as_str()) {
+        return;
+    }
+    *last_reported = Some(detail.clone());
+    let _ = ctx.event_tx.send(Event::AssertionRetrying {
+        task_id: task_id.to_string(),
+        detail,
+    });
 }
 
 /// Marks `task_id` failed, which skips its dependents, and reports both. A task already reported
