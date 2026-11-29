@@ -244,6 +244,20 @@ impl Combination {
             first
         });
 
+        // Before the cancelled branch: an interrupted combination keeps its operators under
+        // `--cleanup never`, and when their uninstall fails.
+        if let Ok(result) = &result
+            && !result.kept_operators.is_empty()
+        {
+            let mut kept = self
+                .kept_operators
+                .lock()
+                .expect("the lock must not be poisoned");
+            if kept.is_empty() {
+                kept.clone_from(&result.kept_operators);
+            }
+        }
+
         let outcome = match result {
             // Abandoned partway through. Without a terminal event every start/finish-keyed
             // consumer — the live row, the report entry, the telemetry span — sees this
@@ -258,15 +272,6 @@ impl Combination {
             Ok(result) => {
                 if !result.passed && fail_fast {
                     cancel.store(true, Ordering::Relaxed);
-                }
-                if !result.kept_operators.is_empty() {
-                    let mut kept = self
-                        .kept_operators
-                        .lock()
-                        .expect("the lock must not be poisoned");
-                    if kept.is_empty() {
-                        kept.clone_from(&result.kept_operators);
-                    }
                 }
                 let _ = event_tx.send(MatrixEvent::CombinationFinished {
                     index,
