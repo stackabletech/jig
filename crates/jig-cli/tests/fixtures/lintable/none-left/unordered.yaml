@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"
+    app: kept

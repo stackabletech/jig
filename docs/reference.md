@@ -1152,6 +1152,7 @@ metadata:
 - **A terminating object is still there**, until the API server stops returning it, as for `absent` and `kubectl get`. For live objects only, use a positive count with `deletionTimestamp: {$jig/absent: true}`.
 - **Nothing besides the labels.** The document declares only `apiVersion`, `kind` and `metadata.labels`, and `metadata.namespace` if it has to; anything else is an error by `jig lint` and before the file is applied, since no object is left to check it against. A templated count that renders to `"0"` on a document with more is refused when the run parses it.
 - **Over-matching fails, never passes.** The selector also picks objects someone else made with those labels, so a stray one fails the test rather than hiding a leftover.
+- **Under-matching passes.** A mistyped label selects nothing and passes whether or not the objects are left, so assert them under the same labels before they are removed: an `all` with the same labels or more, or a `match` declaring them, earlier in the task or in a task it `needs:`. `jig lint` warns about a count of 0 with labels and no such assertion. Without labels there is nothing to mistype, and a wrong `apiVersion` or `kind`, or one the cluster does not serve, fails the poll rather than listing nothing.
 - **The failure** lists what is left, one object per line, each terminating one with its `deletionTimestamp`:
 
   ```text
@@ -1902,6 +1903,7 @@ run. Errors come before warnings.
 | a `$jig/regex` of `.+`, which `$jig/notEmpty` says directly |
 | a `match` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
 | an applied document declaring `status:`, which is [an assertion missing its label](#assertions) |
+| a [count of 0](#none-left) under labels no earlier assertion found objects under, in the same task or a task it needs |
 
 Warnings do not fail: a suite that works is not broken because one pattern is lazy. `--deny-warnings`
 disagrees, which is usually what CI wants.

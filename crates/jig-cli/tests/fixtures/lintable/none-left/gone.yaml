@@ -1,0 +1,25 @@
+# The same selector `create` found objects under: not a finding.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"
+    app: kept
+---
+# A mistyped value nothing earlier found.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"
+    app: kpet
+---
+# No selector: a mistyped kind fails discovery rather than listing nothing, so not a finding.
+apiVersion: v1
+kind: Secret
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"

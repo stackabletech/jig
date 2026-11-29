@@ -4,7 +4,7 @@
 //! problem.
 //!
 //! Structural only. Whether an assertion could ever fail is not decided here, apart from a pattern
-//! that matches any input.
+//! that matches any input and a count of 0 under labels nothing earlier found.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -19,8 +19,8 @@ use crate::{
     config::{Config, Refusal, Scenario, Step, TestCase, resolve_dimensions},
     executor::MAX_CASE_NAME_LEN,
     manifest::{
-        ASSERTION_LABEL_KEY, Claim, ManifestDocument, ManifestFileError, parse_manifest_documents,
-        read_manifest_file,
+        ASSERTION_LABEL_KEY, AssertionSpec, Claim, ManifestDocument, ManifestFileError,
+        parse_manifest_documents, read_manifest_file,
     },
     template::{TemplateRenderer, bind_placeholders, var_placeholders},
 };
@@ -245,6 +245,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             return findings;
         }
     };
+    let mut assertions = HashMap::new();
     for task in &scenario.tasks {
         let mut names: Vec<&String> = task.vars.keys().collect();
         names.sort();
@@ -270,6 +271,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             renderer: &renderer,
             other_cluster: &other_cluster,
         };
+        let mut task_assertions = Vec::new();
         for (index, step) in task.steps.iter().enumerate() {
             // A read that cannot see its binding fails to render too, and saying it twice helps
             // nobody.
@@ -280,10 +282,133 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
                 continue;
             }
             findings.extend(check_step(at, &task.id, step, &case.dir, &paths, &bound));
+            // A file that does not read or parse is check_step's finding.
+            if let Step::Manifests(manifests) = step
+                && let Ok(file) = read_manifest_file(&case.dir, &manifests.path, &renderer)
+            {
+                task_assertions.extend(file.documents.into_iter().filter_map(|document| {
+                    match document {
+                        ManifestDocument::Assert(spec) => Some((manifests.path.clone(), spec)),
+                        ManifestDocument::Apply(_) => None,
+                    }
+                }));
+            }
         }
+        assertions.insert(task.id.clone(), task_assertions);
     }
+    findings.extend(check_none_left_selectors(at, &scenario, &assertions));
 
     findings
+}
+
+/// A count of 0 passes on a selector that matches nothing, so a mistyped label passes it whether
+/// or not the objects are left. Only a claim that found objects under the same labels, earlier in
+/// the same task or in a task it needs, shows the selector can match. No selector is not checked:
+/// a mistyped kind fails discovery rather than listing nothing.
+fn check_none_left_selectors(
+    at: &str,
+    scenario: &Scenario,
+    assertions: &HashMap<String, Vec<(String, AssertionSpec)>>,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for task in &scenario.tasks {
+        let Some(own) = assertions.get(&task.id) else {
+            continue;
+        };
+        let before: Vec<&AssertionSpec> = ancestors(scenario, &task.id)
+            .iter()
+            .filter_map(|id| assertions.get(id))
+            .flatten()
+            .map(|(_, spec)| spec)
+            .collect();
+        for (index, (path, spec)) in own.iter().enumerate() {
+            let Claim::All {
+                labels,
+                count: Some(0),
+            } = &spec.claim
+            else {
+                continue;
+            };
+            if labels.is_empty() {
+                continue;
+            }
+            let earlier = before
+                .iter()
+                .copied()
+                .chain(own[..index].iter().map(|(_, spec)| spec));
+            if earlier
+                .into_iter()
+                .any(|positive| shows_selector_matches(positive, spec, labels))
+            {
+                continue;
+            }
+            findings.push(Finding::warning(
+                at,
+                format!(
+                    "task '{}', {path}, {}/{}: a count of 0 also passes on a selector that never \
+                     matched, and no earlier assertion in this task or a task it needs found a {} \
+                     carrying these labels. Assert the objects with the same labels before they \
+                     are removed",
+                    task.id,
+                    spec.kind,
+                    spec.subject(),
+                    spec.kind,
+                ),
+            ));
+        }
+    }
+    findings
+}
+
+/// Whether `positive` can only pass on an object of `zero`'s kind carrying every one of `labels`:
+/// an `all` that requires objects under a selector at least as narrow, or a `match` declaring the
+/// labels as plain strings.
+fn shows_selector_matches(
+    positive: &AssertionSpec,
+    zero: &AssertionSpec,
+    labels: &[(String, String)],
+) -> bool {
+    if positive.api_version != zero.api_version || positive.kind != zero.kind {
+        return false;
+    }
+    match &positive.claim {
+        Claim::All {
+            labels: selected,
+            count,
+        } => count != &Some(0) && labels.iter().all(|label| selected.contains(label)),
+        Claim::Match { .. } => {
+            let declared = positive
+                .expected_fields
+                .get("metadata")
+                .and_then(|metadata| metadata.get("labels"));
+            labels.iter().all(|(key, value)| {
+                declared
+                    .and_then(|declared| declared.get(key.as_str()))
+                    .and_then(Value::as_str)
+                    == Some(value.as_str())
+            })
+        }
+        Claim::Absent { .. } => false,
+    }
+}
+
+/// Every task `task` needs, directly or through another. Unknown names and cycles are
+/// `TaskDag::build`'s findings, so they are skipped here.
+fn ancestors(scenario: &Scenario, task: &str) -> HashSet<String> {
+    let mut seen = HashSet::new();
+    let mut pending = vec![task.to_string()];
+    while let Some(id) = pending.pop() {
+        let Some(current) = scenario.tasks.iter().find(|t| t.id == id) else {
+            continue;
+        };
+        for need in &current.needs {
+            if seen.insert(need.clone()) {
+                pending.push(need.clone());
+            }
+        }
+    }
+    seen.remove(task);
+    seen
 }
 
 /// The `bind:` reads of the file a `manifests:` or `helm:` step names, which parsing the scenario

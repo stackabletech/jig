@@ -195,6 +195,27 @@ fn a_pattern_that_matches_anything_is_a_warning() {
     );
 }
 
+/// A count of 0 under a selector nothing matched passes whether or not the objects are left. Only
+/// an assertion that found objects under those labels, before it in the same task or in a task it
+/// needs, clears it. A count of 0 with no selector cannot be mistyped into matching nothing.
+#[test]
+fn a_count_of_zero_no_earlier_assertion_matched_is_a_warning() {
+    let (out, _) = lint(BROKEN, &[]);
+    assert!(
+        out.contains("task 'removed', gone.yaml, ConfigMap/*[app=kpet]: a count of 0"),
+        "{out}"
+    );
+    assert!(
+        out.contains("task 'unordered', unordered.yaml, ConfigMap/*[app=kept]: a count of 0"),
+        "a task that does not need the one finding the objects proves nothing: {out}"
+    );
+    assert!(
+        !out.contains("gone.yaml, ConfigMap/*[app=kept]"),
+        "the selector `create` found objects under is not a finding: {out}"
+    );
+    assert!(!out.contains("gone.yaml, Secret/"), "{out}");
+}
+
 /// Stripping the lazy patterns must not become "complain about every pattern".
 #[test]
 fn a_real_pattern_is_not_reported() {

@@ -1,0 +1,12 @@
+tasks:
+  - id: create
+    steps:
+      - manifests: created.yaml
+  - id: removed
+    needs: [create]
+    steps:
+      - manifests: gone.yaml
+  # Runs beside `create`, so what `create` found says nothing about this selector.
+  - id: unordered
+    steps:
+      - manifests: unordered.yaml
