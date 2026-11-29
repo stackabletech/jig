@@ -81,12 +81,14 @@ whoami
 SHELL
     expect "^testuser/access-hbase\.$namespace\.svc\.cluster\.local@$realm \(auth:KERBEROS\)$" "whoami"
     ;;
-  no-grant)
-    # An authenticated principal without the grant testuser has. The step's `rejected:` says what
-    # the refusal has to show.
-    kinit_as stranger
-    /stackable/hbase/bin/hbase shell --noninteractive <<'SHELL'
-create 'stranger', 'cf1'
+  create-as-stranger | create-as-testuser)
+    # A table named after the principal: stranger, authenticated without the grant testuser has,
+    # is refused, and the step's `rejected:` says what the refusal has to show. testuser is its
+    # control.
+    user=${claim#create-as-}
+    kinit_as "$user"
+    /stackable/hbase/bin/hbase shell --noninteractive <<SHELL
+create '$user', 'cf1'
 SHELL
     ;;
   round-trip)

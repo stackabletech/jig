@@ -158,14 +158,16 @@ EOF
     expect 'value=42extra' "row2"
     expect '^true$' "exists on row2"
     ;;
+  # Refused for one user and allowed for another, who is the step's control. What they write is
+  # named after the user, so the control's write is not the one refused-writes-absent looks for.
   put-public)
-    refused <<'EOF'
-put 'public:test', 'rowX', 'cf1', 'unauthorized'
+    refused <<EOF
+put 'public:test', 'row_$user', 'cf1', 'unauthorized'
 EOF
     ;;
   put)
-    refused <<'EOF'
-put 'developers:test', 'row4', 'cf1', 'unauthorized'
+    refused <<EOF
+put 'developers:test', 'row_$user', 'cf1', 'unauthorized'
 EOF
     ;;
   describe-public)
@@ -174,15 +176,15 @@ describe_namespace 'public'
 EOF
     ;;
   create-public)
-    refused <<'EOF'
-create 'public:developer_table', 'cf1'
+    refused <<EOF
+create 'public:${user}_table', 'cf1'
 EOF
     ;;
   refused-writes-absent)
     # The refused writes left nothing behind.
     allowed <<'EOF'
-get 'public:test', 'rowX'
-get 'developers:test', 'row4'
+get 'public:test', 'row_developer'
+get 'developers:test', 'row_readonlyuser'
 exists 'public:developer_table'
 EOF
     if [ "$(grep -cE '^0 row\(s\)' <<<"$out")" -ne 2 ]; then

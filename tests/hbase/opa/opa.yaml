@@ -83,7 +83,9 @@ tasks:
       - manifests: client.yaml
 
   # In upstream's order, since each claim builds on the tables the ones before created. Every step
-  # is a `run:`: a policy decision does not change on retry, and the claims are not idempotent.
+  # is a `run:`: a policy decision does not change on retry, and the claims are not idempotent. Each
+  # refusal's control is the same claim by a user the policy allows it, `public` in its own
+  # namespace and `developer` in `developers`.
   - id: check-access
     needs: [client]
     timeout: 15m
@@ -100,12 +102,16 @@ tasks:
       - run: {program: hbase_as.sh, pod: access-hbase-0, args: [readonlyuser, get-exists]}
       - run: {program: hbase_as.sh, pod: access-hbase-0, args: [developer, put-public]}
         rejected: OPA denied the request
+        control: {args: [public, put-public]}
       - run: {program: hbase_as.sh, pod: access-hbase-0, args: [readonlyuser, put]}
         rejected: OPA denied the request
+        control: {args: [developer, put]}
       - run: {program: hbase_as.sh, pod: access-hbase-0, args: [developer, describe-public]}
         rejected: OPA denied the request
+        control: {args: [public, describe-public]}
       - run: {program: hbase_as.sh, pod: access-hbase-0, args: [developer, create-public]}
         rejected: OPA denied the request
+        control: {args: [public, create-public]}
       - run: {program: hbase_as.sh, pod: access-hbase-0, args: [admin, refused-writes-absent]}
 
   - id: test-runner
