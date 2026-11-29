@@ -88,35 +88,44 @@ tasks:
 
   # What the policy in opa.yaml grants, per user. admins: everything. developers (alice): rw on
   # /developers, ro on /developers-ro. alice: rw on /alice. bob: rw on /bob, ro on /developers, and rw
-  # on the one file /developers/file-from-bob.
+  # on the one file /developers/file-from-bob. Each refusal's control is the same request by a user
+  # the policy lets make it, so a refusal counts only while that user gets through.
   - id: check-authorization
     needs: [create-directories]
     timeout: 10m
     steps:
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -ls, /]}
         rejected: OPA denied the request
+        control: {args: [admin, dfs, -ls, /]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -ls, /alice]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -ls, /bob]}
         rejected: OPA denied the request
+        control: {args: [bob, dfs, -ls, /bob]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -ls, /developers]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -ls, /developers-ro]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -put, -f, /etc/hosts, /alice/]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -put, -f, /etc/hosts, /bob/]}
         rejected: OPA denied the request
+        control: {args: [bob, dfs, -put, -f, /etc/hosts, /bob/]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -put, -f, /etc/hosts, /developers/]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [alice, dfs, -put, -f, /etc/hosts, /developers-ro/]}
         rejected: OPA denied the request
+        control: {args: [admin, dfs, -put, -f, /etc/hosts, /developers-ro/]}
 
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, dfs, -ls, /]}
         rejected: OPA denied the request
+        control: {args: [admin, dfs, -ls, /]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, dfs, -ls, /alice]}
         rejected: OPA denied the request
+        control: {args: [alice, dfs, -ls, /alice]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, dfs, -ls, /bob]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, dfs, -ls, /developers]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, dfs, -ls, /developers-ro]}
         rejected: OPA denied the request
+        control: {args: [alice, dfs, -ls, /developers-ro]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, dfs, -put, -f, /etc/hosts, /developers/]}
         rejected: OPA denied the request
+        control: {args: [alice, dfs, -put, -f, /etc/hosts, /developers/]}
       - check: {program: hdfs_as.sh, pod: hdfs-client-0, args: [bob, dfs, -put, -f, -d, /etc/hosts, /developers/file-from-bob]}
 
   # Needs a block written, which `check-authorization` does. Reads the logs of both datanodes, since
