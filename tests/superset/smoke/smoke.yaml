@@ -62,8 +62,17 @@ tasks:
     needs: [install-superset, test-helper]
     timeout: 5m
     steps:
-      # A Prometheus scrape and one claim about its text. A program only because jig has no way to
-      # assert a metric.
+      # The welcome page counts each visit in `superset_welcome`, and sends an anonymous visitor on
+      # to the login page, which has to answer. jig does not follow the redirect.
       - check:
-          program: metrics.py
+          http: http://superset-node:8088/superset/welcome/
           pod: python-0
+          response: {status: 302, headers: {location: {$jig/regex: '.*/login/.*'}}}
+      - check:
+          http: http://superset-node:8088/login/
+          pod: python-0
+          response: {status: 200}
+      - check:
+          http: http://superset-node-default-metrics:9102/metrics
+          pod: python-0
+          response: {status: 200, body: {$jig/contains: superset_welcome}}
