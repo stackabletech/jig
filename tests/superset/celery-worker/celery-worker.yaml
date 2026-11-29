@@ -80,9 +80,10 @@ tasks:
       - check:
           program: async_query.py
           pod: python-0
-      - check: |
-          kubectl -n {{ namespace }} logs deployment/superset-worker-default -c superset \
-            | grep --extended-regexp 'Task sql_lab.get_sql_results\[[0-9a-f-]+\] succeeded'
+      - check:
+          log: deployment/superset-worker-default
+          container: superset
+          contains: [{$jig/regex: '.*Task sql_lab.get_sql_results\[[0-9a-f-]+\] succeeded.*'}]
       # Upstream's check, and still the only one that reads Redis itself.
       - check: |
           keys=$(kubectl -n {{ namespace }} exec superset-redis-master-0 -- redis-cli --pass superset --no-auth-warning KEYS '*')

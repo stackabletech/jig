@@ -170,8 +170,7 @@ tasks:
           method: POST
           json: {username: integrationtest, password: integrationtest, provider: ldap, refresh: true}
           response: *not-authorized
-      - check: |
-          if ! kubectl -n {{ namespace }} logs superset-node-default-0 -c superset | grep --fixed-strings 'certificate verify failed'; then
-            echo "Superset's log names no failed certificate verification for the refused login" >&2
-            exit 1
-          fi
+      - check:
+          log: superset-node-default-0
+          container: superset
+          contains: [certificate verify failed]
