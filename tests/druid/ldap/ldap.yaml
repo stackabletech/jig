@@ -86,16 +86,12 @@ tasks:
           pod: checks-0
           args: ["{{ namespace }}", logins]
       # Why each refusal came, from each process's log.
-      - check: |
-          for role in broker coordinator historical middlemanager router; do
-            log=$(kubectl -n {{ namespace }} logs derby-druid-$role-default-0 -c druid)
-            for line in "Password incorrect for LDAP user integrationtest" "User not found: nosuchuser"; do
-              if ! grep --quiet --fixed-strings "$line" <<< "$log"; then
-                echo "$role logged no \"$line\"" >&2
-                exit 1
-              fi
-            done
-          done
+      - check:
+          log: {labels: {app.kubernetes.io/name: druid, app.kubernetes.io/instance: derby-druid}}
+          container: druid
+          contains:
+            - Password incorrect for LDAP user integrationtest
+            - "User not found: nosuchuser"
 
   - id: ingest
     needs: [check-logins]
@@ -158,13 +154,8 @@ tasks:
           program: authcheck.py
           pod: checks-0
           args: ["{{ namespace }}", refused, secondtest]
-      - check: |
-          for role in broker coordinator historical middlemanager router; do
-            # Into a variable first: `grep --quiet` would end the pipe early, and pipefail fail it.
-            log=$(kubectl -n {{ namespace }} logs derby-druid-$role-default-0 -c druid)
-            # "validation" where the foreign CA has the same name as a trusted one, "building" where not.
-            if ! grep --quiet --extended-regexp 'PKIX path (validation|building) failed' <<< "$log"; then
-              echo "$role logged no failed certificate verification for the refused login" >&2
-              exit 1
-            fi
-          done
+      # "validation" where the foreign CA has the same name as a trusted one, "building" where not.
+      - check:
+          log: {labels: {app.kubernetes.io/name: druid, app.kubernetes.io/instance: derby-druid}}
+          container: druid
+          contains: [{$jig/regex: '.*PKIX path (validation|building) failed.*'}]
