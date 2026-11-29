@@ -238,8 +238,8 @@ async fn a_forbidden_line_fails_a_check_at_once_with_the_line_before_it() {
     );
 }
 
-/// An escape sequence the container never ends, such as an OSC without BEL, once swallowed every
-/// line after it, the forbidden one included.
+/// An escape sequence the container never ends, such as an OSC without BEL, must not swallow the
+/// lines after it, the forbidden one included.
 #[rstest::rstest]
 #[case::osc_to_the_next_line("x \x1b]0;title\nERROR boom\n")]
 #[case::csi_to_the_next_line("x \x1b[12\nERROR boom\n")]

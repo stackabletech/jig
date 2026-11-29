@@ -1300,7 +1300,6 @@ fn walk_observed_generations(
     }
 }
 
-/// Every `$jig/regex` pattern in a value, at any depth.
 /// An empty list where the API server never keeps one: in any object's `metadata`, and anywhere in
 /// a built-in kind, whose Go types leave an empty list out. An empty list matches only an empty
 /// one, so the field is missing and the assertion fails to its deadline.
@@ -1367,6 +1366,7 @@ fn walk_empty_lists(value: &Value, path: &str, found: &mut impl FnMut(&str)) {
     }
 }
 
+/// Every `$jig/regex` pattern in a value, at any depth.
 fn walk_patterns(value: &Value, found: &mut impl FnMut(&str)) {
     match value {
         Value::Mapping(map) => {
