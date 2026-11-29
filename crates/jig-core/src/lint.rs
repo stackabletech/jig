@@ -425,7 +425,12 @@ fn check_file_reads(
     let path = match step {
         Step::Manifests(manifests) => manifests.path.clone(),
         Step::Helm(helm) => renderer.render_string(helm.values.as_ref()?).ok()?,
-        Step::Run(_) | Step::Check(_) | Step::Patch(_) | Step::Delete(_) | Step::Operators(_) => {
+        Step::Run(_)
+        | Step::Check(_)
+        | Step::Patch(_)
+        | Step::Delete(_)
+        | Step::Operators(_)
+        | Step::Operator(_) => {
             return None;
         }
     };
@@ -587,7 +592,10 @@ fn check_step(
         )),
         // Nothing to check statically: the target is named in the document itself, and the objects
         // a patch or a delete acts on are created by earlier steps, which only a cluster can confirm.
-        Step::Patch(_) | Step::Delete(_) => {}
+        // Whether an operator name leads to an operator jig can stop is the cluster's answer too,
+        // and the case-level rules (`exclusive: true`, a start after a stop) are refused when the
+        // case is parsed.
+        Step::Patch(_) | Step::Delete(_) | Step::Operator(_) => {}
         // Whether the release exists and names these operators is stackablectl's answer.
         Step::Operators(operators) => {
             if let crate::config::OperatorsAction::Install { release_file, .. } = &operators.action
@@ -616,7 +624,7 @@ fn render_step_strings(
     renderer: &TemplateRenderer,
 ) -> anyhow::Result<()> {
     match step {
-        Step::Manifests(_) => {}
+        Step::Manifests(_) | Step::Operator(_) => {}
         Step::Run(run) => render_command(&run.command, renderer)?,
         Step::Check(check) => render_command(&check.command, renderer)?,
         Step::Helm(helm) => {

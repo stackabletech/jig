@@ -1695,6 +1695,33 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
                 crate::output::bound_value(value.as_deref())
             ),
         )),
+        // Which operator was not running, and from when it ran again, explains what the cluster
+        // did and did not do during the task, and that the kept namespace has seen it since.
+        Event::OperatorStopped {
+            operator, replicas, ..
+        } => Some((
+            Detail::Output,
+            format!("stopped {operator} ({replicas} → 0 replicas)"),
+        )),
+        Event::OperatorStarted {
+            operator,
+            replicas,
+            restored_after,
+            ..
+        } => Some((
+            Detail::Output,
+            match restored_after {
+                Some(outcome) => format!(
+                    "restored {operator} ({replicas} {}) after the task {outcome}",
+                    if *replicas == 1 {
+                        "replica"
+                    } else {
+                        "replicas"
+                    }
+                ),
+                None => format!("started {operator} (0 → {replicas} replicas)"),
+            },
+        )),
         // What the operators ran is the first question about a failure after an upgrade.
         Event::OperatorsReady {
             release, versions, ..

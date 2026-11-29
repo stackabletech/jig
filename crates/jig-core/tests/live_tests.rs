@@ -1333,3 +1333,21 @@ fn a_log_read_is_the_running_steps_detail() {
     let lines = compose_block(&[u], None, 200, 100, &Style::plain());
     assert!(lines[1].contains("read opa-0/opa: 12 lines"), "{lines:?}");
 }
+
+/// No step row shows a start at the end of the task, so the pane line is the only place it shows.
+#[test]
+fn an_operator_started_at_the_end_of_the_task_is_logged_and_one_started_by_a_step_is_not() {
+    let started = |restored_after: Option<&str>| Event::OperatorStarted {
+        task_id: "scale".to_string(),
+        operator: "commons-operator".to_string(),
+        namespace: "stackable-operators".to_string(),
+        deployment: "commons-operator-deployment".to_string(),
+        replicas: 1,
+        restored_after: restored_after.map(str::to_string),
+        changed: None,
+        waited: true,
+    };
+
+    assert!(jig_core::live::is_notable(&started(Some("failed"))));
+    assert!(!jig_core::live::is_notable(&started(None)));
+}

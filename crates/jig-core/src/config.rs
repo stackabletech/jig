@@ -1189,6 +1189,46 @@ pub struct Scenario {
     pub tasks: Vec<Task>,
 }
 
+/// Refuses an `operator:` step in a case that is not exclusive, a `start:` of an operator no earlier
+/// step of the same task stopped, and a second `stop:` of one the task already stopped. A stop
+/// ends with its task, so a start in a later task would find the operator running.
+fn check_operator_steps(tasks: &[Task], exclusive: bool) -> std::result::Result<(), String> {
+    for task in tasks {
+        let mut stopped: Vec<&str> = Vec::new();
+        for step in &task.steps {
+            let Step::Operator(step) = step else {
+                continue;
+            };
+            if !exclusive {
+                return Err(format!(
+                    "task '{}' stops or starts {}, which every namespace on the cluster depends \
+                     on, so the case needs 'exclusive: true'",
+                    task.id, step.operator
+                ));
+            }
+            let operator = step.operator.as_str();
+            match step.action {
+                OperatorAction::Stop if stopped.contains(&operator) => {
+                    return Err(format!(
+                        "task '{}' stops {operator} twice, with no 'start' between",
+                        task.id
+                    ));
+                }
+                OperatorAction::Stop => stopped.push(operator),
+                OperatorAction::Start if !stopped.contains(&operator) => {
+                    return Err(format!(
+                        "task '{}' starts {operator}, which no earlier step of the task stopped: \
+                         a stop ends with its task",
+                        task.id
+                    ));
+                }
+                OperatorAction::Start => stopped.retain(|name| *name != operator),
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The task a case-level `operators:` becomes.
 pub const INSTALL_OPERATORS_TASK: &str = "install-operators";
 
@@ -1247,6 +1287,7 @@ impl TryFrom<RawScenario> for Scenario {
                 task.id
             ));
         }
+        check_operator_steps(&tasks, raw.exclusive)?;
         if let Some(operators) = raw.operators {
             if operators.install.is_empty() {
                 return Err("'operators.install' names no operator".to_string());
@@ -1762,6 +1803,32 @@ pub enum Step {
     Delete(DeleteStep),
     /// Install the SDP operators of a release, or move the installed ones to another release.
     Operators(OperatorsStep),
+    /// Stop an SDP operator already on the cluster, or start one an earlier step of the task
+    /// stopped.
+    Operator(OperatorStep),
+}
+
+/// `operator: {stop: X}` or `operator: {start: X}`.
+#[derive(Debug, Clone)]
+pub struct OperatorStep {
+    /// The name of the Service its conversion webhook names, such as `commons-operator`. Not
+    /// rendered: it names something on the cluster, the same for every combination.
+    pub operator: String,
+    pub action: OperatorAction,
+    pub timeout: Option<Duration>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperatorAction {
+    Stop,
+    Start,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOperatorStep {
+    stop: Option<String>,
+    start: Option<String>,
 }
 
 /// `operators:`, as a step and as the case's [`INSTALL_OPERATORS_TASK`].
@@ -2254,7 +2321,8 @@ impl Step {
             | Self::Helm(_)
             | Self::Patch(_)
             | Self::Delete(_)
-            | Self::Operators(_) => &[],
+            | Self::Operators(_)
+            | Self::Operator(_) => &[],
         }
     }
 
@@ -2293,6 +2361,7 @@ impl Step {
                     .collect(),
                 OperatorsAction::Upgrade => vec![step.release.clone()],
             },
+            Self::Operator(_) => Vec::new(),
         }
     }
 
@@ -2326,6 +2395,10 @@ impl Step {
                 OperatorsAction::Install { .. } => format!("operators install {}", step.release),
                 OperatorsAction::Upgrade => format!("operators upgrade {}", step.release),
             },
+            Self::Operator(step) => match step.action {
+                OperatorAction::Stop => format!("operator stop {}", step.operator),
+                OperatorAction::Start => format!("operator start {}", step.operator),
+            },
         }
     }
 
@@ -2354,6 +2427,7 @@ impl Step {
             Self::Patch(step) => step.timeout,
             Self::Delete(step) => step.timeout,
             Self::Operators(step) => step.timeout,
+            Self::Operator(step) => step.timeout,
         }
     }
 }
@@ -2375,6 +2449,7 @@ impl<'de> Deserialize<'de> for Step {
             patch: Option<yaml_serde::Value>,
             delete: Option<yaml_serde::Value>,
             operators: Option<yaml_serde::Value>,
+            operator: Option<yaml_serde::Value>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
             timeout: Option<Duration>,
             #[serde(default, deserialize_with = "deserialize_optional_duration")]
@@ -2399,10 +2474,13 @@ impl<'de> Deserialize<'de> for Step {
             .map(parse_refusal)
             .transpose()
             .map_err(serde::de::Error::custom)?;
-        // `helm:`, `delete:` and `operators:` are left out: none has an answer jig reads as a
-        // refusal.
+        // `helm:`, `delete:`, `operators:` and `operator:` are left out: none has an answer jig
+        // reads as a refusal.
         if rejected.is_some()
-            && (raw.helm.is_some() || raw.delete.is_some() || raw.operators.is_some())
+            && (raw.helm.is_some()
+                || raw.delete.is_some()
+                || raw.operators.is_some()
+                || raw.operator.is_some())
         {
             return Err(serde::de::Error::custom(
                 "'rejected' goes on a 'manifests', 'patch', 'run' or 'check' step",
@@ -2481,11 +2559,12 @@ impl<'de> Deserialize<'de> for Step {
             raw.patch.is_some(),
             raw.delete.is_some(),
             raw.operators.is_some(),
+            raw.operator.is_some(),
         ];
         if kinds.iter().filter(|present| **present).count() != 1 {
             return Err(serde::de::Error::custom(
                 "a step must have exactly one of 'manifests', 'run', 'check', 'helm', 'patch', \
-                 'delete' or 'operators'",
+                 'delete', 'operators' or 'operator'",
             ));
         }
 
@@ -2540,6 +2619,39 @@ impl<'de> Deserialize<'de> for Step {
             return Err(serde::de::Error::custom(
                 "'recreated' is only valid on a 'delete' step, which records what it deleted",
             ));
+        }
+
+        if let Some(value) = raw.operator {
+            if remains.is_some() {
+                return Err(serde::de::Error::custom(
+                    "'remains' is not valid on an 'operator' step, which stops or starts the \
+                     operator once",
+                ));
+            }
+            let parsed: RawOperatorStep = yaml_serde::from_value(value).map_err(|e| {
+                serde::de::Error::custom(format!(
+                    "an 'operator' step is 'stop: <operator>' or 'start: <operator>': {e}"
+                ))
+            })?;
+            let (operator, action) = match (parsed.stop, parsed.start) {
+                (Some(operator), None) => (operator, OperatorAction::Stop),
+                (None, Some(operator)) => (operator, OperatorAction::Start),
+                _ => {
+                    return Err(serde::de::Error::custom(
+                        "an 'operator' step has exactly one of 'stop' or 'start'",
+                    ));
+                }
+            };
+            if operator.is_empty() {
+                return Err(serde::de::Error::custom(
+                    "an 'operator' step names no operator",
+                ));
+            }
+            return Ok(Self::Operator(OperatorStep {
+                operator,
+                action,
+                timeout,
+            }));
         }
 
         if let Some(path) = raw.manifests {

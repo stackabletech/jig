@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 
 use crate::{
-    exclusive,
+    exclusive, operator_stop,
     reactor::{Reactor, Remaining, ResourceRef},
     stamp,
     teardown::{DISCOVERY_FAILURE_GRACE, StillTerminating, ordered_teardown},
@@ -31,6 +31,14 @@ impl Target {
             Self::All => format!("{}={}", stamp::MANAGED_BY_KEY, stamp::MANAGED_BY_VALUE),
         }
     }
+
+    /// Picks the operator Deployments the target's runs stopped.
+    pub fn stopped_selector(&self) -> String {
+        match self {
+            Self::Run(id) => operator_stop::run_selector(id),
+            Self::All => operator_stop::STOPPED_BY_KEY.to_string(),
+        }
+    }
 }
 
 /// What carries the target's label.
@@ -49,13 +57,19 @@ pub struct Found {
     pub leases: Vec<String>,
     /// The SDP operators those Leases kept after a failed case, as stackablectl names them.
     pub operators: Vec<String>,
+    /// Operator Deployments an `operator:` step stopped and no run started again, because jig was
+    /// killed.
+    pub stopped: Vec<operator_stop::StoppedDeployment>,
     /// What could not be listed. Something with the label may be there too.
     pub problems: Vec<String>,
 }
 
 impl Found {
     pub fn is_empty(&self) -> bool {
-        self.namespaces.is_empty() && self.objects.is_empty() && self.leases.is_empty()
+        self.namespaces.is_empty()
+            && self.objects.is_empty()
+            && self.leases.is_empty()
+            && self.stopped.is_empty()
     }
 }
 
@@ -109,6 +123,10 @@ pub async fn find(reactor: &dyn Reactor, target: &Target) -> Result<Found> {
             .problems
             .push(format!("Leases in {}: {error:#}", exclusive::NAMESPACE)),
     }
+    match operator_stop::find_stopped(reactor, &target.stopped_selector()).await {
+        Ok(stopped) => found.stopped = stopped,
+        Err(error) => found.problems.push(format!("{error:#}")),
+    }
     Ok(found)
 }
 
@@ -142,6 +160,19 @@ pub enum Progress {
     },
     /// A run's Lease in [`exclusive::NAMESPACE`], by name.
     LeaseDeleted(String),
+    /// An operator Deployment a killed run left stopped runs again, available with `replicas`.
+    OperatorStarted {
+        namespace: String,
+        deployment: String,
+        replicas: i64,
+        /// Set when something else changed `spec.replicas` while it was stopped, which was left.
+        changed: Option<i64>,
+    },
+    OperatorStartFailed {
+        namespace: String,
+        deployment: String,
+        error: String,
+    },
     ObjectFailed {
         object: ResourceRef,
         error: String,
@@ -150,13 +181,14 @@ pub enum Progress {
     Warning(String),
 }
 
-/// Tears down every namespace at once, the way a run's teardown does, waiting up to `timeout` for
-/// them, then deletes the cluster-scoped objects, removes the operators a Lease kept as a run's
-/// teardown does, and deletes the Leases. Only the operators are waited for.
+/// Starts the operators a killed run left stopped and waits until they are available, tears down
+/// every namespace at once, the way a run's teardown does, waiting up to `timeout` for them, then
+/// deletes the cluster-scoped objects, removes the operators a Lease kept as a run's teardown does,
+/// and deletes the Leases. Only the operators are waited for.
 ///
 /// The Leases stay when the operators could not be removed, so no run starts on them.
 ///
-/// Returns how many namespaces and objects could not be removed.
+/// Returns how many operators, namespaces and objects could not be started or removed.
 pub async fn remove(
     reactor: &dyn Reactor,
     found: &Found,
@@ -164,8 +196,43 @@ pub async fn remove(
     interval: Duration,
     report: &(dyn Fn(Progress) + Sync),
 ) -> usize {
-    // Concurrent, so a namespace that will not go holds up none of the others.
     let deadline = Instant::now() + timeout;
+    // First, so a namespace whose objects need the operator's conversion webhook can go.
+    let mut failed = 0;
+    for stopped in &found.stopped {
+        let started = async {
+            let started = operator_stop::restore(reactor, stopped).await?;
+            operator_stop::wait_until_available(
+                reactor,
+                &stopped.namespace,
+                &stopped.name,
+                started.changed.unwrap_or(started.replicas),
+                deadline,
+                interval,
+                |_| {},
+            )
+            .await?;
+            anyhow::Ok(started)
+        };
+        match started.await {
+            Ok(started) => report(Progress::OperatorStarted {
+                namespace: stopped.namespace.clone(),
+                deployment: stopped.name.clone(),
+                replicas: started.replicas,
+                changed: started.changed,
+            }),
+            Err(error) => {
+                failed += 1;
+                report(Progress::OperatorStartFailed {
+                    namespace: stopped.namespace.clone(),
+                    deployment: stopped.name.clone(),
+                    error: format!("{error:#}"),
+                });
+            }
+        }
+    }
+
+    // Concurrent, so a namespace that will not go holds up none of the others.
     let teardowns = found.namespaces.iter().map(|namespace| async move {
         let started = Instant::now();
         let warn = |message: String| report(Progress::Warning(message));
@@ -200,7 +267,10 @@ pub async fn remove(
             }
         }
     });
-    let mut failed: usize = futures::future::join_all(teardowns).await.into_iter().sum();
+    failed += futures::future::join_all(teardowns)
+        .await
+        .into_iter()
+        .sum::<usize>();
 
     for object in &found.objects {
         match reactor.delete("", object).await {

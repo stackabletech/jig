@@ -640,6 +640,53 @@ impl EventFormatter {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Event::OperatorStopped {
+                task_id,
+                operator,
+                namespace,
+                deployment,
+                replicas,
+            } => format!(
+                "{ts} [{task_id}] operator: stopped {operator} ({namespace}/{deployment}, \
+                 {replicas} → 0 replicas)"
+            ),
+            Event::OperatorStarted {
+                task_id,
+                operator,
+                namespace,
+                deployment,
+                replicas,
+                restored_after,
+                changed,
+                waited,
+            } => {
+                let mut line = match restored_after {
+                    Some(outcome) => format!(
+                        "{ts} [{task_id}] operator: restored {operator} ({namespace}/{deployment}, \
+                         {replicas} {}) after the task {outcome}",
+                        if *replicas == 1 {
+                            "replica"
+                        } else {
+                            "replicas"
+                        }
+                    ),
+                    None => format!(
+                        "{ts} [{task_id}] operator: started {operator} ({namespace}/{deployment}, \
+                         0 → {replicas} replicas)"
+                    ),
+                };
+                if let Some(changed) = changed {
+                    let _ = write!(
+                        line,
+                        "; something else set spec.replicas to {changed} while it was stopped, \
+                         which jig left as it is"
+                    );
+                }
+                if !waited {
+                    line.push_str(", without waiting for it to be available");
+                }
+                line
+            }
             // Under the `Running:` or `check:` line, which named the request.
             Event::HttpAnswered {
                 task_id,

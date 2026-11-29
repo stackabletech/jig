@@ -176,7 +176,6 @@ async fn behind_webhooks(reactor: &dyn Reactor, crds: &[Value]) -> Result<RunOpe
     let mut by_service: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for crd in crds {
-        let spec = crd.get("spec");
         let name = crd
             .get("metadata")
             .and_then(|m| m.get("name"))
@@ -187,21 +186,9 @@ async fn behind_webhooks(reactor: &dyn Reactor, crds: &[Value]) -> Result<RunOpe
         if !seen.insert(name.clone()) {
             continue;
         }
-        let service = spec
-            .and_then(|s| s.get("conversion"))
-            .and_then(|c| c.get("webhook"))
-            .and_then(|w| w.get("clientConfig"))
-            .and_then(|c| c.get("service"));
-        let namespace = service
-            .and_then(|s| s.get("namespace"))
-            .and_then(Value::as_str);
-        let service_name = service.and_then(|s| s.get("name")).and_then(Value::as_str);
-        match (namespace, service_name) {
-            (Some(namespace), Some(service_name)) => by_service
-                .entry((namespace.to_string(), service_name.to_string()))
-                .or_default()
-                .push(name),
-            _ => found.without_webhook.push(name),
+        match conversion_service(crd) {
+            Some(service) => by_service.entry(service).or_default().push(name),
+            None => found.without_webhook.push(name),
         }
     }
 
@@ -216,6 +203,20 @@ async fn behind_webhooks(reactor: &dyn Reactor, crds: &[Value]) -> Result<RunOpe
     }
     found.without_webhook.sort();
     Ok(found)
+}
+
+/// `(namespace, name)` of the Service a CRD's conversion webhook names.
+pub fn conversion_service(crd: &Value) -> Option<(String, String)> {
+    let service = crd
+        .get("spec")?
+        .get("conversion")?
+        .get("webhook")?
+        .get("clientConfig")?
+        .get("service")?;
+    Some((
+        service.get("namespace")?.as_str()?.to_string(),
+        service.get("name")?.as_str()?.to_string(),
+    ))
 }
 
 async fn containers_behind(

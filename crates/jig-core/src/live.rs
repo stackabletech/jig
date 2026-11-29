@@ -599,6 +599,8 @@ fn running_detail(event: &crate::events::Event) -> Option<String> {
         Event::AssertionRetrying { detail, .. } => Some(detail.clone()),
         Event::HelmInstalling { release, .. } => Some(format!("installing {release}")),
         Event::OperatorsReady { release, .. } => Some(format!("operators at release {release}")),
+        Event::OperatorStopped { operator, .. } => Some(format!("{operator} stopped")),
+        Event::OperatorStarted { operator, .. } => Some(format!("{operator} started")),
         Event::LogRead {
             pod,
             container,
@@ -678,6 +680,15 @@ pub fn is_notable(event: &crate::events::Event) -> bool {
             | Event::CleanupFailed { .. }
             | Event::CleanupWarning { .. }
     ) || matches!(event, Event::StateDumped { problems, .. } if !problems.is_empty())
+        // No step row shows a start at the end of the task, and the reader of a failure needs to
+        // know that the operator ran again after it.
+        || matches!(
+            event,
+            Event::OperatorStarted {
+                restored_after: Some(_),
+                ..
+            }
+        )
 }
 
 /// Which part of a run's lifecycle is happening now.

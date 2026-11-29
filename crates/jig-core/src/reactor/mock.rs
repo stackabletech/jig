@@ -748,6 +748,25 @@ impl Default for MockReactor {
     }
 }
 
+/// A JSON merge patch (RFC 7386): mappings merge, a null removes the key, anything else replaces.
+fn merge_patch(target: &mut Value, patch: &Value) {
+    let Some(patch) = patch.as_mapping() else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_mapping() {
+        *target = Value::Mapping(yaml_serde::Mapping::new());
+    }
+    let target = target.as_mapping_mut().expect("made a mapping above");
+    for (key, value) in patch {
+        if value.is_null() {
+            target.remove(key);
+        } else {
+            merge_patch(target.entry(key.clone()).or_insert(Value::Null), value);
+        }
+    }
+}
+
 /// Remove everything transitively owned by the deleted objects, as Kubernetes GC would.
 fn cascade_delete(
     objects: &mut HashMap<KindRef, Vec<MockObject>>,
@@ -835,6 +854,26 @@ impl Reactor for MockReactor {
         let hangs = {
             let mut state = self.state();
             state.patched.push(resource.clone());
+            // A resource set with `set_resource` takes the patch, so a later `get` sees it.
+            let key = format!(
+                "{}/{}/{}",
+                resource
+                    .get("apiVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                resource
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                resource
+                    .get("metadata")
+                    .and_then(|m| m.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            if let Some(stored) = state.resources.get_mut(&key) {
+                merge_patch(stored, resource);
+            }
             state.patch_hangs
         };
         if hangs {

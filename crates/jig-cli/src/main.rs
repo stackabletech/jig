@@ -1099,7 +1099,28 @@ async fn cleanup_command(
             plural(found.leases.len())
         )
     };
+    let starts = if found.stopped.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ", after starting {} operator{} it stopped",
+            found.stopped.len(),
+            plural(found.stopped.len())
+        )
+    };
     if dry_run {
+        for stopped in &found.stopped {
+            let replicas = stopped
+                .replicas
+                .map_or_else(|| "an unreadable count".to_string(), |n| n.to_string());
+            outln!(
+                "  {}  {}/{}, stopped by run {}, back to {replicas}",
+                style.dim("operator "),
+                stopped.namespace,
+                stopped.name,
+                stopped.run_id
+            );
+        }
         for namespace in &found.namespaces {
             outln!("  {}  {namespace}", style.dim("namespace"));
         }
@@ -1129,7 +1150,7 @@ async fn cleanup_command(
             jig_core::cleanup::Target::All => "run again with --yes instead of --dry-run",
         };
         outln!(
-            "would remove {counts} labelled {selector} from {}; {again}",
+            "would remove {counts} labelled {selector} from {}{starts}; {again}",
             reactor.cluster()
         );
         if !found.problems.is_empty() {
@@ -1139,7 +1160,7 @@ async fn cleanup_command(
     }
 
     outln!(
-        "removing {counts} labelled {selector} from {}",
+        "removing {counts} labelled {selector} from {}{starts}",
         reactor.cluster()
     );
     let report = |progress: Progress| match progress {
@@ -1181,6 +1202,31 @@ async fn cleanup_command(
             "  {}   operators {}, so the Leases stay: {}",
             style.red("FAILED"),
             operators.join(", "),
+            sanitize(&error)
+        ),
+        Progress::OperatorStarted {
+            namespace,
+            deployment,
+            replicas,
+            changed,
+        } => match changed {
+            None => outln!(
+                "  {}  Deployment {namespace}/{deployment} (0 → {replicas} replicas)",
+                style.green("started"),
+            ),
+            Some(changed) => outln!(
+                "  {}  Deployment {namespace}/{deployment}: something else set it to {changed} \
+                 replicas while it was stopped, left as it is",
+                style.green("started"),
+            ),
+        },
+        Progress::OperatorStartFailed {
+            namespace,
+            deployment,
+            error,
+        } => outln!(
+            "  {}   Deployment {namespace}/{deployment}: {}",
+            style.red("FAILED"),
             sanitize(&error)
         ),
         Progress::LeaseDeleted(name) => outln!(

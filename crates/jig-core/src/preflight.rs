@@ -397,7 +397,7 @@ pub async fn check_kinds_served(
                             installers.push((at(0), Installer::Opaque));
                             continue;
                         }
-                        Step::Patch(_) | Step::Delete(_) => continue,
+                        Step::Patch(_) | Step::Delete(_) | Step::Operator(_) => continue,
                     };
                     let Ok(docs) = read_manifest_file(&case.dir, &manifests.path, &task_renderer)
                         .map(|file| file.documents)

@@ -262,6 +262,34 @@ pub enum Event {
         /// Since the step started, the stackablectl call included.
         elapsed: Duration,
     },
+    /// An `operator:` step scaled an operator's Deployment to 0 and found its pods gone.
+    OperatorStopped {
+        task_id: String,
+        /// As the step names it, the Service of its conversion webhook.
+        operator: String,
+        namespace: String,
+        deployment: String,
+        /// What the Deployment had before, which a start restores.
+        replicas: i64,
+    },
+    /// An operator a task stopped runs again: by an `operator: {start: X}` step, or at the end of
+    /// the task that stopped it.
+    OperatorStarted {
+        task_id: String,
+        operator: String,
+        namespace: String,
+        deployment: String,
+        replicas: i64,
+        /// How the task ended, for a start at its end: `passed`, `failed` or `cancelled`. `None`
+        /// for a `start:` step.
+        restored_after: Option<String>,
+        /// Set when something else changed `spec.replicas` while it was stopped, which the start
+        /// left as it was.
+        changed: Option<i64>,
+        /// Whether it waited until the Deployment was available. A start after an interrupt only
+        /// sends the patch.
+        waited: bool,
+    },
     AssertionFailed {
         task_id: String,
         kind: String,
@@ -414,6 +442,8 @@ impl Event {
             | Self::HelmInstalling { task_id, .. }
             | Self::HelmInstalled { task_id, .. }
             | Self::OperatorsReady { task_id, .. }
+            | Self::OperatorStopped { task_id, .. }
+            | Self::OperatorStarted { task_id, .. }
             | Self::HttpAnswered { task_id, .. }
             | Self::LogRead { task_id, .. }
             | Self::RunStarted { task_id, .. }
@@ -549,6 +579,20 @@ impl Event {
             | Self::OperatorsReady {
                 task_id, release, ..
             } => all(&mut [task_id, release]),
+            Self::OperatorStopped {
+                task_id,
+                operator,
+                namespace,
+                deployment,
+                ..
+            }
+            | Self::OperatorStarted {
+                task_id,
+                operator,
+                namespace,
+                deployment,
+                ..
+            } => all(&mut [task_id, operator, namespace, deployment]),
             Self::AssertionFailed {
                 task_id,
                 kind,

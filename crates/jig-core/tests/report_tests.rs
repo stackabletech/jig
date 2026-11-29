@@ -1768,3 +1768,52 @@ fn a_failed_tasks_log_reads_are_kept() {
         "{rendered}"
     );
 }
+
+/// A kept namespace has seen the operator run again since the failure, and the report says so.
+#[test]
+fn a_failed_task_keeps_the_operator_it_stopped_and_restored() {
+    let mut report = RunReport::new("restarter", Path::new("tests"), false);
+    report.plan(0, dims());
+    report.observe(0, &started("scale"));
+    report.observe(
+        0,
+        &Event::OperatorStopped {
+            task_id: "scale".to_string(),
+            operator: "commons-operator".to_string(),
+            namespace: "stackable-operators".to_string(),
+            deployment: "commons-operator-deployment".to_string(),
+            replicas: 1,
+        },
+    );
+    report.observe(
+        0,
+        &Event::OperatorStarted {
+            task_id: "scale".to_string(),
+            operator: "commons-operator".to_string(),
+            namespace: "stackable-operators".to_string(),
+            deployment: "commons-operator-deployment".to_string(),
+            replicas: 1,
+            restored_after: Some("failed".to_string()),
+            changed: None,
+            waited: true,
+        },
+    );
+    report.observe(
+        0,
+        &Event::TaskFailed {
+            task_id: "scale".to_string(),
+            error: "assertion never matched".to_string(),
+        },
+    );
+    report.finish(0, false, Duration::from_secs(5));
+
+    let rendered = report.render(&Style::plain(), false, true);
+    assert!(
+        rendered.contains("stopped commons-operator (1 → 0 replicas)"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("restored commons-operator (1 replica) after the task failed"),
+        "{rendered}"
+    );
+}

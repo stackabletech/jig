@@ -425,7 +425,8 @@ pub trait Reactor: Send + Sync {
     async fn unowned_names(&self, namespace: &str, kind: &KindRef) -> Result<Vec<String>>;
 
     /// Every object of a kind in the namespace, whole, as `get` returns one. `label_selector` is
-    /// equality only, `key=value` joined by commas.
+    /// `key=value` or a bare `key` for its presence, joined by commas. An empty namespace lists every
+    /// namespace.
     async fn list(
         &self,
         namespace: &str,

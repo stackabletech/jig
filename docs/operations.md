@@ -279,6 +279,20 @@ That run writes its Lease again at its next renewal, within 15 seconds, and keep
 
 An identity that may not list Leases in `kube-system` cleans up without them, and does not count that as something it could not remove: its own runs had no Lease, and another's expires by itself.
 
+### An operator a killed run left stopped
+
+An [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step's stop is undone when its task ends, also after a failure, a deadline or a first Ctrl+C, so only a jig that did not reach the end of the task leaves an operator stopped: one killed by SIGKILL, an OOM kill or a CI runner that went away, a second Ctrl+C, or the forced exit after `--cleanup-timeout`.
+The operator's Deployment then still carries `jig.stackable.tech/stopped-by: <run id>` and the replica count in the annotation `jig.stackable.tech/replicas`.
+
+`jig cleanup --run <id>` finds every Deployment in every namespace labelled with that run, scales each back to its count, removes the label and the annotation, and waits until it is available, before it tears down any namespace, since objects of the operator's CRDs may need its conversion webhook to be deleted.
+`jig cleanup --all` does the same for every Deployment with the label, whichever run set it.
+`--dry-run` lists each as `operator` with the run and the count.
+A Deployment whose `spec.replicas` something else changed meanwhile keeps that count and loses only jig's label and annotation.
+One that cannot be started counts as not removed, and the cleanup exits `1`.
+
+The Lease of the killed run expires after 60 seconds whatever it stopped, so a run started after that, before `jig cleanup`, finds the operator stopped and fails on whatever needs it.
+A start at a task's end that fails stops the run with exit `3`, naming the `jig cleanup --run <id>` that starts it.
+
 ## A namespace that will not delete
 
 A teardown that fails fails the combination, unless [`teardown:`](reference.md#teardown) in `jig.yaml` or the case says `best_effort`.
@@ -661,12 +675,12 @@ Failures set the span status to error and propagate outward, so filtering a trac
 | `state_dump` | saving a failed namespace under `--dump-dir`; each thing it could not save is a `state_dump.not_saved` event on it |
 | `cleanup` | the ordered teardown, which is usually the surprise; each delete it could not do is a `cleanup.warning` event on it |
 
-Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `http.request.method`, `url.full`, `server.address`, `server.port`, `http.response.status_code`, `k8s.pod.name`, `k8s.container.name`, `file.path`, `file.directory`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.operators.release` and `jig.operators.versions` (`<operator>=<version>`, comma-separated), `jig.var.name`, `jig.var.value`, `jig.var.from_task`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`, `jig.log.lines`, `jig.log.cut`, and `jig.rejected`, the text a [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) step expects, on its step span.
+Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `http.request.method`, `url.full`, `server.address`, `server.port`, `http.response.status_code`, `k8s.pod.name`, `k8s.container.name`, `file.path`, `file.directory`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.operators.release` and `jig.operators.versions` (`<operator>=<version>`, comma-separated), `jig.operator`, `jig.operator.replicas` and `jig.operator.restored_after` (`passed`, `failed` or `cancelled`), `jig.var.name`, `jig.var.value`, `jig.var.from_task`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`, `jig.log.lines`, `jig.log.cut`, and `jig.rejected`, the text a [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) step expects, on its step span.
 
 **Every span below the case root names its case, its combination and its namespace.** Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
 The case root carries neither: it is the parent of every combination, so it belongs to no single one.
 
-Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `value.bound`, `value.carried`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `operators.ready`, `command.started`, `command.completed`, `check.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
+Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `value.bound`, `value.carried`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `operators.ready`, `operator.stopped`, `operator.started`, `command.started`, `command.completed`, `check.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `namespace.empty`.
 `command.failed` and `check.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
 A `rejected:` step's refusal is a `request.rejected` event carrying the API server's message, or the command's line with the text, in `jig.detail`; when the step fails instead, its span carries `error.type` `accepted` or `rejected-otherwise` and a `rejection.failed` event.
 An [`http:`](reference.md#http--a-request-from-a-pod) step's request is an `http.answered` event, and its control's an `http.control_answered` event, each carrying OpenTelemetry's HTTP client attributes: `http.request.method`, `url.full`, `server.address`, `server.port`, and `http.response.status_code`, or for a request that got no answer `error.type` with jig's name for the failure (`_OTHER` for one it has no name for) and curl's line in `jig.detail`.
@@ -674,6 +688,7 @@ The step's own request puts the same attributes on its step span, except `error.
 A `check:` records the attempt that ended it; the attempts before it are its `assertion.retrying` events.
 A [`log:`](reference.md#log--lines-in-a-containers-log) step's read of one container is a `log.read` event carrying `k8s.pod.name`, `k8s.container.name`, the lines read in `jig.log.lines`, and `jig.log.cut`, true when the log went on past the 16 MiB jig reads.
 A [`bind:`](reference.md#bind--a-value-a-command-printed) is a `value.bound` event on its step, and a task reading a value another task bound gets a `value.carried` event naming that task in `jig.var.from_task`; a secret's events carry no `jig.var.value`.
+An [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step's stop is an `operator.stopped` event and its start an `operator.started` event, each with `jig.operator`, `k8s.deployment.name`, `k8s.namespace.name` of the operator's Deployment, and `jig.operator.replicas`; a start at the end of the task that stopped it carries `jig.operator.restored_after` too.
 A failed assertion span carries `error.type` `assertion_failed`, and a failed task span `task_failed`.
 
 To look at one:

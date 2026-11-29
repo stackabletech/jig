@@ -551,8 +551,8 @@ The binding step prints `bound token (secret)`.
 
 ## Steps
 
-A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:` or `operators:`, plus
-optional `timeout:` and `remains:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:`, `operators:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, and [`control:`](#control--the-same-request-has-to-get-through-first) on an `http:` request. Steps run in order.
+A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:`, `operators:` or `operator:`, plus
+optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, and [`control:`](#control--the-same-request-has-to-get-through-first) on an `http:` request. Steps run in order.
 
 ```yaml
 steps:
@@ -1016,6 +1016,46 @@ Events about pods are left out, since a pod rolling to the new image has failing
 Events during the swap are left out too: the old operator reconciles until its pod is gone, and a new one can start before the operators it calls, so both report errors that go away by themselves.
 A reconcile that keeps failing reports again on its next attempt.
 It is checked when each task ends rather than while its assertions poll, so an Event after the last such task goes unseen, and a reconcile error operator-rs does not report as an Event is not seen at all.
+
+### `operator:` — stop an operator for part of a task
+
+```yaml
+exclusive: true
+tasks:
+  - id: change-without-restarter
+    needs: [install]
+    timeout: 5m
+    steps:
+      - operator: {stop: commons-operator}
+      - patch: {apiVersion: v1, kind: ConfigMap, metadata: {name: config}, data: {foo: baz}}
+      - manifests: not-restarted-assert.yaml
+        remains: 20s
+      - operator: {start: commons-operator}
+      - manifests: restarted-assert.yaml
+```
+
+Stop an SDP operator that is already on the cluster, to show what happens, or does not, while it is not reconciling, and start it again.
+`stop:` scales the operator's Deployment to 0 and waits until none of its pods is left, terminating ones included.
+`start:` restores the replica count it had and waits until the Deployment has seen the change and that many replicas are available.
+Both wait within the step's deadline.
+
+**Whatever the task does, an operator it stopped is started again when the task ends**: passed, failed, past its deadline, or cancelled by Ctrl+C or SIGTERM.
+That happens before the next task and before teardown, under every `--cleanup` mode, also when the namespace is kept for debugging, so the namespace a failed task leaves has seen the operator run again after the failure.
+The failure report and the output name it: `restored commons-operator (1 replica) after the task failed`.
+After an interrupt, jig only sends the patch and does not wait for the rollout.
+A start at the task's end that fails stops the run with [exit code 3](operations.md#a-failure-that-is-not-the-tests), because every combination still to run would run without the operator.
+
+- **The name is the Service the operator's conversion webhook names**, as the startup block prints it under `operator`, such as `commons-operator` or `zookeeper-operator`. jig looks through the conversion webhooks of every `*.stackable.tech` CRD on the cluster, not only of the kinds the case applies, then follows the Service's pods to their ReplicaSet and its Deployment. A name no webhook leads to, a Service with no pod behind it, as for an operator run from a local build, and pods that do not all belong to one Deployment are refused, so a typo never stops an unrelated Deployment. The name is not rendered.
+- **The case has to be `exclusive: true`**, or it does not parse: every namespace on the cluster depends on the operator.
+- **A stop lasts until its task ends.** A `start:` of an operator no earlier step of the same task stopped does not parse, nor does a second `stop:` of one the task already stopped. A case that needs a longer window puts it in one task.
+- **The stop is recorded on the Deployment**, as the label `jig.stackable.tech/stopped-by: <run id>` and the annotation `jig.stackable.tech/replicas` with the count, in the same patch that sets `spec.replicas: 0`. A jig killed while an operator is stopped leaves both, and [`jig cleanup`](operations.md#an-operator-a-killed-run-left-stopped) starts it again from them.
+- **A Deployment scaled to 0 already, or stopped by another run, is refused.**
+- **If something else changes `spec.replicas` while it is stopped**, such as a Helm upgrade, the start leaves that count and only removes jig's label and annotation, and says so.
+- **Stop and start only.** There is no scaling to another count.
+
+While the operator is stopped, its webhooks do not answer, for every namespace on the cluster.
+commons-operator's restarter webhook has `failurePolicy: Ignore`, so a StatefulSet created meanwhile is created without what the webhook would add; an operator whose webhook fails closed makes the API server refuse what it intercepts.
+An object of a CRD whose conversion webhook is down cannot be read at a version other than its storage version.
 
 ### `timeout:`
 
@@ -1623,6 +1663,8 @@ which matters most for a cluster-scoped object, whose namespace cannot answer th
 | `jig.stackable.tech/dim-<name>` | one per dimension value |
 | `jig.stackable.tech/task` | the task that applied it; absent on the namespace itself |
 
+An operator Deployment an [`operator:`](#operator--stop-an-operator-for-part-of-a-task) step stopped carries `jig.stackable.tech/stopped-by` with the run id and the annotation `jig.stackable.tech/replicas` until it is started again; it gets none of the labels above, since jig did not create it.
+
 ```bash
 kubectl get all -A -l jig.stackable.tech/run=4a4abc57      # one whole invocation
 kubectl get all -A -l jig.stackable.tech/case=smoke        # every combination of one case
@@ -1899,6 +1941,7 @@ jig cleanup --all --yes                # remove it
 One of `--run` and `--all` is required.
 `--all` also removes the namespaces of a run still going, on a shared cluster someone else's, so without `--dry-run` it is refused unless `--yes` is given.
 
+First it starts every operator an [`operator:`](#operator--stop-an-operator-for-part-of-a-task) step of those runs left stopped, as [An operator a killed run left stopped](operations.md#an-operator-a-killed-run-left-stopped) describes.
 The namespaces are torn down at the same time, each the way a run's teardown removes it, waiting up to `--cleanup-timeout` for them to go and naming what holds one that does not.
 The cluster-scoped objects are deleted after the namespaces and not waited for.
 They carry an ownerReference to their run's namespace and are mostly gone by then.

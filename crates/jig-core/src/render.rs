@@ -199,6 +199,9 @@ fn render_step(
             let _ = writeln!(out, "# operators:");
             let _ = writeln!(out, "{command}");
         }
+        Step::Operator(_) => {
+            let _ = writeln!(out, "# {}", step.label());
+        }
     }
     Ok(())
 }

@@ -670,7 +670,11 @@ impl Reactor for KubeReactor {
         label_selector: Option<&str>,
     ) -> Result<Vec<Value>> {
         let (ar, caps) = self.discover(api_version, kind).await?;
-        let api = api_for(&self.client, &ar, &caps, namespace);
+        let api = if namespace.is_empty() {
+            Api::all_with(self.client.clone(), &ar)
+        } else {
+            api_for(&self.client, &ar, &caps, namespace)
+        };
 
         let mut params = ListParams::default();
         if let Some(selector) = label_selector {

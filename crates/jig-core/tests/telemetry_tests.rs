@@ -413,6 +413,29 @@ fn runner_actions_are_recorded_as_span_events() {
     );
     telemetry.record(
         None,
+        &Event::OperatorStopped {
+            task_id: "install".into(),
+            operator: "commons-operator".into(),
+            namespace: "stackable-operators".into(),
+            deployment: "commons-operator-deployment".into(),
+            replicas: 1,
+        },
+    );
+    telemetry.record(
+        None,
+        &Event::OperatorStarted {
+            task_id: "install".into(),
+            operator: "commons-operator".into(),
+            namespace: "stackable-operators".into(),
+            deployment: "commons-operator-deployment".into(),
+            replicas: 1,
+            restored_after: Some("failed".into()),
+            changed: None,
+            waited: true,
+        },
+    );
+    telemetry.record(
+        None,
         &Event::StepFinished {
             task_id: "install".into(),
             index: 0,
@@ -496,6 +519,22 @@ fn runner_actions_are_recorded_as_span_events() {
     assert_eq!(
         event_attribute("operators.ready", "jig.operators.versions").as_deref(),
         Some("zookeeper=26.7.0")
+    );
+    for name in ["operator.stopped", "operator.started"] {
+        assert_eq!(
+            event_attribute(name, "k8s.deployment.name").as_deref(),
+            Some("commons-operator-deployment"),
+            "{name}"
+        );
+        assert_eq!(
+            event_attribute(name, "jig.operator.replicas").as_deref(),
+            Some("1"),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        event_attribute("operator.started", "jig.operator.restored_after").as_deref(),
+        Some("failed")
     );
 }
 

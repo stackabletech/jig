@@ -252,6 +252,17 @@ struct RunContext<'a> {
     /// Every value a `bind:` has bound so far, by name. A name is bound once per case.
     bound: &'a std::sync::Mutex<HashMap<String, BoundValue>>,
     operators: &'a std::sync::Mutex<OperatorsState>,
+    /// The operators the running task's `operator:` steps stopped and no step has started yet.
+    stopped: &'a std::sync::Mutex<Vec<StoppedOperator>>,
+}
+
+/// An operator a step stopped, or tried to: recorded before the patch is sent, so a patch whose
+/// answer was lost is still looked at when the task ends.
+#[derive(Debug, Clone)]
+struct StoppedOperator {
+    operator: String,
+    namespace: String,
+    deployment: String,
 }
 
 /// What the case's `operators:` and its `operators:` steps have done so far.
@@ -502,6 +513,7 @@ impl Runner {
         let installed_kinds = std::sync::Mutex::new(Vec::new());
         let bound = std::sync::Mutex::new(HashMap::new());
         let operators = std::sync::Mutex::new(OperatorsState::default());
+        let stopped = std::sync::Mutex::new(Vec::new());
         let ctx = RunContext {
             case_dir,
             stamp: &stamp,
@@ -516,6 +528,7 @@ impl Runner {
             event_tx: &event_tx,
             bound: &bound,
             operators: &operators,
+            stopped: &stopped,
         };
         let mut reported_skips: std::collections::HashSet<String> =
             std::collections::HashSet::new();
@@ -775,16 +788,78 @@ impl Runner {
             }
         }
 
-        if let Err(e) = self
+        let result = self
             .execute_task(task_id, &task.steps, task_timeout, values, &task_ctx)
-            .await
-        {
+            .await;
+        let result = self.restore_operators(task_id, result, ctx).await;
+        if let Err(e) = result {
             return TaskVerdict::of_error(e);
         }
         match self.warnings_since_upgrade(task, scenario, ctx).await {
             Ok(()) => TaskVerdict::Passed,
             Err(e) => TaskVerdict::Failed(e),
         }
+    }
+
+    /// Starts every operator the task stopped and no step started, whatever the task's `result`, and
+    /// returns that result. A start that fails makes the task fail as a failure outside the test,
+    /// which stops the run, because every later combination would run without the operator.
+    ///
+    /// After an interrupt it only sends the patches: the signal handler's exit does not wait for a
+    /// rollout.
+    async fn restore_operators(
+        &self,
+        task_id: &str,
+        result: Result<()>,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let stopped =
+            std::mem::take(&mut *ctx.stopped.lock().expect("the lock must not be poisoned"));
+        if stopped.is_empty() {
+            return result;
+        }
+        let outcome = match &result {
+            Ok(()) => "passed",
+            Err(e) if e.is::<Interrupted>() => "cancelled",
+            Err(_) => "failed",
+        };
+        let deadline = crate::interrupt::teardown_deadline(ctx.opts.cleanup_timeout);
+        let mut failed = Vec::new();
+        let mut errors = Vec::new();
+        for operator in stopped.iter().rev() {
+            if let Err(error) = self
+                .start_operator(task_id, operator, Some(outcome), deadline, ctx)
+                .await
+            {
+                failed.push(operator.operator.as_str());
+                errors.push(format!("{}: {error:#}", operator.operator));
+            }
+        }
+        if failed.is_empty() {
+            return result;
+        }
+        let restore = format!(
+            "could not start {} again after the task {outcome}: {}",
+            failed.join(", "),
+            errors.join("; ")
+        );
+        let error = match result {
+            Ok(()) => restore.clone(),
+            Err(e) if e.is::<Interrupted>() => {
+                return Err(Interrupted(format!("{e:#}; {restore}")).into());
+            }
+            Err(e) => format!("{e:#}\n{restore}"),
+        };
+        Err(anyhow::Error::new(
+            crate::environment::EnvironmentalFailure {
+                reason: format!(
+                    "{restore}, and every combination still to run would run without it; jig cleanup \
+                 --run {} starts it",
+                    ctx.opts.run_id
+                ),
+                error,
+            },
+        ))
     }
 
     /// Fails when a Warning Event about a `*.stackable.tech` object is newer than the moment the
@@ -1401,7 +1476,142 @@ impl Runner {
                 self.execute_operators_step(task_id, step, deadline, ctx)
                     .await
             }
+            Step::Operator(step) => {
+                self.execute_operator_step(task_id, step, deadline, ctx)
+                    .await
+            }
         }
+    }
+
+    async fn execute_operator_step(
+        &self,
+        task_id: &str,
+        step: &crate::config::OperatorStep,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let reactor = self.reactor.as_ref();
+        match step.action {
+            crate::config::OperatorAction::Stop => {
+                let (namespace, deployment) =
+                    crate::operator_stop::resolve(reactor, &step.operator).await?;
+                ctx.stopped
+                    .lock()
+                    .expect("the lock must not be poisoned")
+                    .push(StoppedOperator {
+                        operator: step.operator.clone(),
+                        namespace: namespace.clone(),
+                        deployment: deployment.clone(),
+                    });
+                let replicas =
+                    crate::operator_stop::stop(reactor, &namespace, &deployment, &ctx.opts.run_id)
+                        .await?;
+                crate::operator_stop::wait_until_gone(
+                    reactor,
+                    &namespace,
+                    &deployment,
+                    deadline,
+                    ctx.opts.poll_interval,
+                    waiting(task_id, ctx),
+                )
+                .await?;
+                let _ = ctx.event_tx.send(Event::OperatorStopped {
+                    task_id: task_id.to_string(),
+                    operator: step.operator.clone(),
+                    namespace,
+                    deployment,
+                    replicas,
+                });
+                Ok(())
+            }
+            crate::config::OperatorAction::Start => {
+                let operator = {
+                    let mut stopped = ctx.stopped.lock().expect("the lock must not be poisoned");
+                    // The scenario does not parse with a start that no earlier step of the task
+                    // stopped.
+                    let Some(position) = stopped
+                        .iter()
+                        .position(|stopped| stopped.operator == step.operator)
+                    else {
+                        anyhow::bail!("{} was not stopped by this task", step.operator);
+                    };
+                    stopped.remove(position)
+                };
+                let started = self
+                    .start_operator(task_id, &operator, None, deadline, ctx)
+                    .await;
+                if started.is_err() {
+                    // Left for the end of the task to try again.
+                    ctx.stopped
+                        .lock()
+                        .expect("the lock must not be poisoned")
+                        .push(operator);
+                }
+                started
+            }
+        }
+    }
+
+    /// Starts one operator a step stopped, and waits until it is available unless interrupted.
+    /// Fails when its Deployment no longer carries this run's stop marker and the start is a step's,
+    /// since something else started it in between.
+    async fn start_operator(
+        &self,
+        task_id: &str,
+        operator: &StoppedOperator,
+        restored_after: Option<&str>,
+        deadline: Instant,
+        ctx: &RunContext<'_>,
+    ) -> Result<()> {
+        let reactor = self.reactor.as_ref();
+        let StoppedOperator {
+            operator: name,
+            namespace,
+            deployment,
+        } = operator;
+        let Some(started) =
+            crate::operator_stop::start(reactor, namespace, deployment, &ctx.opts.run_id).await?
+        else {
+            if restored_after.is_some() {
+                // The stop's patch never applied, or something else started it already.
+                return Ok(());
+            }
+            anyhow::bail!(
+                "Deployment {namespace}/{deployment} of {name} no longer carries this run's \
+                 {} label, so something else started it while the task had it stopped",
+                crate::operator_stop::STOPPED_BY_KEY
+            );
+        };
+        let mut waited = false;
+        if !crate::interrupt::is_interrupted() {
+            let wait = crate::operator_stop::wait_until_available(
+                reactor,
+                namespace,
+                deployment,
+                started.changed.unwrap_or(started.replicas),
+                deadline,
+                ctx.opts.poll_interval,
+                waiting(task_id, ctx),
+            )
+            .await;
+            match wait {
+                Ok(()) => waited = true,
+                // The patch is sent, and the signal handler's exit would not wait for the rollout.
+                Err(e) if e.is::<Interrupted>() && restored_after.is_some() => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let _ = ctx.event_tx.send(Event::OperatorStarted {
+            task_id: task_id.to_string(),
+            operator: name.clone(),
+            namespace: namespace.clone(),
+            deployment: deployment.clone(),
+            replicas: started.replicas,
+            restored_after: restored_after.map(str::to_string),
+            changed: started.changed,
+            waited,
+        });
+        Ok(())
     }
 
     /// Put a program into its pod, marked executable, and return the line that runs it there with
@@ -4814,6 +5024,21 @@ impl TaskVerdict {
             Self::Cancelled(error)
         } else {
             Self::Failed(error)
+        }
+    }
+}
+
+/// Reports what a wait is still waiting for as the running step's detail, once per change.
+fn waiting<'a>(task_id: &'a str, ctx: &'a RunContext<'_>) -> impl FnMut(&anyhow::Error) + 'a {
+    let mut last = String::new();
+    move |error| {
+        let detail = format!("{error:#}");
+        if detail != last {
+            let _ = ctx.event_tx.send(Event::AssertionRetrying {
+                task_id: task_id.to_string(),
+                detail: detail.clone(),
+            });
+            last = detail;
         }
     }
 }

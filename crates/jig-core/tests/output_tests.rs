@@ -622,3 +622,60 @@ fn a_log_read_is_printed_under_its_step() {
         "{output}"
     );
 }
+
+/// The reader of a red run needs to see which Deployment was stopped, from what count, and that it
+/// ran again after the failure.
+#[test]
+fn an_operator_stop_and_its_restore_name_the_deployment_and_the_count() {
+    let mut formatter = MatrixFormatter::new();
+    formatter.format(&MatrixEvent::Planned {
+        total: 1,
+        combinations: vec![Vec::new()],
+        attempts: vec![1],
+        repeat: 1,
+        parallel: 1,
+    });
+    let format = |formatter: &mut MatrixFormatter, event| {
+        formatter.format(&MatrixEvent::Scenario { index: 0, event })
+    };
+
+    let stopped = format(
+        &mut formatter,
+        Event::OperatorStopped {
+            task_id: "scale".to_string(),
+            operator: "commons-operator".to_string(),
+            namespace: "stackable-operators".to_string(),
+            deployment: "commons-operator-deployment".to_string(),
+            replicas: 1,
+        },
+    );
+    let restored = format(
+        &mut formatter,
+        Event::OperatorStarted {
+            task_id: "scale".to_string(),
+            operator: "commons-operator".to_string(),
+            namespace: "stackable-operators".to_string(),
+            deployment: "commons-operator-deployment".to_string(),
+            replicas: 1,
+            restored_after: Some("failed".to_string()),
+            changed: None,
+            waited: false,
+        },
+    );
+
+    assert!(
+        stopped.contains(
+            "[scale] operator: stopped commons-operator \
+             (stackable-operators/commons-operator-deployment, 1 → 0 replicas)"
+        ),
+        "{stopped}"
+    );
+    assert!(
+        restored.contains(
+            "[scale] operator: restored commons-operator \
+             (stackable-operators/commons-operator-deployment, 1 replica) after the task failed, \
+             without waiting for it to be available"
+        ),
+        "{restored}"
+    );
+}

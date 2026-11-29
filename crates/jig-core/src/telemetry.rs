@@ -55,6 +55,13 @@ mod attr {
         OPERATORS_RELEASE = "jig.operators.release";
         /// `<operator>=<version>`, comma-separated, as stackablectl names the operators.
         OPERATORS_VERSIONS = "jig.operators.versions";
+        /// The operator an `operator:` step stopped or started, as the step names it.
+        OPERATOR = "jig.operator";
+        /// The replica count a stopped operator had, which a start restores.
+        OPERATOR_REPLICAS = "jig.operator.replicas";
+        /// How the task ended, for an operator started again at the end of the task that stopped
+        /// it: `passed`, `failed` or `cancelled`.
+        OPERATOR_RESTORED_AFTER = "jig.operator.restored_after";
         SKIP_REASON = "jig.skip.reason";
         CANCEL_REASON = "jig.cancel.reason";
         CONDITION = "jig.condition";
@@ -116,6 +123,10 @@ mod event {
         HELM_INSTALLING = "helm.installing";
         HELM_INSTALLED = "helm.installed";
         OPERATORS_READY = "operators.ready";
+        /// An `operator:` step stopped an operator, with its Deployment's name and namespace.
+        OPERATOR_STOPPED = "operator.stopped";
+        /// An operator a task stopped was started again, by a step or at the task's end.
+        OPERATOR_STARTED = "operator.started";
         /// An `http:` step's request was answered or got no answer, with its HTTP client
         /// attributes.
         HTTP_ANSWERED = "http.answered";
@@ -844,6 +855,47 @@ impl State {
                         KeyValue::new(attr::ELAPSED_MS, elapsed.as_millis() as i64),
                     ],
                 );
+            }
+
+            Event::OperatorStopped {
+                operator,
+                namespace,
+                deployment,
+                replicas,
+                ..
+            } => {
+                self.event(
+                    index,
+                    event::OPERATOR_STOPPED,
+                    vec![
+                        KeyValue::new(attr::OPERATOR, operator.clone()),
+                        KeyValue::new(semconv::K8S_DEPLOYMENT_NAME, deployment.clone()),
+                        KeyValue::new(semconv::K8S_NAMESPACE_NAME, namespace.clone()),
+                        KeyValue::new(attr::OPERATOR_REPLICAS, *replicas),
+                    ],
+                );
+            }
+            Event::OperatorStarted {
+                operator,
+                namespace,
+                deployment,
+                replicas,
+                restored_after,
+                ..
+            } => {
+                let mut attributes = vec![
+                    KeyValue::new(attr::OPERATOR, operator.clone()),
+                    KeyValue::new(semconv::K8S_DEPLOYMENT_NAME, deployment.clone()),
+                    KeyValue::new(semconv::K8S_NAMESPACE_NAME, namespace.clone()),
+                    KeyValue::new(attr::OPERATOR_REPLICAS, *replicas),
+                ];
+                if let Some(outcome) = restored_after {
+                    attributes.push(KeyValue::new(
+                        attr::OPERATOR_RESTORED_AFTER,
+                        outcome.clone(),
+                    ));
+                }
+                self.event(index, event::OPERATOR_STARTED, attributes);
             }
 
             // The step's own request goes onto the step span too, so a query for a URL or a status

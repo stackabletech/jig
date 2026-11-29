@@ -24,6 +24,7 @@ pub mod log;
 pub mod manifest;
 pub mod markdown;
 pub mod matrix_runner;
+pub mod operator_stop;
 pub mod operators;
 pub mod output;
 pub mod plan;
