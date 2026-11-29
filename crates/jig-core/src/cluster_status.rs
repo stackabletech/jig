@@ -209,9 +209,13 @@ pub fn cluster_event(event: &Event, now: k8s_openapi::jiff::Timestamp) -> Cluste
         age,
     }
 }
+
 /// How long ago each Ready pod became Ready, by pod name. A pod without a `lastTransitionTime` on
 /// its `Ready` condition, or one stamped after `now`, is left out.
-pub fn ready_for(pods: &[Pod], now: k8s_openapi::jiff::Timestamp) -> HashMap<String, Duration> {
+pub(crate) fn ready_for(
+    pods: &[Pod],
+    now: k8s_openapi::jiff::Timestamp,
+) -> HashMap<String, Duration> {
     pods.iter()
         .filter_map(|pod| {
             let became_ready = pod
@@ -231,7 +235,7 @@ pub fn ready_for(pods: &[Pod], now: k8s_openapi::jiff::Timestamp) -> HashMap<Str
 }
 
 /// Each image the pods' containers name in their spec, to the `imageID`s their statuses report.
-pub fn pod_images(pods: &[Pod]) -> BTreeMap<String, BTreeSet<String>> {
+pub(crate) fn pod_images(pods: &[Pod]) -> BTreeMap<String, BTreeSet<String>> {
     let mut images: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for pod in pods {
         let (Some(spec), Some(status)) = (&pod.spec, &pod.status) else {
