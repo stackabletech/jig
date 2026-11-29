@@ -138,7 +138,13 @@ tasks:
     needs: [check-dag-run]
     timeout: 3m
     steps:
+      # The scheduler's heartbeat and the count of successful runs of the DAG the case ran, each at
+      # least 1.
       - check:
-          program: "{{ test_dir }}/metrics.py"
+          http: &metrics http://airflow-scheduler-default-metrics:9102/metrics
           pod: python-0
-          args: [sparkapp_dag]
+          response: {status: 200, body: {$jig/regex: '(?ms).*^airflow_scheduler_heartbeat(\{[^}]*\})? [1-9][0-9]*(\.[0-9]+)?(e\+[0-9]+)?$.*'}}
+      - check:
+          http: *metrics
+          pod: python-0
+          response: {status: 200, body: {$jig/regex: '(?ms).*^airflow_dagrun_duration_success_sparkapp_dag_count(\{[^}]*\})? [1-9][0-9]*(\.[0-9]+)?(e\+[0-9]+)?$.*'}}

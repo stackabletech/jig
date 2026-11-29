@@ -91,7 +91,17 @@ tasks:
     needs: [check-deferral]
     timeout: 3m
     steps:
+      # The scheduler's heartbeat and the count of successful runs of the DAG the case ran, each at
+      # least 1.
       - check:
-          program: "{{ test_dir }}/metrics.py"
+          http: &metrics http://airflow-scheduler-default-metrics:9102/metrics
           pod: python-0
-          args: [core_deferrable_sleep_demo, "triggerer:airflow_triggers_succeeded"]
+          response: {status: 200, body: {$jig/regex: '(?ms).*^airflow_scheduler_heartbeat(\{[^}]*\})? [1-9][0-9]*(\.[0-9]+)?(e\+[0-9]+)?$.*'}}
+      - check:
+          http: *metrics
+          pod: python-0
+          response: {status: 200, body: {$jig/regex: '(?ms).*^airflow_dagrun_duration_success_core_deferrable_sleep_demo_count(\{[^}]*\})? [1-9][0-9]*(\.[0-9]+)?(e\+[0-9]+)?$.*'}}
+      - check:
+          http: http://airflow-triggerer-default-metrics:9102/metrics
+          pod: python-0
+          response: {status: 200, body: {$jig/regex: '(?ms).*^airflow_triggers_succeeded(\{[^}]*\})? [1-9][0-9]*(\.[0-9]+)?(e\+[0-9]+)?$.*'}}
