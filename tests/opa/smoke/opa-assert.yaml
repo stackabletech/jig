@@ -68,9 +68,11 @@ spec:
               scheme: {{ scheme }}
           env:
             - name: SERVER_ROLE_LEVEL_ENV_VAR
-              value: SERVER_ROLE_LEVEL_ENV_VAR
+              value: role
             - name: SERVER_ROLE_GROUP_LEVEL_ENV_VAR
-              value: SERVER_ROLE_GROUP_LEVEL_ENV_VAR
+              value: rolegroup
+            - name: SERVER_FROM_ROLE_GROUP_ENV_VAR
+              value: rolegroup
           resources:
             limits:
               cpu: 500m
