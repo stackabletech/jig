@@ -46,21 +46,38 @@ tasks:
           pod: test-zk-server-primary-0
           container: zookeeper
 
-  # Without this, the four TLS combinations assert nothing about TLS beyond a Service port number
-  # changing. This is the only negative security check in the suite: a client presenting the quorum
-  # certificate must be rejected.
+  # Without this, the TLS combinations assert nothing about TLS beyond a Service port number and
+  # zoo.cfg. After run-tests rather than install-zookeeper, so ZooKeeper has already proven it serves
+  # clients, which makes these `run:` steps: a failure is a TLS failure and reports in seconds.
+  #
+  # Not upstream's: the refusals trust the servers and each has to be the servers' alert, with a
+  # certificate the servers accept as control. Upstream's one refusal presents the quorum keystore
+  # with the quorum truststore, which the client port's certificate does not chain to, so it passes
+  # whether or not the servers ask for a client certificate (test_tls.sh.j2:54-67).
   - id: test-tls
-    # After run-tests rather than install-zookeeper, so ZooKeeper has already proven it serves
-    # clients. That makes this a `run:` rather than a `check:`: there is nothing left to wait for,
-    # so a failure is a real TLS failure and reports in seconds instead of polling to the deadline.
     needs: [run-tests]
     if: dimensions.use_server_tls or dimensions.use_client_auth_tls
     timeout: 5m
     steps:
-      # 2282 rather than a conditional: this task only runs when TLS is on, which is what the
-      # client port being 2282 means.
-      - run:
-          program: test_tls.sh
-          pod: test-zk-server-primary-0
-          container: zookeeper
-          args: ["{{ namespace }}", "2282"]
+      - run: {program: test_tls.sh, pod: test-zk-server-primary-0, container: zookeeper, args: ["test-zk-server.{{ namespace }}.svc.cluster.local:2282", server-cert]}
+
+  # The operator sets client.portUnification, so the TLS port also accepts plaintext. Upstream asserts
+  # that with client authentication on too, which is not behaviour to pin.
+  - id: test-plaintext
+    needs: [run-tests]
+    if: dimensions.use_server_tls and not dimensions.use_client_auth_tls
+    timeout: 5m
+    steps:
+      - run: {program: test_tls.sh, pod: test-zk-server-primary-0, container: zookeeper, args: ["test-zk-server.{{ namespace }}.svc.cluster.local:2282", plaintext]}
+
+  - id: test-client-authentication
+    needs: [test-tls]
+    if: dimensions.use_client_auth_tls
+    timeout: 5m
+    steps:
+      - run: {program: test_tls.sh, pod: test-zk-server-primary-0, container: zookeeper, args: ["test-zk-server.{{ namespace }}.svc.cluster.local:2282", without-cert]}
+        rejected: "Received fatal alert: certificate_required"
+        control: {args: ["test-zk-server.{{ namespace }}.svc.cluster.local:2282", server-cert]}
+      - run: {program: test_tls.sh, pod: test-zk-server-primary-0, container: zookeeper, args: ["test-zk-server.{{ namespace }}.svc.cluster.local:2282", untrusted-cert]}
+        rejected: {$jig/regex: '.*Received fatal alert: (certificate_unknown|bad_certificate|unknown_ca).*'}
+        control: {args: ["test-zk-server.{{ namespace }}.svc.cluster.local:2282", server-cert]}
