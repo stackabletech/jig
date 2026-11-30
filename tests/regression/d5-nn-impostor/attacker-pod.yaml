@@ -1,0 +1,34 @@
+# A keytab for nn/anything.<attacker namespace>.svc.cluster.local from the victim's SecretClass.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nn-impostor
+  namespace: "{{ namespaces.attacker }}"
+spec:
+  securityContext: {fsGroup: 1000}
+  containers:
+    - name: hdfs
+      image: "{{ consts.hadoop_image }}"
+      command: [sleep, infinity]
+      env:
+        - {name: HADOOP_CONF_DIR, value: /stackable/conf/hdfs}
+        - {name: KRB5_CONFIG, value: /stackable/kerberos/krb5.conf}
+        - {name: HADOOP_OPTS, value: -Djava.security.krb5.conf=/stackable/kerberos/krb5.conf}
+      volumeMounts:
+        - {name: hdfs-config, mountPath: /stackable/conf/hdfs}
+        - {name: kerberos, mountPath: /stackable/kerberos}
+  volumes:
+    - name: hdfs-config
+      configMap: {name: hdfs}
+    - name: kerberos
+      ephemeral:
+        volumeClaimTemplate:
+          metadata:
+            annotations:
+              secrets.stackable.tech/class: kerberos-{{ namespace }}
+              secrets.stackable.tech/scope: service=anything
+              secrets.stackable.tech/kerberos.service.names: nn
+          spec:
+            storageClassName: secrets.stackable.tech
+            accessModes: [ReadWriteOnce]
+            resources: {requests: {storage: "1"}}

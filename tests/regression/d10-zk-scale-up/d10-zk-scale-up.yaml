@@ -1,0 +1,67 @@
+# D10: scaling a ZooKeeper role group from 1 to 3 servers keeps the data the one server held.
+# The data is lost when servers 1 and 2 become Ready while server 0 still runs its one-server
+# configuration. The case forces that: it stops commons-operator for the scale-up, so the restarter
+# changes the pod template only once the new servers run, and starts it again in the same task.
+#
+# Guards:   zookeeper-operator loses data when a role group scales up from 1 replica.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d10-zk-scale-up
+#           exclusive: no other jig run may share the cluster, and it stops and restarts commons-operator.
+# SDP 26.11: red at `data-kept`, `Node does not exist: /app/nested`.
+#
+# Control: `--set force_race=false` runs the same scale-up and the same read with commons-operator
+# running. It is not deterministic: on SDP 26.11 it was green in 7 of 8 runs of the evaluation, the
+# red one while other tests loaded the cluster, and in 3 of 6 runs of an earlier, busier series. The
+# defect is the race itself, so a red control is the defect too, not a test bug. No configuration avoids the defect, so there is no fix
+# simulation. A fixed operator has to keep the data whatever order the scale-up and the restart
+# happen in, for example by restarting server 0 into the three-server configuration before servers
+# 1 and 2 can form a quorum without it; then the forced case and the control are both green.
+exclusive: true
+
+consts:
+  force_race: "true"
+
+tasks:
+  - id: zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+      - run: {program: zk.sh, pod: zk-server-default-0, container: zookeeper, args: [create, /app, data-root]}
+      - run: {program: zk.sh, pod: zk-server-default-0, container: zookeeper, args: [create, /app/nested, nested-value]}
+
+  - id: scale-up-restarter-late
+    needs: [zookeeper]
+    if: consts.force_race == "true"
+    timeout: 5m
+    steps:
+      - operator: {stop: commons-operator}
+      - patch: &scale {apiVersion: zookeeper.stackable.tech/v1alpha1, kind: ZookeeperCluster, metadata: {name: zk}, spec: {servers: {roleGroups: {default: {replicas: 3}}}}}
+      - manifests: three-ready-assert.yaml
+      - operator: {start: commons-operator}
+
+  - id: scale-up
+    needs: [zookeeper]
+    if: consts.force_race != "true"
+    steps:
+      - patch: *scale
+
+  # The ConfigMap names three servers, so the version rolled-out reads is the one after the scale-up.
+  - id: three-servers-configured
+    needs: [scale-up-restarter-late, scale-up]
+    steps:
+      - manifests: three-servers-config-assert.yaml
+
+  - id: rolled-out
+    needs: [three-servers-configured]
+    timeout: 10m
+    vars:
+      config_version: {apiVersion: v1, kind: ConfigMap, name: zk-server-default, field: metadata.resourceVersion}
+    steps:
+      - manifests: rolled-out-assert.yaml
+
+  - id: data-kept
+    needs: [rolled-out]
+    timeout: 2m
+    steps:
+      - check: {program: zk.sh, pod: zk-server-default-0, container: zookeeper, args: [get, /app/nested]}

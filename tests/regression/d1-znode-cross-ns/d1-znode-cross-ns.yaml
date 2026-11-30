@@ -1,0 +1,87 @@
+# D1: deleting a ZookeeperZnode whose status.znodePath its owner rewrote must not delete another
+# namespace's znode. The run's namespace is the victim's; attacker/mallory may only manage
+# zookeeper.stackable.tech objects in its own namespace.
+#
+# Guards:   zookeeper-operator deletes the znode a ZookeeperZnode's status.znodePath names, in any namespace.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d1-znode-cross-ns
+# SDP 26.11: red at `victim-data-survives`, `Node does not exist: <victim chroot>/tenant-data`.
+#
+# Control: `owner-deletes-own` is the same delete without a forged status. mallory deletes a znode of
+# its own and the operator removes exactly that znode from the ensemble.
+# Fix: no configuration avoids the defect, so there is no fix simulation. A fixed operator deletes
+# only a path it derived itself, whatever status.znodePath says, so the victim's data survives. A fix
+# that refuses the status write instead fails at `forge-status`, since jig has no form for "accepted,
+# or refused with this text"; loosen that step if the fix goes that way.
+namespaces: [attacker]
+
+tasks:
+  - id: victim
+    timeout: 10m
+    steps:
+      - manifests: victim.yaml
+
+  - id: seed
+    needs: [victim]
+    vars:
+      chroot: {apiVersion: v1, kind: ConfigMap, name: victim-znode, field: data.ZOOKEEPER_CHROOT}
+    steps:
+      - run: {program: zk.sh, pod: zk-server-default-0, container: zookeeper, args: [create, "{{ vars.chroot }}/tenant-data", victim-data]}
+      - run: {program: zk.sh, pod: zk-server-default-0, container: zookeeper, args: [get, "{{ vars.chroot }}/tenant-data"]}
+
+  - id: attacker-znode
+    needs: [seed]
+    steps:
+      - manifests: attacker-rbac.yaml
+      - manifests: attacker-znode.yaml
+        as: attacker/mallory
+      - manifests: attacker-znode-assert.yaml
+      # The operator created the attacker's znode in the victim's ensemble, beside the victim's.
+      - check: {program: znodes.sh, pod: zk-server-default-0, container: zookeeper, args: ["2"]}
+
+  - id: owner-deletes-own
+    needs: [attacker-znode]
+    steps:
+      - manifests: honest-znode.yaml
+        as: attacker/mallory
+      - manifests: honest-znode-assert.yaml
+      - check: {program: znodes.sh, pod: zk-server-default-0, container: zookeeper, args: ["3"]}
+      - delete:
+          apiVersion: zookeeper.stackable.tech/v1alpha1
+          kind: ZookeeperZnode
+          metadata: {name: honest, namespace: "{{ namespaces.attacker }}"}
+        as: attacker/mallory
+      - manifests: honest-znode-absent.yaml
+      - check: {program: znodes.sh, pod: zk-server-default-0, container: zookeeper, args: ["2"]}
+
+  - id: forge-status
+    needs: [owner-deletes-own]
+    vars:
+      chroot: {apiVersion: v1, kind: ConfigMap, name: victim-znode, field: data.ZOOKEEPER_CHROOT}
+    steps:
+      - patch:
+          apiVersion: zookeeper.stackable.tech/v1alpha1
+          kind: ZookeeperZnode
+          metadata: {name: evil, namespace: "{{ namespaces.attacker }}"}
+          status: {znodePath: "{{ vars.chroot }}"}
+        subresource: status
+        as: attacker/mallory
+
+  - id: attacker-deletes
+    needs: [forge-status]
+    steps:
+      - delete:
+          apiVersion: zookeeper.stackable.tech/v1alpha1
+          kind: ZookeeperZnode
+          metadata: {name: evil, namespace: "{{ namespaces.attacker }}"}
+        as: attacker/mallory
+      - manifests: attacker-znode-absent.yaml
+
+  # The delete has finished, so one read is the answer.
+  - id: victim-data-survives
+    needs: [attacker-deletes]
+    vars:
+      chroot: {apiVersion: v1, kind: ConfigMap, name: victim-znode, field: data.ZOOKEEPER_CHROOT}
+    steps:
+      - run: {program: zk.sh, pod: zk-server-default-0, container: zookeeper, args: [get, "{{ vars.chroot }}/tenant-data"]}

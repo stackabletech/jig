@@ -1,0 +1,27 @@
+# A certificate of the `tls` SecretClass, which every namespace can mount.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mallory
+  namespace: "{{ namespaces.attacker }}"
+spec:
+  serviceAccountName: mallory
+  securityContext: {fsGroup: 1000}
+  containers:
+    - name: kafka
+      image: "{{ consts.kafka_image }}"
+      command: [sleep, infinity]
+      volumeMounts: [{name: tls, mountPath: /stackable/tls}]
+  volumes:
+    - name: tls
+      ephemeral:
+        volumeClaimTemplate:
+          metadata:
+            annotations:
+              secrets.stackable.tech/class: tls
+              secrets.stackable.tech/format: tls-pkcs12
+              secrets.stackable.tech/scope: pod
+          spec:
+            storageClassName: secrets.stackable.tech
+            accessModes: [ReadWriteOnce]
+            resources: {requests: {storage: "1"}}

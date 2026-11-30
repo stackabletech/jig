@@ -1,0 +1,64 @@
+# D7: on a Kerberos HDFS, the namenode's HTTP endpoints answer only a client that authenticated with
+# SPNEGO. alice, a user of the realm, gets /jmx with her ticket; a request without one is refused,
+# with 401 or 403, since which one a fixed operator answers is open.
+#
+# Guards:   hdfs-operator's namenode HTTP endpoints answer without SPNEGO when Kerberos is on.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d7-http-endpoints
+# SDP 26.11: red at `without-ticket`, `/jmx` answered 200 without a ticket.
+#
+# Control: `webhdfs-refuses` is the same request without a ticket to WebHDFS on the same listener,
+# which the namenode authenticates, and must get the 401|403 the claim expects; `alice-with-ticket`
+# is the legitimate SPNEGO request to /jmx, which must still get 200.
+# Fix: no fix simulation. Hadoop's SPNEGO filter for the whole HTTP server in core-site.xml
+# (`hadoop.http.authentication.type: kerberos`) breaks the standby namenode's bootstrap, which fetches
+# the active one's image over HTTP by pod name, and with principal `*` the namenode does not start.
+# A fixed operator has to put SPNEGO, or an admin check, in front of these endpoints when Kerberos is
+# on, without breaking that transfer; WebHDFS shows the namenode can already refuse such a client.
+tasks:
+  - id: kdc
+    timeout: 5m
+    steps:
+      - manifests: kdc.yaml
+
+  - id: hdfs
+    needs: [kdc]
+    timeout: 15m
+    steps:
+      - manifests: hdfs.yaml
+      - manifests: client.yaml
+
+  # jig's http: has no SPNEGO, so alice's request is curl in a program.
+  - id: alice-with-ticket
+    needs: [hdfs]
+    steps:
+      - check: {program: curl_as.sh, pod: client, args: [alice, "https://listener-hdfs-namenode-default-0.{{ namespace }}.svc.cluster.local:9871/jmx"]}
+
+  - id: webhdfs-refuses
+    needs: [alice-with-ticket]
+    steps:
+      - check:
+          http: "https://listener-hdfs-namenode-default-0.{{ namespace }}.svc.cluster.local:9871/webhdfs/v1/?op=LISTSTATUS"
+          pod: client
+          insecure: true
+          response: {status: {$jig/regex: '401|403'}}
+
+  - id: without-ticket
+    needs: [webhdfs-refuses]
+    steps:
+      - run:
+          http: "https://listener-hdfs-namenode-default-0.{{ namespace }}.svc.cluster.local:9871/jmx"
+          pod: client
+          insecure: true
+          response: {status: {$jig/regex: '401|403'}}
+      - run:
+          http: "https://listener-hdfs-namenode-default-0.{{ namespace }}.svc.cluster.local:9871/conf"
+          pod: client
+          insecure: true
+          response: {status: {$jig/regex: '401|403'}}
+      - run:
+          http: "https://listener-hdfs-namenode-default-0.{{ namespace }}.svc.cluster.local:9871/stacks"
+          pod: client
+          insecure: true
+          response: {status: {$jig/regex: '401|403'}}

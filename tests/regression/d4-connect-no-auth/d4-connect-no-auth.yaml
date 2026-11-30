@@ -1,0 +1,54 @@
+# D4: a Spark Connect server runs no query for a client that did not authenticate.
+# The client is a pod without credentials in the attacker's own namespace, created by mallory, who
+# may manage pods there only.
+#
+# Guards:   spark-k8s-operator's Spark Connect server runs queries for unauthenticated clients.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d4-connect-no-auth
+# SDP 26.11: red at `unauthenticated-query`, the UDF ran on the server, `exited 0`.
+#
+# Control: the query's `control:` is the same query with a bearer token, which a server configured
+# for one takes and one configured for none ignores, on every attempt before the query without it.
+# Fix simulation: `--set simulate_fix=true` sets `spark.connect.authenticate.token` on the server,
+# and the whole case is green, the query without the token refused with `UNAUTHENTICATED`. A fixed
+# operator has to configure authentication on the Connect server by default, with a credential the
+# test can present; if that is not a bearer token, the control's URL changes with it.
+consts:
+  # The token a server configured with spark.connect.authenticate.token takes.
+  token: jig-regression-token
+
+namespaces: [attacker]
+
+tasks:
+  - id: victim
+    timeout: 10m
+    steps:
+      - manifests: victim.yaml
+
+  - id: attacker-pod
+    timeout: 5m
+    steps:
+      - manifests: attacker-rbac.yaml
+      - manifests: attacker-pod.yaml
+        as: attacker/mallory
+      - manifests: attacker-pod-assert.yaml
+
+  # The server is reachable from the client pod, so a refused query is refused by Spark Connect.
+  - id: reachable
+    needs: [victim, attacker-pod]
+    steps:
+      - check:
+          http: "http://spark-connect-server-metrics.{{ namespace }}.svc.cluster.local:4040/metrics/prometheus/"
+          pod: attacker/mallory
+          response: {status: 200}
+
+  # gRPC's UNAUTHENTICATED; a dead port answers UNAVAILABLE. The control is the same query with the
+  # token, which a server configured for one takes, and one configured for none ignores. Sent as a
+  # header, since the client's `token=` parameter turns on TLS for any host but localhost.
+  - id: unauthenticated-query
+    needs: [reachable]
+    steps:
+      - run: {program: query.py, pod: attacker/mallory, args: ["sc://spark-connect-server.{{ namespace }}.svc.cluster.local:15002"]}
+        rejected: UNAUTHENTICATED
+        control: {args: ["sc://spark-connect-server.{{ namespace }}.svc.cluster.local:15002/;authorization=Bearer {{ consts.token }}"]}

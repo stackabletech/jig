@@ -1,0 +1,8 @@
+# Which condition a fixed operator sets is open; Available=True is the one it must not keep.
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  name: trino
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  conditions[type=Available]: {status: {$jig/regex: 'False|Unknown'}}

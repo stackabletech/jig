@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mallory
+  namespace: "{{ namespaces.attacker }}"
+spec:
+  serviceAccountName: mallory
+  automountServiceAccountToken: false
+  containers:
+    - name: curl
+      image: "{{ consts.testing_tools_image }}"
+      command: [sleep, infinity]

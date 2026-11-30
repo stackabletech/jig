@@ -1,0 +1,9 @@
+# The operator reports a failed reconcile as a Warning Event on the TrinoCluster.
+apiVersion: v1
+kind: Event
+metadata:
+  labels: {jig.stackable.tech/assertion: any}
+involvedObject: {kind: TrinoCluster, name: trino}
+type: Warning
+reason: Dereference
+message: {$jig/contains: TrinoCatalog.v1alpha2.trino.stackable.tech/broken}

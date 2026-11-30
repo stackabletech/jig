@@ -1,0 +1,40 @@
+# D8: an LDAP AuthenticationClass over LDAPS with `tls.verification.none` lets the directory's user
+# into Druid, whatever CA signed the directory's certificate.
+#
+# Guards:   druid-operator ignores `tls.verification.none` on an LDAP AuthenticationClass.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d8-ldap-none
+# SDP 26.11: red at `login`, the directory's user got 401, expected 200.
+#
+# The claim is the legitimate path itself: the user's login. Its `control:` is the same login with a
+# wrong password, which must get 401, so a Druid without authentication cannot pass.
+# Fix simulation: `--set simulate_fix=true` verifies the directory against its CA instead, and the
+# whole case is green: the same login through the same LDAPS bind works once verification succeeds.
+# A fixed operator has to skip certificate verification when the AuthenticationClass says `none`.
+tasks:
+  - id: openldap
+    timeout: 5m
+    steps:
+      - manifests: openldap.yaml
+
+  - id: druid
+    needs: [openldap]
+    timeout: 10m
+    steps:
+      - manifests: druid.yaml
+      - manifests: checks.yaml
+
+  - id: login
+    needs: [druid]
+    timeout: 3m
+    steps:
+      - check:
+          http: "https://druid-broker-default-headless.{{ namespace }}.svc.cluster.local:8282/status"
+          pod: checks
+          ca: /stackable/tls/ca.crt
+          basic: {user: integrationtest, password: integrationtest}
+          response: {status: 200}
+        control:
+          basic: {user: integrationtest, password: wrong}
+          response: {status: 401}

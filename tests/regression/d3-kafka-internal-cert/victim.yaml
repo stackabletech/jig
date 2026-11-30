@@ -1,0 +1,77 @@
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: kafka-client-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        secret: {name: kafka-client-ca, namespace: "{{ namespace }}"}
+        autoGenerate: true
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: kafka-client-{{ namespace }}
+spec:
+  provider:
+    tls:
+      clientCertSecretClass: kafka-client-{{ namespace }}
+{%- if consts.simulate_fix == "true" %}
+---
+# The fix simulation: the INTERNAL and CONTROLLER listeners trust a CA that mallory's `tls`
+# certificate does not chain to.
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: kafka-internal-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        secret: {name: kafka-internal-ca, namespace: "{{ namespace }}"}
+        autoGenerate: true
+{%- endif %}
+---
+apiVersion: kafka.stackable.tech/v1alpha1
+kind: KafkaCluster
+metadata:
+  name: kafka
+spec:
+  image:
+    productVersion: 3.9.2
+  clusterConfig:
+    metadataManager: KRaft
+    authentication:
+      - authenticationClass: kafka-client-{{ namespace }}
+    tls:
+      serverSecretClass: tls
+{%- if consts.simulate_fix == "true" %}
+      internalSecretClass: kafka-internal-{{ namespace }}
+{%- endif %}
+  controllers:
+    config: {logging: {enableVectorAgent: false}}
+    roleGroups:
+      default:
+        replicas: 1
+  brokers:
+    config: {logging: {enableVectorAgent: false}}
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-broker-default
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  readyReplicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-controller-default
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  readyReplicas: 1

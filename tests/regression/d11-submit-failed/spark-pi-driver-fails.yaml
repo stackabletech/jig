@@ -1,0 +1,21 @@
+# spark-submit creates the driver, which fails at once: the phase a failed application gets.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-driver-fails
+spec:
+  sparkImage:
+    productVersion: "4.1.3"
+  mode: cluster
+  mainClass: org.apache.spark.examples.NoSuchClass
+  mainApplicationFile: local:///stackable/spark/examples/jars/spark-examples.jar
+  executor:
+    replicas: 1
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-driver-fails
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  phase: Failed

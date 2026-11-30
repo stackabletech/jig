@@ -1,0 +1,28 @@
+# One case per known defect of SDP 26.11. Each case asserts the correct behaviour, so the suite is
+# red until the defects are fixed, at the task its header names and for the defect's reason. That is
+# by design, and CI only lints it: do not change a case to make it green. A case turning green on a
+# new release means the fix landed, or the case broke, so read its output before believing either.
+# Each case's header names its defect, where it is red today, its control, and what a fix has to do.
+#
+# `d10-zk-scale-up` is `exclusive: true`: it stops commons-operator for the scale-up, so it needs
+# commons-operator installed, refuses `--parallel` above 1, and waits for every other jig run on the
+# cluster. Its control, `--set force_race=false`, is nondeterministic, see the case header.
+#
+# The cases need the operators of the release under test, a `tls` SecretClass, and cluster-admin
+# rights: they create SecretClasses, AuthenticationClasses and namespaces of their own, and several
+# act as a ServiceAccount through `as:`.
+consts:
+  # "true" configures the product so the defect is not triggered, in the cases whose header has a
+  # fix simulation. Such a case is then green as a whole, which shows it can pass, not that a fix
+  # exists.
+  simulate_fix: "false"
+
+  zookeeper_version: "3.9.6"
+  zookeeper_image: oci.stackable.tech/sdp/zookeeper:3.9.6-stackable26.11.0
+  kafka_image: oci.stackable.tech/sdp/kafka:3.9.2-stackable26.11.0
+  connect_client_image: oci.stackable.tech/stackable/spark-connect-client:4.1.3-stackable26.11.0
+  hadoop_image: oci.stackable.tech/sdp/hadoop:3.4.3-stackable26.11.0
+  krb5_image: oci.stackable.tech/sdp/krb5:1.21.1-stackable26.11.0
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+  # stackable-secret-operator@CLUSTER.LOCAL, password asdf, the KDC's init container creates it.
+  secret_operator_keytab: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB

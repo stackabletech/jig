@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mallory
+  namespace: "{{ namespaces.attacker }}"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pods
+  namespace: "{{ namespaces.attacker }}"
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/exec, pods/log]
+    verbs: [get, list, create, delete, watch, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mallory-pods
+  namespace: "{{ namespaces.attacker }}"
+subjects:
+  - {kind: ServiceAccount, name: mallory, namespace: "{{ namespaces.attacker }}"}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: pods}

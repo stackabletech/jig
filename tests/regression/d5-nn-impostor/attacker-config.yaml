@@ -1,0 +1,12 @@
+# mallory's copy of the discovery ConfigMap, which it cannot read: hostnames and principal
+# patterns, which DNS and the docs give away too.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hdfs
+  namespace: "{{ namespaces.attacker }}"
+data:
+  core-site.xml: |
+    {{ vars.core_site | indent(width=4) }}
+  hdfs-site.xml: |
+    {{ vars.hdfs_site | indent(width=4) }}

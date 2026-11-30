@@ -1,0 +1,8 @@
+# Servers 1 and 2 run beside server 0, which still runs on the old pod template.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zk-server-default
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  readyReplicas: 3

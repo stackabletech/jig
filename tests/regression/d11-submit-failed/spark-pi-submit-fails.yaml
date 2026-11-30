@@ -1,0 +1,31 @@
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-submit-fails
+spec:
+  sparkImage:
+    productVersion: "4.1.3"
+  mode: cluster
+  mainClass: org.apache.spark.examples.SparkPi
+  mainApplicationFile: local:///stackable/spark/examples/jars/spark-examples.jar
+  sparkConf:
+    spark.kubernetes.namespace: no-such-namespace
+  executor:
+    replicas: 1
+---
+# spark-submit failed.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-pi-submit-fails
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  conditions[type=Failed]: {status: "True"}
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-submit-fails
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  phase: Failed

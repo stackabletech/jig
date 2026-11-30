@@ -1,0 +1,53 @@
+# Kerberos and TLS, no OPA, no overrides, as the security docs set it up.
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: hdfs-zk
+spec:
+  image:
+    productVersion: "3.9.6"
+  servers:
+    config: {logging: {enableVectorAgent: false}}
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: hdfs.stackable.tech/v1alpha1
+kind: HdfsCluster
+metadata:
+  name: hdfs
+spec:
+  image:
+    productVersion: "3.4.3"
+  clusterConfig:
+    zookeeperConfigMapName: hdfs-zk
+    dfsReplication: 1
+    authentication:
+      tlsSecretClass: tls
+      kerberos:
+        secretClass: kerberos-{{ namespace }}
+  nameNodes:
+    config: {logging: {enableVectorAgent: false}}
+    roleGroups:
+      default:
+        replicas: 2
+  dataNodes:
+    config: {logging: {enableVectorAgent: false}}
+    roleGroups:
+      default:
+        replicas: 1
+  journalNodes:
+    config: {logging: {enableVectorAgent: false}}
+    roleGroups:
+      default:
+        replicas: 1
+{%- for statefulset in [["hdfs-namenode-default", 2], ["hdfs-datanode-default", 1], ["hdfs-journalnode-default", 1]] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ statefulset[0] }}
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  readyReplicas: {{ statefulset[1] }}
+{%- endfor %}

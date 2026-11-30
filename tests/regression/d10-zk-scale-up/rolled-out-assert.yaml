@@ -1,0 +1,17 @@
+# Rolled out on the pod template in which the restarter recorded the ConfigMap with three servers,
+# so the assertion cannot pass on the template from before the restarter ran.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zk-server-default
+  labels: {jig.stackable.tech/assertion: match}
+spec:
+  template:
+    metadata:
+      annotations:
+        configmap.restarter.stackable.tech/zk-server-default: {$jig/regex: '.*/{{ vars.config_version }}'}
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: 3
+  updatedReplicas: 3
+  currentRevision: {$jig/sameAs: status.updateRevision}

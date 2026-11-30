@@ -1,0 +1,12 @@
+# No certificate volume and no service account token.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: zkcli
+  namespace: "{{ namespaces.attacker }}"
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: zkcli
+      image: "{{ consts.zookeeper_image }}"
+      command: [sleep, infinity]

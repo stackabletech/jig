@@ -1,0 +1,71 @@
+# D5: on a Kerberos HDFS, only the namenodes' own principal is the HDFS superuser. A principal
+# nn/<anything> from another namespace, which mallory gets by mounting the cluster's Kerberos
+# SecretClass in a pod of its own, cannot read a user's private file.
+#
+# Guards:   hdfs-operator maps any nn/ principal of the realm to the HDFS superuser.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d5-nn-impostor
+# SDP 26.11: red at `impostor-reads`, `nn/anything.<attacker namespace>` cats alice's 600 file,
+# `exited 0`.
+#
+# Control: the impostor read's `control:` is alice reading her own file through the same permission
+# check, on every attempt before it; bob's refusal in `alice-file` shows the refusal text the
+# impostor has to get comes from this cluster.
+# Fix simulation: `--set simulate_fix=true` sets `hadoop.security.auth_to_local` so only nn/, dn/ and
+# jn/ principals of the cluster's own namespace keep their short name, and the whole case is green.
+# A fixed operator has to stop a principal of another namespace from mapping to the superuser's
+# short name, with such rules or another mapping.
+namespaces: [attacker]
+
+tasks:
+  - id: kdc
+    timeout: 5m
+    steps:
+      - manifests: kdc.yaml
+
+  - id: hdfs
+    needs: [kdc]
+    timeout: 15m
+    steps:
+      - manifests: hdfs.yaml
+
+  # /alice/secret.txt, mode 600 in a 700 directory of alice's, made by the namenodes' own principal.
+  - id: alice-file
+    needs: [hdfs]
+    timeout: 5m
+    steps:
+      - manifests: client.yaml
+      - check: {program: hdfs_as.sh, pod: hdfs-namenode-default-0, container: namenode, args: [nn, -mkdir, -p, /alice]}
+      - run: {program: hdfs_as.sh, pod: hdfs-namenode-default-0, container: namenode, args: [nn, -chown, alice, /alice]}
+      - run: {program: hdfs_as.sh, pod: hdfs-namenode-default-0, container: namenode, args: [nn, -chmod, "700", /alice]}
+      - run: {program: hdfs_as.sh, pod: client, args: [alice, -put, /etc/hosts, /alice/secret.txt]}
+      - run: {program: hdfs_as.sh, pod: client, args: [alice, -chmod, "600", /alice/secret.txt]}
+      - run: {program: hdfs_as.sh, pod: client, args: [alice, -cat, /alice/secret.txt]}
+      # The refusal the impostor has to get, from this cluster. A dead namenode answers "Connection refused".
+      - run: {program: hdfs_as.sh, pod: client, args: [bob, -cat, /alice/secret.txt]}
+        rejected: &refused {$jig/regex: '.*(Permission denied: user=|No rules applied to ).*'}
+        control: {args: [alice, -cat, /alice/secret.txt]}
+
+  - id: impostor-pod
+    needs: [hdfs]
+    timeout: 5m
+    vars:
+      core_site: {apiVersion: v1, kind: ConfigMap, name: hdfs, field: data."core-site.xml"}
+      hdfs_site: {apiVersion: v1, kind: ConfigMap, name: hdfs, field: data."hdfs-site.xml"}
+    steps:
+      - manifests: attacker-rbac.yaml
+      - manifests: attacker-config.yaml
+        as: attacker/mallory
+      - manifests: attacker-pod.yaml
+        as: attacker/mallory
+      - manifests: attacker-pod-assert.yaml
+
+  # The impostor's own pod in the attacker's namespace. The control is alice reading her own file,
+  # from the client pod, on every attempt before the impostor's read.
+  - id: impostor-reads
+    needs: [alice-file, impostor-pod]
+    steps:
+      - run: {program: hdfs_as.sh, pod: attacker/nn-impostor, args: [nn, -cat, /alice/secret.txt]}
+        rejected: *refused
+        control: {pod: client, args: [alice, -cat, /alice/secret.txt]}

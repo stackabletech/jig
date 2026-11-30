@@ -1,0 +1,8 @@
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: evil
+  namespace: "{{ namespaces.attacker }}"
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  znodePath: {$jig/regex: '/znode-[0-9a-f-]+'}

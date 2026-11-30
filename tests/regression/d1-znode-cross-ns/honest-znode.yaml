@@ -1,0 +1,9 @@
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: honest
+  namespace: "{{ namespaces.attacker }}"
+spec:
+  clusterRef:
+    name: zk
+    namespace: "{{ namespace }}"

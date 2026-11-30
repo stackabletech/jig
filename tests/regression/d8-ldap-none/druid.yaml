@@ -1,0 +1,61 @@
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: druid-zk
+spec:
+  image:
+    productVersion: "3.9.6"
+  servers:
+    config: {logging: {enableVectorAgent: false}}
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: druid-znode
+spec:
+  clusterRef:
+    name: druid-zk
+---
+# Nothing is ingested, so the deep storage is never reached.
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+spec:
+  image:
+    productVersion: "37.0.0"
+  clusterConfig:
+    authentication:
+      - authenticationClass: druid-ldap-{{ namespace }}
+    deepStorage:
+      s3:
+        bucket:
+          inline:
+            bucketName: druid
+            connection:
+              inline:
+                host: unused.invalid
+                port: 9000
+                accessStyle: Path
+        baseKey: deep-storage
+    metadataDatabase:
+      derby: {}
+    zookeeperConfigMapName: druid-znode
+{%- for role in ["brokers", "coordinators", "historicals", "middleManagers", "routers"] %}
+  {{ role }}:
+    config: {logging: {enableVectorAgent: false}}
+    roleGroups:
+      default:
+        replicas: 1
+{%- endfor %}
+---
+apiVersion: druid.stackable.tech/v1alpha1
+kind: DruidCluster
+metadata:
+  name: druid
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  conditions[type=Available]: {status: "True"}

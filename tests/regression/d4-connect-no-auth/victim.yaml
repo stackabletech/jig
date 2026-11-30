@@ -1,0 +1,36 @@
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+spec:
+  image:
+    productVersion: "4.1.3"
+  server:
+    config: {logging: {enableVectorAgent: false}}
+{%- if consts.simulate_fix == "true" %}
+    # The fix simulation: the server takes only clients that send this token.
+    configOverrides:
+      spark-defaults.conf:
+        spark.connect.authenticate.token: "{{ consts.token }}"
+{%- endif %}
+  executor:
+    config: {logging: {enableVectorAgent: false}}
+    configOverrides:
+      spark-defaults.conf:
+        spark.executor.instances: "1"
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  conditions[type=Available]: {status: "True"}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spark-connect-server
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  readyReplicas: 1

@@ -1,0 +1,68 @@
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: zk-client-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        secret: {name: zk-client-ca, namespace: "{{ namespace }}"}
+        autoGenerate: true
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: zk-client-tls-{{ namespace }}
+spec:
+  provider:
+    tls:
+      clientCertSecretClass: zk-client-{{ namespace }}
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: zk
+spec:
+  image:
+    productVersion: "3.9.6"
+  clusterConfig:
+    tls:
+      serverSecretClass: tls
+      quorumSecretClass: tls
+    authentication:
+      - authenticationClass: zk-client-tls-{{ namespace }}
+  servers:
+{%- if consts.simulate_fix == "true" %}
+    # The fix simulation: 2282 takes TLS only, and plaintext moves to 2181, which only the readiness
+    # probe uses. The server line has to name 2181 too, or ZooKeeper refuses its own config.
+    configOverrides:
+      zoo.cfg:
+        client.portUnification: "false"
+        clientPort: "2181"
+        secureClientPort: "2282"
+        server.1: "zk-server-default-0.zk-server-default-headless.{{ namespace }}.svc.cluster.local:2888:3888;2181"
+    podOverrides:
+      spec:
+        containers:
+          - name: zookeeper
+            readinessProbe:
+              exec:
+                command: [bash, -c, "exec 3<>/dev/tcp/127.0.0.1/2181 && echo srvr >&3 && grep '^Mode: ' <&3"]
+{%- endif %}
+    config:
+      logging: {enableVectorAgent: false}
+      resources:
+        storage: {data: {capacity: 1Gi}}
+        cpu: {min: 250m, max: 500m}
+        memory: {limit: 512Mi}
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zk-server-default
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  readyReplicas: 1

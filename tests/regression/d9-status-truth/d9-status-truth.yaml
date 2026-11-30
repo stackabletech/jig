@@ -1,0 +1,36 @@
+# D9: a TrinoCluster whose reconcile fails does not keep reporting Available=True. The trigger is a
+# selected TrinoCatalog that names an S3Connection that does not exist, which fails every reconcile.
+#
+# Guards:   trino-operator keeps `Available` True while every reconcile fails, from operator-rs's conditions.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d9-status-truth
+# SDP 26.11: red at `broken-catalog`, `Available` stays True for 3m, expected False|Unknown.
+#
+# Control: `starting` applies the same assertion while the cluster starts, where the operator does
+# report `Available` False, so the assertion can pass on this operator; the selected
+# `tpch` catalog is the same dereference succeeding. The premise is the operator's own `Dereference`
+# Warning Event naming the broken catalog, so the reconcile has run and failed before the claim.
+# Fix: no configuration avoids the defect, so there is no fix simulation. A fixed operator has to set
+# `Available` to False or Unknown, or drop it, while reconciles fail; which condition it adds instead
+# is open, and the claim does not depend on it.
+tasks:
+  - id: starting
+    timeout: 10m
+    steps:
+      - manifests: trino.yaml
+      - manifests: not-available-assert.yaml
+
+  - id: trino
+    needs: [starting]
+    timeout: 10m
+    steps:
+      - manifests: available-assert.yaml
+
+  - id: broken-catalog
+    needs: [trino]
+    timeout: 3m
+    steps:
+      - manifests: broken-catalog.yaml
+      - manifests: reconcile-failed-assert.yaml
+      - manifests: not-available-assert.yaml

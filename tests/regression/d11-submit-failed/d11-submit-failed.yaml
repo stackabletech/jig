@@ -1,0 +1,32 @@
+# D11: a SparkApplication whose spark-submit fails reaches phase Failed. spark-submit fails before it
+# creates a driver when it is told to create the driver in a namespace that does not exist.
+#
+# Guards:   spark-k8s-operator leaves a SparkApplication in phase Unknown when its submit Job fails.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d11-submit-failed
+# SDP 26.11: red at `submit-fails`, the Job `Failed`, the phase `Unknown` for the full 3m.
+#
+# Control: `driver-fails` is the same assertion, phase `Failed`, on an application that fails after
+# spark-submit has created its driver, which the operator reports; `succeeds` is an application that
+# runs to `Succeeded`.
+# Fix: no configuration avoids the defect, so there is no fix simulation. A fixed operator has to set
+# phase `Failed` when the submit Job fails, within the 3m the claim waits.
+tasks:
+  - id: succeeds
+    timeout: 10m
+    steps:
+      - manifests: spark-pi.yaml
+
+  - id: driver-fails
+    needs: [succeeds]
+    timeout: 5m
+    steps:
+      - manifests: spark-pi-driver-fails.yaml
+
+  - id: submit-fails
+    needs: [driver-fails]
+    timeout: 3m
+    steps:
+      # The Job's failure is asserted in the same file, so it does not end the wait for the phase.
+      - manifests: spark-pi-submit-fails.yaml

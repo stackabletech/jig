@@ -1,0 +1,58 @@
+# D2: a ZooKeeper with client mTLS refuses a client without a certificate, over TLS and in plaintext.
+# The client is a pod without a certificate in the attacker's own namespace, created by mallory, who
+# may manage pods there only.
+#
+# Guards:   zookeeper-operator's port unification lets a plaintext client past client mTLS.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d2-zk-plaintext
+# SDP 26.11: red at `plaintext`, zkCli without a certificate `exited 0`.
+#
+# Control: the plaintext step's `control:` is the same zkCli read on the same port over TLS with the
+# server pod's client certificate, on every attempt before the plaintext one.
+# Fix simulation: `--set simulate_fix=true` sets `client.portUnification=false`, so the TLS port
+# takes TLS only, and the whole case is green. A fixed operator has to do the same whenever client
+# authentication is configured, or give plaintext its own port that a client-authenticated cluster
+# does not open.
+consts:
+  zk_port: "2282"
+
+namespaces: [attacker]
+
+tasks:
+  - id: victim
+    timeout: 10m
+    steps:
+      - manifests: victim.yaml
+
+  - id: attacker-pod
+    timeout: 3m
+    steps:
+      - manifests: attacker-rbac.yaml
+      - manifests: attacker-pod.yaml
+        as: attacker/mallory
+      - manifests: attacker-pod-assert.yaml
+
+  # The certificate of the client AuthenticationClass that the server pod holds.
+  - id: client-with-certificate
+    needs: [victim]
+    steps:
+      - run: {program: zkcli.sh, pod: zk-server-default-0, container: zookeeper, args: [tls, "zk-server.{{ namespace }}.svc.cluster.local:{{ consts.zk_port }}", create, /tenant-data, victim-data]}
+
+  - id: tls-without-certificate
+    needs: [attacker-pod, client-with-certificate]
+    steps:
+      # The attacker's pod holds no certificate to change to, so the control is the same handshake
+      # from the server pod with its client certificate.
+      - run: {program: tls-handshake.sh, pod: attacker/zkcli, args: ["zk-server.{{ namespace }}.svc.cluster.local:{{ consts.zk_port }}"]}
+        rejected: alert certificate required
+        control: {pod: zk-server-default-0, container: zookeeper, args: ["zk-server.{{ namespace }}.svc.cluster.local:{{ consts.zk_port }}", /stackable/server_tls/keystore.p12]}
+
+  # The control is the same read over TLS with the server pod's client certificate, on every
+  # attempt before the plaintext one.
+  - id: plaintext
+    needs: [tls-without-certificate]
+    steps:
+      - run: {program: zkcli.sh, pod: attacker/zkcli, args: [plain, "zk-server.{{ namespace }}.svc.cluster.local:{{ consts.zk_port }}", get, /tenant-data]}
+        rejected: likely server has closed socket
+        control: {pod: zk-server-default-0, container: zookeeper, args: [tls, "zk-server.{{ namespace }}.svc.cluster.local:{{ consts.zk_port }}", get, /tenant-data]}

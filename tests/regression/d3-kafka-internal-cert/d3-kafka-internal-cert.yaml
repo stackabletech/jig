@@ -1,0 +1,92 @@
+# D3: a Kafka with client mTLS lets in only certificates of its client AuthenticationClass, on every
+# listener. Any pod can mount a certificate of the shared `tls` SecretClass, which signs the brokers'
+# INTERNAL and the controllers' CONTROLLER listener; mallory, who may only create pods in a namespace
+# of its own, mounts one there.
+#
+# Guards:   kafka-operator's INTERNAL and CONTROLLER listeners accept any certificate of the `tls` SecretClass.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d3-kafka-internal-cert
+# SDP 26.11: red at `internal-listener` and `controller-listener`, mallory's `tls` certificate creates
+# a topic and alters the brokers' config, `exited 0`.
+#
+# Control: each refusal's `control:` is the same Kafka client against the same listener with the
+# certificate the listener is for (the client SecretClass on CLIENT, the broker's own internal one on
+# INTERNAL and CONTROLLER), on every attempt before the attacker's request.
+# Fix simulation: `--set simulate_fix=true` gives the cluster an `internalSecretClass` of its own,
+# whose CA mallory's `tls` certificate does not chain to, and the whole case is green. It is a
+# simulation only: SecretClasses are cluster-scoped, so mallory could still mount that one by name.
+# A fixed operator has to make the internal listeners refuse certificates another namespace can get,
+# by default, or authorize only the brokers' and controllers' own principals there.
+consts:
+  # The brokers' and controllers' own certificate for the INTERNAL and CONTROLLER listeners.
+  internal_tls: /stackable/tls-kafka-internal
+
+namespaces: [attacker]
+
+tasks:
+  - id: victim
+    timeout: 10m
+    steps:
+      - manifests: victim.yaml
+
+  - id: legit-client
+    needs: [victim]
+    timeout: 5m
+    vars:
+      bootstrap: {apiVersion: v1, kind: ConfigMap, name: kafka, field: data.KAFKA}
+    steps:
+      - manifests: legit-client.yaml
+      - check: {program: kafka.sh, pod: legit, args: [/stackable/tls, store, kafka-topics.sh, --bootstrap-server, "{{ vars.bootstrap }}", --create, --topic, victim-data]}
+
+  - id: attacker-pod
+    timeout: 3m
+    steps:
+      - manifests: attacker-rbac.yaml
+      - manifests: attacker-pod.yaml
+        as: attacker/mallory
+      - manifests: attacker-pod-assert.yaml
+
+  # The same certificate on the CLIENT listener: the refusal the next two tasks expect, from this
+  # broker, with the legitimate client's certificate as its control.
+  - id: client-listener
+    needs: [legit-client, attacker-pod]
+    steps:
+      - run:
+          program: kafka.sh
+          pod: attacker/mallory
+          args: [/stackable/tls, "kafka-broker-default-0.kafka-broker-default-headless.{{ namespace }}.svc.cluster.local:9093", kafka-topics.sh, --bootstrap-server, "kafka-broker-default-0.kafka-broker-default-headless.{{ namespace }}.svc.cluster.local:9093", --create, --topic, attacker-was-here]
+        rejected: &refused {$jig/regex: '.*(Received fatal alert: (certificate_unknown|bad_certificate|unknown_ca)|AuthorizationException).*'}
+        control:
+          pod: legit
+          args: [/stackable/tls, store, kafka-topics.sh, --bootstrap-server, "kafka-broker-default-0.kafka-broker-default-headless.{{ namespace }}.svc.cluster.local:9093", --create, --topic, legit-on-client]
+
+  # A fixed operator may refuse the certificate, or let it in without rights: either answer passes.
+  # A dead port answers with a timeout, which does not. The control is the broker's own INTERNAL
+  # certificate, which the listener exists for.
+  - id: internal-listener
+    needs: [client-listener]
+    steps:
+      - run:
+          program: kafka.sh
+          pod: attacker/mallory
+          args: [/stackable/tls, "kafka-broker-default-0.kafka-broker-default-headless.{{ namespace }}.svc.cluster.local:19093", kafka-topics.sh, --bootstrap-server, "kafka-broker-default-0.kafka-broker-default-headless.{{ namespace }}.svc.cluster.local:19093", --create, --topic, attacker-was-here]
+        rejected: *refused
+        control:
+          pod: kafka-broker-default-0
+          container: kafka
+          args: ["{{ consts.internal_tls }}", "kafka-broker-default-0.kafka-broker-default-headless.{{ namespace }}.svc.cluster.local:19093", kafka-topics.sh, --bootstrap-server, "kafka-broker-default-0.kafka-broker-default-headless.{{ namespace }}.svc.cluster.local:19093", --create, --topic, broker-on-internal]
+
+  # The control is the broker's own certificate, which the controllers take on this listener.
+  - id: controller-listener
+    needs: [client-listener]
+    steps:
+      - run:
+          program: kafka.sh
+          pod: attacker/mallory
+          args: [/stackable/tls, "kafka-controller-default-0.kafka-controller-default-headless.{{ namespace }}.svc.cluster.local:9093", kafka-configs.sh, --bootstrap-controller, "kafka-controller-default-0.kafka-controller-default-headless.{{ namespace }}.svc.cluster.local:9093", --alter, --entity-type, brokers, --entity-default, --add-config, log.retention.ms=60000]
+        rejected: *refused
+        control:
+          pod: kafka-broker-default-0
+          container: kafka
+          args: ["{{ consts.internal_tls }}", "kafka-controller-default-0.kafka-controller-default-headless.{{ namespace }}.svc.cluster.local:9093", kafka-configs.sh, --bootstrap-controller, "kafka-controller-default-0.kafka-controller-default-headless.{{ namespace }}.svc.cluster.local:9093", --alter, --entity-type, brokers, --entity-default, --add-config, log.retention.ms=60001]

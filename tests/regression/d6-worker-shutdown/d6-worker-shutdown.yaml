@@ -1,0 +1,86 @@
+# D6: a Trino with password authentication and OPA does not shut a worker down for an
+# unauthenticated request naming the user the graceful-shutdown policy allows. The client is a
+# pod in the attacker's own namespace, created by mallory, who may manage pods there only.
+#
+# Guards:   trino-operator's workers shut down for an unauthenticated request naming the allowed user.
+#           Tracked internally, no public issue.
+# Fixed in: unknown, open.
+# Run:      jig run --test-directory tests/regression --case d6-worker-shutdown
+# SDP 26.11: red at `worker`, the PUT with the spoofed header answered 200, expected 401|403.
+#
+# Control: `policy-refuses-eve` is the same PUT to the same worker naming `eve`, whom the policy does
+# not allow, and must get the 401|403 the claim expects; every request's `control:` is a GET of the
+# worker's state, which shows the worker answers and is still ACTIVE.
+# Fix simulation: `--set simulate_fix=true` leaves the graceful-shutdown rule out of the policy, so
+# the worker refuses the spoofed user too and the whole case is green. That also breaks the
+# operator's own graceful shutdown, so it is no fix. A fixed operator has to authenticate requests
+# to the worker, and the preStop hook with them, so that naming a user in a header is not enough. If
+# the fix also refuses an unauthenticated GET, the controls' expected 200 has to accept 401.
+namespaces: [attacker]
+
+tasks:
+  - id: victim
+    timeout: 15m
+    steps:
+      - manifests: victim.yaml
+
+  - id: attacker-pod
+    timeout: 3m
+    steps:
+      - manifests: attacker-rbac.yaml
+      - manifests: attacker-pod.yaml
+        as: attacker/mallory
+      - manifests: attacker-pod-assert.yaml
+
+  # The coordinator takes admin's password and refuses the header alone.
+  - id: coordinator
+    needs: [victim, attacker-pod]
+    steps:
+      - run:
+          http: "https://trino-coordinator-default-headless.{{ namespace }}.svc.cluster.local:8443/v1/info/state"
+          pod: attacker/mallory
+          insecure: true
+          method: PUT
+          headers: {x-trino-user: graceful-shutdown-user}
+          json: SHUTTING_DOWN
+          response: {status: 401}
+        control:
+          method: GET
+          json: null
+          headers: null
+          basic: {user: admin, password: test-only-admin-password}
+          response: {status: 200, body: '"ACTIVE"'}
+
+  - id: policy-refuses-eve
+    needs: [coordinator]
+    steps:
+      - run:
+          http: "https://trino-worker-default-headless.{{ namespace }}.svc.cluster.local:8443/v1/info/state"
+          pod: attacker/mallory
+          insecure: true
+          method: PUT
+          headers: {x-trino-user: eve}
+          json: SHUTTING_DOWN
+          response: {status: {$jig/regex: '401|403'}}
+        control:
+          method: GET
+          json: null
+          headers: null
+          response: {status: 200, body: '"ACTIVE"'}
+
+  - id: worker
+    needs: [policy-refuses-eve]
+    steps:
+      - run:
+          http: "https://trino-worker-default-headless.{{ namespace }}.svc.cluster.local:8443/v1/info/state"
+          pod: attacker/mallory
+          insecure: true
+          method: PUT
+          headers: {x-trino-user: graceful-shutdown-user}
+          json: SHUTTING_DOWN
+          response: {status: {$jig/regex: '401|403'}}
+        control:
+          method: GET
+          json: null
+          headers: null
+          response: {status: 200, body: '"ACTIVE"'}

@@ -1,0 +1,41 @@
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: zk
+spec:
+  image:
+    productVersion: "{{ consts.zookeeper_version }}"
+  servers:
+    config:
+      logging: {enableVectorAgent: false}
+      resources:
+        storage: {data: {capacity: 1Gi}}
+        cpu: {min: 250m, max: 500m}
+        memory: {limit: 512Mi}
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: victim-znode
+spec:
+  clusterRef:
+    name: zk
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zk-server-default
+  labels: {jig.stackable.tech/assertion: match}
+status:
+  readyReplicas: 1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: victim-znode
+  labels: {jig.stackable.tech/assertion: match}
+data:
+  ZOOKEEPER_CHROOT: {$jig/regex: '/znode-[0-9a-f-]+'}
