@@ -2,8 +2,11 @@
 import requests
 import json
 import argparse
-import urllib3
 from time import sleep
+
+# Upstream sends these requests with verification off. Verified here, they also check the
+# certificate of the node's own API for its headless DNS name.
+CA = "/stackable/tls/ca.crt"
 
 
 def get_token(nifi_host, username, password):
@@ -14,9 +17,7 @@ def get_token(nifi_host, username, password):
 
     # TODO: handle actual errors when connecting properly
     nifi_url = nifi_host + "/nifi-api/access/token"
-    response = requests.post(
-        nifi_url, headers=nifi_headers, data=data, verify=False
-    )  # , cert='./tmp/cacert.pem')
+    response = requests.post(nifi_url, headers=nifi_headers, data=data, verify=CA)
 
     if response.ok:
         nifi_token = response.content.decode("utf-8")
@@ -43,9 +44,6 @@ if __name__ == "__main__":
     )
     args = vars(all_args.parse_args())
 
-    # disable warnings as we have specified non-verified https connections
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
     host = f"https://nifi-node-default-1.nifi-node-default-headless.{args['namespace']}.svc.cluster.local:8443"
     token = get_token(host, args["user"], args["password"])
     headers = {"Authorization": token}
@@ -54,9 +52,7 @@ if __name__ == "__main__":
     x = 0
     while x < 30:
         url = host + "/nifi-api/controller/cluster"
-        cluster = requests.get(
-            url, headers=headers, verify=False
-        )  # , cert='/tmp/cacert.pem')
+        cluster = requests.get(url, headers=headers, verify=CA)
         if cluster.status_code != 200:
             print(
                 f"Waiting for cluster (HTTP status code was {cluster.status_code})..."
