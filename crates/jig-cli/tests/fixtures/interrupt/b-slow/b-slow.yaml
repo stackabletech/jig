@@ -1,0 +1,4 @@
+tasks:
+  - id: wait
+    steps:
+      - run: "sleep 60"

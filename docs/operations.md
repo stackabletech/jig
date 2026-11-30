@@ -359,9 +359,11 @@ A `helm uninstall` or `stackablectl operator uninstall` that teardown runs is le
 A second Ctrl+C exits immediately and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
 Before it exits it starts any operator an [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step left stopped, as [An operator a killed run left stopped](#an-operator-a-killed-run-left-stopped) describes, and so does the forced exit below.
 If the run has not ended by itself 10 seconds after `--cleanup-timeout` has passed since the signal, or 10 seconds after the signal under `--cleanup never`, jig exits without writing the reports and prints the same delete command.
-An interrupted run prints no failure report and exits with 130.
-Its last lines name each namespace the signal stopped a combination in, `(deleted)` or what to do about it, and each other namespace the run left behind, each with any warning its teardown gave.
-It still writes `--report-json`, `--report-junit` and `--report-markdown`, with each combination it abandoned recorded as `skipped` and the reason `interrupted`, and `namespace_kept` when its namespace is still there.
+An interrupted run exits with 130 once its teardown has ended, and prints no failure report for a combination it abandoned, since nothing failed in it.
+A combination of the interrupted case in which a task failed before the signal gets its failure report, with its `state` line under `--dump-dir`.
+Then come `interrupted: jig did not start <n> cases`, when it never reached some, and [the end of a run](reference.md#the-end-of-a-run): the list of every combination, in the live view too, and the counts.
+The lines after that name where the reports were written, then each namespace the signal stopped a combination in, `(deleted)` or what to do about it, and each other namespace the run left behind, each with any warning its teardown gave.
+`--report-json`, `--report-junit` and `--report-markdown` are written too, with each combination it abandoned, and each combination of a case it never reached, recorded as `skipped` with the reason `interrupted`, and `namespace_kept` when its namespace is still there.
 A combination in which a task had failed before the signal is not abandoned: those reports record it `failed`, with its failure section, and the task the signal stopped in it as `cancelled`.
 A task the signal stopped is `cancelled`, with what it was doing as its `reason`, so it is neither the combination's `failed_task` nor a failed dependency of the tasks after it.
 The step it stopped reports no failure either: an assertion wait ends at the object it was waiting for, without polling the rest of the file, and a terminated command is not a failed one.

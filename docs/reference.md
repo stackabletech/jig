@@ -2511,7 +2511,7 @@ A row's duration is the test's, the same as on the combination's `Scenario FAILE
 The live view lists only the failed rows, since the record it leaves of each case already shows every combination with its outcome and duration.
 The counts are of combinations, across every case of the run.
 A run of one combination has no list, and its count line carries the test's duration and, when teardown ran, how long it took: `0 passed, 1 failed, 0 skipped of 1 combination (15.1s, cleanup 11.5s)`.
-An interrupted run prints neither the list nor the counts; see [Interrupting a run](operations.md#interrupting-a-run).
+An interrupted run prints both after its teardown, with every combination it abandoned or did not start as skipped, and the live view lists every row; see [Interrupting a run](operations.md#interrupting-a-run).
 
 ### In CI
 

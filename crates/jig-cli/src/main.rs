@@ -1006,21 +1006,19 @@ fn refuse_shared_names(preflight: &jig_core::preflight::Report, style: Style) {
     std::process::exit(EXIT_REFUSED);
 }
 
-/// The table of combinations and the counts, which an interrupted run has no result for. `cleanup`
-/// is how long the teardown of a run of one combination took, when it ran. `live` is whether the
-/// live view left a record of each case on screen.
+/// The table of combinations and the counts. `cleanup` is how long the teardown of a run of one
+/// combination took, when it ran. `live` is whether the live view was in use, which leaves a record
+/// of each case on screen unless the run was interrupted.
 fn print_results(
     reports: &[RunReport],
     cleanup: Option<std::time::Duration>,
     live: bool,
     style: Style,
 ) {
-    if jig_core::interrupt::is_interrupted() {
-        return;
-    }
+    let failures_only = live && !jig_core::interrupt::is_interrupted();
     out!(
         "{}",
-        jig_core::report::render_combinations(reports, live, style)
+        jig_core::report::render_combinations(reports, failures_only, style)
     );
     out!("{}", jig_core::report::render_repeats(reports, style));
     outln!("\n{}", jig_core::report::render_counts(reports, cleanup));
@@ -1048,7 +1046,7 @@ fn finish_run(
     let gap = paths.any() || (interrupted && stopped.is_some());
     let written = write_reports(paths, reports, opts, stopped, context);
     // Last, so the delete command is where the reader's eye ends. An interrupted run printed no
-    // failure report, so it names each namespace instead.
+    // failure report for the combinations it abandoned, so it names each namespace instead.
     if interrupted {
         let namespaces: String = reports
             .iter()
@@ -2368,7 +2366,20 @@ async fn run_matrix_cases(
 
         let report = printer.await?;
         if jig_core::interrupt::is_interrupted() {
+            // Only what failed before the signal: an abandoned combination is skipped, not failed.
+            out!(
+                "{}",
+                report.render(&style, keeps_failed_namespaces(setup.opts.cleanup), true)
+            );
             end.reports.push(report);
+            let cases_left = &setup.cases[case_index + 1..];
+            skip_cases(
+                setup,
+                cases_left,
+                matrix_opts.repeat,
+                "interrupted",
+                &mut end,
+            )?;
             break;
         }
         // The live record lists combinations, so the report's task lists repeat nothing.
@@ -2482,6 +2493,13 @@ async fn run_single_cases(
         if interrupted && !matches!(&outcome, Ok(result) if !result.cancelled) {
             report.skip(0, "interrupted".to_string());
             end.reports.push(report);
+            skip_cases(
+                setup,
+                &setup.cases[case_index + 1..],
+                1,
+                "interrupted",
+                &mut end,
+            )?;
             break;
         }
         let stop = jig_core::environment::stop_reason(setup.reactor.as_ref(), &outcome)
@@ -2501,9 +2519,21 @@ async fn run_single_cases(
                 None
             }
         };
-        // An interrupted run names its namespaces in `finish_run` instead.
+        // Failed before the signal. The live block stood down without leaving its record, so the
+        // report carries the task list in either view.
         if interrupted {
+            out!(
+                "{}",
+                report.render(&style, keeps_failed_namespaces(setup.opts.cleanup), true)
+            );
             end.reports.push(report);
+            skip_cases(
+                setup,
+                &setup.cases[case_index + 1..],
+                1,
+                "interrupted",
+                &mut end,
+            )?;
             break;
         }
         // The live record above lists the same tasks with the same outcomes.
