@@ -11,13 +11,12 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use yaml_serde::Value;
 
-use crate::interrupt::OnInterrupt;
-
 use super::{
     ClusterEvent, CommandCutOff, CommandOutput, DeleteGrace, Instance, KindRef, LabelledObject,
     LabelledObjects, NamespaceCondition, PodStates, PodTrouble, ProbeFailure, ProbeFailureKind,
     Reactor, Remaining, RemainingObject, ResourceRef, ResourceScope, ServiceAccountClient, Stdin,
 };
+use crate::interrupt::OnInterrupt;
 
 pub struct MockReactor {
     /// Shared with every reactor [`Reactor::as_service_account`] hands out, so a test reads what
