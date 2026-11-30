@@ -15,11 +15,12 @@ use std::{
     time::Duration,
 };
 
+use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 
 use crate::{
     config::CommandLineValues,
-    events::Event,
+    events::{Event, StepOutcome},
     reactor::{NamespaceCondition, Remaining},
     style::Style,
 };
@@ -107,8 +108,21 @@ pub struct TaskRecord {
     pub rejections: Vec<RejectionSummary>,
     /// Each step that ran with `as:`, by its index, with the account as written.
     pub service_accounts: Vec<StepAccount>,
+    /// Each step that started, in the order it did.
+    pub steps: Vec<StepRecord>,
     /// The index of the step running or last run, for the `as` of a rejection.
     step: Option<usize>,
+}
+
+/// When a step started and ended, as the report saw the events.
+#[derive(Debug, Clone)]
+pub struct StepRecord {
+    /// From 0, as `--otlp` counts steps.
+    pub index: usize,
+    pub label: String,
+    pub started: Timestamp,
+    /// `None` while it runs, and for a step an interrupted run left without an outcome.
+    pub finished: Option<(Timestamp, StepOutcome)>,
 }
 
 /// A step that ran as a ServiceAccount.
@@ -460,7 +474,13 @@ impl RunReport {
         }
     }
 
+    /// Records `event` as arriving now, which is when a step it starts or ends is timed from.
     pub fn observe(&mut self, index: usize, event: &Event) {
+        self.observe_at(index, event, Timestamp::now());
+    }
+
+    /// [`Self::observe`] with the time the event arrived given.
+    pub fn observe_at(&mut self, index: usize, event: &Event, at: Timestamp) {
         let entry = self
             .combinations
             .entry(index)
@@ -510,6 +530,7 @@ impl RunReport {
                     log: BoundedLog::default(),
                     rejections: Vec::new(),
                     service_accounts: Vec::new(),
+                    steps: Vec::new(),
                     step: None,
                 });
             }
@@ -551,9 +572,30 @@ impl RunReport {
                     });
                 }
             }
-            Event::StepStarted { task_id, index, .. } => {
+            Event::StepStarted {
+                task_id,
+                index,
+                label,
+            } => {
                 if let Some(task) = find_task(entry, task_id) {
                     task.step = Some(*index);
+                    task.steps.push(StepRecord {
+                        index: *index,
+                        label: crate::output::sanitize(label),
+                        started: at,
+                        finished: None,
+                    });
+                }
+            }
+            Event::StepFinished {
+                task_id,
+                index,
+                outcome,
+            } => {
+                if let Some(step) = find_task(entry, task_id)
+                    .and_then(|task| task.steps.iter_mut().rev().find(|s| s.index == *index))
+                {
+                    step.finished = Some((at, *outcome));
                 }
             }
             Event::ActingAs {
@@ -591,6 +633,7 @@ impl RunReport {
                     log: BoundedLog::default(),
                     rejections: Vec::new(),
                     service_accounts: Vec::new(),
+                    steps: Vec::new(),
                     step: None,
                 });
             }
@@ -1541,6 +1584,21 @@ pub struct TaskSummary {
     /// Each step that ran as a ServiceAccount, from its `as:`.
     #[serde(rename = "as", skip_serializing_if = "Vec::is_empty")]
     pub service_accounts: Vec<StepAccount>,
+    /// Each step that started, in the order it did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepSummary>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StepSummary {
+    pub index: usize,
+    pub label: String,
+    /// `passed`, `failed`, `cancelled`, or `running` for a step that never reported an end.
+    pub outcome: &'static str,
+    /// RFC 3339, when jig saw the step start.
+    pub started: String,
+    /// `None` for a step that never reported an end.
+    pub elapsed_seconds: Option<f64>,
 }
 
 impl RunSummary {
@@ -1654,6 +1712,24 @@ impl RunReport {
                     }),
                     rejections: task.rejections.clone(),
                     service_accounts: task.service_accounts.clone(),
+                    steps: task
+                        .steps
+                        .iter()
+                        .map(|step| StepSummary {
+                            index: step.index,
+                            label: step.label.clone(),
+                            outcome: match step.finished {
+                                Some((_, StepOutcome::Passed)) => "passed",
+                                Some((_, StepOutcome::Failed)) => "failed",
+                                Some((_, StepOutcome::Cancelled)) => "cancelled",
+                                None => "running",
+                            },
+                            started: step.started.to_string(),
+                            elapsed_seconds: step.finished.map(|(finished, _)| {
+                                finished.duration_since(step.started).as_secs_f64()
+                            }),
+                        })
+                        .collect(),
                 })
                 .collect(),
             reproduce: self.reproduce_command(c),

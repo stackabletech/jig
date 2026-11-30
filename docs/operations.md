@@ -14,6 +14,7 @@ The language a test is written in is in [the reference](reference.md).
 - [Exit codes](#exit-codes)
 - [A failure that is not the test's](#a-failure-that-is-not-the-tests)
 - [Saving a failed namespace](#saving-a-failed-namespace)
+- [How long each step took](#how-long-each-step-took)
 - [JUnit XML](#junit-xml)
 - [Markdown for a pull request](#markdown-for-a-pull-request)
 - [Traces / OpenTelemetry](#traces--opentelemetry)
@@ -564,6 +565,24 @@ That needs no knowledge of how an operator is named or installed.
 - The read is limited to 10 seconds.
   When it fails or runs out, the startup block says why under `operator`, `operators` is absent from the JSON, and the run goes ahead.
 
+## How long each step took
+
+`--report-json` lists the steps of every task, passed or not, under the task's `steps`, in the order they started:
+
+```json
+"steps": [
+  {"index": 0, "label": "apply 00-install.yaml", "outcome": "passed", "started": "2026-12-01T10:00:00.12Z", "elapsed_seconds": 2.5},
+  {"index": 1, "label": "assert 01-assert.yaml", "outcome": "failed", "started": "2026-12-01T10:00:02.62Z", "elapsed_seconds": 60.25}
+]
+```
+
+- `index` counts the task's steps from 0, as `--otlp` does, and `label` names the step as the live view and its `--otlp` span do.
+- `started` is RFC 3339 and `elapsed_seconds` runs to the step's end, both taken when jig saw the step start and end.
+- `outcome` is `passed`, `failed`, `cancelled` for a step the interrupt stopped, or `running` for one that never reported an end, whose `elapsed_seconds` is `null`.
+- A step that never started is not listed: those after a failed step of the same task, and every step of a skipped task.
+
+The same durations, and those of tasks, assertions and teardown, are spans under [`--otlp`](#traces--opentelemetry), which is the place to compare them across runs.
+
 ## JUnit XML
 
 `--report-junit <path>` writes the run as JUnit XML for a CI system that shows test results as rows, such as a GitHub Actions test reporter, GitLab's test report or Jenkins.
@@ -572,7 +591,7 @@ It is written wherever `--report-json` is: after an interrupt or a stop too, inc
 Each case is a `<testsuite>` and each combination a `<testcase>`, named by its dimensions as `name=value, name=value`, or by the case when it has none, with the case as its `classname`.
 The name has no `(custom image)` marker, so a combination keeps its test history whether or not it ran a custom image.
 A task is not a testcase: tasks depend on each other, so one failure would show as a failed row followed by rows skipped because of it, and `--set` reproduces a combination, not a task.
-The tasks are in the failure text instead.
+The tasks are in the failure text instead, and neither tasks nor steps have a duration in the XML; [`--report-json` has each step's](#how-long-each-step-took).
 
 | Combination | JUnit |
 | --- | --- |

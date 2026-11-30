@@ -1983,7 +1983,7 @@ For a local cluster, unset it for the jig process.
 | `--progress <mode>` | `auto` | `auto` is a live block when stdout is a terminal and one line per event otherwise; `plain` is always one line per event. Without the block, `--all` and `--preset` head each case with `=== <case> ===` |
 | `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
 | `--verbose` | off | keep output from passing tasks in the failure report |
-| `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output |
+| `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output; each step's start and duration are in it, see [How long each step took](operations.md#how-long-each-step-took) |
 | `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view; see [JUnit XML](operations.md#junit-xml) |
 | `--report-markdown <path>` | | the results as GitHub-flavoured Markdown, to post on a pull request or an issue; see [Markdown for a pull request](operations.md#markdown-for-a-pull-request) |
 | `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](operations.md#saving-a-failed-namespace) |

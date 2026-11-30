@@ -904,3 +904,77 @@ fn json_names_the_service_account_of_each_step_and_refusal() {
     assert!(task["rejections"][0].get("as").is_none(), "{task}");
     assert_eq!(task["rejections"][1]["as"], "tenant/intruder");
 }
+
+/// Each step's start and duration, which a script reads without an OpenTelemetry collector. A step
+/// the run left without an end has no duration rather than one measured to the moment of writing.
+#[test]
+fn json_has_each_step_s_start_and_duration() {
+    let at = |seconds: f64| {
+        "2026-12-01T10:00:00Z"
+            .parse::<k8s_openapi::jiff::Timestamp>()
+            .unwrap()
+            .checked_add(k8s_openapi::jiff::SignedDuration::from_secs_f64(seconds))
+            .unwrap()
+    };
+    let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
+    report.plan(0, Vec::new());
+    let task_id = || "verify".to_string();
+    let events = [
+        (0.0, Event::TaskStarted { task_id: task_id() }),
+        (
+            0.0,
+            Event::StepStarted {
+                task_id: task_id(),
+                index: 0,
+                label: "apply 00-install.yaml".to_string(),
+            },
+        ),
+        (
+            2.5,
+            Event::StepFinished {
+                task_id: task_id(),
+                index: 0,
+                outcome: jig_core::events::StepOutcome::Passed,
+            },
+        ),
+        (
+            2.5,
+            Event::StepStarted {
+                task_id: task_id(),
+                index: 1,
+                label: "assert 01-assert.yaml".to_string(),
+            },
+        ),
+        (
+            62.75,
+            Event::StepFinished {
+                task_id: task_id(),
+                index: 1,
+                outcome: jig_core::events::StepOutcome::Failed,
+            },
+        ),
+        (
+            63.0,
+            Event::StepStarted {
+                task_id: task_id(),
+                index: 2,
+                label: "run".to_string(),
+            },
+        ),
+    ];
+    for (seconds, event) in &events {
+        report.observe_at(0, event, at(*seconds));
+    }
+
+    let summary = RunSummary::from_reports("4a4abc57", &[report], true, None, None);
+    let json = serde_json::to_value(&summary).unwrap();
+    let steps = &json["cases"][0]["combinations"][0]["tasks"][0]["steps"];
+    assert_eq!(
+        *steps,
+        serde_json::json!([
+            {"index": 0, "label": "apply 00-install.yaml", "outcome": "passed", "started": "2026-12-01T10:00:00Z", "elapsed_seconds": 2.5},
+            {"index": 1, "label": "assert 01-assert.yaml", "outcome": "failed", "started": "2026-12-01T10:00:02.5Z", "elapsed_seconds": 60.25},
+            {"index": 2, "label": "run", "outcome": "running", "started": "2026-12-01T10:01:03Z", "elapsed_seconds": null},
+        ])
+    );
+}
