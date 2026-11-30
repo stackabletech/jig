@@ -608,7 +608,7 @@ The command's whole stdout and stderr are under the task's error in [the failure
 In the log and in an error, a multi-line command such as a `run: |` block is quoted by its first line and `…`.
 
 A command still running at the deadline is ended, with every process it started.
-jig sends its process group SIGTERM and SIGKILL five seconds later if it is still running, so a script's `trap … EXIT` gets to clean up; the step fails as timed out either way.
+jig sends its process group SIGTERM and SIGKILL five seconds later if anything in it is still running, so a script's `trap … EXIT` gets to clean up; the step fails as timed out either way.
 The failure says how long it had run and shows what it had written by then.
 A `check:` with an earlier attempt that finished shows that attempt's output instead, because it is complete, and its exit code.
 

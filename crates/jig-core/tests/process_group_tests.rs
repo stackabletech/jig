@@ -10,8 +10,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jig_core::interrupt::{
-    OnInterrupt, ProcessGroup, terminate_process_groups, terminate_test_process_groups,
+use jig_core::{
+    interrupt::{
+        OnInterrupt, ProcessGroup, terminate_process_groups, terminate_test_process_groups,
+    },
+    reactor::TERM_GRACE,
 };
 
 /// A shell that backgrounds a `sleep` and waits on it, so the group holds a grandchild too.
@@ -20,8 +23,13 @@ use jig_core::interrupt::{
 /// `sleep` kills bash and misses the child, which then outlives the shell with no handler that
 /// caught anything: about one group in a thousand under load, and not what these tests are about.
 fn spawn_group() -> Child {
+    spawn_group_running("sleep 30 & wait")
+}
+
+/// Like [`spawn_group`], with `script` backgrounding the `sleep`.
+fn spawn_group_running(script: &str) -> Child {
     let child = Command::new("bash")
-        .args(["-c", "sleep 30 & wait"])
+        .args(["-c", script])
         .process_group(0)
         .spawn()
         .expect("bash must be on PATH");
@@ -112,6 +120,22 @@ fn process_groups_are_terminated_unless_their_command_finished() {
     assert!(
         gone_within(&mut abandoned, abandoned_pgid, Duration::from_secs(5)),
         "dropping an unfinished guard left its group running"
+    );
+
+    // The SIGTERM a dropped guard sends is followed up, as for a child it missed while bash forked.
+    let mut survivor = spawn_group_running("(trap '' TERM; exec sleep 30) & wait");
+    let survivor_pgid = survivor.id();
+    drop(ProcessGroup::register(
+        survivor_pgid,
+        OnInterrupt::Terminate,
+    ));
+    assert!(
+        gone_within(
+            &mut survivor,
+            survivor_pgid,
+            TERM_GRACE + Duration::from_secs(3)
+        ),
+        "dropping an unfinished guard left a process that outlived its SIGTERM"
     );
 
     // A finished command's guard deregisters and leaves the group alone.

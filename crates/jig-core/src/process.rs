@@ -11,7 +11,7 @@ use std::{
 use anyhow::{Context, Result};
 
 use crate::{
-    interrupt::{OnInterrupt, ProcessGroup},
+    interrupt::{self, OnInterrupt, ProcessGroup},
     reactor::{CommandCutOff, CommandOutput, Stdin, TERM_GRACE},
 };
 
@@ -127,12 +127,15 @@ pub(crate) async fn run_in_group(
         Some(deadline) => {
             let Ok(status) = tokio::time::timeout_at(deadline.into(), &mut exited).await else {
                 let ran_for = started.elapsed();
+                let kill_at = Instant::now() + TERM_GRACE;
                 group.terminate();
                 // Waiting on `exited` reaps the shell and keeps reading what its trap writes.
-                let exited_in_grace = tokio::time::timeout(TERM_GRACE, &mut exited).await.is_ok();
+                let exited_in_grace = tokio::time::timeout_at(kill_at.into(), &mut exited)
+                    .await
+                    .is_ok();
                 drop(exited);
                 if exited_in_grace {
-                    group.finished();
+                    group.finished_after_terminate(kill_at).await;
                 } else {
                     // `kill_on_drop` would reach the shell alone.
                     group.kill();
@@ -150,7 +153,14 @@ pub(crate) async fn run_in_group(
         None => (&mut exited).await?,
     };
     drop(exited);
-    group.finished();
+    if on_interrupt == OnInterrupt::Terminate && interrupt::is_interrupted() {
+        // The interrupt sent the group SIGTERM.
+        group
+            .finished_after_terminate(Instant::now() + TERM_GRACE)
+            .await;
+    } else {
+        group.finished();
+    }
     drop(held_stdin);
 
     Ok(CommandOutput {

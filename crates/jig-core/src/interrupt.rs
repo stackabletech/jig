@@ -16,6 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::reactor::TERM_GRACE;
+
 static LIVE_PROCESS_GROUPS: OnceLock<Mutex<BTreeMap<u32, OnInterrupt>>> = OnceLock::new();
 static INTERRUPTED_AT: OnceLock<Instant> = OnceLock::new();
 
@@ -77,9 +79,23 @@ impl ProcessGroup {
         signal_process_group(self.pgid, "TERM");
     }
 
-    /// Sends SIGKILL to the group, on the same condition as [`Self::terminate`].
-    pub fn kill(&self) {
+    /// Sends SIGKILL to the group, on the same condition as [`Self::terminate`], and deregisters
+    /// it. SIGKILL reaches everything in the group, so there is nothing to follow up.
+    pub fn kill(mut self) {
         signal_process_group(self.pgid, "KILL");
+        self.finished = true;
+    }
+
+    /// Marks a command that was sent SIGTERM as exited, once nothing is left in its group. What
+    /// is still there at `kill_at` gets SIGKILL.
+    ///
+    /// The shell exiting is not enough: a SIGTERM that arrives while bash forks can miss the
+    /// child, which then runs on with nothing left to signal it. The leader must have been
+    /// reaped, or it counts as a member until the SIGKILL.
+    pub async fn finished_after_terminate(mut self, kill_at: Instant) {
+        let pgid = self.pgid;
+        let _ = tokio::task::spawn_blocking(move || empty_group(pgid, kill_at)).await;
+        self.finished = true;
     }
 }
 
@@ -91,6 +107,9 @@ impl Drop for ProcessGroup {
             .remove(&self.pgid);
         if !self.finished {
             signal_process_group(self.pgid, "TERM");
+            // Nothing waits for the command any more, so this follows up a SIGTERM that missed.
+            let (pgid, kill_at) = (self.pgid, Instant::now() + TERM_GRACE);
+            std::thread::spawn(move || empty_group(pgid, kill_at));
         }
     }
 }
@@ -116,6 +135,38 @@ fn terminate_where(selected: impl Fn(OnInterrupt) -> bool) {
     for pgid in groups {
         signal_process_group(pgid, "TERM");
     }
+}
+
+/// How often a terminated group is checked for what is left in it.
+const MEMBER_POLL: Duration = Duration::from_millis(50);
+
+/// How long SIGKILL is repeated before a group is given up on. A killed process is a zombie until
+/// whoever inherited it reaps it, and `kill -0` still finds a zombie.
+const KILL_SETTLE: Duration = Duration::from_secs(1);
+
+/// Waits for group `pgid` to empty, sending SIGKILL to what is left from `kill_at` on.
+///
+/// Stops as soon as the group is empty, because once it is, `pgid` is free to be reused.
+fn empty_group(pgid: u32, kill_at: Instant) {
+    while group_has_members(pgid) {
+        let now = Instant::now();
+        if now >= kill_at + KILL_SETTLE {
+            return;
+        }
+        if now >= kill_at {
+            signal_process_group(pgid, "KILL");
+        }
+        std::thread::sleep(MEMBER_POLL);
+    }
+}
+
+fn group_has_members(pgid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", "--", &format!("-{pgid}")])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 // Shells out because jig has no `libc` dependency, and this runs only when a command is ended.

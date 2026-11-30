@@ -204,3 +204,47 @@ async fn a_command_that_ignores_sigterm_is_killed_after_the_grace() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
+
+/// A process the SIGTERM did not end stands in for the child a SIGTERM misses while bash forks
+/// it. The shell exits at once, so only the group tells the command apart from a finished one.
+#[tokio::test]
+async fn a_process_that_outlives_the_shell_is_killed_after_the_grace() {
+    let config = kube::Config::new(
+        "http://127.0.0.1:1"
+            .parse()
+            .expect("the fixture must be valid"),
+    );
+    let reactor = KubeReactor::from_config(config).expect("an offline client must be buildable");
+
+    let started = Instant::now();
+    let error = reactor
+        .run_command(
+            "echo $$; (trap '' TERM; exec sleep 600) & wait",
+            Path::new("."),
+            Stdin::Closed,
+            Some(Instant::now() + Duration::from_secs(1)),
+        )
+        .await
+        .expect_err("a command still running at the deadline must fail");
+    let elapsed = started.elapsed();
+
+    let cut_off = error
+        .downcast_ref::<CommandCutOff>()
+        .expect("the error must say the deadline ended the command");
+    assert!(!cut_off.killed, "the shell exited on SIGTERM: {cut_off:?}");
+    let pgid = cut_off.stdout.trim();
+    let alive = group_alive(pgid);
+    if alive {
+        let _ = Command::new("kill")
+            .args(["-s", "KILL", "--", &format!("-{pgid}")])
+            .status();
+    }
+    assert!(
+        !alive,
+        "the command returned with a process of its group still running"
+    );
+    assert!(
+        elapsed >= Duration::from_secs(1) + TERM_GRACE,
+        "the survivor must get the grace too: {elapsed:?}"
+    );
+}

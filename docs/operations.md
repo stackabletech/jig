@@ -354,7 +354,7 @@ Ctrl+C stops the run and tears down each running combination's namespace the way
 SIGTERM does the same, which is what a killed CI job sends.
 A cancelled task is not a failure, so `on-success` deletes an interrupted combination's namespace unless a task failed before the signal, and `never` keeps it.
 A combination that had already finished keeps what its own teardown left.
-Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down.
+Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down, and SIGKILL to whatever of a group is still running five seconds later.
 A `helm uninstall` or `stackablectl operator uninstall` that teardown runs is left to finish, whether it started before the signal or after it, bounded by the teardown deadline, because ending it partway leaks what the chart had not deleted yet.
 A second Ctrl+C exits immediately and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
 Before it exits it starts any operator an [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step left stopped, as [An operator a killed run left stopped](#an-operator-a-killed-run-left-stopped) describes, and so does the forced exit below.

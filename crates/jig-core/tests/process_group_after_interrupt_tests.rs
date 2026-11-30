@@ -66,5 +66,4 @@ fn a_test_command_registered_after_the_interrupt_is_terminated() {
     step_guard.finished();
     teardown_guard.kill();
     let _ = teardown.wait();
-    teardown_guard.finished();
 }
