@@ -77,12 +77,17 @@ tasks:
     needs: [install-kafka, test-helper]
     timeout: 2m
     steps:
-      # The broker's JMX exporter answers, and with the exporter's own metrics: an empty 200 is not
-      # enough.
+      # Not upstream's, which stops at `jmx_scrape_error`: the exporter emits that one itself, also
+      # when its rules match no Kafka MBean. The broker state is no better, because the startup probe
+      # already reads it from this endpoint. The readiness probe sends Metadata requests, so a broker
+      # that is ready has counted some.
       - check:
           http: http://test-kafka-broker-default-metrics:9606/metrics
           pod: test-helper-0
-          response: {status: 200, body: {$jig/contains: jmx_scrape_error}}
+          response:
+            status: 200
+            body:
+              $jig/regex: '(?ms).*^kafka_network_requestmetrics_requests_total\{request="Metadata",version="[0-9]+"\} [1-9][0-9]*(\.[0-9]+)?(E[0-9]+)?$.*'
 
   - id: check-log-aggregation
     needs: [install-kafka, test-helper]
