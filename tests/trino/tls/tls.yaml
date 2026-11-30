@@ -35,6 +35,10 @@ tasks:
       # The behavioural half, and new. A worker that cannot complete the internal TLS handshake
       # comes up ready and never registers, which is invisible to every assertion upstream makes.
       - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 1 {{ dimensions.client_security }}"
+      # Registration alone passes over plaintext: with internal TLS configured but not required, the
+      # workers register over HTTPS and every node still announces an http:// URI, which the
+      # coordinator then sends its tasks to.
+      - check: "./check_internal_https.sh {{ namespace }}"
 
   - id: test-helper
     needs: [install-trino]
