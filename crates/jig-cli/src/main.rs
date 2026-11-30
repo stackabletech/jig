@@ -2392,6 +2392,12 @@ async fn run_matrix_cases(
             end.stopped = Some(stop_summary(reason, cases_left));
             break;
         }
+
+        if result.failed > 0 && setup.opts.fail_fast {
+            let cases_left = &setup.cases[case_index + 1..];
+            skip_cases(setup, cases_left, matrix_opts.repeat, "fail-fast", &mut end)?;
+            break;
+        }
     }
     Ok(end)
 }
@@ -2512,7 +2518,8 @@ async fn run_single_cases(
         end.reports.push(report);
 
         end.cleanup = result.as_ref().and_then(|result| result.cleanup_elapsed);
-        if !result.is_some_and(|result| result.passed) {
+        let passed = result.is_some_and(|result| result.passed);
+        if !passed {
             end.all_passed = false;
         }
 
@@ -2522,8 +2529,55 @@ async fn run_single_cases(
             end.stopped = Some(stop_summary(reason, cases_left));
             break;
         }
+
+        if !passed && setup.opts.fail_fast {
+            let cases_left = &setup.cases[case_index + 1..];
+            skip_cases(setup, cases_left, 1, "fail-fast", &mut end)?;
+            break;
+        }
     }
     Ok(end)
+}
+
+/// Records every combination of `cases` as skipped for `reason`, each attempt under `--repeat`,
+/// and says how many cases that is. Without them the counts and the reports would leave out what
+/// the run planned and did not start.
+fn skip_cases(
+    setup: &RunSetup,
+    cases: &[TestCase],
+    repeat: usize,
+    reason: &str,
+    end: &mut RunEnd,
+) -> anyhow::Result<()> {
+    for tc in cases {
+        let scenario = Scenario::from_file(&tc.scenario_file)?;
+        let combinations = run_combinations(
+            &setup.config,
+            &scenario,
+            &setup.overrides,
+            setup.preset_others.as_deref(),
+            setup.is_matrix,
+        )?;
+        let mut report = setup.new_report(tc, &scenario);
+        // Numbered as `MatrixRunner` numbers them: every combination once per attempt.
+        let units =
+            (1..=repeat).flat_map(|attempt| combinations.iter().map(move |dims| (dims, attempt)));
+        for (index, (dims, attempt)) in units.enumerate() {
+            report.plan(index, dimension_pairs(dims));
+            report.set_attempt(index, attempt, repeat);
+            report.skip(index, reason.to_string());
+        }
+        end.reports.push(report);
+    }
+    if !cases.is_empty() {
+        out!(
+            "\n{} jig did not start {} case{}\n",
+            setup.style.yellow(&format!("{reason}:")),
+            cases.len(),
+            if cases.len() == 1 { "" } else { "s" }
+        );
+    }
+    Ok(())
 }
 
 fn task_ids(scenario: &Scenario) -> Vec<String> {

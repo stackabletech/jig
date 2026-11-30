@@ -1,0 +1,4 @@
+tasks:
+  - id: fail
+    steps:
+      - run: "false"
