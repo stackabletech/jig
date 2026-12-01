@@ -424,7 +424,7 @@ async fn a_secret_is_redacted_from_everything_kept() {
         [("login".to_string(), "token".to_string(), None)]
     );
 
-    let formatter = jig_core::output::EventFormatter::new();
+    let formatter = jig_core::output::EventFormatter::with_style(jig_core::style::Style::plain());
     let plain: String = events.iter().map(|event| formatter.format(event)).collect();
     assert!(plain.contains("bound  token (secret)"), "{plain}");
 

@@ -5,7 +5,7 @@ use jig_core::{
 
 #[test]
 fn every_line_of_a_multi_line_event_carries_its_combination_tag() {
-    let mut formatter = MatrixFormatter::new();
+    let mut formatter = MatrixFormatter::with_style(jig_core::style::Style::plain());
     formatter.format(&MatrixEvent::Planned {
         total: 4,
         combinations: vec![
@@ -46,7 +46,7 @@ fn every_line_of_a_multi_line_event_carries_its_combination_tag() {
 /// render.
 #[test]
 fn a_combination_without_dimensions_is_named_as_such() {
-    let mut formatter = MatrixFormatter::new();
+    let mut formatter = MatrixFormatter::with_style(jig_core::style::Style::plain());
     let planned = formatter.format(&MatrixEvent::Planned {
         total: 1,
         combinations: vec![Vec::new()],
@@ -71,7 +71,7 @@ use std::time::Duration;
 use jig_core::output::EventFormatter;
 
 fn format_event(event: &Event) -> String {
-    EventFormatter::new().format(event)
+    EventFormatter::with_style(jig_core::style::Style::plain()).format(event)
 }
 
 #[test]
@@ -558,7 +558,7 @@ fn a_carried_value_names_the_task_that_bound_it() {
 /// What the operators run is the first question about anything that fails after them.
 #[test]
 fn operators_ready_names_each_operator_and_its_version() {
-    let mut formatter = MatrixFormatter::new();
+    let mut formatter = MatrixFormatter::with_style(jig_core::style::Style::plain());
     formatter.format(&MatrixEvent::Planned {
         total: 1,
         combinations: vec![Vec::new()],
@@ -655,7 +655,7 @@ fn a_log_read_is_printed_under_its_step() {
 /// ran again after the failure.
 #[test]
 fn an_operator_stop_and_its_restore_name_the_deployment_and_the_count() {
-    let mut formatter = MatrixFormatter::new();
+    let mut formatter = MatrixFormatter::with_style(jig_core::style::Style::plain());
     formatter.format(&MatrixEvent::Planned {
         total: 1,
         combinations: vec![Vec::new()],
