@@ -2111,6 +2111,10 @@ It needs a terminal on stdin, and is refused at startup without one, so a CI job
 It is refused with `--parallel` above 1 too, since the other combinations would run on, and fill the screen, while one waits.
 A combination with no failed task never pauses.
 
+- An operator an [`operator:`](#operator--stop-an-operator-for-part-of-a-task) step stopped is running again at the pause, since it is started when its task ends, failed or not. The namespace shows what the failure left, plus whatever that operator reconciled since; a cluster-wide operator left stopped for an inspection of unknown length would break every other user of the cluster.
+- An [exclusive case](operations.md#an-exclusive-case)'s Lease keeps being renewed while jig waits, so a long pause does not hand the cluster to another run.
+- Under `--fail-fast` no task starts after the first failure, so the pause comes right after it, and after Enter the rest of the run is skipped as `--fail-fast` says.
+
 ### Measuring a flaky failure
 
 ```bash

@@ -641,7 +641,7 @@ jig only splits the run; creating the clusters and starting the jobs is CI's, as
 - The combinations are dealt out in turn, in the order `jig list cases --expanded` lists them: cases by name, each case's combinations in the order its dimensions expand. Combination 1 goes to shard 1, combination 2 to shard 2, combination n+1 to shard 1 again. So the parts differ in size by one at most, and every job computes the same split from the same checkout and flags.
 - Every job has to pass the same `--all`, `--preset`, `--set`, `--case`, `--add` and `--image`, since they decide what is being split. Adding a case or a dimension value moves combinations between shards, which does not matter between runs.
 - A combination's `--repeat` attempts stay in one shard.
-- A shard that gets no combination, because n is larger than the run, runs nothing and exits `0`.
+- A shard that gets no combination, because n is larger than the run, runs nothing and exits `0`. A selection that matches nothing is refused before the split, in every shard alike, as without `--shard`.
 - An [exclusive case](#an-exclusive-case) still has its cluster to itself: each shard takes its own Lease on its own cluster for the combinations it was dealt. `--parallel` above 1 with an exclusive case is refused in every shard, also in one the case's combinations do not fall to, so the refusal does not come and go with the split.
 - `i` runs from 1 to `n`. Anything else, including `0/4` and `5/4`, is refused at startup, before anything connects to a cluster.
 - The [startup block](reference.md#the-startup-block) has a `shard` line, `2/4 of 7 cases, 43 combinations`, and its `plan` line counts the shard's part.
