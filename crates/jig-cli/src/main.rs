@@ -1488,7 +1488,15 @@ async fn run_command() -> anyhow::Result<()> {
             let style = Style::new(color.into());
             let reactor = KubeReactor::new(context.as_deref()).await?;
             STARTED.store(true, Ordering::SeqCst);
-            cleanup_command(&reactor, &target, dry_run, cleanup_timeout, style).await
+            // The default handler would leave the reactor's kubeconfig copy behind.
+            tokio::select! {
+                cleaned = cleanup_command(&reactor, &target, dry_run, cleanup_timeout, style) => cleaned,
+                () = wait_for_stop_signal() => {
+                    jig_core::interrupt::terminate_process_groups();
+                    outln!("\n{}", style.yellow("interrupted"));
+                    exit(130);
+                }
+            }
         }
         Commands::Lint {
             test_directory,
@@ -1970,15 +1978,23 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
 
     let style = Style::new(color.into());
     let reactor = Arc::new(KubeReactor::new(context.as_deref()).await?);
-    let facts = detect_facts(
-        &reactor,
-        fact_overrides,
-        &cases,
-        parallel,
-        &report_paths,
-        &opts,
-    )
-    .await?;
+    // From here until the first case, which installs the run's own handler. Without it Ctrl+C
+    // kills jig with the default handler, which leaves the reactor's kubeconfig copy, and later
+    // stackablectl and Helm running in their own process groups and the Lease to expire. A signal
+    // arriving between two polls of `stop` waits for the next one.
+    let stop = wait_for_stop_signal();
+    tokio::pin!(stop);
+    let facts = tokio::select! {
+        facts = detect_facts(
+            &reactor,
+            fact_overrides,
+            &cases,
+            parallel,
+            &report_paths,
+            &opts,
+        ) => facts?,
+        () = &mut stop => interrupted_before_first_case(None, None, style).await,
+    };
 
     let mut setup = RunSetup {
         config: selection.config,
@@ -2001,11 +2017,6 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     };
     refuse_stopped_operators(&setup).await;
     refuse_recorded_installs(&setup).await;
-    // From here until the first case, which installs the run's own handler. The commands run in
-    // their own process groups, so without this a Ctrl+C would leave stackablectl and Helm
-    // running, and the Lease to expire.
-    let stop = wait_for_stop_signal();
-    tokio::pin!(stop);
     if let Some(release) = &release {
         let describing = jig_core::suite_operators::wanted_at_release(
             setup.reactor.as_ref(),

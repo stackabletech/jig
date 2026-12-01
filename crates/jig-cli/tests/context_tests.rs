@@ -120,3 +120,56 @@ fn a_context_the_kubeconfig_does_not_have_is_refused_naming_those_it_has() {
     );
     assert!(cluster.requests().is_empty(), "{:?}", cluster.requests());
 }
+
+/// A refusal after the reactor exists ends through `exit`, which runs no destructors, so the copy
+/// must be removed there.
+#[test]
+fn a_run_refused_after_connecting_leaves_no_kubeconfig_copy() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let cluster = FakeCluster::start("context-refused");
+    let bin = cluster.kubeconfig.with_file_name("bin");
+    std::fs::create_dir_all(&bin).expect("the target directory must be writable");
+    let stackablectl = bin.join("stackablectl");
+    std::fs::write(
+        &stackablectl,
+        "#!/bin/sh\necho '{\"zookeeper-operator\":{\"name\":\"zookeeper-operator\",\
+         \"version\":\"26.11.0\",\"namespace\":\"stackable-operators\",\"status\":\"deployed\"}}'\n",
+    )
+    .expect("the script must be writable");
+    std::fs::set_permissions(&stackablectl, std::fs::Permissions::from_mode(0o755))
+        .expect("the script must be executable");
+    let tmpdir = cluster.kubeconfig.with_file_name("tmp");
+    let _ = std::fs::remove_dir_all(&tmpdir);
+    std::fs::create_dir_all(&tmpdir).expect("the target directory must be writable");
+
+    let output = jig(
+        &cluster.kubeconfig,
+        &["--test-directory", "tests/fixtures/suite-operators"],
+    )
+    .env(
+        "PATH",
+        format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        ),
+    )
+    .env("TMPDIR", &tmpdir)
+    .output()
+    .expect("jig must be runnable");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("zookeeper-operator 26.11.0 is installed"),
+        "{stdout}\n{stderr}"
+    );
+    let left: Vec<_> = std::fs::read_dir(&tmpdir)
+        .expect("the directory exists")
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
