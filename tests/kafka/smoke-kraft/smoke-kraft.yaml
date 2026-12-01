@@ -89,7 +89,7 @@ tasks:
             body:
               $jig/metric:
                 name: kafka_network_requestmetrics_requests_total
-                labels: {request: Metadata}
+                labels: {$jig/exact: true, request: Metadata, version: {$jig/regex: "[0-9]+"}}
                 value: {$jig/gt: 0}
 
   - id: check-log-aggregation

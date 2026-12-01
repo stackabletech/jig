@@ -71,7 +71,7 @@ tasks:
                 # Not upstream's. `jmx_scrape_error` is the exporter's own metric and is there even
                 # when no Kafka MBean is exported. This counter is Kafka's, and has to be above 0.
                 - name: kafka_server_brokertopicmetrics_messagesin_total
-                  labels: {topic: smoke}
+                  labels: {$jig/exact: true, topic: smoke}
                   value: {$jig/gt: 0}
 
   # Last, so every check above ran against a live broker. A controlled shutdown that hangs keeps the

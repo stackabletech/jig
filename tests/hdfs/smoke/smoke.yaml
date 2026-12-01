@@ -240,9 +240,9 @@ tasks:
             body:
               $jig/metric:
                 - name: metrics_system_num_active_sources
-                  labels: {context: metricssystem, hostname: &datanode {$jig/regex: 'hdfs-datanode-default-\d+.*'}}
+                  labels: {context: metricssystem, hostname: {$jig/regex: 'hdfs-datanode-default-\d+.*'}}
                 - name: datanode_blocks_get_local_path_info
-                  labels: &datanode-dfs {$jig/exact: true, sessionid: "null", context: dfs, hostname: *datanode}
+                  labels: &datanode-dfs {$jig/exact: true, sessionid: "null", context: dfs, hostname: &datanode {$jig/regex: 'hdfs-datanode-default-\d+'}}
                 - name: datanode_blocks_read
                   labels: *datanode-dfs
                 - name: jvm_metrics_gc_count
