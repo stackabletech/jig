@@ -1799,8 +1799,13 @@ impl RunReport {
             None => String::new(),
         };
 
+        let release = match &self.command_line.release {
+            Some(release) => format!(" --release {release}"),
+            None => String::new(),
+        };
+
         format!(
-            "jig run --case {}{directory}{config}{sets}{}{}",
+            "jig run --case {}{directory}{config}{sets}{release}{}{}",
             self.case,
             self.fact_flags,
             crate::plan::max_timeout_flag(self.max_timeout)

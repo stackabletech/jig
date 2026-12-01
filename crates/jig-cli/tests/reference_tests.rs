@@ -112,7 +112,8 @@ fn every_template_variable_is_documented() {
         std::path::Path::new("."),
     )
     .with_vars(&HashMap::default())
-    .with_operators("0.0.0-dev");
+    .with_operators("0.0.0-dev")
+    .with_release(Some("26.11"));
 
     for name in renderer.variable_names() {
         assert!(

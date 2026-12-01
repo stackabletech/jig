@@ -1,0 +1,5 @@
+# WANT_RELEASE is what the test expects `--release`, or the default, to render as.
+tasks:
+  - id: check
+    steps:
+      - run: test '{{ release | default(value="dev") }}' = "$WANT_RELEASE"

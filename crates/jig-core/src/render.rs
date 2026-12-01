@@ -39,7 +39,8 @@ pub fn render(
         &case.dir,
     )
     .with_namespaces(&extra_namespaces)
-    .with_operators_placeholder(scenario);
+    .with_operators_placeholder(scenario)
+    .with_release(command_line.release.as_deref());
 
     let _ = writeln!(out, "# Scenario: {}", case.name);
     let _ = writeln!(out, "# Tasks: {}", scenario.tasks.len());

@@ -22,7 +22,7 @@ tasks:
             exit 1
           fi
       # Without --no-cache, stackablectl reads the demo and stack files from a cache up to an hour old.
-      - run: stackablectl demo install airflow-scheduled-job --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+      - run: stackablectl demo install airflow-scheduled-job --no-cache --release {{ release | default(value="dev") }} --namespace {{ namespace }} --assume-yes
 
   - id: stacklets-ready
     needs: [install]
@@ -42,4 +42,4 @@ tasks:
     needs: [jobs-done]
     timeout: 15m
     steps:
-      - run: stackablectl demo uninstall airflow-scheduled-job --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+      - run: stackablectl demo uninstall airflow-scheduled-job --no-cache --release {{ release | default(value="dev") }} --namespace {{ namespace }} --assume-yes

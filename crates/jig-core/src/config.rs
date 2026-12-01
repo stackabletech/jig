@@ -428,8 +428,8 @@ pub fn pin_string(value: &yaml_serde::Value) -> Option<String> {
     }
 }
 
-/// Values supplied by `--add`, `--image` and a `--set` naming a const, rather than declared in the
-/// files.
+/// Values supplied by `--add`, `--image`, a `--set` naming a const and `--release`, rather than
+/// declared in the files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandLineValues {
     /// Dimension name to the values `--add` declared for it, in command-line order.
@@ -439,6 +439,9 @@ pub struct CommandLineValues {
     /// Const name to the value `--set` replaced it with. For one case, see
     /// [`RunConfig::command_line_for`].
     pub consts: BTreeMap<String, String>,
+    /// `--release`, which templates read as `{{ release }}`. A template reading it without the
+    /// flag fails to render, unless it gives a default.
+    pub release: Option<String>,
 }
 
 /// The custom images `--image` gave one `type: image` dimension.

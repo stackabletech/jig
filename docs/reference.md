@@ -291,6 +291,7 @@ install        ready after 48s, installed already: commons=0.0.0-dev, listener=0
   A local build Tilt deploys into `stackable-operators` is not caught this way, since Tilt applies the chart without a Helm release: the install fails, and the failure names `--skip-operator`.
 - **jig waits until each operator runs its version**, as [`operators:` on a case](#operators) does: every running pod behind its `<name>-operator` Service has logged that `pkg_version`. A pull request build logs `0.0.0-pr<n>`. The wait ends after 10 minutes, and an install that fails or runs out stops the run with [exit code 3](operations.md#exit-codes).
 - **`--release <sdp-release>`** installs every listed operator at the version that SDP release names, as `stackablectl release describe <sdp-release>` reports it, rather than the version `jig.yaml` gives: `--release 26.11` tests the suite against 26.11, and on a cluster with 26.11 installed installs nothing. An operator the release does not contain is an error, unless `--operator` or `--skip-operator` names it. The install line, `--report-json` (`"release"`), every JUnit `<testsuite>` (the property `jig.stackable.tech/release`) and the Markdown setup line name the release.
+  A suite whose `jig.yaml` lists no `operators:`, such as [a demo suite](#testing-a-demo-or-stack), takes `--release` too: jig installs nothing, checks that stackablectl knows the release, and templates read it as [`{{ release }}`](#templating).
 - **`--operator <name>=<version>`** installs another version of a listed operator, such as `--operator zookeeper=0.0.0-pr123`, also on top of `--release`. **`--skip-operator <name>`** leaves one to whatever the cluster runs, and **`--skip-release`** installs none of them. Each flag naming an operator `operators:` does not list is refused.
 - **A run that needs other versions than one still running refuses to start.** Each run records the versions it needs on its [Lease](operations.md#the-operators-a-suite-installs), and refuses when another run's live Lease records a different version of one of them.
 - **A suite with `operators:` cannot have a case with its own [`operators:`](#operators)**, which needs a cluster without Stackable CRDs. Such a case goes in a suite of its own, as `tests/upgrade` is. `jig lint` and `jig run` both refuse it.
@@ -2014,6 +2015,7 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | `{{ facts.cluster.<key> }}` | detected properties of the cluster |
 | `{{ vars.<name> }}` | this task's `vars:` bindings |
 | `{{ operators.version }}` | the operator version the case's [`operators:`](#operators) installed, or its latest [`operators:` step](#operators-1) moved to, such as `0.0.0-dev`; `jig render` and `jig lint` show `<operators.version>` |
+| `{{ release }}` | the SDP release `jig run --release` names, such as `26.11`; without the flag it is not set, so `{{ release }}` alone is a render error and `{{ release \| default(value="dev") }}` gives the value a run without the flag uses. `jig render` and `jig lint` run without it |
 | `{{ test_dir }}` | absolute path to the test directory, for files shared between cases |
 | `{{ env.<VAR> }}` | the environment jig runs in; an unset variable is a render error, falsy in an `{% if %}`, and `{{ env.VAR \| default(value='x') }}` supplies a fallback |
 
@@ -2104,7 +2106,7 @@ For a local cluster, unset it for the jig process.
 | `--operator <name>=<version>` | | install this version of an operator `jig.yaml`'s [`operators:`](#operators--the-sdp-operators-the-suite-needs) lists, rather than the one it names; repeatable |
 | `--skip-operator <name>` | | leave an operator `jig.yaml`'s `operators:` lists to whatever the cluster runs; repeatable |
 | `--skip-release` | off | install none of `jig.yaml`'s `operators:` |
-| `--release <sdp-release>` | | install `jig.yaml`'s `operators:` at the versions this SDP release names, such as `26.11`, rather than those `jig.yaml` gives; `--operator` still replaces one |
+| `--release <sdp-release>` | | install `jig.yaml`'s `operators:` at the versions this SDP release names, such as `26.11`, rather than those `jig.yaml` gives; `--operator` still replaces one. Templates read it as [`{{ release }}`](#templating), and the reproduce command repeats it |
 | `--shard <i>/<n>` | | run only the i-th of n parts of the run, to spread it over n clusters; see [Splitting a run over several clusters](operations.md#splitting-a-run-over-several-clusters) |
 | `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
 | `--fail-fast` | off | stop at the first failed combination: it runs no further task, and no further combination or case starts; combinations already running under `--parallel` finish. Each combination not started is `skipped` with the reason `fail-fast` in the counts and every report, and in the closing list of a plain run; the live view says `fail-fast: jig did not start <n> cases` instead, since its closing list has only the failed rows |
@@ -2752,7 +2754,7 @@ tasks:
   - id: install
     timeout: 20m
     steps:
-      - run: stackablectl demo install airflow-scheduled-job --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+      - run: stackablectl demo install airflow-scheduled-job --no-cache --release {{ release | default(value="dev") }} --namespace {{ namespace }} --assume-yes
 
   - id: stacklets-ready
     needs: [install]
@@ -2764,7 +2766,7 @@ tasks:
     needs: [stacklets-ready]
     timeout: 15m
     steps:
-      - run: stackablectl demo uninstall airflow-scheduled-job --no-cache --release {{ consts.release }} --namespace {{ namespace }} --assume-yes
+      - run: stackablectl demo uninstall airflow-scheduled-job --no-cache --release {{ release | default(value="dev") }} --namespace {{ namespace }} --assume-yes
 ```
 
 A stack works the same way with `stackablectl stack install` and `stackablectl stack uninstall`.
@@ -2777,7 +2779,7 @@ A stack works the same way with `stackablectl stack install` and `stackablectl s
 - **The case cannot name what the demo creates**, or a name it lists goes stale when the demo changes, so it asserts with [`all`](#every-object-of-a-kind): every StatefulSet ready, every stacklet `Available`, and every Job succeeded that carries `stackable.tech/demo`, which stackablectl puts on the plain manifests it applies, but not on what it installs from a Helm chart or on a Job the demo's own workloads start.
 - **A pinned replica count holds only where every object of the kind has it.** jig cannot compare `readyReplicas` with `replicas`, and a Helm chart in a stack may run a workload at 0 or at 2, as JupyterHub's does in `signal-processing`. A Deployment's `Available` condition holds whatever its count; a StatefulSet has no condition, so that case names the one it needs.
 - **An object created after its `all` assertion passed goes unchecked.** A stacklet's `Available` condition covers the workloads its operator creates late, since the operator sets it only once they are ready.
-- **`--release` picks both the operators and the demo files.** `dev` installs the `0.0.0-dev` operators and reads the demo from `main` of stackabletech/demos; `26.7` installs the 26.7 operators and reads it from `release-26.7`. Keep it in a const, so `--set release=26.7` runs the released demo; see [Replacing a const for one run](#replacing-a-const-for-one-run). A dimension does not fit, because two releases cannot share a cluster.
+- **One release picks both the operators and the demo files.** Passed to stackablectl as `--release`, `dev` installs the `0.0.0-dev` operators and reads the demo from `main` of stackabletech/demos, and `26.7` installs the 26.7 operators and reads it from `release-26.7`. The case reads it as [`{{ release }}`](#templating) with `dev` as the default, so `jig run --release 26.7` runs the released demo. A demo suite lists no `operators:` in its `jig.yaml`, so jig installs nothing itself and only checks that stackablectl knows the release. A dimension does not fit, because two releases cannot share a cluster.
 - **The uninstall is a task, not teardown.** Customers run it too, so a failing uninstall fails the case. After a failure it does not run, and the demo and its operators stay on the cluster to be looked at. It took about seven minutes for `airflow-scheduled-job` on k3d, longer than the install, so size its deadline for that.
 - **No `unserved_kinds:` is needed** for the kinds the operators register: an object applied after the install passes the startup check, because a `run:` step that may run first covers every kind.
 

@@ -102,7 +102,8 @@ pub async fn check_cluster_scoped_names(
         for dimensions in &combinations {
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)
                 .with_namespaces(&scenario.extra_namespaces(SENTINEL))
-                .with_operators_placeholder(&scenario);
+                .with_operators_placeholder(&scenario)
+                .with_release(config.command_line.release.as_deref());
 
             // Collected first, so a kind can take its scope from a CRD anywhere in the case.
             let mut documents: Vec<(&str, &str, usize, Value)> = Vec::new();
@@ -371,7 +372,8 @@ pub async fn check_kinds_served(
         for dimensions in &combinations {
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)
                 .with_namespaces(&scenario.extra_namespaces(SENTINEL))
-                .with_operators_placeholder(&scenario);
+                .with_operators_placeholder(&scenario)
+                .with_release(config.command_line.release.as_deref());
             let mut installers: Vec<(Position, Installer)> = Vec::new();
             let mut applies: Vec<(Position, String, String, String)> = Vec::new();
 

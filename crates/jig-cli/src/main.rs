@@ -1854,7 +1854,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let config_flag = config.clone();
     let config = Config::from_file(&config_path(config, &test_directory))?;
 
-    let selection = select_run(
+    let mut selection = select_run(
         &config,
         &sets,
         &adds,
@@ -1863,6 +1863,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         all,
         case.as_deref(),
     )?;
+    selection.config.command_line.release.clone_from(&release);
     let preset_line = selection.preset.as_ref().map(|name| {
         if preset.is_some() {
             name.clone()
@@ -1878,9 +1879,6 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     }
     if let Some(refusal) = jig_core::suite_operators::case_refusal(&config, &cases) {
         anyhow::bail!(refusal);
-    }
-    if release.is_some() && config.operators.is_empty() {
-        anyhow::bail!("--release installs jig.yaml's 'operators:', and jig.yaml lists none");
     }
     let mut suite_operators = if skip_release {
         BTreeMap::new()
@@ -2054,7 +2052,9 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .as_ref()
         .map(jig_core::exclusive::RunLease::keep_renewed);
     let preparing = async {
-        if let Some(release) = &release {
+        if let Some(release) = &release
+            && !setup.config.file.operators.is_empty()
+        {
             install_line(&format!(
                 "jig.yaml's operators at release {release} (--release)"
             ));

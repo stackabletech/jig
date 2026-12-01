@@ -7,8 +7,7 @@
 # requests 3 CPU and 5 GiB, but the node peaked at 7.5 GiB, since NiFi alone may take 6 GiB.
 # `spark-k8s-anomaly-detection-taxi-data` requests 6.4 CPU and 12.3 GiB, and the node peaked at
 # 5.2 CPU and 13.9 GiB while the Spark job ran.
-
-consts:
-  # `dev` is `main` of stackabletech/demos with 0.0.0-dev operators; `--set release=26.7` runs the
-  # released demo from `release-26.7` with that release's operators.
-  release: dev
+#
+# The cases pass `{{ release | default(value="dev") }}` to stackablectl: `dev` is `main` of
+# stackabletech/demos with 0.0.0-dev operators, and `jig run --release 26.7` runs the released demo
+# from `release-26.7` with that release's operators.

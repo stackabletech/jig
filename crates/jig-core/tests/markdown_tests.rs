@@ -375,6 +375,7 @@ fn the_setup_names_what_the_command_line_changed() {
         )]
         .into(),
         consts: [("keycloak_version".to_string(), "26.4.0".to_string())].into(),
+        release: None,
     };
     let mut report =
         RunReport::new("znode", Path::new("tests"), false).with_command_line(&command_line);

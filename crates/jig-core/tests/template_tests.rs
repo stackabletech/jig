@@ -403,3 +403,38 @@ fn a_loop_over_a_map_follows_the_map_literal_and_sorts_the_context() {
         .unwrap();
     assert_eq!(context, "abcdefgh");
 }
+
+fn plain_renderer() -> TemplateRenderer {
+    TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &HashMap::new(),
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+}
+
+#[test]
+fn release_is_what_the_flag_names() {
+    let renderer = plain_renderer().with_release(Some("26.11"));
+    assert_eq!(
+        renderer
+            .render_string(r#"{{ release }} {{ release | default(value="dev") }}"#)
+            .unwrap(),
+        "26.11 26.11"
+    );
+}
+
+/// An empty string would reach stackablectl as `--release ''` and fail there, far from the cause.
+#[test]
+fn release_without_the_flag_fails_unless_the_template_gives_a_default() {
+    let renderer = plain_renderer().with_release(None);
+    assert_eq!(
+        renderer
+            .render_string(r#"{{ release | default(value="dev") }}"#)
+            .unwrap(),
+        "dev"
+    );
+    let error = renderer.render_string("{{ release }}").unwrap_err();
+    assert!(format!("{error:#}").contains("release"), "{error:#}");
+}

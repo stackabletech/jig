@@ -92,6 +92,16 @@ impl TemplateRenderer {
         next
     }
 
+    /// A copy of this renderer with `{{ release }}`, the SDP release `--release` names. Without one
+    /// it stays unbound, so a template reading it fails unless it gives a default.
+    pub fn with_release(&self, release: Option<&str>) -> Self {
+        let mut next = self.clone();
+        if let Some(release) = release {
+            next.bind("release", release);
+        }
+        next
+    }
+
     /// A copy with `{{ operators.version }}` as a placeholder when `scenario` installs operators,
     /// for rendering without a cluster.
     pub(crate) fn with_operators_placeholder(&self, scenario: &crate::config::Scenario) -> Self {
