@@ -14,7 +14,7 @@ use jig_core::{
     reactor::{MockReactor, Reactor},
     suite_operators::{
         Mismatch, Outcome, case_refusal, ensure, install_command, installed_command,
-        parse_installed, stackablectl_refusal, wanted, wanted_at_release,
+        mismatch_advice, parse_installed, stackablectl_refusal, wanted, wanted_at_release,
     },
 };
 use yaml_serde::Value;
@@ -305,9 +305,13 @@ async fn an_operator_at_another_version_refuses_the_run_and_nothing_is_installed
     );
     assert_eq!(
         mismatches[0].to_string(),
-        "zookeeper-operator 26.11.0 is installed and this run wants 0.0.0-dev; uninstall it, run \
-         with --operator zookeeper=26.11.0, or skip the install with --skip-operator zookeeper or \
-         --skip-release"
+        "zookeeper-operator 26.11.0 is installed and this run wants 0.0.0-dev"
+    );
+    assert_eq!(
+        mismatch_advice(&mismatches),
+        "To go on, uninstall them, run with the installed versions (--operator \
+         zookeeper=26.11.0), or test against what the cluster runs with --skip-operator \
+         zookeeper, or --skip-release."
     );
     assert!(announced.is_empty());
     assert_eq!(reactor.command_log(), [INSTALLED]);
@@ -327,11 +331,19 @@ async fn an_operator_serving_its_crds_from_another_namespace_refuses_the_run() {
     .await;
 
     assert_eq!(
-        outcome.unwrap(),
-        Outcome::Refused(vec![Mismatch::Elsewhere {
+        outcome.as_ref().unwrap(),
+        &Outcome::Refused(vec![Mismatch::Elsewhere {
             operator: "zookeeper".to_string(),
             service: "default/zookeeper-operator".to_string(),
         }])
+    );
+    let Ok(Outcome::Refused(mismatches)) = outcome else {
+        panic!("refused above")
+    };
+    assert_eq!(
+        mismatch_advice(&mismatches),
+        "To go on, test against what the cluster runs with --skip-operator zookeeper, or \
+         --skip-release."
     );
     assert_eq!(reactor.command_log(), [INSTALLED]);
 }
@@ -382,9 +394,39 @@ async fn a_failed_install_fails_with_stackablectl_s_error() {
 
     assert_eq!(
         format!("{:#}", outcome.unwrap_err()),
-        "stackablectl operator install 'zookeeper=0.0.0-pr9' --no-cache exited 1: no such chart \
-         version"
+        "installing zookeeper failed. If something else deployed one of them, such as Tilt, \
+         --skip-operator <name> tests against that one: stackablectl operator install \
+         'zookeeper=0.0.0-pr9' --no-cache exited 1: no such chart version"
     );
+}
+
+/// Two runs starting together both find the operators missing, and Helm fails the second install.
+#[tokio::test]
+async fn a_failed_install_carries_on_when_another_run_installed_the_operators_meanwhile() {
+    let reactor = MockReactor::new();
+    reactor.answer_commands_containing(
+        "operator installed",
+        &[
+            (0, "{}", ""),
+            (0, &installed_json(&[("zookeeper", "0.0.0-dev")]), ""),
+        ],
+    );
+    reactor.set_command_result(
+        "stackablectl operator install 'zookeeper=0.0.0-dev' --no-cache",
+        1,
+        "",
+        "cannot re-use a name that is still in use\n",
+    );
+    running_operator(&reactor, "zookeeper", "stackable-operators", "0.0.0-dev");
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-dev")]),
+        Duration::from_secs(2),
+    )
+    .await;
+
+    assert!(matches!(outcome, Ok(Outcome::Ready { .. })), "{outcome:?}");
 }
 
 #[test]
@@ -553,7 +595,7 @@ async fn at_26_11(
     listed: &BTreeMap<String, String>,
     overrides: &[(String, String)],
     skipped: &[String],
-) -> anyhow::Result<BTreeMap<String, String>> {
+) -> anyhow::Result<Result<BTreeMap<String, String>, String>> {
     wanted_at_release(
         reactor,
         "26.11",
@@ -571,7 +613,10 @@ async fn a_release_gives_every_listed_operator_its_version_and_operator_flags_st
     let reactor = MockReactor::new();
     release_26_11(&reactor);
 
-    let all = at_26_11(&reactor, &listed(), &[], &[]).await.unwrap();
+    let all = at_26_11(&reactor, &listed(), &[], &[])
+        .await
+        .unwrap()
+        .unwrap();
     let flagged = at_26_11(
         &reactor,
         &listed(),
@@ -579,6 +624,7 @@ async fn a_release_gives_every_listed_operator_its_version_and_operator_flags_st
         &["secret".to_string()],
     )
     .await
+    .unwrap()
     .unwrap();
 
     assert_eq!(
@@ -602,10 +648,10 @@ async fn an_operator_the_release_does_not_have_is_an_error_naming_it() {
     let mut with_kafka = listed();
     with_kafka.insert("kafka".to_string(), "0.0.0-dev".to_string());
 
-    let error = at_26_11(&reactor, &with_kafka, &[], &[])
+    let refusal = at_26_11(&reactor, &with_kafka, &[], &[])
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap()
+        .unwrap_err();
     let skipped = at_26_11(&reactor, &with_kafka, &[], &["kafka".to_string()]).await;
     let overridden = at_26_11(
         &reactor,
@@ -616,9 +662,24 @@ async fn an_operator_the_release_does_not_have_is_an_error_naming_it() {
     .await;
 
     assert!(
-        error.starts_with("release 26.11 has no operator 'kafka'"),
-        "{error}"
+        refusal.starts_with("release 26.11 has no operator 'kafka'"),
+        "{refusal}"
     );
-    assert!(skipped.is_ok(), "{skipped:?}");
-    assert!(overridden.is_ok(), "{overridden:?}");
+    assert!(matches!(skipped, Ok(Ok(_))), "{skipped:?}");
+    assert!(matches!(overridden, Ok(Ok(_))), "{overridden:?}");
+}
+
+/// A release stackablectl cannot describe is the tool's failure, which stops the run, rather than
+/// a refusal of what the suite asked for.
+#[tokio::test]
+async fn a_release_stackablectl_cannot_describe_is_a_failure_not_a_refusal() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(DESCRIBE_26_11, 1, "", "no release '26.11'\n");
+
+    let failed = at_26_11(&reactor, &listed(), &[], &[]).await;
+
+    assert_eq!(
+        format!("{:#}", failed.unwrap_err()),
+        "stackablectl release describe '26.11' -o json --no-cache exited 1: no release '26.11'"
+    );
 }

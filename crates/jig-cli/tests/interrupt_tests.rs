@@ -124,3 +124,102 @@ fn an_interrupted_run_ends_with_its_summary() {
 fn an_interrupted_matrix_run_ends_with_its_summary() {
     assert_summary(&interrupt_second_case("interrupt-matrix", &["--all"]));
 }
+
+/// A stackablectl that answers that nothing is installed and hangs in the install, writing the pid
+/// of the hanging process to `pid_file`.
+fn hanging_stackablectl(dir: &std::path::Path, pid_file: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::create_dir_all(dir).expect("the target directory must be writable");
+    let script = dir.join("stackablectl");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *'operator installed'*) echo '{{}}' ;;\n  \
+             *'operator install'*) echo $$ > '{}'; exec sleep 600 ;;\nesac\n",
+            pid_file.display()
+        ),
+    )
+    .expect("the script must be writable");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+        .expect("the script must be executable");
+}
+
+#[test]
+fn an_interrupt_during_the_operator_install_stops_stackablectl_and_releases_the_lease() {
+    let cluster = FakeCluster::start("interrupt-install");
+    let bin = cluster.kubeconfig.with_file_name("bin");
+    let pid_file = cluster.kubeconfig.with_file_name("stackablectl.pid");
+    let _ = std::fs::remove_file(&pid_file);
+    hanging_stackablectl(&bin, &pid_file);
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "tests/fixtures/suite-operators",
+            "--progress",
+            "plain",
+        ])
+        .env("KUBECONFIG", &cluster.kubeconfig)
+        .env("PATH", path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("jig must be runnable");
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let pid = loop {
+        if let Some(pid) = std::fs::read_to_string(&pid_file)
+            .ok()
+            .and_then(|pid| pid.trim().parse::<u32>().ok())
+        {
+            break pid;
+        }
+        assert!(Instant::now() < deadline, "the install never started");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let sent = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .expect("kill must be runnable");
+    assert!(sent.success());
+
+    let mut stdout = String::new();
+    child
+        .stdout
+        .take()
+        .expect("stdout is piped")
+        .read_to_string(&mut stdout)
+        .expect("stdout must be readable");
+    let code = child.wait().expect("jig must exit").code();
+
+    assert_eq!(code, Some(130), "{stdout}");
+    assert!(
+        stdout.contains("interrupted before the first case"),
+        "{stdout}"
+    );
+    let gone = Instant::now() + Duration::from_secs(5);
+    while Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .expect("kill must be runnable")
+        .success()
+    {
+        assert!(Instant::now() < gone, "stackablectl {pid} outlived the run");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        cluster
+            .requests()
+            .iter()
+            .any(|request| request.starts_with("DELETE ") && request.contains("/leases/jig-run-")),
+        "the Lease was not deleted: {:?}",
+        cluster.requests()
+    );
+}

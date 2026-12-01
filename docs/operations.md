@@ -167,7 +167,8 @@ A case that installs a demo or stack with stackablectl, as [Testing a demo or st
 A case marked [`exclusive: true`](reference.md#exclusive) has the cluster to itself: no other `jig run` is active while it runs.
 Every `jig run` holds a Lease for that.
 
-- **Each run holds `kube-system/jig-run-<id>`**, labelled `app.kubernetes.io/managed-by=jig` and `jig.stackable.tech/run=<id>`, from before it installs [the suite's operators](#the-operators-a-suite-installs) and checks the kinds it applies until its last case has ended. A refusal in between deletes it again.
+- **Each run holds `kube-system/jig-run-<id>`**, labelled `app.kubernetes.io/managed-by=jig` and `jig.stackable.tech/run=<id>`, from before it installs [the suite's operators](#the-operators-a-suite-installs) and checks the kinds it applies until its last case has ended.
+  A refusal in between deletes it again.
 - **While an exclusive case runs**, from before its first namespace is created until its last teardown has ended, that Lease carries the annotation `jig.stackable.tech/exclusive: <case>`, and the output says `exclusive <case> has the cluster to itself`.
 - **A run does not start** while another run's Lease carries the annotation.
 - **An exclusive case does not start** while another run's Lease exists.
@@ -328,10 +329,21 @@ A run without a Lease, for an identity that may not have one, neither records no
 An operator installed at another version refuses the run the same way, before anything is installed:
 
 ```text
-refused: zookeeper-operator 26.11.0 is installed and this run wants 0.0.0-dev; uninstall it, run with --operator zookeeper=26.11.0, or skip the install with --skip-operator zookeeper or --skip-release
+refused: zookeeper-operator 26.11.0 is installed and this run wants 0.0.0-dev
+To go on, uninstall them, run with the installed versions (--operator zookeeper=26.11.0), or test against what the cluster runs with --skip-operator zookeeper, or --skip-release.
 ```
 
+Each operator gets a `refused:` line, and the advice follows once for all of them.
+Two runs that start at the same moment can both find an operator missing and both install it, and Helm fails the second install.
+jig then asks stackablectl again, and goes on when every operator is there at its version.
+
 An install that stackablectl fails, or after which an operator does not run its version within 10 minutes, stops the run with exit `3` and writes the reports with the reason, as a cluster that does not answer at startup does.
+The reason names the operators it was installing.
+An operator something else deployed into `stackable-operators` under another Helm release, such as a Tilt build, makes the install fail this way, and `--skip-operator <name>` tests against that operator instead.
+`stackablectl release describe` failing for `--release` stops the run the same way.
+The operators installed so far stay.
+
+Ctrl+C or SIGTERM during the install, or during the startup checks after it, stops stackablectl and Helm, deletes the run's Lease and exits `130`, without reports.
 The operators installed so far stay.
 
 ## A namespace that will not delete
@@ -421,7 +433,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - The case does not exist, or there are no cases.
 - A case with [`operators:`](reference.md#operators) is selected, or `jig.yaml`'s [`operators:`](reference.md#operators--the-sdp-operators-the-suite-needs) has something to install, and stackablectl is not on `PATH`.
 - `jig.yaml` lists `operators:` and a case of the suite has its own.
-- `--operator` or `--skip-operator` names an operator `jig.yaml`'s `operators:` does not list, `--release` names a release stackablectl does not know or one without a listed operator, or `jig.yaml` lists no `operators:` for `--release` to install.
+- `--operator` or `--skip-operator` names an operator `jig.yaml`'s `operators:` does not list, `--release` names a release without a listed operator, or `jig.yaml` lists no `operators:` for `--release` to install.
 - An operator `jig.yaml`'s `operators:` lists is [installed at another version](#the-operators-a-suite-installs), or another active run needs another version of it.
 - The kubeconfig cannot be read.
 - The cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies.
@@ -440,7 +452,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - An [exclusive case](#an-exclusive-case) later in the run could not have the cluster to itself.
 - The Lease went 60 seconds without a renewal while an exclusive case ran, so another run [may have shared the cluster](#a-jig-that-was-killed) with it.
 - The API server did not answer when the run started.
-- `jig.yaml`'s [`operators:`](#the-operators-a-suite-installs) could not be installed, or did not run their versions within 10 minutes.
+- `jig.yaml`'s [`operators:`](#the-operators-a-suite-installs) could not be installed, or did not run their versions within 10 minutes, or stackablectl could not describe the release `--release` names.
 
 **`130`**: `jig run` was interrupted by Ctrl+C or SIGTERM.
 

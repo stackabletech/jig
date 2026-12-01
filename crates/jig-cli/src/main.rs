@@ -1982,7 +1982,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     refuse_stopped_operators(&setup).await;
     refuse_recorded_installs(&setup).await;
     if let Some(release) = &release {
-        suite_operators = jig_core::suite_operators::wanted_at_release(
+        let at_release = jig_core::suite_operators::wanted_at_release(
             setup.reactor.as_ref(),
             release,
             &setup.config.file.operators,
@@ -1991,7 +1991,18 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             &setup.test_directory,
             std::time::Instant::now() + std::time::Duration::from_mins(1),
         )
-        .await?;
+        .await;
+        suite_operators = match at_release {
+            Ok(Ok(versions)) => versions,
+            Ok(Err(refusal)) => anyhow::bail!(refusal),
+            Err(error) => std::process::exit(stop_before_start(
+                &setup,
+                &format!("the versions of release {release} are not known: {error:#}"),
+                Some(release),
+                parallel,
+                &report_paths,
+            )),
+        };
     }
 
     // Before the preflight, which needs the CRDs the operators install, so the Lease is released
@@ -2000,7 +2011,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let renewal = lease
         .as_ref()
         .map(jig_core::exclusive::RunLease::keep_renewed);
-    let prepared: anyhow::Result<Result<_, i32>> = async {
+    let preparing = async {
         if let Some(release) = &release {
             install_line(&format!(
                 "jig.yaml's operators at release {release} (--release)"
@@ -2033,8 +2044,28 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         )
         .await?;
         Ok(operators.ok_or(EXIT_REFUSED))
-    }
-    .await;
+    };
+    // The install can take minutes, and the run's own handler starts only with the first case. The
+    // commands run in their own process groups, so without this a Ctrl+C would leave stackablectl
+    // and Helm running.
+    let prepared: anyhow::Result<Result<_, i32>> = tokio::select! {
+        prepared = preparing => prepared,
+        () = wait_for_stop_signal() => {
+            jig_core::interrupt::mark_interrupted();
+            jig_core::interrupt::terminate_process_groups();
+            if let Some(renewal) = &renewal {
+                renewal.abort();
+            }
+            if let Some(lease) = &lease {
+                lease.release().await;
+            }
+            outln!(
+                "\n{} before the first case; operators installed so far stay installed",
+                style.yellow("interrupted")
+            );
+            std::process::exit(130);
+        }
+    };
     if !matches!(prepared, Ok(Ok(_))) {
         if let Some(renewal) = &renewal {
             renewal.abort();
@@ -2447,30 +2478,49 @@ async fn install_suite_operators(
             for mismatch in &mismatches {
                 errln!("{} {mismatch}", setup.style.red("refused:"));
             }
+            errln!(
+                "{}",
+                jig_core::suite_operators::mismatch_advice(&mismatches)
+            );
             Err(EXIT_REFUSED)
         }
-        Err(error) => {
-            let reason = format!("jig.yaml's operators were not installed: {error:#}");
-            errln!(
-                "{} {}",
-                setup.style.red("run stopped:"),
-                jig_core::output::sanitize(&reason)
-            );
-            let context = jig_core::markdown::RunContext {
-                elapsed: None,
-                parallel,
-                facts: Some(setup.facts.summary()),
-                operators: None,
-                shard: None,
-                release: release.map(str::to_string),
-            };
-            let stopped = stop_summary(reason, &setup.cases);
-            if let Err(e) = write_reports(report_paths, &[], &setup.opts, Some(stopped), &context) {
-                errln!("Error: {e:?}");
-            }
-            Err(jig_core::environment::EXIT_STOPPED)
-        }
+        Err(error) => Err(stop_before_start(
+            setup,
+            &format!("jig.yaml's operators were not installed: {error:#}"),
+            release,
+            parallel,
+            report_paths,
+        )),
     }
+}
+
+/// Stops a run before its first case for a failure of the cluster or of a tool, as a cluster that
+/// does not answer does: says why, writes the reports, and returns the exit code.
+fn stop_before_start(
+    setup: &RunSetup,
+    reason: &str,
+    release: Option<&str>,
+    parallel: usize,
+    report_paths: &ReportPaths,
+) -> i32 {
+    errln!(
+        "{} {}",
+        setup.style.red("run stopped:"),
+        jig_core::output::sanitize(reason)
+    );
+    let context = jig_core::markdown::RunContext {
+        elapsed: None,
+        parallel,
+        facts: Some(setup.facts.summary()),
+        operators: None,
+        shard: None,
+        release: release.map(str::to_string),
+    };
+    let stopped = stop_summary(reason.to_string(), &setup.cases);
+    if let Err(e) = write_reports(report_paths, &[], &setup.opts, Some(stopped), &context) {
+        errln!("Error: {e:?}");
+    }
+    jig_core::environment::EXIT_STOPPED
 }
 
 /// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run

@@ -39,6 +39,14 @@ const RESOURCES: &[(&str, &[Resource])] = &[
     ),
     ("batch/v1", &[("jobs", "Job", true)]),
     ("coordination.k8s.io/v1", &[("leases", "Lease", true)]),
+    (
+        "apiextensions.k8s.io/v1",
+        &[(
+            "customresourcedefinitions",
+            "CustomResourceDefinition",
+            false,
+        )],
+    ),
 ];
 
 pub struct FakeCluster {
@@ -81,6 +89,18 @@ impl FakeCluster {
             kubeconfig,
             requests,
         }
+    }
+
+    /// Each request as `METHOD path?body`, in order.
+    #[allow(
+        dead_code,
+        reason = "not every test crate that includes this module reads it"
+    )]
+    pub fn requests(&self) -> Vec<String> {
+        self.requests
+            .lock()
+            .expect("the lock must not be poisoned")
+            .clone()
     }
 
     /// The `jig.stackable.tech/case` label of each namespace created, in order.

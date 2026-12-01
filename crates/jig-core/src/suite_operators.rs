@@ -66,8 +66,8 @@ pub fn wanted(
 
 /// [`wanted`], with each operator `listed` at the version the SDP `release` names rather than the
 /// one `jig.yaml` gives, as `stackablectl release describe` reports it. `--operator` still replaces
-/// a version. Fails when the release has no operator of that name, unless the flags override or
-/// skip it.
+/// a version. Fails when stackablectl fails. The inner error is the refusal when the release has no
+/// operator of that name, unless the flags override or skip it.
 pub async fn wanted_at_release(
     reactor: &dyn Reactor,
     release: &str,
@@ -76,17 +76,25 @@ pub async fn wanted_at_release(
     skipped: &[String],
     cwd: &Path,
     deadline: Instant,
-) -> Result<BTreeMap<String, String>> {
+) -> Result<std::result::Result<BTreeMap<String, String>, String>> {
     let from_release: Vec<String> = wanted(listed, overrides, skipped)?
         .into_keys()
         .filter(|name| !overrides.iter().any(|(overridden, _)| overridden == name))
         .collect();
-    let versions =
-        crate::release::release_versions(reactor, release, &from_release, None, cwd, deadline)
-            .await?;
+    let described = run(
+        reactor,
+        &crate::release::describe_command(release, None),
+        cwd,
+        deadline,
+    )
+    .await?;
+    let versions = match crate::release::versions(&described, release, &from_release) {
+        Ok(versions) => versions,
+        Err(refusal) => return Ok(Err(format!("{refusal:#}"))),
+    };
     let mut at_release = listed.clone();
     at_release.extend(versions);
-    wanted(&at_release, overrides, skipped)
+    Ok(Ok(wanted(&at_release, overrides, skipped)?))
 }
 
 /// Asks stackablectl for the operators Helm has in [`OPERATOR_NAMESPACE`].
@@ -155,16 +163,46 @@ impl std::fmt::Display for Mismatch {
                 wanted,
             } => write!(
                 f,
-                "{operator}-operator {installed} is installed and this run wants {wanted}; \
-                 uninstall it, run with --operator {operator}={installed}, or skip the install \
-                 with --skip-operator {operator} or --skip-release"
+                "{operator}-operator {installed} is installed and this run wants {wanted}"
             ),
             Self::Elsewhere { operator, service } => write!(
                 f,
-                "{operator}-operator is not installed by stackablectl, but {service} serves its \
-                 CRDs; run with --skip-operator {operator} to test against it"
+                "{operator}-operator is not installed by stackablectl, but {service} serves its CRDs"
             ),
         }
+    }
+}
+
+/// What to do about `mismatches`, once for all of them.
+pub fn mismatch_advice(mismatches: &[Mismatch]) -> String {
+    let mut installed = Vec::new();
+    let mut skips = Vec::new();
+    for mismatch in mismatches {
+        match mismatch {
+            Mismatch::Version {
+                operator,
+                installed: version,
+                ..
+            } => {
+                installed.push(format!("--operator {operator}={version}"));
+                skips.push(format!("--skip-operator {operator}"));
+            }
+            Mismatch::Elsewhere { operator, .. } => {
+                skips.push(format!("--skip-operator {operator}"));
+            }
+        }
+    }
+    let skip = format!(
+        "test against what the cluster runs with {}, or --skip-release",
+        skips.join(" ")
+    );
+    if installed.is_empty() {
+        format!("To go on, {skip}.")
+    } else {
+        format!(
+            "To go on, uninstall them, run with the installed versions ({}), or {skip}.",
+            installed.join(" ")
+        )
     }
 }
 
@@ -254,7 +292,22 @@ pub async fn ensure(
 
     if !missing.is_empty() {
         on_install(&missing);
-        run(reactor, &install_command(&missing), cwd, deadline).await?;
+        if let Err(error) = run(reactor, &install_command(&missing), cwd, deadline).await {
+            // Another run that started at the same moment installs the same operators, and Helm
+            // fails the second install of a release. That is fine once all of them are there.
+            let now = parse_installed(&run(reactor, &installed_command(), cwd, deadline).await?)?;
+            if !wanted
+                .iter()
+                .all(|(operator, version)| now.get(operator) == Some(version))
+            {
+                let names: Vec<&str> = missing.keys().map(String::as_str).collect();
+                return Err(error.context(format!(
+                    "installing {} failed. If something else deployed one of them, such as Tilt, \
+                     --skip-operator <name> tests against that one",
+                    names.join(", ")
+                )));
+            }
+        }
     }
     crate::poll::poll_until(deadline, interval, || async {
         let found = crate::operators::find_stackable(reactor).await?;
