@@ -2003,8 +2003,13 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     };
     refuse_stopped_operators(&setup).await;
     refuse_recorded_installs(&setup).await;
+    // From here until the first case, which installs the run's own handler. The commands run in
+    // their own process groups, so without this a Ctrl+C would leave stackablectl and Helm
+    // running, and the Lease to expire.
+    let stop = wait_for_stop_signal();
+    tokio::pin!(stop);
     if let Some(release) = &release {
-        let at_release = jig_core::suite_operators::wanted_at_release(
+        let describing = jig_core::suite_operators::wanted_at_release(
             setup.reactor.as_ref(),
             release,
             &setup.config.file.operators,
@@ -2012,8 +2017,11 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             &skip_operators,
             &setup.test_directory,
             std::time::Instant::now() + std::time::Duration::from_mins(1),
-        )
-        .await;
+        );
+        let at_release = tokio::select! {
+            at_release = describing => at_release,
+            () = &mut stop => interrupted_before_first_case(None, None, style).await,
+        };
         suite_operators = match at_release {
             Ok(Ok(versions)) => versions,
             Ok(Err(refusal)) => anyhow::bail!(refusal),
@@ -2029,7 +2037,19 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
 
     // Before the preflight, which needs the CRDs the operators install, so the Lease is released
     // again on every refusal from here until the run starts.
-    let lease = acquire_lease(&setup, &exclusive_cases, &suite_operators).await;
+    let lease = {
+        let acquiring = acquire_lease(&setup, &exclusive_cases, &suite_operators);
+        tokio::pin!(acquiring);
+        tokio::select! {
+            lease = &mut acquiring => lease,
+            // Dropping the acquisition could leave a Lease it had just created, so it finishes
+            // first.
+            () = &mut stop => {
+                let lease = acquiring.await;
+                interrupted_before_first_case(lease.as_deref(), None, style).await
+            }
+        }
+    };
     let renewal = lease
         .as_ref()
         .map(jig_core::exclusive::RunLease::keep_renewed);
@@ -2067,25 +2087,10 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         .await?;
         Ok(operators.ok_or(EXIT_REFUSED))
     };
-    // The install can take minutes, and the run's own handler starts only with the first case. The
-    // commands run in their own process groups, so without this a Ctrl+C would leave stackablectl
-    // and Helm running.
     let prepared: anyhow::Result<Result<_, i32>> = tokio::select! {
         prepared = preparing => prepared,
-        () = wait_for_stop_signal() => {
-            jig_core::interrupt::mark_interrupted();
-            jig_core::interrupt::terminate_process_groups();
-            if let Some(renewal) = &renewal {
-                renewal.abort();
-            }
-            if let Some(lease) = &lease {
-                lease.release().await;
-            }
-            outln!(
-                "\n{} before the first case; operators installed so far stay installed",
-                style.yellow("interrupted")
-            );
-            exit(130);
+        () = &mut stop => {
+            interrupted_before_first_case(lease.as_deref(), renewal.as_ref(), style).await
         }
     };
     if !matches!(prepared, Ok(Ok(_))) {
@@ -2548,6 +2553,28 @@ fn stop_before_start(
 /// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run
 /// when another run's Lease forbids it. `None` when this identity may not have a Lease and the run
 /// needs none.
+/// Ctrl+C or SIGTERM before the first case: stops the commands running, deletes the run's Lease
+/// and exits 130, without reports.
+async fn interrupted_before_first_case(
+    lease: Option<&jig_core::exclusive::RunLease>,
+    renewal: Option<&tokio::task::JoinHandle<()>>,
+    style: Style,
+) -> ! {
+    jig_core::interrupt::mark_interrupted();
+    jig_core::interrupt::terminate_process_groups();
+    if let Some(renewal) = renewal {
+        renewal.abort();
+    }
+    if let Some(lease) = lease {
+        lease.release().await;
+    }
+    outln!(
+        "\n{} before the first case; operators installed so far stay installed",
+        style.yellow("interrupted")
+    );
+    exit(130);
+}
+
 async fn acquire_lease(
     setup: &RunSetup,
     exclusive_cases: &[String],

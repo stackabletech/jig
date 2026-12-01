@@ -125,9 +125,9 @@ fn an_interrupted_matrix_run_ends_with_its_summary() {
     assert_summary(&interrupt_second_case("interrupt-matrix", &["--all"]));
 }
 
-/// A stackablectl that answers that nothing is installed and hangs in the install, writing the pid
-/// of the hanging process to `pid_file`.
-fn hanging_stackablectl(dir: &std::path::Path, pid_file: &std::path::Path) {
+/// A stackablectl that answers that nothing is installed and hangs in the command `hangs_in`
+/// names, writing the pid of the hanging process to `pid_file`.
+fn hanging_stackablectl(dir: &std::path::Path, pid_file: &std::path::Path, hangs_in: &str) {
     use std::os::unix::fs::PermissionsExt;
 
     std::fs::create_dir_all(dir).expect("the target directory must be writable");
@@ -135,8 +135,8 @@ fn hanging_stackablectl(dir: &std::path::Path, pid_file: &std::path::Path) {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\ncase \"$*\" in\n  *'operator installed'*) echo '{{}}' ;;\n  \
-             *'operator install'*) echo $$ > '{}'; exec sleep 600 ;;\nesac\n",
+            "#!/bin/sh\ncase \"$*\" in\n  *'{hangs_in}'*) echo $$ > '{}'; exec sleep 600 ;;\n  \
+             *'operator installed'*) echo '{{}}' ;;\nesac\n",
             pid_file.display()
         ),
     )
@@ -145,13 +145,14 @@ fn hanging_stackablectl(dir: &std::path::Path, pid_file: &std::path::Path) {
         .expect("the script must be executable");
 }
 
-#[test]
-fn an_interrupt_during_the_operator_install_stops_stackablectl_and_releases_the_lease() {
-    let cluster = FakeCluster::start("interrupt-install");
+/// Runs the suite-operators fixture with a stackablectl hanging in `hangs_in`, interrupts jig once
+/// it does, and asserts jig exits 130 having stopped stackablectl.
+fn interrupt_hanging_stackablectl(name: &str, hangs_in: &str, extra: &[&str]) -> FakeCluster {
+    let cluster = FakeCluster::start(name);
     let bin = cluster.kubeconfig.with_file_name("bin");
     let pid_file = cluster.kubeconfig.with_file_name("stackablectl.pid");
     let _ = std::fs::remove_file(&pid_file);
-    hanging_stackablectl(&bin, &pid_file);
+    hanging_stackablectl(&bin, &pid_file, hangs_in);
     let path = format!(
         "{}:{}",
         bin.display(),
@@ -165,6 +166,7 @@ fn an_interrupt_during_the_operator_install_stops_stackablectl_and_releases_the_
             "--progress",
             "plain",
         ])
+        .args(extra)
         .env("KUBECONFIG", &cluster.kubeconfig)
         .env("PATH", path)
         .stdout(Stdio::piped())
@@ -180,7 +182,10 @@ fn an_interrupt_during_the_operator_install_stops_stackablectl_and_releases_the_
         {
             break pid;
         }
-        assert!(Instant::now() < deadline, "the install never started");
+        assert!(
+            Instant::now() < deadline,
+            "stackablectl never reached '{hangs_in}'"
+        );
         std::thread::sleep(Duration::from_millis(50));
     };
     let sent = Command::new("kill")
@@ -214,12 +219,35 @@ fn an_interrupt_during_the_operator_install_stops_stackablectl_and_releases_the_
         assert!(Instant::now() < gone, "stackablectl {pid} outlived the run");
         std::thread::sleep(Duration::from_millis(50));
     }
+    cluster
+}
+
+#[test]
+fn an_interrupt_during_the_operator_install_stops_stackablectl_and_releases_the_lease() {
+    let cluster = interrupt_hanging_stackablectl("interrupt-install", "operator install ", &[]);
     assert!(
         cluster
             .requests()
             .iter()
             .any(|request| request.starts_with("DELETE ") && request.contains("/leases/jig-run-")),
         "the Lease was not deleted: {:?}",
+        cluster.requests()
+    );
+}
+
+#[test]
+fn an_interrupt_while_stackablectl_describes_the_release_stops_it() {
+    let cluster = interrupt_hanging_stackablectl(
+        "interrupt-describe",
+        "release describe",
+        &["--release", "26.11"],
+    );
+    assert!(
+        !cluster
+            .requests()
+            .iter()
+            .any(|request| request.contains("/leases")),
+        "no Lease is taken before the release is described: {:?}",
         cluster.requests()
     );
 }

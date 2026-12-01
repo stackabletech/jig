@@ -208,6 +208,64 @@ fn stackablectl_names_an_operator_by_its_helm_release_without_the_suffix() {
 }
 
 #[test]
+fn the_advice_for_several_mismatches_names_each_installed_version() {
+    let mismatch = |operator: &str| Mismatch::Version {
+        operator: operator.to_string(),
+        installed: "26.11.0".to_string(),
+        wanted: "0.0.0-dev".to_string(),
+    };
+    assert_eq!(
+        mismatch_advice(&[mismatch("commons"), mismatch("zookeeper")]),
+        "To go on, uninstall them, run with the installed versions (--operator \
+         commons=26.11.0 --operator zookeeper=26.11.0), or test against what the cluster runs \
+         with --skip-operator commons --skip-operator zookeeper, or --skip-release."
+    );
+}
+
+#[test]
+fn a_release_helm_marks_failed_is_not_installed() {
+    let installed = parse_installed(
+        &installed_json(&[("zookeeper", "0.0.0-dev"), ("kafka", "0.0.0-dev")]).replacen(
+            r#""status":"deployed""#,
+            r#""status":"failed""#,
+            1,
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(installed, versions(&[("kafka", "0.0.0-dev")]));
+}
+
+/// The retry after a failed install must not mistake the release that failed for one another run
+/// installed.
+#[tokio::test]
+async fn a_failed_install_whose_release_helm_marks_failed_keeps_stackablectl_s_error() {
+    let reactor = MockReactor::new();
+    let failed = installed_json(&[("zookeeper", "0.0.0-dev")])
+        .replace(r#""status":"deployed""#, r#""status":"failed""#);
+    reactor.answer_commands_containing("operator installed", &[(0, "{}", ""), (0, &failed, "")]);
+    reactor.set_command_result(
+        "stackablectl operator install 'zookeeper=0.0.0-dev' --no-cache",
+        1,
+        "",
+        "timed out waiting for the condition\n",
+    );
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-dev")]),
+        Duration::from_secs(2),
+    )
+    .await;
+
+    let error = format!("{:#}", outcome.expect_err("the install failed"));
+    assert!(
+        error.ends_with("exited 1: timed out waiting for the condition"),
+        "{error}"
+    );
+}
+
+#[test]
 fn the_install_names_each_operator_with_its_version() {
     assert_eq!(
         install_command(&versions(&[
@@ -309,7 +367,7 @@ async fn an_operator_at_another_version_refuses_the_run_and_nothing_is_installed
     );
     assert_eq!(
         mismatch_advice(&mismatches),
-        "To go on, uninstall them, run with the installed versions (--operator \
+        "To go on, uninstall it, run with the installed version (--operator \
          zookeeper=26.11.0), or test against what the cluster runs with --skip-operator \
          zookeeper, or --skip-release."
     );

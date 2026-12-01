@@ -112,6 +112,9 @@ pub fn installed_command() -> String {
 
 /// The operators and versions in the output of [`installed_command`], named as stackablectl takes
 /// them: `zookeeper`, not the Helm release `zookeeper-operator`.
+///
+/// A release Helm marks `failed` is left out: its version names a chart that did not install, so
+/// counting it would wait for an operator that is not coming, and lose the install's own error.
 pub fn parse_installed(output: &str) -> Result<BTreeMap<String, String>> {
     let installed: serde_json::Value = serde_json::from_str(output)
         .context("stackablectl did not list the installed operators as JSON")?;
@@ -120,6 +123,9 @@ pub fn parse_installed(output: &str) -> Result<BTreeMap<String, String>> {
         .context("stackablectl did not list the installed operators as a JSON object")?;
     let mut versions = BTreeMap::new();
     for (release, details) in releases {
+        if details.get("status").and_then(serde_json::Value::as_str) == Some("failed") {
+            continue;
+        }
         let version = details
             .get("version")
             .and_then(serde_json::Value::as_str)
@@ -199,8 +205,13 @@ pub fn mismatch_advice(mismatches: &[Mismatch]) -> String {
     if installed.is_empty() {
         format!("To go on, {skip}.")
     } else {
+        let (them, versions) = if installed.len() == 1 {
+            ("it", "version")
+        } else {
+            ("them", "versions")
+        };
         format!(
-            "To go on, uninstall them, run with the installed versions ({}), or {skip}.",
+            "To go on, uninstall {them}, run with the installed {versions} ({}), or {skip}.",
             installed.join(" ")
         )
     }

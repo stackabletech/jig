@@ -332,7 +332,7 @@ An operator installed at another version refuses the run the same way, before an
 
 ```text
 refused: zookeeper-operator 26.11.0 is installed and this run wants 0.0.0-dev
-To go on, uninstall them, run with the installed versions (--operator zookeeper=26.11.0), or test against what the cluster runs with --skip-operator zookeeper, or --skip-release.
+To go on, uninstall it, run with the installed version (--operator zookeeper=26.11.0), or test against what the cluster runs with --skip-operator zookeeper, or --skip-release.
 ```
 
 Each operator gets a `refused:` line, and the advice follows once for all of them.
@@ -341,11 +341,12 @@ jig then asks stackablectl again, and goes on when every operator is there at it
 
 An install that stackablectl fails, or after which an operator does not run its version within 10 minutes, stops the run with exit `3` and writes the reports with the reason, as a cluster that does not answer at startup does.
 The reason names the operators it was installing.
-An operator something else deployed into `stackable-operators` under another Helm release, such as a Tilt build, makes the install fail this way, and `--skip-operator <name>` tests against that operator instead.
+A local build Tilt deploys into `stackable-operators` makes the install fail this way: Tilt renders the chart with `helm template` and applies it, so stackablectl reports no release for it, and Helm refuses to install over objects it does not own.
+`--skip-operator <name>` tests against that build instead.
 `stackablectl release describe` failing for `--release` stops the run the same way.
 The operators installed so far stay.
 
-Ctrl+C or SIGTERM during the install, or during the startup checks after it, stops stackablectl and Helm, deletes the run's Lease and exits `130`, without reports.
+Ctrl+C or SIGTERM before the first case, while stackablectl describes the release for `--release`, while the Lease is taken, during the install or during the startup checks after it, stops stackablectl and Helm, deletes the run's Lease once it has one and exits `130`, without reports.
 The operators installed so far stay.
 
 ## A namespace that will not delete
