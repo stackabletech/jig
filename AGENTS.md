@@ -230,24 +230,14 @@ If a sentence needs context they do not have, rewrite it or cut it.
 
 ### Writing or migrating a test case
 
-Never write one blindly, and never port one 1:1.
-Two things are expected alongside the test itself:
+[Writing a test that can fail](docs/reference.md#writing-a-test-that-can-fail) in the reference is the checklist, porting from kuttl included.
+Two things are specific to this repository.
 
-- **Which jig features this test wanted and did not have.** Judge the test on how good it is to *write*, and more heavily on how good it is to *read*.
-  A test is read far more often than it is written, usually by someone debugging a failure they did not write.
-  Shell is the signal to watch: every `run:` step is either genuinely imperative — exec into a pod, run a product-specific script — or a feature jig is missing.
-  Record what you find beside the test that motivated it.
-  A feature request with a concrete test attached gets built; an abstract one does not.
-
-  **Flag it, do not work around it, and do not talk yourself out of it.** There is no upstream to copy from here.
-  Five years of this at Stackable's scale means few people have hit these problems, so a gap found while writing a test is usually a gap in the tooling everyone has, not a local inconvenience.
+- **Record the jig features a test wanted, beside the test that motivated it.** Judge a test on how good it is to write, and more heavily on how good it is to read, since it is read far more often, usually by someone debugging a failure they did not write.
+  Flag a missing feature, do not work around it, and do not talk yourself out of it.
   Two excuses break this rule quietly: "the shell here is honest", and "only one test wants it, so not yet".
   Both are judgements about priority, and priority is Lars's call.
-  Write down what the test wanted and let the ranking happen afterwards.
-- **Whether the test is any good.** Does it check behaviour or only object shape?
-  What would still pass if the product were badly broken?
-  For each dimension, which assertion actually distinguishes its values?
-  These findings usually belong upstream in the operator repo, not only here.
+- **What the checklist finds about a ported test usually belongs upstream** in the operator repository, not only here.
 
 ### Rust
 

@@ -286,7 +286,7 @@ install        ready after 48s, installed already: commons=0.0.0-dev, listener=0
 ```
 
 - **Only the missing operators are installed**, with `stackablectl operator install <name>=<version>... --no-cache`. An operator `stackablectl operator installed` reports at its version is left alone, so a second run installs nothing.
-- **An operator installed at another version refuses the run**, with [exit code 2](operations.md#exit-codes) and nothing installed. jig never upgrades or uninstalls an operator, because whoever installed it may still be using it. Uninstall it, or run with one of the flags below.
+- **An operator installed at another version refuses the run**, with [exit code 2](operations.md#exit-codes) and nothing installed. jig never upgrades or uninstalls an operator, because whoever installed it may still be using it. Uninstall it, or run with one of the flags below: on a cluster with an SDP release installed, `--release <that release>` tests against it and `--skip-release` against whatever it runs.
 - **An operator whose CRDs a Service in another namespace serves refuses the run** when stackablectl does not report it. `--skip-operator` tests against it.
   A local build Tilt deploys into `stackable-operators` is not caught this way, since Tilt applies the chart without a Helm release: the install fails, and the failure names `--skip-operator`.
 - **jig waits until each operator runs its version**, as [`operators:` on a case](#operators) does: every running pod behind its `<name>-operator` Service has logged that `pkg_version`. A pull request build logs `0.0.0-pr<n>`. The wait ends after 10 minutes, and an install that fails or runs out stops the run with [exit code 3](operations.md#exit-codes).
@@ -425,6 +425,7 @@ Each is named `<run namespace>-<name>` and read in templates as `{{ namespaces.<
 - **They are kept and deleted together with the run's namespace.** Under `--cleanup on-success`, a failed combination counts as empty only when every one of them is.
 - **An object goes where its `metadata.namespace` says**, on a `manifests:` document, an assertion, a `patch:` and a `delete:`. Any of the case's namespaces is accepted, and any other is an error. A cluster-scoped object keeps its ownerReference to the run's namespace.
 - **A `program:` or an `http:` request runs in a pod of one of them as `pod: <name>/<pod>`**, such as `pod: tenant/client`, described [under `run:` and `check:`](#a-pod-in-another-of-the-cases-namespaces).
+  `pod:` and [`as:`](#as--run-a-step-as-a-serviceaccount) take the short name, `tenant`, and a template takes the full one, `{{ namespaces.tenant }}`.
 - **The live view shows the run's namespace only.** The plain output prints a line per namespace, and the failure footer, `--report-json` and `--otlp` name every one.
 
 ### `operators:`
@@ -2086,6 +2087,9 @@ The copy is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created 
 A step with [`as:`](#as--run-a-step-as-a-serviceaccount) gets its own kubeconfig instead.
 Without a kubeconfig, jig uses the in-cluster configuration and commands inherit the environment.
 
+Creating a k3d or kind cluster switches the kubeconfig's current context, which moves every later command on the machine that does not pin one, a jig run started afterwards included.
+On a machine shared with other work, give a cluster its own kubeconfig file, such as `k3d kubeconfig get <name> > <file>` read with `KUBECONFIG=<file>`, or pass `--context`, rather than `kubectl config use-context`.
+
 The [startup block](#the-startup-block) names the context and the API server it points at.
 A context the kubeconfig does not have is refused with exit code 2, naming the contexts it has.
 
@@ -2094,6 +2098,9 @@ jig does not read `NO_PROXY`, so with `HTTPS_PROXY` set a local cluster is reach
 For a local cluster, unset it for the jig process.
 
 ### `jig run`
+
+A plain `jig run` runs each case once, at its default combination, the one [`jig list cases --expanded`](#jig-list-cases) marks `(default)`.
+`--all` or an explicit `--preset` runs the matrix; see [How a run is put together](#how-a-run-is-put-together).
 
 | Flag | Default | |
 | --- | --- | --- |
@@ -2759,6 +2766,26 @@ jig run --case crowded --test-directory examples/failing/tests --all --parallel 
 jig run --case some-fail   --test-directory examples/failing/tests --all --parallel 2
 jig run --case unreachable-repo --test-directory examples/failing/tests --all  # a failure that stops the run
 ```
+
+## Writing a test that can fail
+
+Most ways a test goes wrong leave it green, so a case is finished when each of these has an answer.
+
+- **What still passes if the product is broken?** An assertion on fields the test applied itself, or on a field the operator always writes, passes against an operator that does nothing useful. Claim what the product does: a value the operator derived, an answer the product gives over [`http:`](#http--a-request-from-a-pod), a line it [logs](#log--lines-in-a-containers-log), a request it refuses. A test that checks only object shape tests the API server.
+- **Which assertion tells each dimension's values apart?** For every dimension a case uses, name the assertion that fails when the value is ignored, such as a [`$jig/xml`](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document) claim on the rendered configuration for a TLS flag. A dimension no assertion distinguishes multiplies the run and tests nothing more.
+- **Is the state already true before the step?** An assertion that already holds passes on its first poll, before the operator has acted. Hold it with [`remains:`](#remains--the-claim-has-to-keep-being-true), or assert a value only the operator's reaction produces.
+- **Does every refusal have a control?** A [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason) shows that the request failed with that text, not that the product refused it: `rejected: connection refused` passes against any closed port. Give it a [`control:`](#control-on-a-command--the-same-command-has-to-succeed-first), the same request that has to succeed first. `jig lint` warns about one without.
+- **Does every absence have a presence check?** An [`absent`](#assertions) assertion or a [count of 0](#none-left) passes when the name or the labels are wrong. Assert the object present under the same name or labels first, earlier in the task or in a task it `needs:`.
+- **Has each new assertion failed once?** Break it, by changing the expected value or the step before it, run the case with [`--max-timeout 30s`](#jig-run) so it does not wait out its deadline, read the failure, and put it back. An assertion never seen failing may be unable to.
+
+### Porting a kuttl test
+
+Port what a kuttl test claims, not its files.
+Its asserts often repeat what it applied, its waits are `sleep`, and its checks grep in shell, and each of those carries over as the same weak claim.
+
+Every `run:` step is one of two things.
+Either it is imperative by nature, such as exec into a pod or run a product's own script, or it stands in for a jig feature that is missing.
+For the second kind, write down beside the step what the test wanted, and raise it in the jig repository with the test attached, rather than working around it in shell.
 
 ## Testing a demo or stack
 
