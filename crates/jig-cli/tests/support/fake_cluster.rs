@@ -104,6 +104,10 @@ impl FakeCluster {
     }
 
     /// The `jig.stackable.tech/case` label of each namespace created, in order.
+    #[allow(
+        dead_code,
+        reason = "not every test crate that includes this module reads it"
+    )]
     pub fn cases_started(&self) -> Vec<String> {
         self.requests
             .lock()

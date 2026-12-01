@@ -89,6 +89,12 @@ enum Commands {
         #[arg(long, default_value = "10m", value_parser = parse_duration_arg)]
         cleanup_timeout: std::time::Duration,
 
+        /// The kubeconfig context to use rather than its current one. Every command cleanup starts
+        /// gets a copy of the kubeconfig pinned to it, so changing the current context meanwhile
+        /// changes nothing
+        #[arg(long, value_name = "NAME")]
+        context: Option<String>,
+
         /// Colour output: auto (a terminal, and NO_COLOR unset), always, or never
         #[arg(long, value_enum, default_value = "auto")]
         color: ColorArg,
@@ -198,6 +204,12 @@ struct RunArgs {
     /// --image zookeeper_version=3.9.5=<image>, repeatable
     #[arg(help_heading = WHAT, long = "image", value_parser = parse_key_value)]
     images: Vec<(String, String)>,
+
+    /// The kubeconfig context to run against rather than its current one. Every command the run
+    /// starts gets a copy of the kubeconfig pinned to it, so changing the current context mid-run
+    /// changes nothing
+    #[arg(help_heading = WHAT, long, value_name = "NAME")]
+    context: Option<String>,
 
     /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
     #[arg(help_heading = WHAT, long = "fact", value_parser = parse_key_value)]
@@ -451,7 +463,7 @@ fn refuse_wrong_test_directory(test_directory: &Path, config: Option<&Path>) {
             parent.display(),
             name.to_string_lossy()
         );
-        std::process::exit(EXIT_REFUSED);
+        exit(EXIT_REFUSED);
     }
     let inner = test_directories_in(test_directory);
     if inner.is_empty() {
@@ -463,7 +475,7 @@ fn refuse_wrong_test_directory(test_directory: &Path, config: Option<&Path>) {
         test_directory.display(),
         inner.join(", ")
     );
-    std::process::exit(EXIT_REFUSED);
+    exit(EXIT_REFUSED);
 }
 
 /// The directories inside `directory` that have a `jig.yaml`, sorted.
@@ -510,7 +522,7 @@ fn test_directory_or_search(flag: Option<PathBuf>) -> (PathBuf, bool) {
         ),
     };
     errln!("No jig.yaml in {first}, {second} or {third}. {suggestion}");
-    std::process::exit(EXIT_REFUSED);
+    exit(EXIT_REFUSED);
 }
 
 #[derive(Clone, ValueEnum)]
@@ -744,7 +756,7 @@ fn exit_if_interrupted() {
         return;
     }
     jig_core::interrupt::terminate_process_groups();
-    std::process::exit(130);
+    exit(130);
 }
 
 /// Stops the run on Ctrl+C or SIGTERM and leaves its teardown to the run path, which uninstalls
@@ -835,7 +847,7 @@ async fn leave(run_id: &str, reactor: &dyn jig_core::reactor::Reactor, style: St
         ),
     }
     outln!("leaving namespaces behind — jig cleanup --run {run_id}");
-    std::process::exit(130);
+    exit(130);
 }
 
 /// How long after the signal the handler exits for a run that has not: [`RUN_EXIT_GRACE`] past the
@@ -910,7 +922,7 @@ fn selected_cases(
             ),
             None => errln!("No test cases found in {}", test_directory.display()),
         }
-        std::process::exit(EXIT_REFUSED);
+        exit(EXIT_REFUSED);
     }
     selected
 }
@@ -926,7 +938,7 @@ fn refuse_unknown_case(name: &str, cases: &[jig_core::config::TestCase], test_di
         test_directory.display(),
         names.join(", ")
     );
-    std::process::exit(EXIT_REFUSED);
+    exit(EXIT_REFUSED);
 }
 
 /// Everything the run decided before it started, in one block with a blank line under it. Cluster
@@ -1150,7 +1162,7 @@ fn finish_run(
     exit_if_interrupted();
 
     if code != 0 {
-        std::process::exit(code);
+        exit(code);
     }
     Ok(())
 }
@@ -1187,7 +1199,7 @@ async fn cleanup_command(
             reactor.cluster()
         );
         if !found.problems.is_empty() {
-            std::process::exit(EXIT_FAILED);
+            exit(EXIT_FAILED);
         }
         return Ok(());
     }
@@ -1276,7 +1288,7 @@ async fn cleanup_command(
             reactor.cluster()
         );
         if !found.problems.is_empty() {
-            std::process::exit(EXIT_FAILED);
+            exit(EXIT_FAILED);
         }
         return Ok(());
     }
@@ -1377,11 +1389,11 @@ async fn cleanup_command(
     .await;
     if failed > 0 {
         outln!("{failed} could not be removed");
-        std::process::exit(EXIT_FAILED);
+        exit(EXIT_FAILED);
     }
     if !found.problems.is_empty() {
         outln!("removed {counts}; kinds that could not be listed may hold more");
-        std::process::exit(EXIT_FAILED);
+        exit(EXIT_FAILED);
     }
     outln!("removed {counts}");
     Ok(())
@@ -1414,8 +1426,16 @@ async fn main() {
         } else {
             EXIT_REFUSED
         };
-        std::process::exit(code);
+        exit(code);
     }
+    jig_core::kubeconfig::remove_kubeconfigs();
+}
+
+/// `std::process::exit` after removing the kubeconfigs jig wrote, which hold credentials and which
+/// an exit would leave behind, since it runs no destructors.
+fn exit(code: i32) -> ! {
+    jig_core::kubeconfig::remove_kubeconfigs();
+    std::process::exit(code)
 }
 
 async fn run_command() -> anyhow::Result<()> {
@@ -1461,11 +1481,12 @@ async fn run_command() -> anyhow::Result<()> {
             yes,
             dry_run,
             cleanup_timeout,
+            context,
             color,
         } => {
             let target = cleanup_target(run, yes, dry_run);
             let style = Style::new(color.into());
-            let reactor = KubeReactor::new().await?;
+            let reactor = KubeReactor::new(context.as_deref()).await?;
             STARTED.store(true, Ordering::SeqCst);
             cleanup_command(&reactor, &target, dry_run, cleanup_timeout, style).await
         }
@@ -1499,7 +1520,7 @@ fn list_cases(
     let cases = discover_test_cases(&test_directory)?;
     if cases.is_empty() {
         errln!("No test cases found in {}", test_directory.display());
-        std::process::exit(EXIT_REFUSED);
+        exit(EXIT_REFUSED);
     }
 
     let filtered: Vec<_> = if let Some(name) = case {
@@ -1648,7 +1669,7 @@ fn cleanup_target(run: Option<String>, yes: bool, dry_run: bool) -> jig_core::cl
                     "{id:?} is not a run id: a run id is the hex string the startup block \
                      prints as `run  jig.stackable.tech/run=<id>`"
                 );
-                std::process::exit(EXIT_REFUSED);
+                exit(EXIT_REFUSED);
             }
             jig_core::cleanup::Target::Run(id)
         }
@@ -1662,7 +1683,7 @@ fn cleanup_target(run: Option<String>, yes: bool, dry_run: bool) -> jig_core::cl
              still going uses. See what that is with `jig cleanup --all --dry-run`, then \
              confirm with --yes"
         );
-        std::process::exit(EXIT_REFUSED);
+        exit(EXIT_REFUSED);
     }
     target
 }
@@ -1680,7 +1701,7 @@ fn lint(
     let cases = discover_test_cases(&test_directory)?;
     if cases.is_empty() {
         errln!("No test cases found in {}", test_directory.display());
-        std::process::exit(EXIT_REFUSED);
+        exit(EXIT_REFUSED);
     }
 
     // A finding like a scenario that does not load, so one mistake has one exit code
@@ -1735,7 +1756,7 @@ fn lint(
     // Warnings do not fail by default: a suite that works is not broken because one pattern
     // is lazy. CI can disagree with `--deny-warnings`.
     if errors > 0 || (deny_warnings && warnings > 0) {
-        std::process::exit(EXIT_FAILED);
+        exit(EXIT_FAILED);
     }
     Ok(())
 }
@@ -1821,6 +1842,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         skip_operators,
         skip_release,
         release,
+        context,
     } = args;
     if pause_on_failure
         && let Some(refusal) = pause_refusal(std::io::stdin().is_terminal(), parallel)
@@ -1852,7 +1874,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     let cases = discover_test_cases(&test_directory)?;
     if cases.is_empty() {
         errln!("No test cases found in {}", test_directory.display());
-        std::process::exit(EXIT_REFUSED);
+        exit(EXIT_REFUSED);
     }
     if let Some(refusal) = jig_core::suite_operators::case_refusal(&config, &cases) {
         anyhow::bail!(refusal);
@@ -1949,7 +1971,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     }
 
     let style = Style::new(color.into());
-    let reactor = Arc::new(KubeReactor::new().await?);
+    let reactor = Arc::new(KubeReactor::new(context.as_deref()).await?);
     let facts = detect_facts(
         &reactor,
         fact_overrides,
@@ -1995,7 +2017,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         suite_operators = match at_release {
             Ok(Ok(versions)) => versions,
             Ok(Err(refusal)) => anyhow::bail!(refusal),
-            Err(error) => std::process::exit(stop_before_start(
+            Err(error) => exit(stop_before_start(
                 &setup,
                 &format!("the versions of release {release} are not known: {error:#}"),
                 Some(release),
@@ -2063,7 +2085,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
                 "\n{} before the first case; operators installed so far stay installed",
                 style.yellow("interrupted")
             );
-            std::process::exit(130);
+            exit(130);
         }
     };
     if !matches!(prepared, Ok(Ok(_))) {
@@ -2076,7 +2098,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     }
     let operators = match prepared {
         Ok(Ok(operators)) => operators,
-        Ok(Err(code)) => std::process::exit(code),
+        Ok(Err(code)) => exit(code),
         Err(error) => return Err(error),
     };
     if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
@@ -2257,7 +2279,7 @@ async fn detect_facts(
                 if let Err(e) = write_reports(report_paths, &[], opts, Some(stopped), &context) {
                     errln!("Error: {e:?}");
                 }
-                std::process::exit(jig_core::environment::EXIT_STOPPED);
+                exit(jig_core::environment::EXIT_STOPPED);
             }
             Err(failure) => return Err(failure.error),
         },
@@ -2379,7 +2401,7 @@ async fn refuse_stopped_operators(setup: &RunSetup) {
             operator.run_id,
         );
     }
-    std::process::exit(EXIT_REFUSED);
+    exit(EXIT_REFUSED);
 }
 
 /// Exits refusing the run while `stackable-operators` carries an `operators:` install record. The
@@ -2409,7 +2431,7 @@ async fn refuse_recorded_installs(setup: &RunSetup) {
     for install in &installs {
         errln!("{} {install}", setup.style.red("refused:"));
     }
-    std::process::exit(EXIT_REFUSED);
+    exit(EXIT_REFUSED);
 }
 
 /// A line about jig.yaml's `operators:`, aligned with the startup block that follows it.
@@ -2575,7 +2597,7 @@ async fn acquire_lease(
         }
         Ok(Err(conflict)) => {
             errln!("{} {conflict}", setup.style.red("refused:"));
-            std::process::exit(EXIT_REFUSED);
+            exit(EXIT_REFUSED);
         }
         Err(error) if jig_core::reactor::is_forbidden(&error) => {
             errln!(
@@ -2588,11 +2610,11 @@ async fn acquire_lease(
                     format!("cases {} are", exclusive_cases.join(", "))
                 },
             );
-            std::process::exit(EXIT_REFUSED);
+            exit(EXIT_REFUSED);
         }
         Err(error) => {
             errln!("Error: {error:?}");
-            std::process::exit(EXIT_REFUSED);
+            exit(EXIT_REFUSED);
         }
     }
 }

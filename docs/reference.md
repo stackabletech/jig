@@ -2071,6 +2071,20 @@ Without `--config`, a test directory with no `jig.yaml` is refused before anythi
 
 `jig --version` takes no subcommand and prints the version a bug report needs.
 
+### One cluster for the whole run
+
+`jig run` and `jig cleanup` read the kubeconfig once, when they start: the files `KUBECONFIG` lists, or `~/.kube/config`, at its current context or the one `--context <name>` names.
+The API client and every command the run starts use that context until jig exits, so `kubectl config use-context` in another terminal, or a `k3d cluster create` that switches the current context, does not move a run that is going.
+
+Every command jig starts, `run:`, `check:`, `helm:` and the stackablectl of [`operators:`](#operators--the-sdp-operators-the-suite-needs), gets `KUBECONFIG` pointing at a copy of the kubeconfig cut down to that one context, its cluster and its user, with the certificate and key files it names read into the copy.
+A `tokenFile` stays a path, and an exec plugin is copied as it is, so a token it writes back goes to the copy.
+The copy is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created readable only by the user, and removed when jig exits; a jig killed with SIGKILL leaves it, with the credential it holds.
+A step with [`as:`](#as--run-a-step-as-a-serviceaccount) gets its own kubeconfig instead.
+Without a kubeconfig, jig uses the in-cluster configuration and commands inherit the environment.
+
+The [startup block](#the-startup-block) names the context and the API server it points at.
+A context the kubeconfig does not have is refused with exit code 2, naming the contexts it has.
+
 A proxy is taken from the cluster's `proxy-url` in the kubeconfig, else from `HTTPS_PROXY` or `https_proxy`; `http://` and `socks5://` both work.
 jig does not read `NO_PROXY`, so with `HTTPS_PROXY` set a local cluster is reached through the proxy as well.
 For a local cluster, unset it for the jig process.
@@ -2085,6 +2099,7 @@ For a local cluster, unset it for the jig process.
 | `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. One value per dimension. `last` is understood. A name that is not a dimension replaces a const; see [Replacing a const for one run](#replacing-a-const-for-one-run) |
 | `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
 | `--image <dim>=[<version>=]<image>` | | give a `type: image` dimension a custom image, for every version or for one; same section |
+| `--context <name>` | the current context | the kubeconfig context to run against; see [One cluster for the whole run](#one-cluster-for-the-whole-run) |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
 | `--operator <name>=<version>` | | install this version of an operator `jig.yaml`'s [`operators:`](#operators--the-sdp-operators-the-suite-needs) lists, rather than the one it names; repeatable |
 | `--skip-operator <name>` | | leave an operator `jig.yaml`'s `operators:` lists to whatever the cluster runs; repeatable |
@@ -2287,6 +2302,7 @@ jig cleanup --all --yes                # remove it
 | `--yes` | off | confirms `--all` |
 | `--dry-run` | off | lists what would be removed and removes nothing |
 | `--cleanup-timeout <dur>` | `10m` | how long to wait for the namespaces to go |
+| `--context <name>` | the current context | the kubeconfig context to clean up; see [One cluster for the whole run](#one-cluster-for-the-whole-run) |
 | `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
 
 One of `--run` and `--all` is required.

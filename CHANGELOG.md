@@ -30,4 +30,5 @@ The language is described in [docs/reference.md](https://github.com/stackabletec
 - The failure report ends each failed combination with the command that reproduces it.
 - Ctrl+C tears down every running combination and ends the run with the list of combinations and the counts, recording the cases it never reached as skipped.
 - `--report-junit` writes JUnit XML, `--report-json` writes machine-readable results with each step's start and duration, `--report-markdown` writes a summary for a pull request comment, `--dump-dir` saves a failed namespace's objects, events and container logs (`--dump-on always` a passed one's too), and `--otlp` exports the run as OpenTelemetry spans.
+- A run reads the kubeconfig once, at its current context or the one `--context` names, and every command it starts gets a copy pinned to that context, so a context switch elsewhere during the run does not move it to another cluster.
 - Distinct exit codes for a red result (`1`), a run that refused to start (`2`), a run the environment stopped (`3`) and an interrupt (`130`), so CI can tell a broken product from a broken cluster.

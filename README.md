@@ -35,6 +35,7 @@ jig runs other command-line tools rather than talking to them as libraries, so t
 | `stackablectl` | a suite whose `jig.yaml` lists `operators:`, and cases with `operators:` |
 
 A kubeconfig pointing at the cluster to test against is the only other requirement.
+jig reads it once, at its current context or the one `--context` names, and stays on that cluster until the run ends.
 
 ## A first test
 

@@ -1,6 +1,8 @@
-//! The kubeconfig a step with `as:` hands its commands: the cluster jig talks to, and the
-//! ServiceAccount's token as the only credential.
+//! The kubeconfigs jig hands the commands it runs: the run's own, pinned to the one context it
+//! resolved at startup, and the one a step with `as:` gets, with the ServiceAccount's token as the
+//! only credential.
 use anyhow::{Context, Result};
+use kube::config::Kubeconfig;
 
 /// A kubeconfig only the user can read, removed when this is dropped.
 pub(crate) struct KubeconfigFile {
@@ -51,9 +53,9 @@ fn live_kubeconfigs() -> &'static std::sync::Mutex<std::collections::BTreeSet<st
     LIVE.get_or_init(Default::default)
 }
 
-/// Removes every kubeconfig a step with `as:` still holds, for a process about to exit without
-/// dropping them. A SIGKILL leaves them behind, each with a token valid until it expires or its
-/// ServiceAccount is deleted.
+/// Removes every kubeconfig jig wrote that is still live, for a process about to exit without
+/// dropping them. A SIGKILL leaves them behind, each with the credential it holds: the run's own,
+/// or a ServiceAccount token valid until it expires or its ServiceAccount is deleted.
 pub fn remove_kubeconfigs() {
     let live = live_kubeconfigs()
         .lock()
@@ -105,6 +107,98 @@ pub fn kubeconfig_for(config: &kube::Config, namespace: &str, token: &str) -> Re
         "current-context": "jig",
     });
     yaml_serde::to_string(&kubeconfig).context("failed to write the kubeconfig")
+}
+
+/// `kubeconfig` cut down to one context, `context` or else its current one, made the current
+/// context, with the cluster and the user that context names.
+///
+/// The certificate and key files the cluster and the user name are read into their `-data`
+/// fields, so the result stands alone. A `tokenFile` stays a path, because whatever writes it
+/// rotates the token in place.
+///
+/// Fails naming the contexts there are when `context` is not one of them, or when neither it nor
+/// a current context is set, and when a file it names cannot be read.
+pub fn pin(kubeconfig: &Kubeconfig, context: Option<&str>) -> Result<Kubeconfig> {
+    let available = || {
+        let names: Vec<&str> = kubeconfig
+            .contexts
+            .iter()
+            .map(|context| context.name.as_str())
+            .collect();
+        if names.is_empty() {
+            "it has none".to_string()
+        } else {
+            format!("it has {}", names.join(", "))
+        }
+    };
+    let Some(name) = context.or(kubeconfig.current_context.as_deref()) else {
+        anyhow::bail!(
+            "the kubeconfig sets no current context, so name one with --context; {}",
+            available()
+        );
+    };
+    let Some(named) = kubeconfig.contexts.iter().find(|named| named.name == name) else {
+        anyhow::bail!("the kubeconfig has no context '{name}'; {}", available());
+    };
+    let chosen = named
+        .context
+        .as_ref()
+        .with_context(|| format!("context '{name}' in the kubeconfig names no cluster"))?;
+
+    let mut cluster = kubeconfig
+        .clusters
+        .iter()
+        .find(|cluster| cluster.name == chosen.cluster)
+        .with_context(|| {
+            format!(
+                "context '{name}' names the cluster '{}', which the kubeconfig does not have",
+                chosen.cluster
+            )
+        })?
+        .clone();
+    if let Some(cluster) = &mut cluster.cluster
+        && let Some(path) = cluster.certificate_authority.take()
+    {
+        cluster.certificate_authority_data = Some(base64(&read(&path)?));
+    }
+
+    let mut users = Vec::new();
+    if let Some(user) = &chosen.user {
+        let mut named_user = kubeconfig
+            .auth_infos
+            .iter()
+            .find(|named_user| &named_user.name == user)
+            .with_context(|| {
+                format!(
+                    "context '{name}' names the user '{user}', which the kubeconfig does not have"
+                )
+            })?
+            .clone();
+        if let Some(auth_info) = &mut named_user.auth_info {
+            if let Some(path) = auth_info.client_certificate.take() {
+                auth_info.client_certificate_data = Some(base64(&read(&path)?));
+            }
+            if let Some(path) = auth_info.client_key.take() {
+                auth_info.client_key_data = Some(base64(&read(&path)?).into());
+            }
+        }
+        users.push(named_user);
+    }
+
+    Ok(Kubeconfig {
+        clusters: vec![cluster],
+        auth_infos: users,
+        contexts: vec![named.clone()],
+        current_context: Some(name.to_string()),
+        api_version: Some("v1".to_string()),
+        kind: Some("Config".to_string()),
+        ..Kubeconfig::default()
+    })
+}
+
+fn read(path: &str) -> Result<Vec<u8>> {
+    std::fs::read(path)
+        .with_context(|| format!("failed to read {path}, which the kubeconfig names"))
 }
 
 /// The same encoding Kubernetes uses for bytes in JSON.

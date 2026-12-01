@@ -1,0 +1,14 @@
+# USERS_KUBECONFIG is the file the test started jig with, and PINNED_PATH_FILE where the check
+# writes the path its command got as KUBECONFIG.
+tasks:
+  - id: switch
+    steps:
+      - run: |
+          sed -i 's/^current-context: fake$/current-context: elsewhere/' "$USERS_KUBECONFIG"
+  - id: check
+    needs: [switch]
+    steps:
+      - run: |
+          echo "$KUBECONFIG" > "$PINNED_PATH_FILE"
+          test "$KUBECONFIG" != "$USERS_KUBECONFIG"
+          grep -q '^current-context: fake$' "$KUBECONFIG"

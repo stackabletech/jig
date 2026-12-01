@@ -31,7 +31,7 @@ use crate::{
     cluster_status::{cluster_event, pod_images, pod_troubles, ready_for},
     dump,
     interrupt::OnInterrupt,
-    kubeconfig::{KubeconfigFile, kubeconfig_for},
+    kubeconfig::{KubeconfigFile, kubeconfig_for, pin},
     manifest::{ObjectId, object_id},
     process,
     reactor::{
@@ -66,24 +66,54 @@ pub struct KubeReactor {
 }
 
 impl KubeReactor {
-    pub async fn new() -> Result<Self> {
-        let config = match kube::Config::infer().await {
-            Ok(config) => config,
-            Err(error) => {
-                // kube-rs names a missing file three times, its path quoted twice, beside the
-                // in-cluster attempt nobody running jig by hand meant.
-                if let Some(missing) = missing_kubeconfig() {
-                    anyhow::bail!("KUBECONFIG names {missing}, which does not exist");
-                }
-                return Err(error).context("failed to read Kubernetes configuration");
+    /// A client for the kubeconfig's `context`, or its current context, whose commands get a copy
+    /// of the kubeconfig pinned to that context as `KUBECONFIG`. Without a kubeconfig, the
+    /// in-cluster configuration, and commands keep the environment they inherit.
+    ///
+    /// The copy is read once, here, so the client and every command stay on one cluster when the
+    /// kubeconfig's current context changes during the run. It is removed when the reactor is
+    /// dropped, or by [`crate::kubeconfig::remove_kubeconfigs`].
+    pub async fn new(context: Option<&str>) -> Result<Self> {
+        // kube-rs names a missing file three times, its path quoted twice, beside the in-cluster
+        // attempt nobody running jig by hand meant.
+        if let Some(missing) = missing_kubeconfig() {
+            anyhow::bail!("KUBECONFIG names {missing}, which does not exist");
+        }
+        if !kubeconfig_present() {
+            if let Some(context) = context {
+                anyhow::bail!(
+                    "--context {context} needs a kubeconfig, and neither KUBECONFIG nor \
+                     ~/.kube/config names one"
+                );
             }
-        };
-        Self::from_config(config)
+            let config = kube::Config::infer()
+                .await
+                .context("failed to read Kubernetes configuration")?;
+            return Self::from_config(config);
+        }
+        let read = kube::config::Kubeconfig::read().context("failed to read the kubeconfig")?;
+        let pinned = pin(&read, context)?;
+        let file = KubeconfigFile::write(
+            &yaml_serde::to_string(&pinned).context("failed to write the pinned kubeconfig")?,
+        )?;
+        let name = pinned.current_context.clone().unwrap_or_default();
+        let mut config = kube::Config::from_custom_kubeconfig(
+            pinned,
+            &kube::config::KubeConfigOptions::default(),
+        )
+        .await
+        .with_context(|| format!("failed to read context '{name}' of the kubeconfig"))?;
+        config.apply_debug_overrides();
+        let mut reactor = Self::from_config(config)?;
+        // The context name is what a human recognises, the URL is what jig talks to.
+        reactor.cluster = format!("{name} ({})", reactor.config.cluster_url);
+        reactor.kubeconfig = Some(file);
+        Ok(reactor)
     }
 
     /// Needs a tokio runtime, because the client's buffer spawns its worker.
     pub fn from_config(mut config: kube::Config) -> Result<Self> {
-        let cluster = describe_cluster(&config);
+        let cluster = config.cluster_url.to_string();
         // kube's own retry makes 15 attempts with a backoff growing to 1000s, which holds a request
         // to an APIService whose backend is gone, answering 503 at once, for minutes. Three
         // retries take about two seconds, longer only when the server's Retry-After asks for it,
@@ -367,19 +397,6 @@ async fn container_log(
         anyhow::bail!(refusal);
     }
     Ok(body.to_vec())
-}
-
-/// The context name is what a human recognises; the URL is what jig actually talks to, and the two
-/// disagree the moment somebody edits a kubeconfig. In-cluster there is no context, only the URL.
-fn describe_cluster(config: &kube::Config) -> String {
-    let url = config.cluster_url.to_string();
-    match kube::config::Kubeconfig::read()
-        .ok()
-        .and_then(|kubeconfig| kubeconfig.current_context)
-    {
-        Some(context) => format!("{context} ({url})"),
-        None => url,
-    }
 }
 
 /// A failure report shows a few lines of a log, so a container that writes one huge line
@@ -1447,6 +1464,20 @@ async fn resolve_api_resource(
         .with_context(|| format!("failed to discover API resource for {api_version}/{kind}"))?;
 
     Ok((ar, caps))
+}
+
+/// Whether `KUBECONFIG` lists a file, or `~/.kube/config` exists.
+fn kubeconfig_present() -> bool {
+    let listed = std::env::var_os("KUBECONFIG").is_some_and(|value| {
+        std::env::split_paths(&value).any(|path| !path.as_os_str().is_empty())
+    });
+    listed
+        || std::env::var_os("HOME").is_some_and(|home| {
+            std::path::Path::new(&home)
+                .join(".kube")
+                .join("config")
+                .exists()
+        })
 }
 
 /// The files `KUBECONFIG` lists, when it lists some and none of them exists.

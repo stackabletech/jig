@@ -247,6 +247,8 @@ run stopped: the Lease kube-system/jig-run-4a4abc57 of exclusive case zookeeper-
 The case ends first, teardown included, since stopping it partway would leave its operators or namespace to the run that may have taken over.
 A run with no exclusive case at the time only warns.
 
+A killed jig also leaves its copy of the kubeconfig, `jig-kubeconfig-<random>` in `$TMPDIR`, with the credential it holds; see [One cluster for the whole run](reference.md#one-cluster-for-the-whole-run).
+
 A run deletes its Lease when its last case has ended, after a failure and after a first Ctrl+C too.
 A second Ctrl+C and the forced exit after `--cleanup-timeout` leave the Lease to expire.
 
