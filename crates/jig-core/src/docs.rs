@@ -104,18 +104,23 @@ pub fn page(name: &str) -> Option<Page> {
         .find(|page| page.name.eq_ignore_ascii_case(name))
 }
 
-/// The sections of every page whose heading contains `query`, ignoring case. A match inside an
+/// The sections of every page whose heading contains every word of `query`, in any order and
+/// ignoring case. A query without words matches nothing. A match inside an
 /// earlier match is left out, because the earlier one already prints it. A page's `#` title is not
 /// searched: it would match the whole page, which [`page`] prints by name.
 pub fn search(query: &str) -> Vec<(Page, Section<'static>)> {
-    let query = query.to_lowercase();
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
     let mut found: Vec<(Page, Section<'static>)> = Vec::new();
     for page in PAGES {
         let mut covered_until = 0;
         for section in sections(page.text) {
+            let title = section.title.to_lowercase();
             if section.level == 1
                 || section.start < covered_until
-                || !section.title.to_lowercase().contains(&query)
+                || !words.iter().all(|word| title.contains(word.as_str()))
             {
                 continue;
             }
@@ -174,7 +179,7 @@ pub fn index() -> String {
     let mut out = String::from(
         "jig's documentation, as built into this binary.\n\n\
          jig docs <page>       print a whole page: reference or operations\n\
-         jig docs <words>      print every section whose heading contains <words>, ignoring case\n",
+         jig docs <words>      print every section whose heading contains all <words>, in any order\n",
     );
     for page in PAGES {
         let _ = write!(out, "\n{} ({})\n", page.name, page.file);

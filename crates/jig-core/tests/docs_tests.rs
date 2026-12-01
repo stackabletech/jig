@@ -136,3 +136,16 @@ fn a_location_names_the_page_and_the_headings_above() {
         "operations > An exclusive case > A failed case that installed operators"
     );
 }
+
+#[test]
+fn every_word_has_to_occur_in_the_heading_in_any_order() {
+    let found = docs::search("  test   UPGRADE ");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].1.title, "Writing an upgrade test");
+    assert!(docs::search("upgrade nowhere").is_empty());
+}
+
+#[test]
+fn a_query_without_words_matches_nothing() {
+    assert!(docs::search(" \t ").is_empty());
+}

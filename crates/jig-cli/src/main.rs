@@ -128,8 +128,8 @@ enum Commands {
     /// Print jig's documentation as built into this binary: an index, a whole page, or the
     /// sections whose heading contains the words given
     Docs {
-        /// `reference`, `operations`, or words from a heading, such as `jig docs upgrade test`.
-        /// Without one, the index of both pages
+        /// `reference`, `operations`, or words that all occur in a heading, in any order, such as
+        /// `jig docs upgrade test`. Without one, the index of both pages
         topic: Vec<String>,
     },
 
@@ -1530,6 +1530,7 @@ async fn run_command() -> anyhow::Result<()> {
 /// `jig docs`.
 fn docs(topic: &str) {
     use jig_core::docs;
+    let topic = topic.trim();
     if topic.is_empty() {
         out!("{}", docs::index());
         return;

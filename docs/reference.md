@@ -2500,13 +2500,15 @@ This reference and [the operations page](operations.md), as built into the binar
 ```bash
 jig docs                    # the ## and ### headings of both pages
 jig docs reference          # a whole page: reference or operations
-jig docs upgrade test       # every section whose heading contains "upgrade test"
+jig docs upgrade test       # every section whose heading contains both words, in any order
 ```
 
-A search ignores case and prints each matching section down to the next heading of the same or a higher level, headed by where it sits, such as `[reference > Writing an upgrade test]`.
+A search matches a heading that contains every word, in any order and ignoring case, and prints each such section down to the next heading of the same or a higher level, headed by where it sits, such as `[reference > Writing an upgrade test]`.
+Without words, as with `jig docs " "`, it prints the index.
 A section inside another match is printed once, as part of it.
 Words no heading contains exit with code 2 and list the headings that share the most words with them.
 Links stay as they are in the Markdown, relative to `docs/` in the jig repository.
+A link's text names the heading it points to, so `jig docs <words from the link text>` opens it, as `jig docs exit codes` opens what [Exit codes](operations.md#exit-codes) links to.
 
 ### Exit codes
 
@@ -2769,14 +2771,29 @@ jig run --case unreachable-repo --test-directory examples/failing/tests --all  #
 
 ## Writing a test that can fail
 
-Most ways a test goes wrong leave it green, so a case is finished when each of these has an answer.
+A case is finished when each of these has an answer.
 
-- **What still passes if the product is broken?** An assertion on fields the test applied itself, or on a field the operator always writes, passes against an operator that does nothing useful. Claim what the product does: a value the operator derived, an answer the product gives over [`http:`](#http--a-request-from-a-pod), a line it [logs](#log--lines-in-a-containers-log), a request it refuses. A test that checks only object shape tests the API server.
-- **Which assertion tells each dimension's values apart?** For every dimension a case uses, name the assertion that fails when the value is ignored, such as a [`$jig/xml`](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document) claim on the rendered configuration for a TLS flag. A dimension no assertion distinguishes multiplies the run and tests nothing more.
-- **Is the state already true before the step?** An assertion that already holds passes on its first poll, before the operator has acted. Hold it with [`remains:`](#remains--the-claim-has-to-keep-being-true), or assert a value only the operator's reaction produces.
-- **Does every refusal have a control?** A [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason) shows that the request failed with that text, not that the product refused it: `rejected: connection refused` passes against any closed port. Give it a [`control:`](#control-on-a-command--the-same-command-has-to-succeed-first), the same request that has to succeed first. `jig lint` warns about one without.
-- **Does every absence have a presence check?** An [`absent`](#assertions) assertion or a [count of 0](#none-left) passes when the name or the labels are wrong. Assert the object present under the same name or labels first, earlier in the task or in a task it `needs:`.
-- **Has each new assertion failed once?** Break it, by changing the expected value or the step before it, run the case with [`--max-timeout 30s`](#jig-run) so it does not wait out its deadline, read the failure, and put it back. An assertion never seen failing may be unable to.
+- **What still passes if the product is broken?**
+  An assertion on fields the test applied itself, or on a field the operator always writes, passes against an operator that does nothing useful.
+  Claim what the product does: a value the operator derived, an answer the product gives over [`http:`](#http--a-request-from-a-pod), a line it [logs](#log--lines-in-a-containers-log), a request it refuses.
+  A test that checks only object shape tests the API server.
+- **Which assertion tells each dimension's values apart?**
+  For every dimension a case uses, name the assertion that fails when the value is ignored, such as a [`$jig/xml`](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document) claim on the rendered configuration for a TLS flag.
+  A dimension no assertion distinguishes multiplies the run and tests nothing more.
+- **Can the claim pass before the product acts?**
+  An assertion that already holds passes on its first poll, before the operator has done anything.
+  When the claim is that nothing changes, hold it with [`remains:`](#remains--the-claim-has-to-keep-being-true).
+  Otherwise assert a value only the operator's reaction produces.
+- **Does every refusal have a control?**
+  A [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason) shows that the request failed with that text, not that the product refused it: `rejected: connection refused` passes against any closed port.
+  Give it a [`control:`](#control-on-a-command--the-same-command-has-to-succeed-first), the same request that has to succeed first.
+  `jig lint` warns about one without.
+- **Does every absence have a presence check?**
+  An [`absent`](#assertions) assertion or a [count of 0](#none-left) passes when the name or the labels are wrong.
+  Assert the object present under the same name or labels first, earlier in the task or in a task it `needs:`.
+- **Has each new assertion failed once?**
+  Break it, by changing the expected value or the step before it, run the case with [`--max-timeout 30s`](#jig-run) so it does not wait out its deadline, read the failure, and put it back.
+  An assertion never seen failing may be unable to.
 
 ### Porting a kuttl test
 

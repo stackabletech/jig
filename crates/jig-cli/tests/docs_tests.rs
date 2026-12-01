@@ -25,6 +25,13 @@ fn without_a_topic_it_prints_the_index() {
 }
 
 #[test]
+fn a_blank_topic_prints_the_index() {
+    let output = jig_docs(&[" "]);
+    assert!(output.status.success());
+    assert_eq!(stdout(&output), stdout(&jig_docs(&[])));
+}
+
+#[test]
 fn a_page_name_prints_the_page_as_built_in() {
     let output = jig_docs(&["Operations"]);
     assert!(output.status.success());
