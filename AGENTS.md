@@ -67,6 +67,7 @@ jig/
 │   │   │   ├── render.rs       # `jig render`: one combination, templated and parsed without a cluster
 │   │   │   ├── teardown.rs     # Ordered teardown of what a run applied
 │   │   │   ├── cleanup.rs      # `jig cleanup`: what earlier runs left, found by jig's labels
+│   │   │   ├── docs.rs         # `jig docs`: the two pages compiled in, split into sections by heading
 │   │   │   ├── dump.rs         # --dump-dir: a scenario's objects, events and logs before teardown
 │   │   │   ├── environment.rs  # Failures that stop the run instead of failing every combination
 │   │   │   ├── operators.rs    # Which operators a run depends on, and which build is running

@@ -429,7 +429,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 
 **`2`**: jig refused to start, and nothing was created in the cluster.
 
-- The command line is wrong.
+- The command line is wrong, including words `jig docs` finds in no heading.
 - A command other than `jig lint` cannot load `jig.yaml` or a scenario file.
 - A `--set` names a dimension or value that is not declared, or an `--add` or `--image` a dimension that is not.
 - `jig cleanup --run` is given something other than a run id, or `jig cleanup --all` has neither `--yes` nor `--dry-run`.

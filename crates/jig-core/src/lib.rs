@@ -8,6 +8,7 @@ pub mod cleanup;
 pub mod cluster_status;
 pub mod config;
 pub mod dag;
+pub mod docs;
 pub mod dump;
 pub mod embedded;
 pub mod environment;

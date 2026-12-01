@@ -125,6 +125,14 @@ enum Commands {
         #[arg(long, value_enum, default_value = "auto")]
         color: ColorArg,
     },
+    /// Print jig's documentation as built into this binary: an index, a whole page, or the
+    /// sections whose heading contains the words given
+    Docs {
+        /// `reference`, `operations`, or words from a heading, such as `jig docs upgrade test`.
+        /// Without one, the index of both pages
+        topic: Vec<String>,
+    },
+
     /// Render templates for a test case (dry-run, no cluster needed)
     Render {
         /// Test case to render
@@ -1504,6 +1512,10 @@ async fn run_command() -> anyhow::Result<()> {
             deny_warnings,
             color,
         } => lint(test_directory, config, deny_warnings, color),
+        Commands::Docs { topic } => {
+            docs(&topic.join(" "));
+            Ok(())
+        }
         Commands::Render {
             case,
             config,
@@ -1512,6 +1524,39 @@ async fn run_command() -> anyhow::Result<()> {
             adds,
             images,
         } => render(&case, config, test_directory, &sets, &adds, &images),
+    }
+}
+
+/// `jig docs`.
+fn docs(topic: &str) {
+    use jig_core::docs;
+    if topic.is_empty() {
+        out!("{}", docs::index());
+        return;
+    }
+    if let Some(page) = docs::page(topic) {
+        outln!("{}", page.text.trim_end());
+        return;
+    }
+    let found = docs::search(topic);
+    if found.is_empty() {
+        errln!("no heading in jig's documentation contains '{topic}'");
+        let closest = docs::closest(topic, 10);
+        if !closest.is_empty() {
+            errln!("\nclosest headings:");
+            for (page, section) in &closest {
+                errln!("  {}", docs::location(*page, section));
+            }
+        }
+        errln!("\n'jig docs' lists every heading");
+        exit(EXIT_REFUSED);
+    }
+    for (i, (page, section)) in found.iter().enumerate() {
+        if i > 0 {
+            outln!();
+        }
+        outln!("[{}]\n", docs::location(*page, section));
+        outln!("{}", section.text);
     }
 }
 

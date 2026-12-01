@@ -141,6 +141,7 @@ jig run --case hello --test-directory examples/demo/tests   # against a cluster
 jig render --case hello --test-directory examples/demo/tests  # no cluster: render and validate
 jig lint --test-directory examples/demo/tests               # no cluster: check every case
 jig list cases --test-directory examples/demo/tests --expanded
+jig docs upgrade test                                       # the reference, as built into this jig
 ```
 
 Each combination gets its own namespace, labelled so what a run kept after a failure can be found and removed:

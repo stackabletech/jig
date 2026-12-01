@@ -2486,6 +2486,21 @@ dimension shows its custom image beside the version when it has one.
 
 Takes `--config`, `--test-directory`.
 
+### `jig docs`
+
+This reference and [the operations page](operations.md), as built into the binary, so they describe the jig that runs rather than the one in a checkout.
+
+```bash
+jig docs                    # the ## and ### headings of both pages
+jig docs reference          # a whole page: reference or operations
+jig docs upgrade test       # every section whose heading contains "upgrade test"
+```
+
+A search ignores case and prints each matching section down to the next heading of the same or a higher level, headed by where it sits, such as `[reference > Writing an upgrade test]`.
+A section inside another match is printed once, as part of it.
+Words no heading contains exit with code 2 and list the headings that share the most words with them.
+Links stay as they are in the Markdown, relative to `docs/` in the jig repository.
+
 ### Exit codes
 
 `0` is a pass, `1` a red result, `2` a run that refused to start, `3` a run the environment stopped and `130` an interrupt; what each covers is in [Exit codes](operations.md#exit-codes).

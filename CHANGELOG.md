@@ -26,6 +26,7 @@ The language is described in [docs/reference.md](https://github.com/stackabletec
 - A dimension matrix declared in `jig.yaml`: `--all` runs every combination in its own namespace, `--set` selects one, `--preset` names a set, `--add` and `--image` test a value or an image the suite does not declare, and `--parallel` runs several combinations at once.
 - `--repeat` runs each selected combination several times and reports how many attempts failed, `--fail-fast` stops on the first failure, `--shard i/n` runs one of n parts of a run so it can be spread over n clusters, `--pause-on-failure` waits before a failed combination's teardown so its namespace can be inspected, `--max-timeout` caps every task deadline, and `--no-assertions` applies everything and asserts nothing, for demos.
 - `jig render` and `jig lint` check a suite without a cluster, and `jig list cases` and `jig list dimensions` show what a run would do.
+- `jig docs` prints the reference and the operations page as built into the binary: an index of their headings, a whole page, or the sections whose heading contains the words given.
 - Every namespace and object jig creates is labelled, a failed namespace is kept by default, and teardown deletes in reverse apply order. `jig cleanup` removes what earlier runs left, by run or altogether.
 - The failure report ends each failed combination with the command that reproduces it.
 - Ctrl+C tears down every running combination and ends the run with the list of combinations and the counts, recording the cases it never reached as skipped.
