@@ -22,3 +22,7 @@ namespace:
     - name: pod-security.kubernetes.io/enforce
       value: privileged
       if: facts.cluster.openshift
+
+# As stackabletech/commons-operator tests/release.yaml. `jig run` installs those the cluster lacks.
+operators:
+  commons: 0.0.0-dev

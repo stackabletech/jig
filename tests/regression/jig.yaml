@@ -26,3 +26,17 @@ consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
   # stackable-secret-operator@CLUSTER.LOCAL, password asdf, the KDC's init container creates it.
   secret_operator_keytab: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB
+
+# The operators of the release whose defects the cases describe, and only those the cases use.
+# `--operator <name>=<version>` runs a case against a release with a fix.
+operators:
+  commons: 26.11.0
+  secret: 26.11.0
+  listener: 26.11.0
+  zookeeper: 26.11.0
+  kafka: 26.11.0
+  hdfs: 26.11.0
+  spark-k8s: 26.11.0
+  trino: 26.11.0
+  druid: 26.11.0
+  opa: 26.11.0

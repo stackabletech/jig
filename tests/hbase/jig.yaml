@@ -73,3 +73,13 @@ namespace:
     - name: pod-security.kubernetes.io/enforce
       value: privileged
       if: facts.cluster.openshift
+
+# As stackabletech/hbase-operator tests/release.yaml. `jig run` installs those the cluster lacks.
+operators:
+  commons: 0.0.0-dev
+  secret: 0.0.0-dev
+  listener: 0.0.0-dev
+  zookeeper: 0.0.0-dev
+  hdfs: 0.0.0-dev
+  hbase: 0.0.0-dev
+  opa: 0.0.0-dev

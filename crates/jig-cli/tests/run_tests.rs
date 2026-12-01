@@ -8,6 +8,7 @@ fn run_without_a_cluster(args: &[&str]) -> std::process::Output {
         .args([
             "--test-directory",
             "../../tests/zookeeper",
+            "--skip-release",
             "--progress",
             "plain",
         ])
@@ -78,6 +79,7 @@ fn a_kubeconfig_that_does_not_exist_is_named_once() {
             "run",
             "--test-directory",
             "../../tests/zookeeper",
+            "--skip-release",
             "--case",
             "znode",
         ])
@@ -121,6 +123,7 @@ fn a_cluster_that_does_not_answer_is_reported_by_jig_alone() {
             "run",
             "--test-directory",
             "../../tests/zookeeper",
+            "--skip-release",
             "--case",
             "znode",
         ])
@@ -147,6 +150,7 @@ fn rust_log_shows_the_kube_client_log() {
             "run",
             "--test-directory",
             "../../tests/zookeeper",
+            "--skip-release",
             "--case",
             "znode",
         ])
@@ -175,6 +179,7 @@ fn a_cluster_that_does_not_answer_at_startup_still_writes_both_reports() {
             "run",
             "--test-directory",
             "../../tests/zookeeper",
+            "--skip-release",
             "--report-json",
         ])
         .arg(&json)
@@ -286,6 +291,7 @@ fn a_rejected_credential_at_startup_exits_2() {
             "run",
             "--test-directory",
             "../../tests/zookeeper",
+            "--skip-release",
             "--case",
             "znode",
             "--report-json",
@@ -316,6 +322,7 @@ fn a_report_path_whose_directory_does_not_exist_yet_is_written() {
             "run",
             "--test-directory",
             "../../tests/zookeeper",
+            "--skip-release",
             "--case",
             "znode",
             "--report-json",
@@ -519,4 +526,76 @@ fn pause_on_failure_without_a_terminal_is_refused() {
         stderr.contains("--pause-on-failure waits for Enter, and stdin is not a terminal"),
         "{stderr}"
     );
+}
+
+/// jig.yaml of `tests/zookeeper` lists its operators, so a run of it installs them unless told not
+/// to.
+fn run_installing(args: &[&str], path: Option<&std::path::Path>) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_jig"));
+    command
+        .args([
+            "run",
+            "--test-directory",
+            "../../tests/zookeeper",
+            "--case",
+            "znode",
+        ])
+        .args(args)
+        .env("KUBECONFIG", "tests/fixtures/unreachable-kubeconfig.yaml");
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
+    command.output().expect("jig must be runnable")
+}
+
+#[test]
+fn an_operator_flag_naming_an_operator_jig_yaml_does_not_list_is_refused_without_a_cluster() {
+    let unknown = run_installing(&["--operator", "kafka=0.0.0-pr1"], None);
+    let skipped = run_installing(&["--skip-operator", "kafka"], None);
+    let both = run_installing(
+        &["--skip-release", "--operator", "zookeeper=0.0.0-pr1"],
+        None,
+    );
+
+    let stderr = String::from_utf8_lossy(&unknown.stderr);
+    assert_eq!(unknown.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains(
+            "--operator kafka=0.0.0-pr1 names an operator jig.yaml's 'operators:' does not list; \
+             it lists commons, listener, secret, zookeeper"
+        ),
+        "{stderr}"
+    );
+    let stderr = String::from_utf8_lossy(&skipped.stderr);
+    assert_eq!(skipped.status.code(), Some(2), "stderr: {stderr}");
+    assert!(stderr.contains("--skip-operator kafka names"), "{stderr}");
+    let stderr = String::from_utf8_lossy(&both.stderr);
+    assert_eq!(both.status.code(), Some(2), "stderr: {stderr}");
+    assert!(stderr.contains("cannot be used with"), "{stderr}");
+}
+
+#[test]
+fn a_run_installing_operators_without_stackablectl_is_refused_unless_it_skips_the_install() {
+    let empty = std::env::temp_dir().join(format!(
+        "jig-path-without-stackablectl-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&empty).unwrap();
+
+    let installing = run_installing(&[], Some(&empty));
+    let skipping = run_installing(&["--skip-release"], Some(&empty));
+
+    let stderr = String::from_utf8_lossy(&installing.stderr);
+    assert_eq!(installing.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains("stackablectl is not an executable file on PATH"),
+        "{stderr}"
+    );
+    let stderr = String::from_utf8_lossy(&skipping.stderr);
+    assert_eq!(
+        skipping.status.code(),
+        Some(3),
+        "it reaches the cluster: {stderr}"
+    );
+    std::fs::remove_dir_all(&empty).unwrap();
 }

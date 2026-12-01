@@ -46,3 +46,13 @@ namespace:
     - name: pod-security.kubernetes.io/enforce
       value: privileged
       if: facts.cluster.openshift
+
+# As stackabletech/opa-operator tests/release.yaml. `jig run` installs those the cluster lacks.
+operators:
+  commons: 0.0.0-dev
+  secret: 0.0.0-dev
+  listener: 0.0.0-dev
+  opa: 0.0.0-dev
+  trino: 0.0.0-dev
+  kafka: 0.0.0-dev
+  superset: 0.0.0-dev
