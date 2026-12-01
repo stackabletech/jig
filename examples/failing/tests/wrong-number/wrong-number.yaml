@@ -1,0 +1,37 @@
+# Shows what a failed numeric matcher and a failed `$jig/metric` say: a comparison on the + line,
+# and for a metric the samples of that name the body has, rather than the whole body.
+#
+# A Python HTTP server in a testing-tools pod serves a fixed Prometheus body, so it needs no CRDs.
+# The passing claims prove the body is read; the failing ones are a counter at 0, a label value
+# the body lacks and a misspelt name.
+#
+# Deliberately fails in about 25s, most of it pulling and starting the pod.
+tasks:
+  - id: server
+    steps:
+      - manifests: server.yaml
+
+  # Retried until the deadline: the ConfigMap holds 1, the assertion wants at least 3.
+  - id: too-few
+    timeout: 5s
+    steps:
+      - manifests: counts.yaml
+
+  - id: metrics
+    needs: [server]
+    timeout: 5s
+    steps:
+      - check:
+          http: http://localhost:8080/metrics
+          pod: metrics-server
+          response:
+            status: 200
+            body:
+              $jig/metric:
+                - {name: zk_quorum_size, value: 3}
+                - name: kafka_network_requestmetrics_requests_total
+                  labels: {request: Metadata}
+                  value: {$jig/ge: 1}
+                - name: kafka_server_brokertopicmetrics_messagesin_total
+                  labels: {topic: smoke}
+                - name: kafka_server_brokertopicmetrics_bytesin

@@ -9,8 +9,9 @@ use yaml_serde::Value;
 
 use crate::{
     assertion::{
-        ABSENT_KEY, CONTAINS_KEY, Directive, EXACT_KEY, FROM_FILE_KEY, JSON_KEY, LINES_KEY,
-        NOT_EMPTY_KEY, REGEX_KEY, SAME_AS_KEY, XML_KEY, YAML_KEY, compile_pattern,
+        ABSENT_KEY, BETWEEN_KEY, CONTAINS_KEY, Directive, EXACT_KEY, FROM_FILE_KEY, GE_KEY,
+        JSON_KEY, LINES_KEY, METRIC_KEY, NOT_EMPTY_KEY, REGEX_KEY, SAME_AS_KEY, XML_KEY, YAML_KEY,
+        compile_pattern,
     },
     embedded::Format,
     reactor::ResourceScope,
@@ -486,7 +487,15 @@ fn reject_directive_string(text: &str, key: Option<&str>) -> Result<()> {
         Directive::Regex | Directive::Contains | Directive::FromFile | Directive::SameAs => {
             format!("{{{key}: '{}'}}", argument.replace('\'', "''"))
         }
-        Directive::Lines | Directive::Xml | Directive::Yaml | Directive::Json => {
+        Directive::Gt | Directive::Ge | Directive::Lt | Directive::Le => {
+            format!("{{{key}: {argument}}}")
+        }
+        Directive::Lines
+        | Directive::Xml
+        | Directive::Yaml
+        | Directive::Json
+        | Directive::Between
+        | Directive::Metric => {
             format!("{{{key}: ...}}")
         }
     };
@@ -545,6 +554,11 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         Directive::Xml => validate_embedded(map, val, Format::Xml)?,
                         Directive::Yaml => validate_embedded(map, val, Format::Yaml)?,
                         Directive::Json => validate_embedded(map, val, Format::Json)?,
+                        Directive::Gt | Directive::Ge | Directive::Lt | Directive::Le => {
+                            validate_bound(map, val, directive.key())?;
+                        }
+                        Directive::Between => validate_between(map, val)?,
+                        Directive::Metric => validate_metric(map, val)?,
                     }
                 }
                 reject_absent_selected(key, val)?;
@@ -722,6 +736,100 @@ fn reject_siblings(map: &yaml_serde::Mapping, directive: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// A bound that is not a number would fail every comparison, and poll to the task deadline first.
+fn validate_bound(map: &yaml_serde::Mapping, val: &Value, key: &str) -> Result<()> {
+    if crate::assertion::number(val).is_none_or(f64::is_nan) {
+        bail!(
+            "'{key}' takes the number to compare with, such as 3, 0.5 or a quantity such as 2Gi, \
+             got {val:?}"
+        );
+    }
+    reject_siblings(map, key)
+}
+
+fn validate_between(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
+    let bounds: Option<Vec<f64>> = val.as_sequence().and_then(|bounds| {
+        bounds
+            .iter()
+            .map(|bound| crate::assertion::number(bound).filter(|n| !n.is_nan()))
+            .collect()
+    });
+    match bounds.as_deref() {
+        Some([low, high]) if low > high => bail!(
+            "'{BETWEEN_KEY}' is [low, high], and {low} is above {high}, so no value is in range"
+        ),
+        Some([_, _]) => {}
+        _ => bail!(
+            "'{BETWEEN_KEY}' takes the lowest and the highest value allowed as two numbers, \
+             [low, high], got {val:?}"
+        ),
+    }
+    reject_siblings(map, BETWEEN_KEY)
+}
+
+/// Each claim is checked here, so a misspelt key or a `value:` holding a text matcher fails at load
+/// rather than polling to the deadline.
+fn validate_metric(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
+    let claims: Vec<&Value> = match val {
+        Value::Sequence(claims) if claims.is_empty() => {
+            bail!("'{METRIC_KEY}' is an empty list, so it claims nothing")
+        }
+        Value::Sequence(claims) => claims.iter().collect(),
+        claim => vec![claim],
+    };
+    for claim in claims {
+        let Some(fields) = claim.as_mapping() else {
+            bail!(
+                "'{METRIC_KEY}' takes a mapping with 'name', and optionally 'labels' and \
+                 'value', or a list of them, got {claim:?}"
+            );
+        };
+        if let Some(other) = fields
+            .keys()
+            .find(|key| !matches!(key.as_str(), Some("name" | "labels" | "value")))
+        {
+            bail!(
+                "'{METRIC_KEY}' takes 'name', 'labels' and 'value', not '{}'",
+                other.as_str().unwrap_or("?")
+            );
+        }
+        match fields.get("name").and_then(Value::as_str) {
+            Some(name) if crate::prometheus::is_metric_name(name) => {}
+            Some(name) => bail!(
+                "'{METRIC_KEY}' name {name:?} is not a metric name, which is letters, digits, '_' \
+                 and ':', not starting with a digit"
+            ),
+            None => bail!("'{METRIC_KEY}' needs the metric's 'name', as a string"),
+        }
+        if fields
+            .get("labels")
+            .is_some_and(|labels| !labels.is_mapping())
+        {
+            bail!("'labels' under '{METRIC_KEY}' takes a mapping of label names to values");
+        }
+        if let Some(value) = fields.get("value") {
+            let numeric = match crate::assertion::matcher(value) {
+                Some((directive, _)) => matches!(
+                    directive,
+                    Directive::Gt
+                        | Directive::Ge
+                        | Directive::Lt
+                        | Directive::Le
+                        | Directive::Between
+                ),
+                None => crate::assertion::number(value).is_some(),
+            };
+            if !numeric {
+                bail!(
+                    "'value' under '{METRIC_KEY}' takes a number or a numeric matcher such as \
+                     {{{GE_KEY}: 1}}, got {value:?}"
+                );
+            }
+        }
+    }
+    reject_siblings(map, METRIC_KEY)
 }
 
 /// The path is parsed here, or a typo in it polls to the task deadline as a field that is never

@@ -1156,3 +1156,37 @@ fn a_json_list_body_of_the_wrong_length_names_the_extra_element() {
          body[1] is {name: b}, expected <absent>"
     );
 }
+
+/// A numeric matcher's claim goes on the + line as a comparison, so `+ 3` cannot be misread as the
+/// value that was wanted exactly.
+#[test]
+fn a_failed_numeric_matcher_renders_as_a_comparison() {
+    let expected =
+        yaml("status:\n  readyReplicas: {$jig/ge: 3}\n  memory: {$jig/between: [1Gi, 2Gi]}");
+    let actual = yaml("status:\n  readyReplicas: 1\n  memory: 512Mi");
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        render_diff("StatefulSet", "zk", &diff),
+        "Assertion failed: StatefulSet/zk  (- actual, + expected)\n\n  status:\n    -   readyReplicas: 1\n    +   readyReplicas: >= 3\n    -   memory: 512Mi\n    +   memory: between 1Gi and 2Gi\n"
+    );
+}
+
+/// A failed `$jig/metric` shows each claim under the metric's name, beside the samples of that
+/// name the body has, rather than the whole body.
+#[test]
+fn a_failed_metric_renders_the_samples_of_its_name() {
+    let expected = yaml(
+        "body:\n  $jig/metric:\n    - {name: requests_total, labels: {request: Metadata}, value: {$jig/ge: 1}}\n    - {name: up}",
+    );
+    let body = "# HELP requests_total Requests\nrequests_total{request=\"Metadata\"} 0\nrequests_total{request=\"Produce\"} 4\n";
+    let actual = Value::Mapping(
+        [("body".into(), Value::String(body.into()))]
+            .into_iter()
+            .collect(),
+    );
+    let diff = match_fields(&expected, &actual).unwrap_err();
+    assert_eq!(
+        render_diff("Response", "metrics", &diff),
+        "Assertion failed: Response/metrics  (- actual, + expected)\n\n  body:\n    -   requests_total: {request=\"Metadata\"} 0, {request=\"Produce\"} 4\n    +   requests_total: {request=\"Metadata\"} >= 1\n    -   up: <missing> among 2 samples\n    +   up: a sample\n"
+    );
+}

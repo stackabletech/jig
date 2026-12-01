@@ -1632,7 +1632,7 @@ With no such line, the start of the value is shown.
 +   metrics: contains "zk_quorum_size 3"
 ```
 
-Not a substitute for `$jig/regex` where the claim is the shape of the whole value.
+Not a substitute for `$jig/regex` where the claim is the shape of the whole value, nor for [`$jig/metric`](#jigmetric--a-prometheus-sample-with-these-labels-and-value) where it is a metric's value: `"zk_quorum_size 3"` fails on `zk_quorum_size 3.0`.
 
 ### `$jig/lines` — the value must contain these lines
 
@@ -1674,7 +1674,7 @@ under `$jig/exact`, which makes an undeclared key a mismatch. That combination i
 
 Empty means: an empty or whitespace-only string, an empty list, an empty mapping, or `null`. A
 number or a bool is never empty, so `0` and `false` pass — wanting a non-zero port is a different
-claim and wants a different matcher.
+claim, `{$jig/gt: 0}`.
 
 `true` is the only accepted payload. `$jig/notEmpty: false` is rejected instead of being read as
 "assert this is empty", because that claim is already spelled `key: ""`.
@@ -1738,6 +1738,79 @@ Under a selector it is rejected at parse time, since `conditions[type=Degraded]:
 Asserting that no list element matches a selector is not supported.
 
 `true` is the only accepted payload, as for `$jig/notEmpty`.
+
+### `$jig/gt`, `$jig/ge`, `$jig/lt`, `$jig/le`, `$jig/between` — the value is a number in range
+
+For a number whose exact value is not the claim, only that it is above, below or between bounds:
+
+```yaml
+status:
+  readyReplicas: {$jig/ge: 3}
+data:
+  partitions: {$jig/gt: 0}
+  heap: {$jig/between: [1Gi, 4Gi]}
+```
+
+`gt` is above, `ge` at least, `lt` below and `le` at most.
+`between` takes `[low, high]` and includes both ends.
+
+The value may be a YAML number or a string holding one: a decimal such as `"16"` or `"0.5"`, a Prometheus sample value such as `1.0E9` or `+Inf`, or a Kubernetes quantity such as `500m` or `2Gi`.
+Surrounding whitespace is ignored.
+A bound is written the same ways, so `{$jig/ge: 1Gi}` passes on `1024Mi`.
+Anything else fails and the diff says `(not a number)`: a word, a bool, `null`, a mapping, a list, and a number with text after it such as `3 pods`.
+`NaN` fails every comparison.
+Numbers compare as 64-bit floats, so integers above 2^53 lose their last digits.
+
+A bound that is not a number, and a `between` that is not two numbers with the low one first, are errors at parse time.
+
+Inside `$jig/json`, `$jig/yaml` and `$jig/xml` they compare a value of the parsed document, XML text included.
+They do not reach into a line of `$jig/lines` or `$jig/contains`, which are text; for Prometheus text, use [`$jig/metric`](#jigmetric--a-prometheus-sample-with-these-labels-and-value), and for a number inside another line, `$jig/regex`.
+
+An `http:` step's `response.status` takes them too: `status: {$jig/lt: 500}`.
+
+### `$jig/metric` — a Prometheus sample with these labels and value
+
+For a `/metrics` body, an `http:` step's `response.body`, where the claim is about one metric:
+
+```yaml
+response:
+  status: 200
+  body:
+    $jig/metric:
+      - name: kafka_network_requestmetrics_requests_total
+        labels: {request: Metadata}
+        value: {$jig/ge: 1}
+      - name: hadoop_datanode_blocks_read
+        labels:
+          host: {$jig/regex: 'hdfs-datanode-default-[0-9]+\..*'}
+          port: 9866
+      - {name: zk_quorum_size, value: 3}
+```
+
+The value is parsed as the Prometheus text exposition format, and each entry holds when at least one sample matches it.
+One entry may be written without the list.
+
+- `name` is the sample's name as the line spells it, so a histogram's `_bucket`, `_sum` and `_count` are three names. Required.
+- `labels` is a subset, matched as fields are: a label the sample has and the entry does not name is ignored, `$jig/exact: true` makes the set exact, and a label value may be a matcher, `{$jig/absent: true}` included. A number or a bool is read as its text, so `port: 9866` is `port="9866"`.
+- `value` is a number, compared by value so `3` matches `3.0`, or one of the numeric matchers above. Without it, the entry claims only that such a sample is there.
+
+This is what `$jig/contains: "zk_quorum_size 3"` cannot say: that one fails on `zk_quorum_size 3.0`, passes on `zk_quorum_size 30`, and a `$jig/regex` asserting a counter above 0 has to spell the float syntax out.
+
+Comments, `# HELP`, `# TYPE` and `# EOF` are skipped, and a timestamp or an OpenMetrics exemplar after the value is ignored.
+A line that is none of these, such as an HTML error page, fails as `Prometheus metrics` against the line that would not parse, rather than as a missing metric.
+A metric name written in quotes inside the braces, which Prometheus 3 allows for names outside `[a-zA-Z_:][a-zA-Z0-9_:]*`, does not parse.
+
+A failure is listed under the metric's name, beside up to three of the samples of that name the body has, those whose labels match first, or the nearest name when the body has none of it:
+
+```text
+  body:
+    -   kafka_network_requestmetrics_requests_total: {request="Metadata",version="12"} 0.0, {request="Produce",version="9"} 4.0
+    +   kafka_network_requestmetrics_requests_total: {request="Metadata"} >= 1
+    -   kafka_server_brokertopicmetrics_bytesin: <missing>, nearest name: kafka_server_brokertopicmetrics_bytesin_total
+    +   kafka_server_brokertopicmetrics_bytesin: a sample
+```
+
+A misspelt key, a name that is not a metric name, `labels` that is not a mapping and a `value` that is neither a number nor a numeric matcher are errors at parse time.
 
 ### `$jig/xml`, `$jig/yaml`, `$jig/json` — assert inside an embedded document
 
@@ -1812,7 +1885,7 @@ A selector in a `$jig/yaml` or `$jig/json` assertion is rejected at parse time i
 
 ### Where a matcher goes
 
-`$jig/regex`, `$jig/contains`, `$jig/lines`, `$jig/notEmpty`, `$jig/sameAs`, `$jig/absent`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in
+`$jig/regex`, `$jig/contains`, `$jig/lines`, `$jig/notEmpty`, `$jig/sameAs`, `$jig/absent`, the numeric matchers, `$jig/metric`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in
 the position the value would occupy, as the mapping's only key. Sibling keys are rejected at parse
 time, since there would be nothing for them to mean.
 Note the asymmetry with `$jig/exact`, which is a sibling key flagging the mapping around it.
@@ -2545,6 +2618,7 @@ jig run --case not-forbidden --test-directory examples/failing/tests  # rejected
 jig run --case unwritable-status --test-directory examples/failing/tests  # subresource: status on a kind without one
 jig run --case failed-control --test-directory examples/failing/tests  # control: on a command, failing once and until the deadline
 jig run --case wrong-answer --test-directory examples/failing/tests  # http: a response that does not match, and rejected: answered and failing another way
+jig run --case wrong-number --test-directory examples/failing/tests  # numeric matchers, and $jig/metric against a /metrics body
 jig run --case wrong-log --test-directory examples/failing/tests  # log: a missing line, a forbidden line and a selector with no pod
 jig run --case other-namespace --test-directory examples/failing/tests  # a program: in a pod of another of the case's namespaces, and one that is not there
 jig run --case stale-value --test-directory examples/failing/tests  # bind: a carried value and a redacted secret in a failure, and an empty value

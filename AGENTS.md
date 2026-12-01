@@ -73,6 +73,7 @@ jig/
 │   │   │   ├── process.rs      # Running a shell command: its process group, pipes and deadline
 │   │   │   ├── assertion.rs    # Field matching + diff rendering
 │   │   │   ├── embedded.rs     # XML/YAML/JSON inside a string value
+│   │   │   ├── prometheus.rs   # The Prometheus text format, for `$jig/metric`
 │   │   │   ├── template.rs     # Tera rendering (namespace, consts, dimensions, facts)
 │   │   │   ├── manifest.rs     # Multi-doc YAML parsing, assertion label detection
 │   │   │   ├── events.rs       # Event and MatrixEvent enums

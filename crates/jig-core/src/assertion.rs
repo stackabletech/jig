@@ -76,6 +76,26 @@ pub const YAML_KEY: &str = "$jig/yaml";
 /// `$jig/json: {...}`, as `$jig/yaml`. Scalars keep their type, so a port is `8443` and not `"8443"`.
 pub const JSON_KEY: &str = "$jig/json";
 
+/// `$jig/gt: <number>`, written as a mapping's only key, asserts the value is a number above it.
+///
+/// The value may be a YAML number or a string holding one, as [`number`] reads it, so a quantity or
+/// a sample value scraped as text compares too. `$jig/ge`, `$jig/lt` and `$jig/le` are the same
+/// for the other three comparisons.
+pub const GT_KEY: &str = "$jig/gt";
+pub const GE_KEY: &str = "$jig/ge";
+pub const LT_KEY: &str = "$jig/lt";
+pub const LE_KEY: &str = "$jig/le";
+
+/// `$jig/between: [low, high]`, written as a mapping's only key, asserts the value is a number in
+/// that range, both ends included.
+pub const BETWEEN_KEY: &str = "$jig/between";
+
+/// `$jig/metric: {name: ..., labels: {...}, value: ...}`, written as a mapping's only key, parses
+/// the value as Prometheus text and asserts some sample matches; a list of them asserts each.
+///
+/// `labels` is a subset, matched as fields are, and `value` is a number or a numeric matcher.
+pub const METRIC_KEY: &str = "$jig/metric";
+
 /// Which kind of document a directive belongs in.
 ///
 /// The parser rejects a directive used in the wrong kind of document, in both directions.
@@ -101,11 +121,17 @@ pub enum Directive {
     Yaml,
     Json,
     FromFile,
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    Between,
+    Metric,
 }
 
 impl Directive {
     /// Every directive there is. One missing here is rejected by the parser as unknown.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 17] = [
         Self::Exact,
         Self::Regex,
         Self::Contains,
@@ -117,6 +143,12 @@ impl Directive {
         Self::Yaml,
         Self::Json,
         Self::FromFile,
+        Self::Gt,
+        Self::Ge,
+        Self::Lt,
+        Self::Le,
+        Self::Between,
+        Self::Metric,
     ];
 
     pub const fn key(self) -> &'static str {
@@ -132,6 +164,12 @@ impl Directive {
             Self::Yaml => YAML_KEY,
             Self::Json => JSON_KEY,
             Self::FromFile => FROM_FILE_KEY,
+            Self::Gt => GT_KEY,
+            Self::Ge => GE_KEY,
+            Self::Lt => LT_KEY,
+            Self::Le => LE_KEY,
+            Self::Between => BETWEEN_KEY,
+            Self::Metric => METRIC_KEY,
         }
     }
 
@@ -146,7 +184,13 @@ impl Directive {
             | Self::Absent
             | Self::Xml
             | Self::Yaml
-            | Self::Json => DirectiveScope::Assertion,
+            | Self::Json
+            | Self::Gt
+            | Self::Ge
+            | Self::Lt
+            | Self::Le
+            | Self::Between
+            | Self::Metric => DirectiveScope::Assertion,
             Self::FromFile => DirectiveScope::Applied,
         }
     }
@@ -172,7 +216,13 @@ pub fn matcher(expected: &Value) -> Option<(Directive, &Value)> {
         | Directive::Absent
         | Directive::Xml
         | Directive::Yaml
-        | Directive::Json => Some((directive, payload)),
+        | Directive::Json
+        | Directive::Gt
+        | Directive::Ge
+        | Directive::Lt
+        | Directive::Le
+        | Directive::Between
+        | Directive::Metric => Some((directive, payload)),
         Directive::Exact | Directive::FromFile => None,
     }
 }
@@ -199,7 +249,13 @@ pub fn is_matcher(value: &Value) -> bool {
             | Directive::Lines
             | Directive::NotEmpty
             | Directive::SameAs
-            | Directive::Absent,
+            | Directive::Absent
+            | Directive::Gt
+            | Directive::Ge
+            | Directive::Lt
+            | Directive::Le
+            | Directive::Between
+            | Directive::Metric,
             _,
         )) => true,
         Some((
@@ -212,6 +268,94 @@ pub fn is_matcher(value: &Value) -> bool {
         ))
         | None => false,
     }
+}
+
+/// A value read as a number: a YAML number, or a string holding a decimal number, a Kubernetes
+/// quantity such as `500m` or `2Gi`, or a Prometheus sample value such as `1.0E9` or `+Inf`.
+///
+/// Surrounding whitespace is ignored. A bool, `null`, a mapping and a list are not numbers. Compared
+/// as `f64`, so integers above 2^53 lose their last digits.
+pub fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(text) => {
+            let text = text.trim();
+            text.parse::<f64>().ok().or_else(|| quantity(text))
+        }
+        _ => None,
+    }
+}
+
+/// A Kubernetes quantity with a suffix. One without is a plain number, which `number` already read.
+fn quantity(text: &str) -> Option<f64> {
+    const BINARY: [&str; 6] = ["Ki", "Mi", "Gi", "Ti", "Pi", "Ei"];
+    const DECIMAL: [(&str, f64); 9] = [
+        ("n", 1e-9),
+        ("u", 1e-6),
+        ("m", 1e-3),
+        ("k", 1e3),
+        ("M", 1e6),
+        ("G", 1e9),
+        ("T", 1e12),
+        ("P", 1e15),
+        ("E", 1e18),
+    ];
+    let binary = BINARY
+        .iter()
+        .zip(1..)
+        .map(|(suffix, power)| (*suffix, 1024f64.powi(power)));
+    binary.chain(DECIMAL).find_map(|(suffix, factor)| {
+        let digits = text.strip_suffix(suffix)?;
+        // Only digits, a point and a sign, so `inf` and `NaN` do not take a suffix.
+        let plain = !digits.is_empty()
+            && digits
+                .chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, '.' | '+' | '-'));
+        plain
+            .then(|| digits.parse::<f64>().ok())
+            .flatten()
+            .map(|n| n * factor)
+    })
+}
+
+/// Whether `actual` satisfies the numeric `directive`, or `None` when `directive` is not one or its
+/// payload is not a number, which the parse-time guard rules out.
+fn holds_number(directive: Directive, payload: &Value, actual: f64) -> Option<bool> {
+    match directive {
+        Directive::Gt => Some(actual > number(payload)?),
+        Directive::Ge => Some(actual >= number(payload)?),
+        Directive::Lt => Some(actual < number(payload)?),
+        Directive::Le => Some(actual <= number(payload)?),
+        Directive::Between => {
+            let [low, high] = payload.as_sequence()?.as_slice() else {
+                return None;
+            };
+            Some(number(low)? <= actual && actual <= number(high)?)
+        }
+        _ => None,
+    }
+}
+
+/// How a numeric matcher reads in a diff, the bound as it was written so `2Gi` stays `2Gi`.
+fn number_claim(directive: Directive, payload: &Value) -> Option<String> {
+    let operator = match directive {
+        Directive::Gt => ">",
+        Directive::Ge => ">=",
+        Directive::Lt => "<",
+        Directive::Le => "<=",
+        Directive::Between => {
+            let [low, high] = payload.as_sequence()?.as_slice() else {
+                return None;
+            };
+            return Some(format!(
+                "between {} and {}",
+                format_value(low),
+                format_value(high)
+            ));
+        }
+        _ => return None,
+    };
+    Some(format!("{operator} {}", format_value(payload)))
 }
 
 /// Compiles an assertion pattern, anchored at both ends: the pattern must describe the whole value.
@@ -1147,6 +1291,21 @@ fn compare_values(
             });
             return;
         }
+        Some((
+            directive @ (Directive::Gt
+            | Directive::Ge
+            | Directive::Lt
+            | Directive::Le
+            | Directive::Between),
+            payload,
+        )) => {
+            match_number(directive, payload, actual, path, mismatches);
+            return;
+        }
+        Some((Directive::Metric, claims)) => {
+            match_metric(claims, actual, root, path, mismatches, keys);
+            return;
+        }
         _ => {}
     }
     if let Some((format, declared)) = embedded_format(expected) {
@@ -1530,6 +1689,237 @@ fn match_regex(pattern: &str, actual: &Value, path: &[String], mismatches: &mut 
     }
 }
 
+/// Matches a live value against a numeric matcher. A value that is not a number fails, and says so.
+fn match_number(
+    directive: Directive,
+    payload: &Value,
+    actual: &Value,
+    path: &[String],
+    mismatches: &mut Vec<Mismatch>,
+) {
+    let live = number(actual);
+    if live.and_then(|n| holds_number(directive, payload, n)) == Some(true) {
+        return;
+    }
+    mismatches.push(Mismatch {
+        segments: path.to_vec(),
+        expected: number_claim(directive, payload).unwrap_or_else(|| format_value(payload)),
+        actual: match live {
+            Some(_) => format_value(actual),
+            None => format!("{} (not a number)", typed(actual)),
+        },
+        expected_block: None,
+        actual_block: None,
+    });
+}
+
+/// The claims a `$jig/metric` payload makes: one mapping, or each entry of a list.
+fn metric_claims(payload: &Value) -> Vec<&Value> {
+    match payload {
+        Value::Sequence(claims) => claims.iter().collect(),
+        claim => vec![claim],
+    }
+}
+
+/// Matches a live value, read as Prometheus text, against each claim of a `$jig/metric`.
+///
+/// Each claim that no sample satisfies is its own mismatch, at `path` and then the metric's name, so
+/// the summary line leads with the name rather than clipping it.
+fn match_metric(
+    claims: &Value,
+    actual: &Value,
+    root: &Value,
+    path: &[String],
+    mismatches: &mut Vec<Mismatch>,
+    keys: &ListKeys,
+) {
+    const DESCRIBED: &str = "Prometheus metrics";
+    let samples = match actual {
+        Value::String(text) => crate::prometheus::parse(text).map_err(|error| format!("{error:#}")),
+        other => Err(format_value(other)),
+    };
+    let samples = match samples {
+        Ok(samples) => samples,
+        Err(actual) => {
+            mismatches.push(Mismatch {
+                segments: path.to_vec(),
+                expected: DESCRIBED.to_string(),
+                actual,
+                expected_block: None,
+                actual_block: None,
+            });
+            return;
+        }
+    };
+
+    for claim in metric_claims(claims) {
+        if let Some(found) = metric_failure(claim, &samples, root, keys) {
+            let name = claim
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let mut segments = path.to_vec();
+            segments.push(name.to_string());
+            let detail = metric_claim_detail(claim);
+            mismatches.push(Mismatch {
+                segments,
+                expected: if detail.is_empty() {
+                    "a sample".to_string()
+                } else {
+                    detail
+                },
+                actual: found,
+                expected_block: None,
+                actual_block: None,
+            });
+        }
+    }
+}
+
+/// The declared labels with every number and bool turned into its text, since a label value is
+/// always text and `port: 9866` means `port="9866"`.
+fn declared_labels(claim: &Value) -> Option<Value> {
+    let labels = claim.get("labels")?.as_mapping()?;
+    Some(Value::Mapping(
+        labels
+            .iter()
+            .map(|(name, value)| {
+                let value = match value {
+                    Value::Number(_) | Value::Bool(_) if name.as_str() != Some(EXACT_KEY) => {
+                        Value::String(scalar_text(value).unwrap_or_default())
+                    }
+                    other => other.clone(),
+                };
+                (name.clone(), value)
+            })
+            .collect(),
+    ))
+}
+
+fn labels_match(
+    claim: &Value,
+    sample: &crate::prometheus::Sample,
+    root: &Value,
+    keys: &ListKeys,
+) -> bool {
+    let Some(declared) = declared_labels(claim) else {
+        return true;
+    };
+    let live = Value::Mapping(
+        sample
+            .labels
+            .iter()
+            .map(|(name, value)| (Value::String(name.clone()), Value::String(value.clone())))
+            .collect(),
+    );
+    let mut found = Vec::new();
+    compare_values(&declared, &live, root, &mut Vec::new(), &mut found, keys);
+    found.is_empty()
+}
+
+/// A plain number compares by value, so `3` matches a sample written `3.0`.
+fn value_matches(claim: &Value, sample: &crate::prometheus::Sample) -> bool {
+    match claim.get("value") {
+        None => true,
+        Some(declared) => match matcher(declared) {
+            Some((directive, payload)) => {
+                holds_number(directive, payload, sample.value) == Some(true)
+            }
+            None => number(declared) == Some(sample.value),
+        },
+    }
+}
+
+/// What the body has instead, when no sample satisfies `claim`: the samples of that name without
+/// it, those whose labels match first, or the nearest name when there is none of it.
+fn metric_failure(
+    claim: &Value,
+    samples: &[crate::prometheus::Sample],
+    root: &Value,
+    keys: &ListKeys,
+) -> Option<String> {
+    const MAX_SHOWN: usize = 3;
+
+    let name = claim
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let (labelled, others): (Vec<_>, Vec<_>) = samples
+        .iter()
+        .filter(|sample| sample.name == name)
+        .partition(|sample| labels_match(claim, sample, root, keys));
+    if labelled.iter().any(|sample| value_matches(claim, sample)) {
+        return None;
+    }
+
+    let of_name: Vec<_> = labelled.into_iter().chain(others).collect();
+    if of_name.is_empty() {
+        let mut names: Vec<&str> = samples.iter().map(|sample| sample.name.as_str()).collect();
+        names.dedup();
+        let nearest = names
+            .iter()
+            .map(|candidate| (shared_ends(name, candidate), *candidate))
+            .filter(|(shared, _)| *shared * 2 >= name.chars().count())
+            .max_by_key(|(shared, _)| *shared);
+        return Some(match nearest {
+            Some((_, near)) => format!("<missing>, nearest name: {near}"),
+            None => format!("<missing> among {} samples", samples.len()),
+        });
+    }
+
+    let mut shown = of_name
+        .iter()
+        .take(MAX_SHOWN)
+        .map(|sample| sample.labels_and_value())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if of_name.len() > MAX_SHOWN {
+        let _ = write!(shown, " and {} more", of_name.len() - MAX_SHOWN);
+    }
+    Some(shown)
+}
+
+/// A claim as the exposition format would write the sample it wants, with any matcher in place of
+/// a label value or the value: `metric requests_total{request="Metadata"} >= 1`.
+fn metric_claim(claim: &Value) -> String {
+    let name = claim
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let detail = metric_claim_detail(claim);
+    if detail.is_empty() || detail.starts_with('{') {
+        format!("metric {name}{detail}")
+    } else {
+        format!("metric {name} {detail}")
+    }
+}
+
+/// [`metric_claim`] without the name: `{request="Metadata"} >= 1`, `>= 1`, or empty for a claim
+/// that the name is there.
+fn metric_claim_detail(claim: &Value) -> String {
+    let mut out = String::new();
+    if let Some(Value::Mapping(labels)) = declared_labels(claim) {
+        let shown: Vec<String> = labels
+            .iter()
+            .filter(|(label, _)| label.as_str() != Some(EXACT_KEY))
+            .map(|(label, value)| match value {
+                Value::String(text) => format!("{}={}", key_name(label), double_quoted(text)),
+                other => format!("{} {}", key_name(label), format_value(other)),
+            })
+            .collect();
+        if !shown.is_empty() {
+            let _ = write!(out, "{{{}}}", shown.join(","));
+        }
+    }
+    if let Some(value) = claim.get("value") {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&format_value(value));
+    }
+    out
+}
+
 /// Matches a live value against a fixed text it has to contain.
 ///
 /// A mapping, sequence or null is a mismatch.
@@ -1844,6 +2234,21 @@ fn matcher_summary(value: &Value) -> Option<String> {
         (Directive::NotEmpty, _) => Some("not empty".to_string()),
         (Directive::SameAs, Value::String(reference)) => Some(format!("same as {reference}")),
         (Directive::Absent, _) => Some("<absent>".to_string()),
+        (
+            directive @ (Directive::Gt
+            | Directive::Ge
+            | Directive::Lt
+            | Directive::Le
+            | Directive::Between),
+            payload,
+        ) => number_claim(directive, payload),
+        (Directive::Metric, claims) => Some(
+            metric_claims(claims)
+                .into_iter()
+                .map(metric_claim)
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
         _ => None,
     }
 }
