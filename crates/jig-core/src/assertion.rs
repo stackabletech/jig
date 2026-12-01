@@ -91,7 +91,8 @@ pub const LE_KEY: &str = "$jig/le";
 pub const BETWEEN_KEY: &str = "$jig/between";
 
 /// `$jig/metric: {name: ..., labels: {...}, value: ...}`, written as a mapping's only key, parses
-/// the value as Prometheus text and asserts some sample matches; a list of them asserts each.
+/// the value as Prometheus text and asserts that some sample has the name and labels and that every
+/// such sample has the value; a list of them asserts each.
 ///
 /// `labels` is a subset, matched as fields are, and `value` is a number or a numeric matcher.
 pub const METRIC_KEY: &str = "$jig/metric";
@@ -1830,8 +1831,11 @@ fn value_matches(claim: &Value, sample: &crate::prometheus::Sample) -> bool {
     }
 }
 
-/// What the body has instead, when no sample satisfies `claim`: the samples of that name without
-/// it, those whose labels match first, or the nearest name when there is none of it.
+/// What the body has instead, when `claim` does not hold: the samples of that name, those whose
+/// labels match but whose value does not first, or the nearest name when there is none of it.
+///
+/// A claim holds when at least one sample has its name and labels, and every such sample has its
+/// value. Every, not any, so `{name: up, value: 1}` fails when one of several targets is down.
 fn metric_failure(
     claim: &Value,
     samples: &[crate::prometheus::Sample],
@@ -1848,11 +1852,16 @@ fn metric_failure(
         .iter()
         .filter(|sample| sample.name == name)
         .partition(|sample| labels_match(claim, sample, root, keys));
-    if labelled.iter().any(|sample| value_matches(claim, sample)) {
+    let wrong_value: Vec<_> = labelled
+        .iter()
+        .copied()
+        .filter(|sample| !value_matches(claim, sample))
+        .collect();
+    if !labelled.is_empty() && wrong_value.is_empty() {
         return None;
     }
 
-    let of_name: Vec<_> = labelled.into_iter().chain(others).collect();
+    let of_name: Vec<_> = wrong_value.into_iter().chain(others).collect();
     if of_name.is_empty() {
         let mut names: Vec<&str> = samples.iter().map(|sample| sample.name.as_str()).collect();
         names.dedup();

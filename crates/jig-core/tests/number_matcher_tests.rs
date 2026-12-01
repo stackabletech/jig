@@ -190,6 +190,9 @@ fn a_metric_claim_holds(#[case] claim: &str) {
     "{name: kafka_network_requestmetrics_requests_total, labels: {$jig/exact: true, request: Metadata}}"
 )]
 #[case::one_of_a_list("[{name: zk_quorum_size}, {name: no_such_metric}]")]
+#[case::one_of_several_samples_off_value(
+    "{name: kafka_network_requestmetrics_requests_total, value: {$jig/ge: 1}}"
+)]
 fn a_metric_claim_fails(#[case] claim: &str) {
     assert!(!metrics(claim).mismatches.is_empty(), "{claim} should fail");
 }
@@ -211,6 +214,16 @@ fn a_failed_metric_shows_the_samples_of_its_name_with_matching_labels_first() {
     assert_eq!(
         diff.mismatches[0].actual,
         r#"{request="Produce",version="9"} 0.0, {request="Metadata",version="12"} 17.0"#
+    );
+}
+
+/// The sample that breaks the claim comes first, not the one that keeps it.
+#[test]
+fn a_metric_claim_holds_only_when_every_sample_with_its_labels_has_the_value() {
+    let diff = metrics("{name: kafka_network_requestmetrics_requests_total, value: {$jig/ge: 1}}");
+    assert_eq!(
+        diff.mismatches[0].actual,
+        r#"{request="Produce",version="9"} 0.0"#
     );
 }
 

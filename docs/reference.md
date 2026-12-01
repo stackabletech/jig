@@ -1787,7 +1787,9 @@ response:
       - {name: zk_quorum_size, value: 3}
 ```
 
-The value is parsed as the Prometheus text exposition format, and each entry holds when at least one sample matches it.
+The value is parsed as the Prometheus text exposition format.
+An entry holds when at least one sample has its name and labels, and every sample that has them has its value.
+So `{name: up, value: 1}` fails when one of several targets is down, and an entry that wants one of several samples to have the value names the label that tells it apart.
 One entry may be written without the list.
 
 - `name` is the sample's name as the line spells it, so a histogram's `_bucket`, `_sum` and `_count` are three names. Required.
