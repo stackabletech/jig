@@ -1973,7 +1973,7 @@ For a local cluster, unset it for the jig process.
 | `--image <dim>=[<version>=]<image>` | | give a `type: image` dimension a custom image, for every version or for one; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
 | `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
-| `--fail-fast` | off | stop at the first failed combination: it runs no further task, and no further combination or case starts; combinations already running under `--parallel` finish. Each combination not started is `skipped` with the reason `fail-fast`, in the closing list, the counts and every report |
+| `--fail-fast` | off | stop at the first failed combination: it runs no further task, and no further combination or case starts; combinations already running under `--parallel` finish. Each combination not started is `skipped` with the reason `fail-fast` in the counts and every report, and in the closing list of a plain run; the live view says `fail-fast: jig did not start <n> cases` instead, since its closing list has only the failed rows |
 | `--repeat <n>` | `1` | run each selected combination n times, each in its own namespace, from 1 to 100; see [Measuring a flaky failure](#measuring-a-flaky-failure) |
 | `--timeout <dur>` | `5m` | default task deadline |
 | `--poll-interval <dur>` | `5s` | how often an assertion is re-checked |

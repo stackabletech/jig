@@ -357,7 +357,7 @@ A cancelled task is not a failure, so `on-success` deletes an interrupted combin
 A combination that had already finished keeps what its own teardown left.
 Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down, and SIGKILL to whatever of a group is still running five seconds later.
 A `helm uninstall` or `stackablectl operator uninstall` that teardown runs is left to finish, whether it started before the signal or after it, bounded by the teardown deadline, because ending it partway leaks what the chart had not deleted yet.
-A second Ctrl+C exits immediately and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
+A second Ctrl+C exits immediately, without the closing list, the counts or the reports, and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
 Before it exits it starts any operator an [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step left stopped, as [An operator a killed run left stopped](#an-operator-a-killed-run-left-stopped) describes, and so does the forced exit below.
 If the run has not ended by itself 10 seconds after `--cleanup-timeout` has passed since the signal, or 10 seconds after the signal under `--cleanup never`, jig exits without writing the reports and prints the same delete command.
 An interrupted run exits with 130 once its teardown has ended, and prints no failure report for a combination it abandoned, since nothing failed in it.
@@ -586,7 +586,7 @@ The same durations, and those of tasks, assertions and teardown, are spans under
 ## JUnit XML
 
 `--report-junit <path>` writes the run as JUnit XML for a CI system that shows test results as rows, such as a GitHub Actions test reporter, GitLab's test report or Jenkins.
-It is written wherever `--report-json` is: after an interrupt or a stop too, including a cluster that did not answer at startup, but not for a run that refused to start.
+It is written wherever `--report-json` is: after an interrupt or a stop too, including a cluster that did not answer at startup, but not for a run that refused to start, nor one that a second Ctrl+C or the forced exit ended.
 
 Each case is a `<testsuite>` and each combination a `<testcase>`, named by its dimensions as `name=value, name=value`, or by the case when it has none, with the case as its `classname`.
 The name has no `(custom image)` marker, so a combination keeps its test history whether or not it ran a custom image.
