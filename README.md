@@ -30,8 +30,9 @@ jig runs other command-line tools rather than talking to them as libraries, so t
 | Tool | Needed for |
 | --- | --- |
 | `bash` | every `run:` and `check:` step |
-| `kubectl` | `program:` steps, which copy a file into a pod and execute it |
+| `kubectl` | `program:` steps, which copy a file into a pod and execute it, and `http:` steps, which run `curl` in a pod |
 | `helm` | `helm:` steps |
+| `stackablectl` | cases with `operators:` |
 
 A kubeconfig pointing at the cluster to test against is the only other requirement.
 
@@ -153,14 +154,27 @@ jig cleanup --all --dry-run     # everything jig created on the cluster
 - **A task graph.** `needs:` decides what may run.
   A task whose dependency failed is skipped rather than reported as a second failure.
   Cycles and unknown dependencies are refused before anything reaches the cluster.
-- **Six step types.** `manifests:`, `run:` (once), `check:` (until it passes or the deadline), `helm:`, `patch:` and `delete:`.
-- **Three kinds of assertion.** `match` waits for one object to match, `absent` for one to be gone, and `all` for every object of a kind carrying the given labels to match.
+- **Eight step types.** `manifests:`, `run:` (once), `check:` (until it passes or the deadline), `helm:`, `patch:`, `delete:`, `operators:` to move a case's operators to another SDP release, and `operator:` to stop an operator for part of a task.
+  `patch:` with `subresource: status` writes an object's status.
+- **More than shell commands.** `run:` and `check:` take a shell command, a program to run in a pod, an `http:` request sent from a pod and judged by its status, headers and body, or a `log:` read of lines a container's log has or lacks.
+  `bind:` keeps a value a command printed for later steps, and a secret one is redacted from the output.
+- **Claims that something is refused.** `rejected:` says an apply, a patch, a command or a request has to be refused, and with what text.
+  `control:` says the same request, or the same command, has to succeed first, so a step that fails for an unrelated reason does not pass as refused.
+- **Several namespaces and identities.** `namespaces:` gives a case more namespaces, `pod: <name>/<pod>` runs a program or a request in a pod of one of them, and `as:` runs a step as a ServiceAccount.
+- **Four kinds of assertion.** `match` waits for one object to match, `absent` for one to be gone, `all` for every object of a kind carrying the given labels to match, and `any` for an Event to match.
+  `jig.stackable.tech/count` makes `all` claim exactly that many objects, and `"0"` claims that none is left, or with `any` that no such Event exists.
+- **Lists matched by key** where the schema declares list-map keys, and otherwise whole, so an element more or less is a mismatch.
 - **A dimension matrix.** A suite declares what it varies — a product version, a TLS flag — and a case declares which of those it uses.
   `--all` runs every combination, each in its own namespace, and `--set` pins a dimension to one value or replaces a string const for one run.
+- **Cases that change the cluster for everyone.** A case with `operators:` installs an SDP release before its first task and removes it afterwards.
+  `exclusive: true` keeps every other jig run off the cluster while such a case runs.
 - **Cluster facts.** Whether the target is OpenShift is detected, and can be used as a `fact` in tests.
-- **Matchers, for values a test cannot know in advance.** `$jig/regex`, `$jig/lines`, `$jig/notEmpty`, `$jig/exact`, `$jig/fromFile`, `$jig/sameAs`, `$jig/absent`, `$jig/xml` / `$jig/yaml` / `$jig/json`.
+- **Matchers, for values a test cannot know in advance.** `$jig/regex`, `$jig/contains`, `$jig/lines`, `$jig/notEmpty`, `$jig/exact`, `$jig/fromFile`, `$jig/sameAs`, `$jig/absent`, `$jig/gt` / `$jig/ge` / `$jig/lt` / `$jig/le` / `$jig/between` for numbers, `$jig/metric` for a sample in Prometheus text, and `$jig/xml` / `$jig/yaml` / `$jig/json`.
 - **Failure output as a product.** A field-level diff rather than two objects to compare by eye, the Kubernetes events that explain it, and the exact command that reproduces that one combination.
-- **Machine-readable results.** `--report-json` for a retry harness, `--report-junit` for a CI test view, `--report-markdown` for a pull request comment, and `--otlp` for OpenTelemetry spans.
+  `--pause-on-failure` stops before a failed combination's teardown, so its namespace can be inspected as the failure left it.
+- **Control over a long run.** `--fail-fast` stops at the first failed combination, `--shard i/n` splits a run over several clusters, and `--repeat` runs each combination several times to measure a flaky failure.
+  Ctrl+C tears down what is running and ends with the list of combinations and the counts.
+- **Machine-readable results.** `--report-json` for a retry harness, with each step's start and duration, `--report-junit` for a CI test view, `--report-markdown` for a pull request comment, and `--otlp` for OpenTelemetry spans.
 
 ## What jig does that kuttl 0.28 does not
 
@@ -191,10 +205,11 @@ kuttl has what jig does not:
 
 - `--parallel` across test cases.
   jig's `--parallel` runs the combinations of one case at once.
-- An errors file over a label selector, or over a state an object must not reach.
-  jig's `absent` takes one name and no fields.
+- An errors file over a state an object must not reach.
+  jig's `absent` and an `all` with a count of `"0"` claim that no object is there, by name or by labels, and take no other fields.
 - `kuttl assert` and `kuttl errors` against a live cluster.
 - A kubeconfig per step, for tests across clusters.
+  jig's `as:` changes the identity a step uses, not the cluster.
 - `crdDir`, `manifestDirs` and commands for the whole suite, and `startKIND` or `startControlPlane` to create the cluster.
 
 ## Documentation

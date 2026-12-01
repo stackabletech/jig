@@ -53,6 +53,8 @@ jig/
 │   │   │   ├── executor.rs     # Task runner, assertion polling, run steps
 │   │   │   ├── executor/http_step.rs # The `http:` step: curl from a pod, and the answer judged
 │   │   │   ├── executor/log_step.rs  # The `log:` step: container logs read and judged
+│   │   │   ├── http.rs         # `http:`: the step's syntax, curl in the pod, and the verdict on the answer
+│   │   │   ├── log.rs          # `log:`: the step's syntax, which pods it reads, and the verdict on a log
 │   │   │   ├── matrix_runner.rs# One case across every combination, several at a time
 │   │   │   ├── shard.rs        # --shard: which combinations one of n jobs runs
 │   │   │   ├── poll.rs         # poll-until-deadline, and the `remains:` hold
@@ -68,6 +70,9 @@ jig/
 │   │   │   ├── dump.rs         # --dump-dir: a scenario's objects, events and logs before teardown
 │   │   │   ├── environment.rs  # Failures that stop the run instead of failing every combination
 │   │   │   ├── operators.rs    # Which operators a run depends on, and which build is running
+│   │   │   ├── release.rs      # `operators:`: the SDP release a case installs with stackablectl, and its removal
+│   │   │   ├── operator_stop.rs # `operator:`: stopping and starting an SDP operator's Deployment
+│   │   │   ├── exclusive.rs    # `exclusive:`: the Lease each run holds, and who may share the cluster
 │   │   │   ├── facts.rs        # Cluster facts, detected from the API group list
 │   │   │   ├── stamp.rs        # The labels and annotations jig puts on what it creates
 │   │   │   ├── interrupt.rs    # Ctrl+C: the flag, and the process groups of running commands
