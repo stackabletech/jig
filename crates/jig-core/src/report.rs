@@ -12,7 +12,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use k8s_openapi::jiff::Timestamp;
@@ -120,9 +120,13 @@ pub struct StepRecord {
     /// From 0, as `--otlp` counts steps.
     pub index: usize,
     pub label: String,
+    /// The wall clock, to say when. The duration comes from `started_monotonic`, so a clock step
+    /// during the step cannot make it negative.
     pub started: Timestamp,
-    /// `None` while it runs, and for a step an interrupted run left without an outcome.
-    pub finished: Option<(Timestamp, StepOutcome)>,
+    pub started_monotonic: Instant,
+    /// How long it took, and how it ended. `None` while it runs, and for a step an interrupted
+    /// run left without an outcome.
+    pub finished: Option<(Duration, StepOutcome)>,
 }
 
 /// A step that ran as a ServiceAccount.
@@ -476,11 +480,12 @@ impl RunReport {
 
     /// Records `event` as arriving now, which is when a step it starts or ends is timed from.
     pub fn observe(&mut self, index: usize, event: &Event) {
-        self.observe_at(index, event, Timestamp::now());
+        self.observe_at(index, event, Timestamp::now(), Instant::now());
     }
 
-    /// [`Self::observe`] with the time the event arrived given.
-    pub fn observe_at(&mut self, index: usize, event: &Event, at: Timestamp) {
+    /// [`Self::observe`] with the time the event arrived given, as the wall clock and the
+    /// monotonic clock read it.
+    pub fn observe_at(&mut self, index: usize, event: &Event, wall: Timestamp, monotonic: Instant) {
         let entry = self
             .combinations
             .entry(index)
@@ -582,7 +587,8 @@ impl RunReport {
                     task.steps.push(StepRecord {
                         index: *index,
                         label: crate::output::sanitize(label),
-                        started: at,
+                        started: wall,
+                        started_monotonic: monotonic,
                         finished: None,
                     });
                 }
@@ -595,7 +601,10 @@ impl RunReport {
                 if let Some(step) = find_task(entry, task_id)
                     .and_then(|task| task.steps.iter_mut().rev().find(|s| s.index == *index))
                 {
-                    step.finished = Some((at, *outcome));
+                    step.finished = Some((
+                        monotonic.saturating_duration_since(step.started_monotonic),
+                        *outcome,
+                    ));
                 }
             }
             Event::ActingAs {
@@ -1725,9 +1734,9 @@ impl RunReport {
                                 None => "running",
                             },
                             started: step.started.to_string(),
-                            elapsed_seconds: step.finished.map(|(finished, _)| {
-                                finished.duration_since(step.started).as_secs_f64()
-                            }),
+                            elapsed_seconds: step
+                                .finished
+                                .map(|(elapsed, _)| elapsed.as_secs_f64()),
                         })
                         .collect(),
                 })

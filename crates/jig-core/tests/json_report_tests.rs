@@ -909,13 +909,24 @@ fn json_names_the_service_account_of_each_step_and_refusal() {
 /// the run left without an end has no duration rather than one measured to the moment of writing.
 #[test]
 fn json_has_each_step_s_start_and_duration() {
-    let at = |seconds: f64| {
+    // The wall clock steps back an hour once the first step has started, which must change the
+    // start times and none of the durations.
+    let wall = |seconds: f64| {
+        let stepped_back = if seconds > 0.0 {
+            seconds - 3600.0
+        } else {
+            seconds
+        };
         "2026-12-01T10:00:00Z"
             .parse::<k8s_openapi::jiff::Timestamp>()
             .unwrap()
-            .checked_add(k8s_openapi::jiff::SignedDuration::from_secs_f64(seconds))
+            .checked_add(k8s_openapi::jiff::SignedDuration::from_secs_f64(
+                stepped_back,
+            ))
             .unwrap()
     };
+    let start = std::time::Instant::now();
+    let monotonic = |seconds: f64| start + std::time::Duration::from_secs_f64(seconds);
     let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
     report.plan(0, Vec::new());
     let task_id = || "verify".to_string();
@@ -963,7 +974,7 @@ fn json_has_each_step_s_start_and_duration() {
         ),
     ];
     for (seconds, event) in &events {
-        report.observe_at(0, event, at(*seconds));
+        report.observe_at(0, event, wall(*seconds), monotonic(*seconds));
     }
 
     let summary = RunSummary::from_reports("4a4abc57", &[report], true, None, None);
@@ -973,8 +984,8 @@ fn json_has_each_step_s_start_and_duration() {
         *steps,
         serde_json::json!([
             {"index": 0, "label": "apply 00-install.yaml", "outcome": "passed", "started": "2026-12-01T10:00:00Z", "elapsed_seconds": 2.5},
-            {"index": 1, "label": "assert 01-assert.yaml", "outcome": "failed", "started": "2026-12-01T10:00:02.5Z", "elapsed_seconds": 60.25},
-            {"index": 2, "label": "run", "outcome": "running", "started": "2026-12-01T10:01:03Z", "elapsed_seconds": null},
+            {"index": 1, "label": "assert 01-assert.yaml", "outcome": "failed", "started": "2026-12-01T09:00:02.5Z", "elapsed_seconds": 60.25},
+            {"index": 2, "label": "run", "outcome": "running", "started": "2026-12-01T09:01:03Z", "elapsed_seconds": null},
         ])
     );
 }
