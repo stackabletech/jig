@@ -80,6 +80,7 @@ fn context() -> RunContext {
     RunContext {
         elapsed: Some(Duration::from_millis(190_300)),
         parallel: 1,
+        shard: None,
         facts: Some("openshift=false (detected)".to_string()),
         operators: None,
     }
@@ -345,6 +346,7 @@ fn a_run_stopped_before_its_first_case_has_no_table() {
     let context = RunContext {
         elapsed: None,
         parallel: 1,
+        shard: None,
         facts: None,
         operators: None,
     };
@@ -378,6 +380,7 @@ fn the_setup_names_what_the_command_line_changed() {
     passed(&mut report, 0, 10);
     let context = RunContext {
         parallel: 2,
+        shard: None,
         ..context()
     };
 

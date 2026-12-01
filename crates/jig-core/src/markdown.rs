@@ -35,6 +35,8 @@ pub struct RunContext {
     pub facts: Option<String>,
     /// The operators the run depends on. `None` when they could not be read.
     pub operators: Option<crate::operators::RunOperators>,
+    /// `--shard` as `i/n`, when the run is one part of a sharded run.
+    pub shard: Option<String>,
 }
 
 /// The comment for a whole run: a count, one table row per combination with failures first, a
@@ -281,7 +283,7 @@ fn error_block(error: &str) -> String {
     out
 }
 
-/// One line of what the run was given: the jig version, the cluster facts, the operators, `--parallel`, and the
+/// One line of what the run was given: the jig version, the cluster facts, the operators, `--parallel`, `--shard`, and the
 /// `--set`, `--image` and `--add` values of every case.
 fn setup(reports: &[RunReport], context: &RunContext) -> String {
     let mut parts = vec![format!("jig {}", env!("CARGO_PKG_VERSION"))];
@@ -297,6 +299,9 @@ fn setup(reports: &[RunReport], context: &RunContext) -> String {
     }
     if context.parallel > 1 {
         parts.push(code_span(&format!("--parallel {}", context.parallel)));
+    }
+    if let Some(shard) = &context.shard {
+        parts.push(code_span(&format!("--shard {shard}")));
     }
     let mut consts = BTreeMap::new();
     let mut images = BTreeMap::new();

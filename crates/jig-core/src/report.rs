@@ -1502,6 +1502,10 @@ pub struct RunSummary {
     /// Absent when they could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operators: Option<crate::operators::RunOperators>,
+    /// `--shard` as `i/n`, when the run is one part of a sharded run, so the parts' files can be
+    /// told apart and merged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shard: Option<String>,
     pub cases: Vec<CaseSummary>,
 }
 
@@ -1649,6 +1653,7 @@ impl RunSummary {
             passed,
             stopped,
             operators,
+            shard: None,
             cases,
         }
     }

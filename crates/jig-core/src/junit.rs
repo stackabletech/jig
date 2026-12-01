@@ -24,6 +24,7 @@ pub fn render(
     reports: &[RunReport],
     namespace_kept: bool,
     stopped: Option<&StopSummary>,
+    shard: Option<&str>,
 ) -> String {
     let mut suites = Vec::new();
     for report in reports {
@@ -90,11 +91,19 @@ pub fn render(
         );
         let _ = writeln!(
             out,
-            "    <properties>\n      <property name=\"{}run\" value=\"{}\"/>\n    \
-             </properties>",
+            "    <properties>\n      <property name=\"{}run\" value=\"{}\"/>",
             crate::stamp::PREFIX,
             attribute(run_id)
         );
+        if let Some(shard) = shard {
+            let _ = writeln!(
+                out,
+                "      <property name=\"{}shard\" value=\"{}\"/>",
+                crate::stamp::PREFIX,
+                attribute(shard)
+            );
+        }
+        out.push_str("    </properties>\n");
         for testcase in &suite.testcases {
             write_testcase(&mut out, testcase);
         }

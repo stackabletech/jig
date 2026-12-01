@@ -16,6 +16,7 @@ The language a test is written in is in [the reference](reference.md).
 - [Saving a failed namespace](#saving-a-failed-namespace)
 - [How long each step took](#how-long-each-step-took)
 - [JUnit XML](#junit-xml)
+- [Splitting a run over several clusters](#splitting-a-run-over-several-clusters)
 - [Markdown for a pull request](#markdown-for-a-pull-request)
 - [Traces / OpenTelemetry](#traces--opentelemetry)
 - [Running jig in CI](#running-jig-in-ci)
@@ -624,6 +625,67 @@ Under [`--repeat`](reference.md#measuring-a-flaky-failure) above 1, every attemp
 - `--report-markdown` names each row `…, attempt 2/10` and lists after the headline how many attempts of each combination failed, those with a failed attempt first.
   The headline counts attempts.
 - The run's closing count is of attempts.
+
+## Splitting a run over several clusters
+
+`--shard i/n` runs the i-th of n parts of a run, so n CI jobs, each with its own cluster and the same flags, run it once between them:
+
+```bash
+jig run --all --test-directory tests/jig --shard 2/4 --report-junit results/junit-2.xml
+```
+
+jig only splits the run; creating the clusters and starting the jobs is CI's, as in [the example below](#a-sharded-run-in-github-actions).
+
+- The unit is a combination, not a case, because one case often holds most of a suite's combinations: an operator's `smoke` case can be 32 of 43.
+- The combinations are dealt out in turn, in the order `jig list cases --expanded` lists them: cases by name, each case's combinations in the order its dimensions expand. Combination 1 goes to shard 1, combination 2 to shard 2, combination n+1 to shard 1 again. So the parts differ in size by one at most, and every job computes the same split from the same checkout and flags.
+- Every job has to pass the same `--all`, `--preset`, `--set`, `--case`, `--add` and `--image`, since they decide what is being split. Adding a case or a dimension value moves combinations between shards, which does not matter between runs.
+- A combination's `--repeat` attempts stay in one shard.
+- A shard that gets no combination, because n is larger than the run, runs nothing and exits `0`.
+- An [exclusive case](#an-exclusive-case) still has its cluster to itself: each shard takes its own Lease on its own cluster for the combinations it was dealt. `--parallel` above 1 with an exclusive case is refused in every shard, also in one the case's combinations do not fall to, so the refusal does not come and go with the split.
+- `i` runs from 1 to `n`. Anything else, including `0/4` and `5/4`, is refused at startup, before anything connects to a cluster.
+- The [startup block](reference.md#the-startup-block) has a `shard` line, `2/4 of 7 cases, 43 combinations`, and its `plan` line counts the shard's part.
+  `--report-json` has a top-level `"shard": "2/4"`, `--report-junit` a `jig.stackable.tech/shard` property beside `jig.stackable.tech/run` in every `<testsuite>`, and `--report-markdown` `--shard 2/4` in its setup line.
+  Each job has its own run id; the shard is what tells their reports apart.
+
+### A sharded run in GitHub Actions
+
+The job in [Running jig in CI](#running-jig-in-ci), as four jobs with a cluster each.
+Only the lines that change are shown:
+
+```yaml
+jobs:
+  jig:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      # ... checkout, the cluster and the operators as in the unsharded job ...
+
+      - name: Run jig
+        run: |
+          mkdir -p "$RUNNER_TEMP/jig"
+          docker run --rm --init --network host --user "$(id -u):$(id -g)" \
+            -v "$HOME/.kube/config:/kubeconfig:ro" -e KUBECONFIG=/kubeconfig \
+            -v "$GITHUB_WORKSPACE:/work:ro" -v "$RUNNER_TEMP/jig:/results" \
+            "$JIG_IMAGE" run --all --test-directory tests/jig --parallel 2 \
+            --shard "${{ matrix.shard }}/4" \
+            --report-junit /results/junit.xml --dump-dir /results/dump
+
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jig-results-${{ matrix.shard }}
+          path: ${{ runner.temp }}/jig/
+          if-no-files-found: ignore
+```
+
+- `fail-fast: false` keeps the other shards running when one fails, so one run reports every failure.
+- The `4` in `--shard` and the length of the `shard` list have to agree. A list longer than the number is refused in the jobs past it; a shorter one leaves combinations unrun without anything saying so.
+- Each artifact needs its own name, since two jobs uploading to one name fail.
+- With `--parallel` the shards' clusters each run that many combinations at once, so four shards at `--parallel 2` run eight.
 
 ## Markdown for a pull request
 

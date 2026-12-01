@@ -1657,7 +1657,7 @@ fn every_report_names_the_teardown_that_failed_a_combination() {
     assert_eq!(combination["error"], error);
     assert_eq!(combination["teardown_error"], error);
 
-    let xml = junit::render("4a4abc57", &[failed_by_teardown()], true, None);
+    let xml = junit::render("4a4abc57", &[failed_by_teardown()], true, None, None);
     assert!(
         xml.contains(&format!("message=\"teardown: {error}\"")),
         "{xml}"
@@ -1666,6 +1666,7 @@ fn every_report_names_the_teardown_that_failed_a_combination() {
     let context = RunContext {
         elapsed: None,
         parallel: 1,
+        shard: None,
         facts: None,
         operators: None,
     };

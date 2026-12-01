@@ -467,3 +467,43 @@ fn parallel_is_refused_for_an_exclusive_case_without_a_cluster() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_shard_out_of_range_is_refused() {
+    for shard in ["0/2", "3/2", "1/0", "2", "a/b", "1/2/3"] {
+        let output = run_without_a_cluster(&["--case", "znode", "--shard", shard]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        assert_eq!(output.status.code(), Some(2), "--shard {shard}: {stderr}");
+        assert!(stderr.contains("--shard"), "{stderr}");
+    }
+}
+
+/// Every shard refuses alike, also one the exclusive case's combinations do not fall to, so moving
+/// combinations between shards cannot turn the refusal on or off.
+#[test]
+fn parallel_is_refused_for_an_exclusive_case_in_every_shard() {
+    for shard in ["1/2", "2/2", "3/3"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_jig"))
+            .args([
+                "run",
+                "--test-directory",
+                "tests/fixtures/exclusive",
+                "--all",
+                "--parallel",
+                "2",
+                "--shard",
+                shard,
+            ])
+            .env("KUBECONFIG", "tests/fixtures/unreachable-kubeconfig.yaml")
+            .output()
+            .expect("jig must be runnable");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        assert_eq!(output.status.code(), Some(2), "--shard {shard}: {stderr}");
+        assert!(
+            stderr.contains("--parallel 2 cannot run case stops-operators because it is exclusive"),
+            "--shard {shard}: {stderr}"
+        );
+    }
+}

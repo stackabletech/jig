@@ -54,6 +54,7 @@ jig/
 │   │   │   ├── executor/http_step.rs # The `http:` step: curl from a pod, and the answer judged
 │   │   │   ├── executor/log_step.rs  # The `log:` step: container logs read and judged
 │   │   │   ├── matrix_runner.rs# One case across every combination, several at a time
+│   │   │   ├── shard.rs        # --shard: which combinations one of n jobs runs
 │   │   │   ├── poll.rs         # poll-until-deadline, and the `remains:` hold
 │   │   │   ├── reactor.rs      # Reactor trait
 │   │   │   ├── reactor/mock.rs # MockReactor, the in-memory cluster the tests run against

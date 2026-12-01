@@ -2045,6 +2045,7 @@ For a local cluster, unset it for the jig process.
 | `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
 | `--image <dim>=[<version>=]<image>` | | give a `type: image` dimension a custom image, for every version or for one; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
+| `--shard <i>/<n>` | | run only the i-th of n parts of the run, to spread it over n clusters; see [Splitting a run over several clusters](operations.md#splitting-a-run-over-several-clusters) |
 | `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
 | `--fail-fast` | off | stop at the first failed combination: it runs no further task, and no further combination or case starts; combinations already running under `--parallel` finish. Each combination not started is `skipped` with the reason `fail-fast` in the counts and every report, and in the closing list of a plain run; the live view says `fail-fast: jig did not start <n> cases` instead, since its closing list has only the failed rows |
 | `--repeat <n>` | `1` | run each selected combination n times, each in its own namespace, from 1 to 100; see [Measuring a flaky failure](#measuring-a-flaky-failure) |
@@ -2417,6 +2418,7 @@ How operators are found, and what is recorded in `--report-json`, is in [The ope
 `plan` is what the run is about to do, after `--case`, `--set`, `--preset` and each case's own
 `last` have been applied. It appears even when it says `1 case, 1 combination`, because the
 question it answers is whether your narrowing did what you meant.
+Under `--shard` it counts this shard's part, and a `shard` line says which part of how much: `shard          2/4 of 7 cases, 43 combinations`.
 
 An `added` line appears for each `--add` and a `custom image` line for each `--image`, since a value the suite does not declare is a run of something the suite does not cover.
 A `const` line appears for each const a `--set` replaced, for the same reason.

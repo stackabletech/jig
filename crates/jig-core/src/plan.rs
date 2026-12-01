@@ -110,6 +110,18 @@ impl Plan {
         self.cases.iter().map(|case| case.combinations.len()).sum()
     }
 
+    /// Whether `case` has the combination with these dimension values, as
+    /// [`crate::matrix_runner::dimension_pairs`] gives them.
+    pub fn includes(&self, case: &str, dimensions: &[(String, String)]) -> bool {
+        self.cases.iter().any(|planned| {
+            planned.name == case
+                && planned
+                    .combinations
+                    .iter()
+                    .any(|combination| combination.dimensions == dimensions)
+        })
+    }
+
     /// `6 cases, 13 combinations`, singularised, for the startup block.
     ///
     /// Printed on every run, not only large ones: it answers whether `--set` narrowed anything.

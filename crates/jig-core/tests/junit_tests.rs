@@ -287,7 +287,7 @@ fn every_combination_is_one_testcase_with_the_verdict_the_json_report_gives_it()
         None,
     ))
     .unwrap();
-    let document = parse(&junit::render("4a4abc57", &[report], true, None));
+    let document = parse(&junit::render("4a4abc57", &[report], true, None, None));
 
     let combinations = summary["cases"][0]["combinations"].as_array().unwrap();
     assert_eq!(document.testcases.len(), combinations.len());
@@ -329,7 +329,7 @@ fn every_combination_is_one_testcase_with_the_verdict_the_json_report_gives_it()
 #[test]
 fn a_failure_carries_the_failure_report_without_colour() {
     let report = mixed_report();
-    let document = parse(&junit::render("4a4abc57", &[report], true, None));
+    let document = parse(&junit::render("4a4abc57", &[report], true, None, None));
     let failed = &document.testcases[1];
 
     assert_eq!(failed.message, "check-znode: assertion timed out after 5m");
@@ -355,7 +355,13 @@ fn a_failure_carries_the_failure_report_without_colour() {
 
 #[test]
 fn an_errored_combination_carries_its_error() {
-    let document = parse(&junit::render("4a4abc57", &[mixed_report()], true, None));
+    let document = parse(&junit::render(
+        "4a4abc57",
+        &[mixed_report()],
+        true,
+        None,
+        None,
+    ));
     let errored = &document.testcases[2];
 
     assert_eq!(errored.message, "namespace jig-znode-2 already exists");
@@ -368,7 +374,13 @@ fn an_errored_combination_carries_its_error() {
 
 #[test]
 fn a_combination_without_a_verdict_is_an_error_not_a_pass() {
-    let document = parse(&junit::render("4a4abc57", &[mixed_report()], true, None));
+    let document = parse(&junit::render(
+        "4a4abc57",
+        &[mixed_report()],
+        true,
+        None,
+        None,
+    ));
     let running = &document.testcases[4];
 
     assert_eq!(running.verdict.as_deref(), Some("error"));
@@ -377,7 +389,13 @@ fn a_combination_without_a_verdict_is_an_error_not_a_pass() {
 
 #[test]
 fn a_passed_combination_has_its_time_and_no_verdict() {
-    let document = parse(&junit::render("4a4abc57", &[mixed_report()], true, None));
+    let document = parse(&junit::render(
+        "4a4abc57",
+        &[mixed_report()],
+        true,
+        None,
+        None,
+    ));
     let passed = &document.testcases[0];
 
     assert!((passed.time - 41.25).abs() < 1e-9, "{}", passed.time);
@@ -391,7 +409,7 @@ fn a_passed_combination_whose_namespace_is_still_there_names_it() {
     started(&mut report, 0, "jig-znode-0");
     report.finish(0, true, Duration::from_secs(1));
 
-    let document = parse(&junit::render("4a4abc57", &[report], true, None));
+    let document = parse(&junit::render("4a4abc57", &[report], true, None, None));
 
     assert_eq!(
         document.testcases[0].system_out,
@@ -405,7 +423,7 @@ fn a_case_without_dimensions_is_named_after_the_case() {
     report.plan(0, Vec::new());
     report.finish(0, true, Duration::from_secs(1));
 
-    let document = parse(&junit::render("4a4abc57", &[report], true, None));
+    let document = parse(&junit::render("4a4abc57", &[report], true, None, None));
 
     assert_eq!(document.testcases[0].name, "smoke");
 }
@@ -429,7 +447,13 @@ fn a_stopped_run_says_why_on_what_it_skipped_and_lists_the_cases_it_never_reache
         cases_not_started: vec!["delete-rolegroup".to_string()],
     };
 
-    let document = parse(&junit::render("4a4abc57", &[report], true, Some(&stopped)));
+    let document = parse(&junit::render(
+        "4a4abc57",
+        &[report],
+        true,
+        Some(&stopped),
+        None,
+    ));
 
     let skipped = &document.testcases[1];
     assert_eq!(skipped.verdict.as_deref(), Some("skipped"));
@@ -456,7 +480,7 @@ fn a_run_stopped_before_its_first_case_is_one_error_and_its_cases_skipped() {
         cases_not_started: vec!["znode".to_string(), "delete-rolegroup".to_string()],
     };
 
-    let document = parse(&junit::render("4a4abc57", &[], true, Some(&stopped)));
+    let document = parse(&junit::render("4a4abc57", &[], true, Some(&stopped), None));
 
     let error = &document.testcases[0];
     assert_eq!(
@@ -495,7 +519,13 @@ fn every_suite_carries_the_run_id() {
         cases_not_started: vec!["delete-rolegroup".to_string()],
     };
 
-    let document = parse(&junit::render("4a4abc57", &[report], true, Some(&stopped)));
+    let document = parse(&junit::render(
+        "4a4abc57",
+        &[report],
+        true,
+        Some(&stopped),
+        None,
+    ));
 
     let property = |suite: &str| {
         (
@@ -516,7 +546,7 @@ fn an_interrupted_combination_is_skipped_as_interrupted() {
     report.plan(0, dims("3.9.5"));
     report.skip(0, "interrupted".to_string());
 
-    let document = parse(&junit::render("4a4abc57", &[report], true, None));
+    let document = parse(&junit::render("4a4abc57", &[report], true, None, None));
 
     assert_eq!(document.testcases[0].verdict.as_deref(), Some("skipped"));
     assert_eq!(document.testcases[0].message, "interrupted");
@@ -543,7 +573,7 @@ fn markup_and_characters_xml_forbids_do_not_break_the_document() {
     );
     report.finish(0, false, Duration::from_secs(1));
 
-    let document = parse(&junit::render("4a4abc57", &[report], true, None));
+    let document = parse(&junit::render("4a4abc57", &[report], true, None, None));
 
     let testcase = &document.testcases[0];
     assert_eq!(testcase.suite, "a&b");
@@ -585,7 +615,7 @@ fn an_interrupted_combination_says_what_its_cancelled_task_was_waiting_for() {
     );
     report.skip(0, "interrupted".to_string());
 
-    let document = parse(&junit::render("4a4abc57", &[report], true, None));
+    let document = parse(&junit::render("4a4abc57", &[report], true, None, None));
 
     assert_eq!(
         document.testcases[0].text,
@@ -595,7 +625,13 @@ fn an_interrupted_combination_says_what_its_cancelled_task_was_waiting_for() {
 
 #[test]
 fn a_suite_and_the_run_carry_the_summed_time_of_their_testcases() {
-    let document = parse(&junit::render("4a4abc57", &[mixed_report()], true, None));
+    let document = parse(&junit::render(
+        "4a4abc57",
+        &[mixed_report()],
+        true,
+        None,
+        None,
+    ));
 
     let sum: f64 = document.testcases.iter().map(|t| t.time).sum();
     assert!((sum - 341.25).abs() < 1e-9, "{sum}");
@@ -616,7 +652,7 @@ fn a_message_drops_the_colon_that_introduces_the_lines_after_it() {
     );
     report.finish(0, false, Duration::from_secs(1));
 
-    let document = parse(&junit::render("4a4abc57", &[report], true, None));
+    let document = parse(&junit::render("4a4abc57", &[report], true, None, None));
 
     assert_eq!(
         document.testcases[0].message,

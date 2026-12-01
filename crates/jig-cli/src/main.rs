@@ -203,6 +203,11 @@ struct RunArgs {
     #[arg(help_heading = WHAT, long = "fact", value_parser = parse_key_value)]
     facts: Vec<(String, String)>,
 
+    /// Run the i-th of n parts of the run, to spread it over n clusters with the same flags:
+    /// --shard 2/4. Every n-th combination, in the order the plan lists them
+    #[arg(help_heading = WHAT, long, value_name = "I/N", value_parser = jig_core::shard::Shard::parse)]
+    shard: Option<jig_core::shard::Shard>,
+
     /// Number of combinations to run at once
     #[arg(help_heading = HOW, long, default_value = "1", value_parser = parse_parallel)]
     parallel: usize,
@@ -583,20 +588,27 @@ fn write_reports(
         }
     }
     if let Some(path) = &paths.junit {
-        let xml = jig_core::junit::render(&opts.run_id, reports, namespace_kept, stopped.as_ref());
+        let xml = jig_core::junit::render(
+            &opts.run_id,
+            reports,
+            namespace_kept,
+            stopped.as_ref(),
+            context.shard.as_deref(),
+        );
         match write_creating_parents(path, xml.as_bytes()) {
             Ok(()) => outln!("\n  JUnit XML written to {}", path.display()),
             Err(e) => failures.push(format!("failed to write {}: {e}", path.display())),
         }
     }
     if let Some(path) = &paths.json {
-        let summary = RunSummary::from_reports(
+        let mut summary = RunSummary::from_reports(
             &opts.run_id,
             reports,
             namespace_kept,
             stopped,
             context.operators.clone(),
         );
+        summary.shard.clone_from(&context.shard);
         let json = serde_json::to_string_pretty(&summary)?;
         match write_creating_parents(path, (json + "\n").as_bytes()) {
             Ok(()) => outln!("\n  results written to {}", path.display()),
@@ -868,6 +880,7 @@ fn print_startup_block(
     operators: &Result<jig_core::operators::RunOperators, String>,
     planned: &jig_core::plan::Plan,
     preset_line: Option<&str>,
+    shard_line: Option<&str>,
     config: &RunConfig,
     test_directory: &Path,
     found: bool,
@@ -898,6 +911,9 @@ fn print_startup_block(
         outln!("directory      {}", test_directory.display());
     }
     outln!("plan           {}", planned.summary());
+    if let Some(shard_line) = shard_line {
+        outln!("shard          {shard_line}");
+    }
     if let Some(preset_line) = preset_line {
         outln!("preset         {preset_line}");
     }
@@ -1736,6 +1752,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         preset,
         parallel,
         repeat,
+        shard,
     } = args;
     let (test_directory, found) = test_directory_or_search(test_directory);
     refuse_wrong_test_directory(&test_directory, config.as_deref());
@@ -1811,10 +1828,28 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         selection.others.as_deref(),
         is_matrix,
     )?;
+    // Refused on the whole run's cases, so every shard of a run refuses alike, whichever one the
+    // exclusive case's combinations fall to.
     let exclusive_cases = exclusive_cases(&cases)?;
     if let Some(refusal) = jig_core::exclusive::parallel_refusal(&exclusive_cases, parallel) {
         anyhow::bail!(refusal);
     }
+    let (planned, cases, shard_line) = match shard {
+        Some(shard) => {
+            let selected = shard.select(&planned);
+            let line = format!("{shard} of {}", planned.summary());
+            let cases = cases
+                .into_iter()
+                .filter(|tc| selected.cases.iter().any(|case| case.name == tc.name))
+                .collect();
+            (selected, cases, Some(line))
+        }
+        None => (planned, cases, None),
+    };
+    let exclusive_cases: Vec<String> = exclusive_cases
+        .into_iter()
+        .filter(|name| cases.iter().any(|tc| tc.name == *name))
+        .collect();
     if let Some(refusal) = jig_core::release::stackablectl_refusal(
         &operators_cases(&cases)?,
         std::env::var_os("PATH").as_deref(),
@@ -1851,10 +1886,17 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         // Never into a pipe, where cursor movement is garbage in the log.
         live_enabled: progress == ProgressArg::Auto && std::io::stdout().is_terminal(),
         style,
+        shard: shard.map(|_| planned.clone()),
     };
     refuse_stopped_operators(&setup).await;
     refuse_recorded_installs(&setup).await;
-    let operators = preflight(&setup, &planned, preset_line.as_deref()).await?;
+    let operators = preflight(
+        &setup,
+        &planned,
+        preset_line.as_deref(),
+        shard_line.as_deref(),
+    )
+    .await?;
     if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
         dump.operator_pods = found.pods_by_namespace();
     }
@@ -1896,6 +1938,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         parallel,
         facts: Some(setup.facts.summary()),
         operators: operators.ok(),
+        shard: shard.map(|shard| shard.to_string()),
     };
     finish_run(
         &ended.reports,
@@ -1931,9 +1974,34 @@ struct RunSetup {
     verbose: bool,
     live_enabled: bool,
     style: Style,
+    /// Under `--shard`, the combinations this shard runs.
+    shard: Option<jig_core::plan::Plan>,
 }
 
 impl RunSetup {
+    /// The combinations of `tc` this run executes: those [`run_combinations`] expands, and under
+    /// `--shard` only this shard's.
+    fn combinations(
+        &self,
+        tc: &TestCase,
+        scenario: &Scenario,
+    ) -> anyhow::Result<Vec<HashMap<String, yaml_serde::Value>>> {
+        let combinations = run_combinations(
+            &self.config,
+            scenario,
+            &self.overrides,
+            self.preset_others.as_deref(),
+            self.is_matrix,
+        )?;
+        Ok(match &self.shard {
+            Some(plan) => combinations
+                .into_iter()
+                .filter(|dims| plan.includes(&tc.name, &dimension_pairs(dims)))
+                .collect(),
+            None => combinations,
+        })
+    }
+
     /// The failure report a case's printer fills in. A single run gets the same one as a matrix
     /// run: it still benefits from the task timeline, the namespace and a reproduce command.
     fn new_report(&self, case: &TestCase, scenario: &Scenario) -> RunReport {
@@ -1994,6 +2062,7 @@ async fn detect_facts(
                     parallel,
                     facts: None,
                     operators: None,
+                    shard: None,
                 };
                 if let Err(e) = write_reports(report_paths, &[], opts, Some(stopped), &context) {
                     errln!("Error: {e:?}");
@@ -2015,6 +2084,7 @@ async fn preflight(
     setup: &RunSetup,
     planned: &jig_core::plan::Plan,
     preset_line: Option<&str>,
+    shard_line: Option<&str>,
 ) -> anyhow::Result<Result<RunOperators, String>> {
     let kinds = jig_core::preflight::check_kinds_served(
         &setup.config,
@@ -2035,6 +2105,7 @@ async fn preflight(
         &operators,
         planned,
         preset_line,
+        shard_line,
         &setup.config,
         &setup.test_directory,
         setup.found,
@@ -2301,13 +2372,7 @@ async fn run_matrix_cases(
         let scenario = Scenario::from_file(&tc.scenario_file)?;
         // The preset's `others:` has to be applied per case: it pins whatever dimensions *this*
         // case declares, which the preset cannot know up front.
-        let combinations = run_combinations(
-            &setup.config,
-            &scenario,
-            &setup.overrides,
-            setup.preset_others.as_deref(),
-            setup.is_matrix,
-        )?;
+        let combinations = setup.combinations(tc, &scenario)?;
 
         if scenario.exclusive
             && let Some(reason) = begin_exclusive(lease, &tc.name, style).await
@@ -2581,13 +2646,7 @@ fn skip_cases(
 ) -> anyhow::Result<()> {
     for tc in cases {
         let scenario = Scenario::from_file(&tc.scenario_file)?;
-        let combinations = run_combinations(
-            &setup.config,
-            &scenario,
-            &setup.overrides,
-            setup.preset_others.as_deref(),
-            setup.is_matrix,
-        )?;
+        let combinations = setup.combinations(tc, &scenario)?;
         let mut report = setup.new_report(tc, &scenario);
         // Numbered as `MatrixRunner` numbers them: every combination once per attempt.
         let units =
