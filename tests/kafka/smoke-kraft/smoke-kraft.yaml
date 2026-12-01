@@ -87,7 +87,10 @@ tasks:
           response:
             status: 200
             body:
-              $jig/regex: '(?ms).*^kafka_network_requestmetrics_requests_total\{request="Metadata",version="[0-9]+"\} [1-9][0-9]*(\.[0-9]+)?(E[0-9]+)?$.*'
+              $jig/metric:
+                name: kafka_network_requestmetrics_requests_total
+                labels: {request: Metadata}
+                value: {$jig/gt: 0}
 
   - id: check-log-aggregation
     needs: [install-kafka, test-helper]

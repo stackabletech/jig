@@ -61,18 +61,18 @@ tasks:
     timeout: 2m
     steps:
       - check:
-          http: &metrics http://test-kafka-broker-default-metrics:9606/metrics
-          pod: python-0
-          response: {status: 200, body: {$jig/contains: jmx_scrape_error}}
-      # Not upstream's. `jmx_scrape_error` is the exporter's own metric and is there even when no
-      # Kafka MBean is exported. This counter is Kafka's, and has to be above 0.
-      - check:
-          http: *metrics
+          http: http://test-kafka-broker-default-metrics:9606/metrics
           pod: python-0
           response:
             status: 200
             body:
-              $jig/regex: '(?ms).*^kafka_server_brokertopicmetrics_messagesin_total\{topic="smoke"\} [1-9][0-9]*(\.[0-9]+)?(E[0-9]+)?$.*'
+              $jig/metric:
+                - name: jmx_scrape_error
+                # Not upstream's. `jmx_scrape_error` is the exporter's own metric and is there even
+                # when no Kafka MBean is exported. This counter is Kafka's, and has to be above 0.
+                - name: kafka_server_brokertopicmetrics_messagesin_total
+                  labels: {topic: smoke}
+                  value: {$jig/gt: 0}
 
   # Last, so every check above ran against a live broker. A controlled shutdown that hangs keeps the
   # pod until its 1800s grace period, and teardown's force delete would hide it.
