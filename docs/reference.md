@@ -2079,7 +2079,9 @@ Without `--config`, a test directory with no `jig.yaml` is refused before anythi
 The API client and every command the run starts use that context until jig exits, so `kubectl config use-context` in another terminal, or a `k3d cluster create` that switches the current context, does not move a run that is going.
 
 Every command jig starts, `run:`, `check:`, `helm:` and the stackablectl of [`operators:`](#operators--the-sdp-operators-the-suite-needs), gets `KUBECONFIG` pointing at a copy of the kubeconfig cut down to that one context, its cluster and its user, with the certificate and key files it names read into the copy.
-A `tokenFile` stays a path, and an exec plugin is copied as it is, so a token it writes back goes to the copy.
+A `tokenFile` stays a path, and an exec plugin is copied as it is, which needs nothing written back, since kubectl caches its tokens elsewhere.
+The deprecated `auth-provider` is copied too, and a token it refreshes is written to the copy, not to the kubeconfig jig read.
+A step sees only the run's one context: `kubectl --context <other>` fails, `kubectl config get-contexts` lists that one, and anything a step writes into its kubeconfig, such as the context a `k3d cluster create` inside a step adds, goes to the copy and is gone when jig exits.
 The copy is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created readable only by the user, and removed when jig exits; a jig killed with SIGKILL leaves it, with the credential it holds.
 A step with [`as:`](#as--run-a-step-as-a-serviceaccount) gets its own kubeconfig instead.
 Without a kubeconfig, jig uses the in-cluster configuration and commands inherit the environment.

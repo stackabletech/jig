@@ -113,8 +113,9 @@ pub fn kubeconfig_for(config: &kube::Config, namespace: &str, token: &str) -> Re
 /// context, with the cluster and the user that context names.
 ///
 /// The certificate and key files the cluster and the user name are read into their `-data`
-/// fields, so the result stands alone. A `tokenFile` stays a path, because whatever writes it
-/// rotates the token in place.
+/// fields, so the result stands alone. Where both are set the `-data` field wins and the file is
+/// dropped, as kubectl does. A `tokenFile` stays a path, because whatever writes it rotates the
+/// token in place.
 ///
 /// Fails naming the contexts there are when `context` is not one of them, or when neither it nor
 /// a current context is set, and when a file it names cannot be read.
@@ -158,6 +159,7 @@ pub fn pin(kubeconfig: &Kubeconfig, context: Option<&str>) -> Result<Kubeconfig>
         .clone();
     if let Some(cluster) = &mut cluster.cluster
         && let Some(path) = cluster.certificate_authority.take()
+        && cluster.certificate_authority_data.is_none()
     {
         cluster.certificate_authority_data = Some(base64(&read(&path)?));
     }
@@ -175,10 +177,14 @@ pub fn pin(kubeconfig: &Kubeconfig, context: Option<&str>) -> Result<Kubeconfig>
             })?
             .clone();
         if let Some(auth_info) = &mut named_user.auth_info {
-            if let Some(path) = auth_info.client_certificate.take() {
+            if let Some(path) = auth_info.client_certificate.take()
+                && auth_info.client_certificate_data.is_none()
+            {
                 auth_info.client_certificate_data = Some(base64(&read(&path)?));
             }
-            if let Some(path) = auth_info.client_key.take() {
+            if let Some(path) = auth_info.client_key.take()
+                && auth_info.client_key_data.is_none()
+            {
                 auth_info.client_key_data = Some(base64(&read(&path)?).into());
             }
         }

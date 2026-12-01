@@ -143,3 +143,30 @@ fn a_file_the_kubeconfig_names_that_is_gone_is_named() {
         )
     );
 }
+
+/// kubectl reads the `-data` field when a kubeconfig sets it beside the file, so the copy keeps it.
+#[test]
+fn data_set_beside_a_file_wins_over_the_file() {
+    let dir = scratch("pin-both");
+    let mut kubeconfig = two_contexts(&dir);
+    let cluster = kubeconfig.clusters[0].cluster.as_mut().unwrap();
+    cluster.certificate_authority_data = Some("aW5saW5lZCBDQQ==".to_string());
+    let user = kubeconfig.auth_infos[0].auth_info.as_mut().unwrap();
+    user.client_certificate_data = Some("aW5saW5lZCBjZXJ0".to_string());
+    std::fs::remove_file(dir.join("ca.crt")).unwrap();
+
+    let pinned = pin(&kubeconfig, None).unwrap();
+
+    let cluster = pinned.clusters[0].cluster.as_ref().unwrap();
+    assert!(cluster.certificate_authority.is_none());
+    assert_eq!(
+        decoded(cluster.certificate_authority_data.as_deref().unwrap()),
+        "inlined CA"
+    );
+    let user = pinned.auth_infos[0].auth_info.as_ref().unwrap();
+    assert!(user.client_certificate.is_none());
+    assert_eq!(
+        decoded(user.client_certificate_data.as_deref().unwrap()),
+        "inlined cert"
+    );
+}
