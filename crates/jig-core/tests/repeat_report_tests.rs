@@ -170,3 +170,31 @@ fn combinations_with_a_failed_attempt_come_first_and_the_counts_line_up() {
          \n  0 of 10 failed   zookeeper_version=3.9.3\n"
     );
 }
+
+/// A case `--fail-fast` or an interrupt never started is skipped attempt by attempt, and "0 of 0
+/// failed" would read as a pass.
+#[test]
+fn a_combination_none_of_whose_attempts_ran_has_no_repeat_line() {
+    let mut skipped = RunReport::new("later", Path::new("tests"), false);
+    for index in 0..3 {
+        skipped.plan(index, dims());
+        skipped.set_attempt(index, index + 1, 3);
+        skipped.skip(index, "fail-fast".to_string());
+    }
+    let reports = [repeated(3), skipped];
+
+    let repeats = report::render_repeats(&reports, Style::plain());
+    assert_eq!(
+        repeats,
+        "\n  1 of 3 failed  logging zookeeper_version=3.9.5\n"
+    );
+    let context = RunContext {
+        elapsed: None,
+        parallel: 1,
+        facts: None,
+        operators: None,
+    };
+    let md = markdown::render(&reports, None, &context);
+    assert!(!md.contains("of 0 attempts"), "{md}");
+    assert!(md.contains("1 of 3 attempts failed"), "{md}");
+}

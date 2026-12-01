@@ -1314,12 +1314,14 @@ impl RunReport {
 /// without `--repeat`.
 ///
 /// The combinations with a failed attempt come first, as in [`render_combinations`], so a flake
-/// among many combinations does not have to be found between the lines that passed.
+/// among many combinations does not have to be found between the lines that passed. A combination
+/// none of whose attempts ran, as in a case `--fail-fast` never started, has no line.
 pub fn render_repeats(reports: &[RunReport], style: Style) -> String {
     let several_cases = reports.len() > 1;
     let (failed, passed): (Vec<_>, Vec<_>) = reports
         .iter()
         .flat_map(|report| report.repeat_counts().into_iter().map(move |c| (report, c)))
+        .filter(|(_, count)| count.passed + count.failed > 0)
         .partition(|(_, count)| count.failed > 0);
     let verdicts: Vec<String> = failed
         .iter()

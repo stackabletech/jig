@@ -158,6 +158,7 @@ fn headline(
     let (failed, passed): (Vec<_>, Vec<_>) = reports
         .iter()
         .flat_map(|report| report.repeat_counts().into_iter().map(move |c| (report, c)))
+        .filter(|(_, count)| count.passed + count.failed > 0)
         .partition(|(_, count)| count.failed > 0);
     for (report, count) in failed.iter().chain(&passed) {
         let ran = count.passed + count.failed;
