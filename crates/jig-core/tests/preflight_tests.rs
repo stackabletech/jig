@@ -19,6 +19,7 @@ fn case(scenario: &str) -> TestCase {
 
 fn config() -> Config {
     Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

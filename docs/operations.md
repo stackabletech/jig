@@ -9,6 +9,7 @@ The language a test is written in is in [the reference](reference.md).
 - [Teardown and kept namespaces](#teardown-and-kept-namespaces)
 - [A demo case](#a-demo-case)
 - [An exclusive case](#an-exclusive-case)
+- [The operators a suite installs](#the-operators-a-suite-installs)
 - [A namespace that will not delete](#a-namespace-that-will-not-delete)
 - [Interrupting a run](#interrupting-a-run)
 - [Exit codes](#exit-codes)
@@ -166,7 +167,7 @@ A case that installs a demo or stack with stackablectl, as [Testing a demo or st
 A case marked [`exclusive: true`](reference.md#exclusive) has the cluster to itself: no other `jig run` is active while it runs.
 Every `jig run` holds a Lease for that.
 
-- **Each run holds `kube-system/jig-run-<id>`**, labelled `app.kubernetes.io/managed-by=jig` and `jig.stackable.tech/run=<id>`, from the end of the startup checks until its last case has ended.
+- **Each run holds `kube-system/jig-run-<id>`**, labelled `app.kubernetes.io/managed-by=jig` and `jig.stackable.tech/run=<id>`, from before it installs [the suite's operators](#the-operators-a-suite-installs) and checks the kinds it applies until its last case has ended. A refusal in between deletes it again.
 - **While an exclusive case runs**, from before its first namespace is created until its last teardown has ended, that Lease carries the annotation `jig.stackable.tech/exclusive: <case>`, and the output says `exclusive <case> has the cluster to itself`.
 - **A run does not start** while another run's Lease carries the annotation.
 - **An exclusive case does not start** while another run's Lease exists.
@@ -309,6 +310,30 @@ A run refuses to start, with exit `2`, while any Deployment carries `jig.stackab
 jig cannot tell a run still going from a killed one, so the message offers both readings.
 A start at a task's end that fails stops the run with exit `3`, naming the `jig cleanup --run <id>` that starts it.
 
+## The operators a suite installs
+
+`jig run` installs the operators [`jig.yaml`'s `operators:`](reference.md#operators--the-sdp-operators-the-suite-needs) lists and the cluster lacks, into `stackable-operators` with stackablectl, before the first case.
+They stay when the run ends, whatever its result, and `jig cleanup` does not remove them: nothing records that jig installed them, and the next run of the suite uses them as they are.
+`stackablectl operator uninstall <name>` removes one.
+
+The run's Lease carries the annotation `jig.stackable.tech/operator-versions: <name>=<version>,...` for as long as it runs, so a run started meanwhile that needs another version of one of them is refused, with exit `2` and its own Lease deleted again:
+
+```text
+refused: run 4a4abc57 needs zookeeper-operator 26.11.0 and this run needs 0.0.0-dev; start again once it has ended, or run with --operator zookeeper=26.11.0. If that jig was killed, its Lease kube-system/jig-run-4a4abc57 expires 60s after its last renewal
+```
+
+A run given `--skip-release` records no versions and is not refused for them.
+A run without a Lease, for an identity that may not have one, neither records nor checks them.
+
+An operator installed at another version refuses the run the same way, before anything is installed:
+
+```text
+refused: zookeeper-operator 26.11.0 is installed and this run wants 0.0.0-dev; uninstall it, run with --operator zookeeper=26.11.0, or skip the install with --skip-operator zookeeper or --skip-release
+```
+
+An install that stackablectl fails, or after which an operator does not run its version within 10 minutes, stops the run with exit `3` and writes the reports with the reason, as a cluster that does not answer at startup does.
+The operators installed so far stay.
+
 ## A namespace that will not delete
 
 A teardown that fails fails the combination, unless [`teardown:`](reference.md#teardown) in `jig.yaml` or the case says `best_effort`.
@@ -394,7 +419,10 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - A `--set` names a dimension or value that is not declared, or an `--add` or `--image` a dimension that is not.
 - `jig cleanup --run` is given something other than a run id, or `jig cleanup --all` has neither `--yes` nor `--dry-run`.
 - The case does not exist, or there are no cases.
-- A case with [`operators:`](reference.md#operators) is selected and stackablectl is not on `PATH`.
+- A case with [`operators:`](reference.md#operators) is selected, or `jig.yaml`'s [`operators:`](reference.md#operators--the-sdp-operators-the-suite-needs) has something to install, and stackablectl is not on `PATH`.
+- `jig.yaml` lists `operators:` and a case of the suite has its own.
+- `--operator` or `--skip-operator` names an operator `jig.yaml`'s `operators:` does not list, `--release` names a release stackablectl does not know or one without a listed operator, or `jig.yaml` lists no `operators:` for `--release` to install.
+- An operator `jig.yaml`'s `operators:` lists is [installed at another version](#the-operators-a-suite-installs), or another active run needs another version of it.
 - The kubeconfig cannot be read.
 - The cluster [does not serve a kind](#a-kind-the-cluster-does-not-serve) the run applies.
 - `--parallel` is above 1 for a run that includes an [exclusive case](#an-exclusive-case).
@@ -412,6 +440,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - An [exclusive case](#an-exclusive-case) later in the run could not have the cluster to itself.
 - The Lease went 60 seconds without a renewal while an exclusive case ran, so another run [may have shared the cluster](#a-jig-that-was-killed) with it.
 - The API server did not answer when the run started.
+- `jig.yaml`'s [`operators:`](#the-operators-a-suite-installs) could not be installed, or did not run their versions within 10 minutes.
 
 **`130`**: `jig run` was interrupted by Ctrl+C or SIGTERM.
 

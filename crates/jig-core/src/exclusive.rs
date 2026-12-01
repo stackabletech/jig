@@ -11,7 +11,7 @@
 //! [`OPERATORS_KEY`]. Such a Lease never expires, and no run starts until `jig cleanup` removes the
 //! operators and the Lease.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
@@ -40,6 +40,11 @@ pub const EXCLUSIVE_KEY: &str = "jig.stackable.tech/exclusive";
 /// Set on a run's Lease that is kept after its run ended, because a failed case left the SDP
 /// operators it installed. The value is those operators, as stackablectl names them, comma-separated.
 pub const OPERATORS_KEY: &str = "jig.stackable.tech/operators";
+
+/// Set on a run's Lease for as long as it runs when it installed `jig.yaml`'s `operators:` or found
+/// them installed. The value is each operator and the version the run needs, `name=version`,
+/// comma-separated.
+pub const VERSIONS_KEY: &str = "jig.stackable.tech/operator-versions";
 
 const API_VERSION: &str = "coordination.k8s.io/v1";
 const KIND: &str = "Lease";
@@ -79,6 +84,8 @@ pub struct OtherRun {
     pub renewed: Option<Timestamp>,
     /// The operators a failed case left installed, when the run ended and kept its Lease.
     pub kept_operators: Vec<String>,
+    /// The version of each operator of `jig.yaml`'s `operators:` the run needs.
+    pub operator_versions: BTreeMap<String, String>,
 }
 
 impl OtherRun {
@@ -107,6 +114,9 @@ impl OtherRun {
                         .map(str::to_string)
                         .collect()
                 })
+                .unwrap_or_default(),
+            operator_versions: annotation(VERSIONS_KEY)
+                .map(crate::suite_operators::parse_versions)
                 .unwrap_or_default(),
         })
     }
@@ -143,6 +153,13 @@ pub enum Conflict {
     HeldExclusively { run_id: String, case: String },
     /// This exclusive case would share the cluster with other runs.
     OthersRunning { case: String, run_ids: Vec<String> },
+    /// Another run needs an operator of `jig.yaml`'s `operators:` at another version.
+    OperatorVersion {
+        run_id: String,
+        operator: String,
+        theirs: String,
+        ours: String,
+    },
 }
 
 impl std::fmt::Display for Conflict {
@@ -179,12 +196,31 @@ impl std::fmt::Display for Conflict {
                     "they have"
                 },
             ),
+            Self::OperatorVersion {
+                run_id,
+                operator,
+                theirs,
+                ours,
+            } => write!(
+                f,
+                "run {run_id} needs {operator}-operator {theirs} and this run needs {ours}; \
+                 start again once it has ended, or run with --operator {operator}={theirs}. If \
+                 that jig was killed, its Lease {NAMESPACE}/{} expires {}s after its last renewal",
+                lease_name(run_id),
+                LEASE_DURATION.as_secs(),
+            ),
         }
     }
 }
 
-/// Why a run, or its exclusive `case`, cannot share the cluster with the `live` runs.
-fn conflict(live: Vec<OtherRun>, case: Option<&str>) -> Option<Conflict> {
+/// Why a run, or its exclusive `case`, cannot share the cluster with the `live` runs. `versions`
+/// are the operator versions the run needs, and only [`RunLease::acquire_with_operators`] passes
+/// any: a run already going has installed them.
+fn conflict(
+    live: Vec<OtherRun>,
+    case: Option<&str>,
+    versions: &BTreeMap<String, String>,
+) -> Option<Conflict> {
     if let Some(kept) = live.iter().find(|other| !other.kept_operators.is_empty()) {
         return Some(Conflict::Kept {
             run_id: kept.run_id.clone(),
@@ -196,6 +232,20 @@ fn conflict(live: Vec<OtherRun>, case: Option<&str>) -> Option<Conflict> {
             run_id: holder.run_id.clone(),
             case: holder.exclusive.clone().unwrap_or_default(),
         });
+    }
+    for other in &live {
+        for (operator, ours) in versions {
+            if let Some(theirs) = other.operator_versions.get(operator)
+                && theirs != ours
+            {
+                return Some(Conflict::OperatorVersion {
+                    run_id: other.run_id.clone(),
+                    operator: operator.clone(),
+                    theirs: theirs.clone(),
+                    ours: ours.clone(),
+                });
+            }
+        }
     }
     match case {
         Some(case) if !live.is_empty() => Some(Conflict::OthersRunning {
@@ -213,6 +263,8 @@ struct LeaseState {
     /// The operators a failed case left installed. Once set, the Lease stays marked and is not
     /// deleted.
     kept_operators: Vec<String>,
+    /// See [`VERSIONS_KEY`].
+    operator_versions: BTreeMap<String, String>,
     /// The last write that succeeded.
     written: Timestamp,
     /// How long the Lease went without a renewal while the exclusive case ran, when that was long
@@ -246,6 +298,17 @@ impl RunLease {
         run_id: &str,
         exclusive_case: Option<&str>,
     ) -> Result<std::result::Result<(Self, Acquired), Conflict>> {
+        Self::acquire_with_operators(reactor, run_id, exclusive_case, &BTreeMap::new()).await
+    }
+
+    /// [`RunLease::acquire`] for a run that needs `operator_versions`, which the Lease records.
+    /// Also refuses when a live Lease records another version of one of them.
+    pub async fn acquire_with_operators(
+        reactor: Arc<dyn Reactor>,
+        run_id: &str,
+        exclusive_case: Option<&str>,
+        operator_versions: &BTreeMap<String, String>,
+    ) -> Result<std::result::Result<(Self, Acquired), Conflict>> {
         let acquired = Timestamp::now();
         let lease = Self {
             reactor,
@@ -254,6 +317,7 @@ impl RunLease {
             state: tokio::sync::Mutex::new(LeaseState {
                 exclusive: exclusive_case.map(str::to_string),
                 kept_operators: Vec::new(),
+                operator_versions: operator_versions.clone(),
                 written: acquired,
                 lapsed: None,
             }),
@@ -270,7 +334,7 @@ impl RunLease {
                 return Err(error);
             }
         };
-        if let Some(conflict) = conflict(live, exclusive_case) {
+        if let Some(conflict) = conflict(live, exclusive_case, operator_versions) {
             lease.release().await;
             return Ok(Err(conflict));
         }
@@ -289,7 +353,7 @@ impl RunLease {
         let before = state.exclusive.replace(case.to_string());
         self.write(&mut state).await?;
         let (live, _) = self.others(false).await?;
-        let Some(conflict) = conflict(live, Some(case)) else {
+        let Some(conflict) = conflict(live, Some(case), &BTreeMap::new()) else {
             return Ok(Ok(()));
         };
         // Held while the others are read, so a renewal cannot mark it again in between.
@@ -409,6 +473,12 @@ impl RunLease {
             annotations.insert(
                 OPERATORS_KEY.to_string(),
                 state.kept_operators.join(",").into(),
+            );
+        }
+        if !state.operator_versions.is_empty() {
+            annotations.insert(
+                VERSIONS_KEY.to_string(),
+                crate::suite_operators::format_versions(&state.operator_versions).into(),
             );
         }
         let now = Timestamp::now();

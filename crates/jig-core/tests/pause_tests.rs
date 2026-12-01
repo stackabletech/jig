@@ -27,6 +27,7 @@ fn opts(cleanup: CleanupMode, gate: Option<Arc<PauseGate>>) -> RunOptions {
 
 fn config() -> RunConfig {
     RunConfig::from(Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

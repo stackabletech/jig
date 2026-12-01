@@ -37,6 +37,8 @@ pub struct RunContext {
     pub operators: Option<crate::operators::RunOperators>,
     /// `--shard` as `i/n`, when the run is one part of a sharded run.
     pub shard: Option<String>,
+    /// `--release`, when the run installed `jig.yaml`'s `operators:` at an SDP release's versions.
+    pub release: Option<String>,
 }
 
 /// The comment for a whole run: a count, one table row per combination with failures first, a
@@ -283,7 +285,7 @@ fn error_block(error: &str) -> String {
     out
 }
 
-/// One line of what the run was given: the jig version, the cluster facts, the operators, `--parallel`, `--shard`, and the
+/// One line of what the run was given: the jig version, the cluster facts, the operators, `--parallel`, `--shard`, `--release`, and the
 /// `--set`, `--image` and `--add` values of every case.
 fn setup(reports: &[RunReport], context: &RunContext) -> String {
     let mut parts = vec![format!("jig {}", env!("CARGO_PKG_VERSION"))];
@@ -302,6 +304,9 @@ fn setup(reports: &[RunReport], context: &RunContext) -> String {
     }
     if let Some(shard) = &context.shard {
         parts.push(code_span(&format!("--shard {shard}")));
+    }
+    if let Some(release) = &context.release {
+        parts.push(code_span(&format!("--release {release}")));
     }
     let mut consts = BTreeMap::new();
     let mut images = BTreeMap::new();

@@ -43,6 +43,7 @@ pub mod schema_keys;
 pub mod shard;
 pub mod stamp;
 pub mod style;
+pub mod suite_operators;
 pub mod teardown;
 pub mod telemetry;
 pub mod template;

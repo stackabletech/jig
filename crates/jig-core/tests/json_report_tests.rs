@@ -989,3 +989,14 @@ fn json_has_each_step_s_start_and_duration() {
         ])
     );
 }
+
+#[test]
+fn json_names_the_release_only_when_the_run_was_given_one() {
+    let mut summary = RunSummary::from_reports("4a4abc57", &[failed_report()], true, None, None);
+    let without = serde_json::to_value(&summary).unwrap();
+    summary.release = Some("26.11".to_string());
+    let with = serde_json::to_value(&summary).unwrap();
+
+    assert!(without.get("release").is_none(), "{without}");
+    assert_eq!(with["release"], "26.11");
+}

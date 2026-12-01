@@ -67,6 +67,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
     };
 
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

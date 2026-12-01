@@ -52,6 +52,7 @@ async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
         }],
     };
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

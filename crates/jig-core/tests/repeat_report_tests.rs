@@ -93,7 +93,7 @@ fn a_run_without_repeat_has_no_attempt_anywhere() {
 /// CI systems key a test's history on its name, and every attempt is the same test.
 #[test]
 fn every_attempt_is_a_junit_testcase_with_the_combinations_name() {
-    let xml = junit::render("run", &[repeated(3)], true, None, None);
+    let xml = junit::render("run", &[repeated(3)], true, None, None, None);
 
     assert_eq!(
         xml.matches("<testcase name=\"zookeeper_version=3.9.5\"")
@@ -114,6 +114,7 @@ fn the_markdown_names_each_attempt_and_counts_the_failures() {
         elapsed: None,
         parallel: 2,
         shard: None,
+        release: None,
         facts: None,
         operators: None,
     };
@@ -193,6 +194,7 @@ fn a_combination_none_of_whose_attempts_ran_has_no_repeat_line() {
         elapsed: None,
         parallel: 1,
         shard: None,
+        release: None,
         facts: None,
         operators: None,
     };

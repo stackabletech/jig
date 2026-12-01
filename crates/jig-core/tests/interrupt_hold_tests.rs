@@ -48,6 +48,7 @@ async fn an_interrupted_hold_cancels_the_step() {
         }],
     };
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

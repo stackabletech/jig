@@ -46,6 +46,7 @@ async fn a_terminated_command_cancels_the_step() {
         }],
     };
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

@@ -53,6 +53,7 @@ async fn no_step_starts_after_the_interrupt() {
         }],
     };
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

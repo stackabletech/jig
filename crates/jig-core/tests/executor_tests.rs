@@ -83,6 +83,7 @@ fn default_opts() -> RunOptions {
 
 fn empty_config() -> Config {
     Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
@@ -1798,6 +1799,7 @@ async fn run_with_failing_teardown(
         }],
     };
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: policy,
         ..empty_config()
     };

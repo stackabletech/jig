@@ -150,6 +150,7 @@ tasks:
 #[tokio::test]
 async fn end_to_end_assertion_failure_skips_dependents() {
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),
@@ -228,6 +229,7 @@ tasks:
 #[tokio::test]
 async fn end_to_end_demo_mode_skips_assertions() {
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

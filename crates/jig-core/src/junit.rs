@@ -25,6 +25,7 @@ pub fn render(
     namespace_kept: bool,
     stopped: Option<&StopSummary>,
     shard: Option<&str>,
+    release: Option<&str>,
 ) -> String {
     let mut suites = Vec::new();
     for report in reports {
@@ -101,6 +102,14 @@ pub fn render(
                 "      <property name=\"{}shard\" value=\"{}\"/>",
                 crate::stamp::PREFIX,
                 attribute(shard)
+            );
+        }
+        if let Some(release) = release {
+            let _ = writeln!(
+                out,
+                "      <property name=\"{}release\" value=\"{}\"/>",
+                crate::stamp::PREFIX,
+                attribute(release)
             );
         }
         out.push_str("    </properties>\n");

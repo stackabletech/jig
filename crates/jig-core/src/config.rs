@@ -50,6 +50,11 @@ pub struct Config {
     /// Whether a teardown that fails costs the combination. A case's own `teardown:` wins.
     #[serde(default)]
     pub teardown: Option<TeardownPolicy>,
+
+    /// The SDP operators the suite needs, as stackablectl names them, and their versions. `jig run`
+    /// installs those missing before the first case. See [`crate::suite_operators`].
+    #[serde(default)]
+    pub operators: BTreeMap<String, String>,
 }
 
 /// `jig.yaml` as one run reads it: the file, and beside it what `--add`, `--image` and a `--set`

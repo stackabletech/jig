@@ -46,6 +46,7 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
         }],
     };
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

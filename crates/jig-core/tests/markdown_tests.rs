@@ -81,6 +81,7 @@ fn context() -> RunContext {
         elapsed: Some(Duration::from_millis(190_300)),
         parallel: 1,
         shard: None,
+        release: None,
         facts: Some("openshift=false (detected)".to_string()),
         operators: None,
     }
@@ -347,6 +348,7 @@ fn a_run_stopped_before_its_first_case_has_no_table() {
         elapsed: None,
         parallel: 1,
         shard: None,
+        release: None,
         facts: None,
         operators: None,
     };
@@ -381,6 +383,7 @@ fn the_setup_names_what_the_command_line_changed() {
     let context = RunContext {
         parallel: 2,
         shard: None,
+        release: None,
         ..context()
     };
 
@@ -706,4 +709,25 @@ fn no_passed_row_is_shown_while_a_failed_row_is_cut() {
             "padding {padding}: a passed row took the place of a failed one"
         );
     }
+}
+
+#[test]
+fn the_setup_names_the_release_the_operators_were_installed_at() {
+    let mut report = RunReport::new("znode", Path::new("tests"), false);
+    report.plan(0, dims("3.9.5"));
+    passed(&mut report, 0, 10);
+    let context = RunContext {
+        release: Some("26.11".to_string()),
+        ..context()
+    };
+
+    let document = parse(&markdown::render(&[report], None, &context));
+
+    assert_eq!(
+        document.paragraphs.last().unwrap(),
+        &format!(
+            "Setup: jig {}, cluster facts openshift=false (detected), --release 26.11.",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
 }

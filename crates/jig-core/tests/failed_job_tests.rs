@@ -109,6 +109,7 @@ async fn run(reactor: Arc<MockReactor>, timeout: Duration, step: Step) -> Ended 
         }],
     };
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

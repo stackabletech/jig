@@ -1,0 +1,624 @@
+//! `jig.yaml`'s `operators:`: the operators a suite needs, installed before the first case when the
+//! cluster lacks them, and never replaced or removed.
+
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use jig_core::{
+    config::{Config, TestCase},
+    exclusive::{Conflict, NAMESPACE, RunLease, VERSIONS_KEY, lease_name},
+    reactor::{MockReactor, Reactor},
+    suite_operators::{
+        Mismatch, Outcome, case_refusal, ensure, install_command, installed_command,
+        parse_installed, stackablectl_refusal, wanted, wanted_at_release,
+    },
+};
+use yaml_serde::Value;
+
+const INSTALLED: &str = "stackablectl operator installed -o json --no-cache";
+const LEASES: &str = "coordination.k8s.io/v1";
+
+fn yaml(text: &str) -> Value {
+    yaml_serde::from_str(text).expect("valid YAML in the test")
+}
+
+fn versions(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(name, version)| ((*name).to_string(), (*version).to_string()))
+        .collect()
+}
+
+fn listed() -> BTreeMap<String, String> {
+    versions(&[
+        ("commons", "0.0.0-dev"),
+        ("secret", "0.0.0-dev"),
+        ("zookeeper", "0.0.0-dev"),
+    ])
+}
+
+/// stackablectl's answer, in the shape 1.5 prints.
+fn installed_json(pairs: &[(&str, &str)]) -> String {
+    let releases: Vec<String> = pairs
+        .iter()
+        .map(|(name, version)| {
+            format!(
+                r#""{name}-operator":{{"name":"{name}-operator","version":"{version}","namespace":"stackable-operators","status":"deployed","lastUpdated":"2026-11-27 11:28:35 +0100 CET"}}"#
+            )
+        })
+        .collect();
+    format!("{{{}}}", releases.join(","))
+}
+
+/// An operator as `find_stackable` sees it: a CRD whose conversion webhook names
+/// `<namespace>/<name>-operator`, the Service, and a running pod behind it logging `version`.
+fn running_operator(reactor: &MockReactor, name: &str, namespace: &str, version: &str) {
+    let service = format!("{name}-operator");
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        &format!("things.{name}.stackable.tech"),
+        yaml(&format!(
+            "metadata: {{name: things.{name}.stackable.tech}}
+spec:
+  group: {name}.stackable.tech
+  conversion:
+    webhook:
+      clientConfig:
+        service: {{namespace: {namespace}, name: {service}}}"
+        )),
+    );
+    reactor.set_resource(
+        "v1",
+        "Service",
+        &service,
+        yaml(&format!(
+            "metadata: {{name: {service}}}\nspec: {{selector: {{app: {service}}}}}"
+        )),
+    );
+    let pod = format!("{service}-pod");
+    reactor.set_resource(
+        "v1",
+        "Pod",
+        &pod,
+        yaml(&format!(
+            "metadata: {{name: {pod}, labels: {{app: {service}}}}}
+spec: {{containers: [{{name: {service}, image: {service}}}]}}
+status:
+  phase: Running
+  containerStatuses: [{{name: {service}, image: {service}}}]"
+        )),
+    );
+    reactor.set_log(
+        &pod,
+        &service,
+        &format!("INFO Starting built_info.pkg_version=\"{version}\"\n"),
+    );
+}
+
+async fn ensure_on(
+    reactor: &MockReactor,
+    wanted: &BTreeMap<String, String>,
+    timeout: Duration,
+) -> (anyhow::Result<Outcome>, Vec<BTreeMap<String, String>>) {
+    let announced = Mutex::new(Vec::new());
+    let outcome = ensure(
+        reactor,
+        wanted,
+        Path::new("."),
+        Instant::now() + timeout,
+        Duration::from_millis(20),
+        &|missing| {
+            announced
+                .lock()
+                .expect("not poisoned")
+                .push(missing.clone());
+        },
+    )
+    .await;
+    (outcome, announced.into_inner().expect("not poisoned"))
+}
+
+#[test]
+fn operators_in_jig_yaml_map_each_operator_to_its_version() {
+    let config: Config =
+        yaml_serde::from_str("operators:\n  commons: 0.0.0-dev\n  zookeeper: 0.0.0-pr123\n")
+            .unwrap();
+    let none: Config = yaml_serde::from_str("{}").unwrap();
+
+    assert_eq!(
+        config.operators,
+        versions(&[("commons", "0.0.0-dev"), ("zookeeper", "0.0.0-pr123")])
+    );
+    assert!(none.operators.is_empty());
+}
+
+#[test]
+fn operator_flags_replace_a_version_and_leave_an_operator_out() {
+    let wanted = wanted(
+        &listed(),
+        &[("zookeeper".to_string(), "0.0.0-pr123".to_string())],
+        &["secret".to_string()],
+    )
+    .unwrap();
+
+    assert_eq!(
+        wanted,
+        versions(&[("commons", "0.0.0-dev"), ("zookeeper", "0.0.0-pr123")])
+    );
+}
+
+#[test]
+fn operator_flags_naming_an_operator_jig_yaml_does_not_list_are_refused() {
+    let unknown = wanted(
+        &listed(),
+        &[("kafka".to_string(), "1.0.0".to_string())],
+        &[],
+    )
+    .unwrap_err()
+    .to_string();
+    let skipped = wanted(&listed(), &[], &["kafka".to_string()])
+        .unwrap_err()
+        .to_string();
+    let none_listed = wanted(&BTreeMap::new(), &[], &["kafka".to_string()])
+        .unwrap_err()
+        .to_string();
+    let both = wanted(
+        &listed(),
+        &[("secret".to_string(), "1.0.0".to_string())],
+        &["secret".to_string()],
+    )
+    .unwrap_err()
+    .to_string();
+
+    assert_eq!(
+        unknown,
+        "--operator kafka=1.0.0 names an operator jig.yaml's 'operators:' does not list; it \
+         lists commons, secret, zookeeper"
+    );
+    assert!(
+        skipped.starts_with("--skip-operator kafka names"),
+        "{skipped}"
+    );
+    assert!(none_listed.ends_with("it lists none"), "{none_listed}");
+    assert_eq!(
+        both,
+        "secret is given to both --operator and --skip-operator"
+    );
+}
+
+#[test]
+fn stackablectl_names_an_operator_by_its_helm_release_without_the_suffix() {
+    let installed = parse_installed(&installed_json(&[
+        ("zookeeper", "26.11.0"),
+        ("spark-k8s", "0.0.0-dev"),
+    ]))
+    .unwrap();
+
+    assert_eq!(
+        installed,
+        versions(&[("spark-k8s", "0.0.0-dev"), ("zookeeper", "26.11.0")])
+    );
+    assert!(parse_installed("{}").unwrap().is_empty());
+    assert!(parse_installed("no JSON").is_err());
+}
+
+#[test]
+fn the_install_names_each_operator_with_its_version() {
+    assert_eq!(
+        install_command(&versions(&[
+            ("commons", "0.0.0-dev"),
+            ("zookeeper", "0.0.0-pr123")
+        ])),
+        "stackablectl operator install 'commons=0.0.0-dev' 'zookeeper=0.0.0-pr123' --no-cache"
+    );
+    assert_eq!(installed_command(), INSTALLED);
+}
+
+#[tokio::test]
+async fn only_the_operators_the_cluster_lacks_are_installed_and_every_one_is_waited_for() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &installed_json(&[("commons", "0.0.0-dev")]),
+        "",
+    );
+    let install =
+        "stackablectl operator install 'secret=0.0.0-dev' 'zookeeper=0.0.0-dev' --no-cache";
+    reactor.set_command_result(install, 0, "", "");
+    for name in ["commons", "secret", "zookeeper"] {
+        running_operator(&reactor, name, "stackable-operators", "0.0.0-dev");
+    }
+
+    let (outcome, announced) = ensure_on(&reactor, &listed(), Duration::from_secs(2)).await;
+
+    assert_eq!(
+        outcome.unwrap(),
+        Outcome::Ready {
+            installed: versions(&[("secret", "0.0.0-dev"), ("zookeeper", "0.0.0-dev")]),
+            present: versions(&[("commons", "0.0.0-dev")]),
+        }
+    );
+    assert_eq!(
+        announced,
+        [versions(&[
+            ("secret", "0.0.0-dev"),
+            ("zookeeper", "0.0.0-dev")
+        ])]
+    );
+    assert_eq!(reactor.command_log(), [INSTALLED, install]);
+}
+
+#[tokio::test]
+async fn operators_installed_at_their_versions_are_left_alone() {
+    let reactor = MockReactor::new();
+    let all = [
+        ("commons", "0.0.0-dev"),
+        ("secret", "0.0.0-dev"),
+        ("zookeeper", "0.0.0-dev"),
+    ];
+    reactor.set_command_result(INSTALLED, 0, &installed_json(&all), "");
+    for (name, version) in all {
+        running_operator(&reactor, name, "stackable-operators", version);
+    }
+
+    let (outcome, announced) = ensure_on(&reactor, &listed(), Duration::from_secs(2)).await;
+
+    assert_eq!(
+        outcome.unwrap(),
+        Outcome::Ready {
+            installed: BTreeMap::new(),
+            present: listed(),
+        }
+    );
+    assert!(announced.is_empty());
+    assert_eq!(reactor.command_log(), [INSTALLED]);
+}
+
+#[tokio::test]
+async fn an_operator_at_another_version_refuses_the_run_and_nothing_is_installed() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &installed_json(&[("zookeeper", "26.11.0")]),
+        "",
+    );
+
+    let (outcome, announced) = ensure_on(&reactor, &listed(), Duration::from_secs(2)).await;
+
+    let Outcome::Refused(mismatches) = outcome.unwrap() else {
+        panic!("an operator at another version must refuse the run");
+    };
+    assert_eq!(
+        mismatches,
+        [Mismatch::Version {
+            operator: "zookeeper".to_string(),
+            installed: "26.11.0".to_string(),
+            wanted: "0.0.0-dev".to_string(),
+        }]
+    );
+    assert_eq!(
+        mismatches[0].to_string(),
+        "zookeeper-operator 26.11.0 is installed and this run wants 0.0.0-dev; uninstall it, run \
+         with --operator zookeeper=26.11.0, or skip the install with --skip-operator zookeeper or \
+         --skip-release"
+    );
+    assert!(announced.is_empty());
+    assert_eq!(reactor.command_log(), [INSTALLED]);
+}
+
+#[tokio::test]
+async fn an_operator_serving_its_crds_from_another_namespace_refuses_the_run() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(INSTALLED, 0, "{}", "");
+    running_operator(&reactor, "zookeeper", "default", "0.0.0-dev");
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-dev")]),
+        Duration::from_secs(2),
+    )
+    .await;
+
+    assert_eq!(
+        outcome.unwrap(),
+        Outcome::Refused(vec![Mismatch::Elsewhere {
+            operator: "zookeeper".to_string(),
+            service: "default/zookeeper-operator".to_string(),
+        }])
+    );
+    assert_eq!(reactor.command_log(), [INSTALLED]);
+}
+
+#[tokio::test]
+async fn an_operator_that_never_runs_its_version_fails_naming_what_it_runs() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(INSTALLED, 0, "{}", "");
+    reactor.set_command_result(
+        "stackablectl operator install 'zookeeper=0.0.0-dev' --no-cache",
+        0,
+        "",
+        "",
+    );
+    running_operator(&reactor, "zookeeper", "stackable-operators", "26.11.0");
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-dev")]),
+        Duration::from_millis(200),
+    )
+    .await;
+
+    let error = format!("{:#}", outcome.unwrap_err());
+    assert_eq!(
+        error,
+        "the suite's operators did not start: zookeeper-operator: 26.11.0, waiting for 0.0.0-dev"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_install_fails_with_stackablectl_s_error() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(INSTALLED, 0, "{}", "");
+    reactor.set_command_result(
+        "stackablectl operator install 'zookeeper=0.0.0-pr9' --no-cache",
+        1,
+        "",
+        "no such chart version\n",
+    );
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "0.0.0-pr9")]),
+        Duration::from_secs(2),
+    )
+    .await;
+
+    assert_eq!(
+        format!("{:#}", outcome.unwrap_err()),
+        "stackablectl operator install 'zookeeper=0.0.0-pr9' --no-cache exited 1: no such chart \
+         version"
+    );
+}
+
+#[test]
+fn a_suite_installing_operators_cannot_have_a_case_installing_its_own() {
+    let dir = std::env::temp_dir().join(format!("jig-suite-operators-{}", std::process::id()));
+    let write = |name: &str, scenario: &str| {
+        let case_dir = dir.join(name);
+        std::fs::create_dir_all(&case_dir).unwrap();
+        let file = case_dir.join(format!("{name}.yaml"));
+        std::fs::write(&file, scenario).unwrap();
+        TestCase {
+            name: name.to_string(),
+            dir: case_dir,
+            scenario_file: file,
+        }
+    };
+    let plain = write("smoke", "tasks: []\n");
+    let upgrade = write(
+        "upgrade",
+        "exclusive: true\noperators:\n  release: \"26.7\"\n  install: [zookeeper]\ntasks: []\n",
+    );
+    let config: Config = yaml_serde::from_str("operators: {zookeeper: 0.0.0-dev}").unwrap();
+    let without: Config = yaml_serde::from_str("{}").unwrap();
+
+    let both = [plain, upgrade];
+
+    let refusal = case_refusal(&config, &both).unwrap();
+
+    assert!(
+        refusal.contains("move case upgrade to a suite"),
+        "{refusal}"
+    );
+    assert_eq!(case_refusal(&config, &both[..1]), None);
+    assert_eq!(case_refusal(&without, &both), None);
+    let findings = jig_core::lint::lint(&config, &both);
+    assert!(
+        findings
+            .iter()
+            .any(|finding| finding.location == "jig.yaml, operators"),
+        "{findings:?}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_run_installing_operators_needs_stackablectl_on_path() {
+    let empty = std::env::temp_dir().join(format!("jig-no-stackablectl-{}", std::process::id()));
+    std::fs::create_dir_all(&empty).unwrap();
+
+    let refusal = stackablectl_refusal(&listed(), Some(empty.as_os_str()));
+
+    assert!(
+        refusal.is_some_and(
+            |refusal| refusal.contains("stackablectl is not an executable file on PATH")
+        )
+    );
+    assert_eq!(
+        stackablectl_refusal(&BTreeMap::new(), Some(empty.as_os_str())),
+        None
+    );
+    std::fs::remove_dir_all(&empty).unwrap();
+}
+
+/// A Lease as another run wrote it while it needs `versions`.
+fn lease_needing(run_id: &str, versions: &str) -> Value {
+    yaml(&format!(
+        "apiVersion: {LEASES}
+kind: Lease
+metadata:
+  name: {name}
+  namespace: {NAMESPACE}
+  labels: {{app.kubernetes.io/managed-by: jig, jig.stackable.tech/run: {run_id}}}
+  annotations: {{{VERSIONS_KEY}: \"{versions}\"}}
+spec: {{holderIdentity: {run_id}, leaseDurationSeconds: 60, renewTime: \"{renewed}\"}}",
+        name = lease_name(run_id),
+        renewed = k8s_openapi::jiff::Timestamp::now(),
+    ))
+}
+
+#[tokio::test]
+async fn a_run_records_the_operator_versions_it_needs_on_its_lease() {
+    let reactor = Arc::new(MockReactor::new());
+
+    let (lease, _) = RunLease::acquire_with_operators(reactor.clone(), "aaaa1111", None, &listed())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let written = reactor
+        .get(NAMESPACE, LEASES, "Lease", &lease_name("aaaa1111"))
+        .await
+        .unwrap();
+    assert_eq!(
+        written["metadata"]["annotations"][VERSIONS_KEY].as_str(),
+        Some("commons=0.0.0-dev,secret=0.0.0-dev,zookeeper=0.0.0-dev")
+    );
+    lease.release().await;
+}
+
+#[tokio::test]
+async fn a_run_needing_another_version_of_an_operator_a_live_run_needs_is_refused() {
+    let reactor = Arc::new(MockReactor::new());
+    let other = lease_needing("bbbb2222", "commons=0.0.0-dev,zookeeper=26.11.0");
+    reactor.set_resource(LEASES, "Lease", &lease_name("bbbb2222"), other);
+
+    let conflict = RunLease::acquire_with_operators(reactor.clone(), "aaaa1111", None, &listed())
+        .await
+        .unwrap()
+        .err()
+        .unwrap();
+
+    assert_eq!(
+        conflict,
+        Conflict::OperatorVersion {
+            run_id: "bbbb2222".to_string(),
+            operator: "zookeeper".to_string(),
+            theirs: "26.11.0".to_string(),
+            ours: "0.0.0-dev".to_string(),
+        }
+    );
+    assert!(
+        conflict.to_string().starts_with(
+            "run bbbb2222 needs zookeeper-operator 26.11.0 and this run needs 0.0.0-dev"
+        ),
+        "{conflict}"
+    );
+    let names: Vec<String> = reactor
+        .list(NAMESPACE, LEASES, "Lease", None)
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|lease| lease["metadata"]["name"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(
+        names,
+        [lease_name("bbbb2222")],
+        "the refused run's Lease is deleted"
+    );
+}
+
+#[tokio::test]
+async fn runs_needing_the_same_versions_or_other_operators_share_the_cluster() {
+    let reactor = Arc::new(MockReactor::new());
+    let other = lease_needing("bbbb2222", "commons=0.0.0-dev,kafka=26.11.0");
+    reactor.set_resource(LEASES, "Lease", &lease_name("bbbb2222"), other);
+
+    let acquired =
+        RunLease::acquire_with_operators(reactor.clone(), "aaaa1111", None, &listed()).await;
+
+    assert!(acquired.unwrap().is_ok());
+}
+
+const DESCRIBE_26_11: &str = "stackablectl release describe '26.11' -o json --no-cache";
+
+fn release_26_11(reactor: &MockReactor) {
+    reactor.set_command_result(
+        DESCRIBE_26_11,
+        0,
+        r#"{"products":{"commons":{"operatorVersion":"26.11.0"},"secret":{"operatorVersion":"26.11.0"},"zookeeper":{"operatorVersion":"26.11.0"}}}"#,
+        "",
+    );
+}
+
+async fn at_26_11(
+    reactor: &MockReactor,
+    listed: &BTreeMap<String, String>,
+    overrides: &[(String, String)],
+    skipped: &[String],
+) -> anyhow::Result<BTreeMap<String, String>> {
+    wanted_at_release(
+        reactor,
+        "26.11",
+        listed,
+        overrides,
+        skipped,
+        Path::new("."),
+        Instant::now() + Duration::from_secs(2),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_release_gives_every_listed_operator_its_version_and_operator_flags_still_apply() {
+    let reactor = MockReactor::new();
+    release_26_11(&reactor);
+
+    let all = at_26_11(&reactor, &listed(), &[], &[]).await.unwrap();
+    let flagged = at_26_11(
+        &reactor,
+        &listed(),
+        &[("zookeeper".to_string(), "0.0.0-pr123".to_string())],
+        &["secret".to_string()],
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        all,
+        versions(&[
+            ("commons", "26.11.0"),
+            ("secret", "26.11.0"),
+            ("zookeeper", "26.11.0")
+        ])
+    );
+    assert_eq!(
+        flagged,
+        versions(&[("commons", "26.11.0"), ("zookeeper", "0.0.0-pr123")])
+    );
+}
+
+#[tokio::test]
+async fn an_operator_the_release_does_not_have_is_an_error_naming_it() {
+    let reactor = MockReactor::new();
+    release_26_11(&reactor);
+    let mut with_kafka = listed();
+    with_kafka.insert("kafka".to_string(), "0.0.0-dev".to_string());
+
+    let error = at_26_11(&reactor, &with_kafka, &[], &[])
+        .await
+        .unwrap_err()
+        .to_string();
+    let skipped = at_26_11(&reactor, &with_kafka, &[], &["kafka".to_string()]).await;
+    let overridden = at_26_11(
+        &reactor,
+        &with_kafka,
+        &[("kafka".to_string(), "0.0.0-dev".to_string())],
+        &[],
+    )
+    .await;
+
+    assert!(
+        error.starts_with("release 26.11 has no operator 'kafka'"),
+        "{error}"
+    );
+    assert!(skipped.is_ok(), "{skipped:?}");
+    assert!(overridden.is_ok(), "{overridden:?}");
+}

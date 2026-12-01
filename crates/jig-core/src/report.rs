@@ -1518,6 +1518,9 @@ pub struct RunSummary {
     /// told apart and merged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shard: Option<String>,
+    /// `--release`, the SDP release whose versions the run installed `jig.yaml`'s `operators:` at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release: Option<String>,
     pub cases: Vec<CaseSummary>,
 }
 
@@ -1666,6 +1669,7 @@ impl RunSummary {
             stopped,
             operators,
             shard: None,
+            release: None,
             cases,
         }
     }

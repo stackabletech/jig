@@ -34,7 +34,7 @@ fn crd_kind() -> KindRef {
 
 /// `--no-cache`, because stackablectl's cached release list does not know a release published
 /// after it was written.
-fn stackablectl(args: &[String], release_file: Option<&Path>) -> String {
+pub(crate) fn stackablectl(args: &[String], release_file: Option<&Path>) -> String {
     let mut parts = vec!["stackablectl".to_string()];
     parts.extend(args.iter().cloned());
     parts.push("--no-cache".to_string());
@@ -107,7 +107,7 @@ pub fn stackablectl_refusal(installing: &[String], path: Option<&OsStr>) -> Opti
     ))
 }
 
-fn stackablectl_on(path: &OsStr) -> bool {
+pub(crate) fn stackablectl_on(path: &OsStr) -> bool {
     std::env::split_paths(path).any(|dir| {
         std::fs::metadata(dir.join("stackablectl"))
             .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)

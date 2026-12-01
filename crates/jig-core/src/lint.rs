@@ -170,6 +170,10 @@ fn check_config(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
         .flat_map(|scenario| scenario.dimensions.into_iter().map(|d| d.name))
         .collect();
 
+    if let Some(refusal) = crate::suite_operators::case_refusal(config, cases) {
+        findings.push(Finding::error("jig.yaml, operators", refusal));
+    }
+
     for name in config.dimensions.keys() {
         if !used.contains(name) {
             findings.push(Finding::warning(

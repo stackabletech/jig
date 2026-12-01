@@ -50,6 +50,7 @@ async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
         tasks: vec![task("fails", "exit 1"), task("interrupted", "wait")],
     };
     let config = Config {
+        operators: std::collections::BTreeMap::new(),
         teardown: None,
         consts: HashMap::new(),
         dimensions: HashMap::new(),

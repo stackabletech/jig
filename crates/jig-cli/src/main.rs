@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io::IsTerminal,
     path::{Path, PathBuf},
     sync::{
@@ -202,6 +202,25 @@ struct RunArgs {
     /// Override a detected cluster fact (repeatable, e.g. --fact openshift=true)
     #[arg(help_heading = WHAT, long = "fact", value_parser = parse_key_value)]
     facts: Vec<(String, String)>,
+
+    /// Install this version of an operator jig.yaml's `operators:` lists, rather than the one it
+    /// names. Repeatable: --operator zookeeper=0.0.0-pr123
+    #[arg(help_heading = WHAT, long = "operator", value_parser = parse_key_value, conflicts_with = "skip_release")]
+    operator_versions: Vec<(String, String)>,
+
+    /// Leave an operator jig.yaml's `operators:` lists to whatever the cluster runs, such as a
+    /// local build. Repeatable
+    #[arg(help_heading = WHAT, long = "skip-operator", value_name = "NAME", conflicts_with = "skip_release")]
+    skip_operators: Vec<String>,
+
+    /// Install none of jig.yaml's `operators:`, and test against what the cluster runs
+    #[arg(help_heading = WHAT, long)]
+    skip_release: bool,
+
+    /// Install jig.yaml's `operators:` at the versions this SDP release names rather than those
+    /// jig.yaml gives: --release 26.11. --operator still replaces one
+    #[arg(help_heading = WHAT, long, value_name = "SDP_RELEASE", conflicts_with = "skip_release")]
+    release: Option<String>,
 
     /// Run the i-th of n parts of the run, to spread it over n clusters with the same flags:
     /// --shard 2/4. Every n-th combination, in the order the plan lists them
@@ -631,6 +650,7 @@ fn write_reports(
             namespace_kept,
             stopped.as_ref(),
             context.shard.as_deref(),
+            context.release.as_deref(),
         );
         match write_creating_parents(path, xml.as_bytes()) {
             Ok(()) => outln!("\n  JUnit XML written to {}", path.display()),
@@ -646,6 +666,7 @@ fn write_reports(
             context.operators.clone(),
         );
         summary.shard.clone_from(&context.shard);
+        summary.release.clone_from(&context.release);
         let json = serde_json::to_string_pretty(&summary)?;
         match write_creating_parents(path, (json + "\n").as_bytes()) {
             Ok(()) => outln!("\n  results written to {}", path.display()),
@@ -996,9 +1017,9 @@ async fn find_operators(
 }
 
 /// Exits refusing the run when it applies a kind the cluster does not serve.
-fn refuse_unserved_kinds(missing: &[jig_core::preflight::MissingKind], style: Style) {
+fn refuse_unserved_kinds(missing: &[jig_core::preflight::MissingKind], style: Style) -> bool {
     if missing.is_empty() {
-        return;
+        return false;
     }
     errln!(
         "{}",
@@ -1019,17 +1040,17 @@ fn refuse_unserved_kinds(missing: &[jig_core::preflight::MissingKind], style: St
          apiVersion/kind. If the run itself installs it in a way jig cannot see, such \
          as an operator a task deploys, list it under unserved_kinds.allow in jig.yaml."
     );
-    std::process::exit(EXIT_REFUSED);
+    true
 }
 
-/// Prints the name check's warnings, and exits refusing the run when combinations would share a
-/// cluster-scoped object.
-fn refuse_shared_names(preflight: &jig_core::preflight::Report, style: Style) {
+/// Prints the name check's warnings, and the refusal when combinations would share a
+/// cluster-scoped object. Returns whether it refused.
+fn refuse_shared_names(preflight: &jig_core::preflight::Report, style: Style) -> bool {
     for warning in &preflight.warnings {
         errln!("{} {warning}", style.yellow("warning:"));
     }
     if !preflight.has_violations() {
-        return;
+        return false;
     }
     errln!(
         "{}",
@@ -1061,7 +1082,7 @@ fn refuse_shared_names(preflight: &jig_core::preflight::Report, style: Style) {
              cluster_scoped.allow to share one across combinations."
         );
     }
-    std::process::exit(EXIT_REFUSED);
+    true
 }
 
 /// The table of combinations and the counts. `cleanup` is how long the teardown of a run of one
@@ -1796,6 +1817,10 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         repeat,
         shard,
         pause_on_failure,
+        operator_versions,
+        skip_operators,
+        skip_release,
+        release,
     } = args;
     if pause_on_failure
         && let Some(refusal) = pause_refusal(std::io::stdin().is_terminal(), parallel)
@@ -1829,6 +1854,17 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         errln!("No test cases found in {}", test_directory.display());
         std::process::exit(EXIT_REFUSED);
     }
+    if let Some(refusal) = jig_core::suite_operators::case_refusal(&config, &cases) {
+        anyhow::bail!(refusal);
+    }
+    if release.is_some() && config.operators.is_empty() {
+        anyhow::bail!("--release installs jig.yaml's 'operators:', and jig.yaml lists none");
+    }
+    let mut suite_operators = if skip_release {
+        BTreeMap::new()
+    } else {
+        jig_core::suite_operators::wanted(&config.operators, &operator_versions, &skip_operators)?
+    };
     let cases = selected_cases(cases, case.as_deref(), &selection, &test_directory);
 
     // One id for the whole invocation, so every combination's objects share it and
@@ -1905,6 +1941,12 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     ) {
         anyhow::bail!(refusal);
     }
+    if let Some(refusal) = jig_core::suite_operators::stackablectl_refusal(
+        &suite_operators,
+        std::env::var_os("PATH").as_deref(),
+    ) {
+        anyhow::bail!(refusal);
+    }
 
     let style = Style::new(color.into());
     let reactor = Arc::new(KubeReactor::new().await?);
@@ -1939,21 +1981,76 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     };
     refuse_stopped_operators(&setup).await;
     refuse_recorded_installs(&setup).await;
-    let operators = preflight(
-        &setup,
-        &planned,
-        preset_line.as_deref(),
-        shard_line.as_deref(),
-    )
-    .await?;
-    if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
-        dump.operator_pods = found.pods_by_namespace();
+    if let Some(release) = &release {
+        suite_operators = jig_core::suite_operators::wanted_at_release(
+            setup.reactor.as_ref(),
+            release,
+            &setup.config.file.operators,
+            &operator_versions,
+            &skip_operators,
+            &setup.test_directory,
+            std::time::Instant::now() + std::time::Duration::from_mins(1),
+        )
+        .await?;
     }
 
-    let lease = acquire_lease(&setup, &exclusive_cases).await;
+    // Before the preflight, which needs the CRDs the operators install, so the Lease is released
+    // again on every refusal from here until the run starts.
+    let lease = acquire_lease(&setup, &exclusive_cases, &suite_operators).await;
     let renewal = lease
         .as_ref()
         .map(jig_core::exclusive::RunLease::keep_renewed);
+    let prepared: anyhow::Result<Result<_, i32>> = async {
+        if let Some(release) = &release {
+            install_line(&format!(
+                "jig.yaml's operators at release {release} (--release)"
+            ));
+        }
+        if skip_release && !setup.config.file.operators.is_empty() {
+            install_line("none of jig.yaml's operators (--skip-release)");
+        }
+        for name in &skip_operators {
+            install_line(&format!("not {name} (--skip-operator)"));
+        }
+        if !suite_operators.is_empty()
+            && let Err(code) = install_suite_operators(
+                &setup,
+                &suite_operators,
+                &operator_versions,
+                release.as_deref(),
+                parallel,
+                &report_paths,
+            )
+            .await
+        {
+            return Ok(Err(code));
+        }
+        let operators = preflight(
+            &setup,
+            &planned,
+            preset_line.as_deref(),
+            shard_line.as_deref(),
+        )
+        .await?;
+        Ok(operators.ok_or(EXIT_REFUSED))
+    }
+    .await;
+    if !matches!(prepared, Ok(Ok(_))) {
+        if let Some(renewal) = &renewal {
+            renewal.abort();
+        }
+        if let Some(lease) = &lease {
+            lease.release().await;
+        }
+    }
+    let operators = match prepared {
+        Ok(Ok(operators)) => operators,
+        Ok(Err(code)) => std::process::exit(code),
+        Err(error) => return Err(error),
+    };
+    if let (Some(dump), Ok(found)) = (&mut setup.opts.dump, &operators) {
+        dump.operator_pods = found.pods_by_namespace();
+    }
 
     STARTED.store(true, Ordering::SeqCst);
     tokio::spawn(handle_interrupt(
@@ -1988,6 +2085,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         facts: Some(setup.facts.summary()),
         operators: operators.ok(),
         shard: shard.map(|shard| shard.to_string()),
+        release: release.clone(),
     };
     finish_run(
         &ended.reports,
@@ -2123,6 +2221,7 @@ async fn detect_facts(
                     facts: None,
                     operators: None,
                     shard: None,
+                    release: None,
                 };
                 if let Err(e) = write_reports(report_paths, &[], opts, Some(stopped), &context) {
                     errln!("Error: {e:?}");
@@ -2137,15 +2236,15 @@ async fn detect_facts(
     Ok(facts)
 }
 
-/// Prints the startup block and exits refusing the run when it applies a kind the cluster does
-/// not serve or would share a cluster-scoped object between combinations. Returns the operators
-/// the run depends on, or why they are not known.
+/// Prints the startup block and refuses the run, returning `None`, when it applies a kind the
+/// cluster does not serve or would share a cluster-scoped object between combinations. Returns the
+/// operators the run depends on, or why they are not known.
 async fn preflight(
     setup: &RunSetup,
     planned: &jig_core::plan::Plan,
     preset_line: Option<&str>,
     shard_line: Option<&str>,
-) -> anyhow::Result<Result<RunOperators, String>> {
+) -> anyhow::Result<Option<Result<RunOperators, String>>> {
     let kinds = jig_core::preflight::check_kinds_served(
         &setup.config,
         &setup.cases,
@@ -2173,7 +2272,9 @@ async fn preflight(
 
     // Before any namespace is created, and before the name check, whose warnings about an
     // unresolvable kind would otherwise bury this refusal.
-    refuse_unserved_kinds(&kinds.missing, setup.style);
+    if refuse_unserved_kinds(&kinds.missing, setup.style) {
+        return Ok(None);
+    }
 
     let names = jig_core::preflight::check_cluster_scoped_names(
         &setup.config,
@@ -2184,8 +2285,10 @@ async fn preflight(
         setup.reactor.as_ref(),
     )
     .await?;
-    refuse_shared_names(&names, setup.style);
-    Ok(operators)
+    if refuse_shared_names(&names, setup.style) {
+        return Ok(None);
+    }
+    Ok(Some(operators))
 }
 
 /// The selected cases that are `exclusive: true`.
@@ -2278,12 +2381,105 @@ async fn refuse_recorded_installs(setup: &RunSetup) {
     std::process::exit(EXIT_REFUSED);
 }
 
+/// A line about jig.yaml's `operators:`, aligned with the startup block that follows it.
+fn install_line(text: &str) {
+    outln!("install        {text}");
+}
+
+/// Installs those of jig.yaml's `operators:` the cluster lacks and waits until each runs its
+/// version. Returns the exit code when the run cannot start, having said why: 2 when it refused,
+/// and 3 when the install failed, which stops the run as a cluster that does not answer does,
+/// after writing the reports that say so.
+async fn install_suite_operators(
+    setup: &RunSetup,
+    wanted: &BTreeMap<String, String>,
+    overrides: &[(String, String)],
+    release: Option<&str>,
+    parallel: usize,
+    report_paths: &ReportPaths,
+) -> Result<(), i32> {
+    use jig_core::suite_operators::{Outcome, ensure};
+
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
+    let listed = |operators: &BTreeMap<String, String>| {
+        operators
+            .iter()
+            .map(|(name, version)| {
+                if overrides.iter().any(|(overridden, _)| overridden == name) {
+                    format!("{name}={version} (--operator)")
+                } else {
+                    format!("{name}={version}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let cluster = setup.reactor.cluster().to_string();
+    let on_install = |missing: &BTreeMap<String, String>| {
+        install_line(&format!("{} on {cluster}", listed(missing)));
+    };
+    let started = std::time::Instant::now();
+    let outcome = ensure(
+        setup.reactor.as_ref(),
+        wanted,
+        &setup.test_directory,
+        started + TIMEOUT,
+        setup.opts.poll_interval,
+        &on_install,
+    )
+    .await;
+    match outcome {
+        Ok(Outcome::Ready { installed, present }) => {
+            if installed.is_empty() {
+                install_line(&format!("none, installed already: {}", listed(&present)));
+            } else if present.is_empty() {
+                install_line(&format!("ready after {}s", started.elapsed().as_secs()));
+            } else {
+                install_line(&format!(
+                    "ready after {}s, installed already: {}",
+                    started.elapsed().as_secs(),
+                    listed(&present)
+                ));
+            }
+            Ok(())
+        }
+        Ok(Outcome::Refused(mismatches)) => {
+            for mismatch in &mismatches {
+                errln!("{} {mismatch}", setup.style.red("refused:"));
+            }
+            Err(EXIT_REFUSED)
+        }
+        Err(error) => {
+            let reason = format!("jig.yaml's operators were not installed: {error:#}");
+            errln!(
+                "{} {}",
+                setup.style.red("run stopped:"),
+                jig_core::output::sanitize(&reason)
+            );
+            let context = jig_core::markdown::RunContext {
+                elapsed: None,
+                parallel,
+                facts: Some(setup.facts.summary()),
+                operators: None,
+                shard: None,
+                release: release.map(str::to_string),
+            };
+            let stopped = stop_summary(reason, &setup.cases);
+            if let Err(e) = write_reports(report_paths, &[], &setup.opts, Some(stopped), &context) {
+                errln!("Error: {e:?}");
+            }
+            Err(jig_core::environment::EXIT_STOPPED)
+        }
+    }
+}
+
 /// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run
 /// when another run's Lease forbids it. `None` when this identity may not have a Lease and the run
 /// needs none.
 async fn acquire_lease(
     setup: &RunSetup,
     exclusive_cases: &[String],
+    suite_operators: &BTreeMap<String, String>,
 ) -> Option<Arc<jig_core::exclusive::RunLease>> {
     use jig_core::exclusive::{NAMESPACE, RunLease, lease_name};
 
@@ -2293,7 +2489,14 @@ async fn acquire_lease(
         .map(|tc| tc.name.as_str())
         .filter(|name| exclusive_cases.iter().any(|case| case == name));
     let reactor: Arc<dyn jig_core::reactor::Reactor> = setup.reactor.clone();
-    match RunLease::acquire(reactor, &setup.opts.run_id, first_exclusive).await {
+    match RunLease::acquire_with_operators(
+        reactor,
+        &setup.opts.run_id,
+        first_exclusive,
+        suite_operators,
+    )
+    .await
+    {
         Ok(Ok((lease, acquired))) => {
             for other in &acquired.taken_over {
                 let renewed = other

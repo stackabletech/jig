@@ -32,7 +32,7 @@ jig runs other command-line tools rather than talking to them as libraries, so t
 | `bash` | every `run:` and `check:` step |
 | `kubectl` | `program:` steps, which copy a file into a pod and execute it, and `http:` steps, which run `curl` in a pod |
 | `helm` | `helm:` steps |
-| `stackablectl` | cases with `operators:` |
+| `stackablectl` | a suite whose `jig.yaml` lists `operators:`, and cases with `operators:` |
 
 A kubeconfig pointing at the cluster to test against is the only other requirement.
 
@@ -166,6 +166,8 @@ jig cleanup --all --dry-run     # everything jig created on the cluster
 - **Lists matched by key** where the schema declares list-map keys, and otherwise whole, so an element more or less is a mismatch.
 - **A dimension matrix.** A suite declares what it varies — a product version, a TLS flag — and a case declares which of those it uses.
   `--all` runs every combination, each in its own namespace, and `--set` pins a dimension to one value or replaces a string const for one run.
+- **The operators a suite needs.** `jig.yaml`'s `operators:` lists them as an operator repository's `tests/release.yaml` does, and `jig run` installs those the cluster lacks before the first case, as `scripts/run-tests` does.
+  `--operator zookeeper=0.0.0-pr123` installs a pull request's build, and `--skip-release` tests against what the cluster runs.
 - **Cases that change the cluster for everyone.** A case with `operators:` installs an SDP release before its first task and removes it afterwards.
   `exclusive: true` keeps every other jig run off the cluster while such a case runs.
 - **Cluster facts.** Whether the target is OpenShift is detected, and can be used as a `fact` in tests.

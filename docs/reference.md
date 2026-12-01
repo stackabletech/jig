@@ -104,11 +104,17 @@ a file both want gets copied, not shared.
 
 ## `jig.yaml`
 
-The suite's configuration: the dimensions a run can vary, the consts every case can read, the labels on each generated namespace, the named ways to run the suite, the exceptions to jig's safeguards, and whether teardown is part of the test.
+The suite's configuration: the SDP operators it needs, the dimensions a run can vary, the consts every case can read, the labels on each generated namespace, the named ways to run the suite, the exceptions to jig's safeguards, and whether teardown is part of the test.
 It sits in the test directory, and `--config` points elsewhere.
 Every key is optional, and an unknown key is an error.
 
 ```yaml
+operators:
+  commons: 0.0.0-dev
+  secret: 0.0.0-dev
+  listener: 0.0.0-dev
+  zookeeper: 0.0.0-dev
+
 consts:
   test_namespace_quota: "4"
 
@@ -260,6 +266,37 @@ Whether a failed teardown fails the combination.
 A case's own `teardown:` overrides this one.
 A delete teardown carries on past is a warning under both, and a run that keeps the namespace has no teardown to fail.
 What a combination failed by teardown looks like is in [A namespace that will not delete](operations.md#a-namespace-that-will-not-delete).
+
+### `operators:` — the SDP operators the suite needs
+
+```yaml
+operators:
+  commons: 0.0.0-dev
+  secret: 0.0.0-dev
+  listener: 0.0.0-dev
+  zookeeper: 0.0.0-dev
+```
+
+`jig run` installs those the cluster lacks with stackablectl before the first case, waits until each runs its version, and leaves them installed when the run ends.
+It is the content of an operator repository's `tests/release.yaml`: each operator as stackablectl names it, such as `spark-k8s`, and its version, where `0.0.0-dev` is the build from `main` and `0.0.0-pr<n>` the build of a pull request.
+
+```text
+install        secret=0.0.0-dev, zookeeper=0.0.0-pr123 (--operator) on k3d-test
+install        ready after 48s, installed already: commons=0.0.0-dev, listener=0.0.0-dev
+```
+
+- **Only the missing operators are installed**, with `stackablectl operator install <name>=<version>... --no-cache`. An operator `stackablectl operator installed` reports at its version is left alone, so a second run installs nothing.
+- **An operator installed at another version refuses the run**, with [exit code 2](operations.md#exit-codes) and nothing installed. jig never upgrades or uninstalls an operator, because whoever installed it may still be using it. Uninstall it, or run with one of the flags below.
+- **An operator whose CRDs another namespace's Service serves refuses the run** when stackablectl does not report it, such as one a local build runs. `--skip-operator` tests against it.
+- **jig waits until each operator runs its version**, as [`operators:` on a case](#operators) does: every running pod behind its `<name>-operator` Service has logged that `pkg_version`. A pull request build logs `0.0.0-pr<n>`. The wait ends after 10 minutes, and an install that fails or runs out stops the run with [exit code 3](operations.md#exit-codes).
+- **`--release <sdp-release>`** installs every listed operator at the version that SDP release names, as `stackablectl release describe <sdp-release>` reports it, rather than the version `jig.yaml` gives: `--release 26.11` tests the suite against 26.11, and on a cluster with 26.11 installed installs nothing. An operator the release does not contain is an error, unless `--operator` or `--skip-operator` names it. The install line, `--report-json` (`"release"`), every JUnit `<testsuite>` (the property `jig.stackable.tech/release`) and the Markdown setup line name the release.
+- **`--operator <name>=<version>`** installs another version of a listed operator, such as `--operator zookeeper=0.0.0-pr123`, also on top of `--release`. **`--skip-operator <name>`** leaves one to whatever the cluster runs, and **`--skip-release`** installs none of them. Each flag naming an operator `operators:` does not list is refused.
+- **A run that needs other versions than one still running refuses to start.** Each run records the versions it needs on its [Lease](operations.md#the-operators-a-suite-installs), and refuses when another run's live Lease records a different version of one of them.
+- **A suite with `operators:` cannot have a case with its own [`operators:`](#operators)**, which needs a cluster without Stackable CRDs. Such a case goes in a suite of its own, as `tests/upgrade` is. `jig lint` and `jig run` both refuse it.
+- **stackablectl has to be an executable file on `PATH`**, unless the run is given `--skip-release` or skips every operator.
+
+The install comes before the startup block, since the startup checks need the CRDs the operators install, and before them jig has taken the run's Lease.
+What it leaves on the cluster is in [The operators a suite installs](operations.md#the-operators-a-suite-installs).
 
 ## The scenario file
 
@@ -416,6 +453,7 @@ A task that fails there names what each operator runs, such as `zookeeper-operat
 - **The install is recorded before stackablectl runs**, on `stackable-operators` as the label `jig.stackable.tech/installed-by: <run id>` and the annotation `jig.stackable.tech/operators: <operator>,...`, which jig creates for stackablectl to install into. A jig killed before its teardown, by a second Ctrl+C, the forced exit or SIGKILL, leaves the record, and [`jig cleanup --run <id>`](operations.md#jig-cleanup-and-the-lease) removes the operators from it. The record goes with the namespace once teardown has removed the operators. A run refuses to start, with [exit code 2](operations.md#exit-codes), while `stackable-operators` carries the record, naming the run and its `jig cleanup --run <id>`, because the Lease of a killed run expires after 60 seconds and the next case's install would meet the operators and CRDs it left.
 - **Kept operators keep the run's Lease**, so no jig run starts on the cluster until `jig cleanup --run <id>` has removed the namespace, the operators, the CRDs and the Lease; see [A failed case that installed operators](operations.md#a-failed-case-that-installed-operators).
 - **The case has to be `exclusive: true`**, or it does not parse.
+- **The suite's `jig.yaml` cannot list [`operators:`](#operators--the-sdp-operators-the-suite-needs)**, whose install leaves Stackable CRDs on the cluster.
 - **stackablectl has to be an executable file on `PATH`.** A run that selects such a case is refused before it connects to the cluster, with [exit code 2](operations.md#exit-codes), rather than failing the install with 127.
 - **The startup block cannot name these operators**, as [The operators a run used](operations.md#the-operators-a-run-used) does, since they are not installed when the run starts. The `install-operators` task's output names the version of each.
 
@@ -2047,6 +2085,10 @@ For a local cluster, unset it for the jig process.
 | `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
 | `--image <dim>=[<version>=]<image>` | | give a `type: image` dimension a custom image, for every version or for one; same section |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
+| `--operator <name>=<version>` | | install this version of an operator `jig.yaml`'s [`operators:`](#operators--the-sdp-operators-the-suite-needs) lists, rather than the one it names; repeatable |
+| `--skip-operator <name>` | | leave an operator `jig.yaml`'s `operators:` lists to whatever the cluster runs; repeatable |
+| `--skip-release` | off | install none of `jig.yaml`'s `operators:` |
+| `--release <sdp-release>` | | install `jig.yaml`'s `operators:` at the versions this SDP release names, such as `26.11`, rather than those `jig.yaml` gives; `--operator` still replaces one |
 | `--shard <i>/<n>` | | run only the i-th of n parts of the run, to spread it over n clusters; see [Splitting a run over several clusters](operations.md#splitting-a-run-over-several-clusters) |
 | `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
 | `--fail-fast` | off | stop at the first failed combination: it runs no further task, and no further combination or case starts; combinations already running under `--parallel` finish. Each combination not started is `skipped` with the reason `fail-fast` in the counts and every report, and in the closing list of a plain run; the live view says `fail-fast: jig did not start <n> cases` instead, since its closing list has only the failed rows |

@@ -438,8 +438,14 @@ async fn a_secret_is_redacted_from_everything_kept() {
     let summary =
         RunSummary::from_reports("testrun", std::slice::from_ref(&report), false, None, None);
     let json = serde_json::to_string(&summary).expect("the summary must serialise");
-    let junit =
-        jig_core::junit::render("testrun", std::slice::from_ref(&report), false, None, None);
+    let junit = jig_core::junit::render(
+        "testrun",
+        std::slice::from_ref(&report),
+        false,
+        None,
+        None,
+        None,
+    );
     for kept in [&plain, &rendered, &json, &junit] {
         assert!(!kept.contains(SECRET), "{kept}");
     }

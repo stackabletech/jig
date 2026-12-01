@@ -71,6 +71,7 @@ jig/
 │   │   │   ├── environment.rs  # Failures that stop the run instead of failing every combination
 │   │   │   ├── operators.rs    # Which operators a run depends on, and which build is running
 │   │   │   ├── release.rs      # `operators:`: the SDP release a case installs with stackablectl, and its removal
+│   │   │   ├── suite_operators.rs # jig.yaml's `operators:`: what a suite needs, installed before the first case
 │   │   │   ├── operator_stop.rs # `operator:`: stopping and starting an SDP operator's Deployment
 │   │   │   ├── exclusive.rs    # `exclusive:`: the Lease each run holds, and who may share the cluster
 │   │   │   ├── facts.rs        # Cluster facts, detected from the API group list

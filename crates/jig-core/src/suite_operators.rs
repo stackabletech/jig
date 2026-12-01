@@ -1,0 +1,345 @@
+//! `jig.yaml`'s `operators:`: the SDP operators a suite needs, installed with stackablectl before
+//! the first case and left installed afterwards.
+//!
+//! An operator stackablectl reports at the wanted version is left alone, and one at another version
+//! refuses the run rather than being replaced, since another run or a person may be using it.
+
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result};
+
+use crate::{
+    reactor::{Reactor, Stdin, shell_quote},
+    release::OPERATOR_NAMESPACE,
+};
+
+/// The operators `listed` in `jig.yaml`, with `overrides` (`--operator name=version`) applied and
+/// `skipped` (`--skip-operator name`) left out. Either naming an operator `listed` does not have is
+/// an error, as is the same operator given twice.
+pub fn wanted(
+    listed: &BTreeMap<String, String>,
+    overrides: &[(String, String)],
+    skipped: &[String],
+) -> Result<BTreeMap<String, String>> {
+    let known = || {
+        if listed.is_empty() {
+            "none".to_string()
+        } else {
+            listed.keys().cloned().collect::<Vec<_>>().join(", ")
+        }
+    };
+    let mut wanted = listed.clone();
+    let mut overridden = Vec::new();
+    for (name, version) in overrides {
+        if !listed.contains_key(name) {
+            anyhow::bail!(
+                "--operator {name}={version} names an operator jig.yaml's 'operators:' does not \
+                 list; it lists {}",
+                known()
+            );
+        }
+        if overridden.contains(name) {
+            anyhow::bail!("--operator gives {name} twice");
+        }
+        overridden.push(name.clone());
+        wanted.insert(name.clone(), version.clone());
+    }
+    for name in skipped {
+        if !listed.contains_key(name) {
+            anyhow::bail!(
+                "--skip-operator {name} names an operator jig.yaml's 'operators:' does not list; \
+                 it lists {}",
+                known()
+            );
+        }
+        if overridden.contains(name) {
+            anyhow::bail!("{name} is given to both --operator and --skip-operator");
+        }
+        wanted.remove(name);
+    }
+    Ok(wanted)
+}
+
+/// [`wanted`], with each operator `listed` at the version the SDP `release` names rather than the
+/// one `jig.yaml` gives, as `stackablectl release describe` reports it. `--operator` still replaces
+/// a version. Fails when the release has no operator of that name, unless the flags override or
+/// skip it.
+pub async fn wanted_at_release(
+    reactor: &dyn Reactor,
+    release: &str,
+    listed: &BTreeMap<String, String>,
+    overrides: &[(String, String)],
+    skipped: &[String],
+    cwd: &Path,
+    deadline: Instant,
+) -> Result<BTreeMap<String, String>> {
+    let from_release: Vec<String> = wanted(listed, overrides, skipped)?
+        .into_keys()
+        .filter(|name| !overrides.iter().any(|(overridden, _)| overridden == name))
+        .collect();
+    let versions =
+        crate::release::release_versions(reactor, release, &from_release, None, cwd, deadline)
+            .await?;
+    let mut at_release = listed.clone();
+    at_release.extend(versions);
+    wanted(&at_release, overrides, skipped)
+}
+
+/// Asks stackablectl for the operators Helm has in [`OPERATOR_NAMESPACE`].
+pub fn installed_command() -> String {
+    crate::release::stackablectl(
+        &[
+            "operator".to_string(),
+            "installed".to_string(),
+            "-o".to_string(),
+            "json".to_string(),
+        ],
+        None,
+    )
+}
+
+/// The operators and versions in the output of [`installed_command`], named as stackablectl takes
+/// them: `zookeeper`, not the Helm release `zookeeper-operator`.
+pub fn parse_installed(output: &str) -> Result<BTreeMap<String, String>> {
+    let installed: serde_json::Value = serde_json::from_str(output)
+        .context("stackablectl did not list the installed operators as JSON")?;
+    let releases = installed
+        .as_object()
+        .context("stackablectl did not list the installed operators as a JSON object")?;
+    let mut versions = BTreeMap::new();
+    for (release, details) in releases {
+        let version = details
+            .get("version")
+            .and_then(serde_json::Value::as_str)
+            .with_context(|| format!("stackablectl listed {release} without a version"))?;
+        let name = release.strip_suffix("-operator").unwrap_or(release);
+        versions.insert(name.to_string(), version.to_string());
+    }
+    Ok(versions)
+}
+
+pub fn install_command(operators: &BTreeMap<String, String>) -> String {
+    let mut args = vec!["operator".to_string(), "install".to_string()];
+    args.extend(
+        operators
+            .iter()
+            .map(|(name, version)| shell_quote(&format!("{name}={version}"))),
+    );
+    crate::release::stackablectl(&args, None)
+}
+
+/// An operator the suite wants that is there already in a way jig will not change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mismatch {
+    /// stackablectl reports it at another version.
+    Version {
+        operator: String,
+        installed: String,
+        wanted: String,
+    },
+    /// stackablectl does not report it, and a Service of that name outside
+    /// [`OPERATOR_NAMESPACE`] serves its CRDs, such as one a local build deployed.
+    Elsewhere { operator: String, service: String },
+}
+
+impl std::fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Version {
+                operator,
+                installed,
+                wanted,
+            } => write!(
+                f,
+                "{operator}-operator {installed} is installed and this run wants {wanted}; \
+                 uninstall it, run with --operator {operator}={installed}, or skip the install \
+                 with --skip-operator {operator} or --skip-release"
+            ),
+            Self::Elsewhere { operator, service } => write!(
+                f,
+                "{operator}-operator is not installed by stackablectl, but {service} serves its \
+                 CRDs; run with --skip-operator {operator} to test against it"
+            ),
+        }
+    }
+}
+
+/// Why the run cannot start, or `None` when it can: it installs `wanted`, and `path`, the `PATH`
+/// the commands run with, has no stackablectl.
+pub fn stackablectl_refusal(
+    wanted: &BTreeMap<String, String>,
+    path: Option<&std::ffi::OsStr>,
+) -> Option<String> {
+    if wanted.is_empty() || path.is_some_and(crate::release::stackablectl_on) {
+        return None;
+    }
+    Some(
+        "jig.yaml's 'operators:' installs SDP operators with stackablectl, and stackablectl is not \
+         an executable file on PATH; --skip-release tests against the operators the cluster runs"
+            .to_string(),
+    )
+}
+
+/// What [`ensure`] found and did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// Nothing was installed, because of these.
+    Refused(Vec<Mismatch>),
+    /// Every wanted operator runs its version. `installed` are those this call installed, the rest
+    /// were there already.
+    Ready {
+        installed: BTreeMap<String, String>,
+        present: BTreeMap<String, String>,
+    },
+}
+
+/// Installs those of `wanted` that stackablectl does not report, and waits until every one of
+/// `wanted` runs its version, as [`crate::operators::not_at`] judges it. `on_install` receives the
+/// operators before the install command runs. Fails when stackablectl fails, or when an operator
+/// is not at its version by `deadline`, naming what each one runs.
+pub async fn ensure(
+    reactor: &dyn Reactor,
+    wanted: &BTreeMap<String, String>,
+    cwd: &Path,
+    deadline: Instant,
+    interval: Duration,
+    on_install: &(dyn Fn(&BTreeMap<String, String>) + Sync),
+) -> Result<Outcome> {
+    let installed = parse_installed(&run(reactor, &installed_command(), cwd, deadline).await?)?;
+
+    let mut missing = BTreeMap::new();
+    let mut present = BTreeMap::new();
+    let mut mismatches = Vec::new();
+    for (operator, version) in wanted {
+        match installed.get(operator) {
+            Some(at) if at == version => {
+                present.insert(operator.clone(), version.clone());
+            }
+            Some(at) => mismatches.push(Mismatch::Version {
+                operator: operator.clone(),
+                installed: at.clone(),
+                wanted: version.clone(),
+            }),
+            None => {
+                missing.insert(operator.clone(), version.clone());
+            }
+        }
+    }
+    if !missing.is_empty() {
+        let found = crate::operators::find_stackable(reactor).await?;
+        for operator in missing.keys() {
+            let service = format!("{operator}-operator");
+            if let Some(elsewhere) = found.operators.iter().find(|found| {
+                found
+                    .service
+                    .split_once('/')
+                    .is_some_and(|(namespace, name)| {
+                        name == service && namespace != OPERATOR_NAMESPACE
+                    })
+            }) {
+                mismatches.push(Mismatch::Elsewhere {
+                    operator: operator.clone(),
+                    service: elsewhere.service.clone(),
+                });
+            }
+        }
+    }
+    if !mismatches.is_empty() {
+        return Ok(Outcome::Refused(mismatches));
+    }
+
+    if !missing.is_empty() {
+        on_install(&missing);
+        run(reactor, &install_command(&missing), cwd, deadline).await?;
+    }
+    crate::poll::poll_until(deadline, interval, || async {
+        let found = crate::operators::find_stackable(reactor).await?;
+        let behind = crate::operators::not_at(&found, wanted);
+        if behind.is_empty() {
+            return Ok(());
+        }
+        anyhow::bail!("{}", behind.join("; "))
+    })
+    .await
+    .context("the suite's operators did not start")?;
+    Ok(Outcome::Ready {
+        installed: missing,
+        present,
+    })
+}
+
+async fn run(
+    reactor: &dyn Reactor,
+    command: &str,
+    cwd: &Path,
+    deadline: Instant,
+) -> Result<String> {
+    let output = reactor
+        .run_command(command, cwd, Stdin::Closed, Some(deadline))
+        .await
+        .with_context(|| format!("failed to run {command}"))?;
+    if output.exit_code != 0 {
+        anyhow::bail!(
+            "{command} exited {}: {}",
+            output.exit_code,
+            output.stderr.trim()
+        );
+    }
+    Ok(output.stdout)
+}
+
+/// The value of [`crate::exclusive::VERSIONS_KEY`]: `name=version`, comma-separated.
+pub fn format_versions(versions: &BTreeMap<String, String>) -> String {
+    versions
+        .iter()
+        .map(|(name, version)| format!("{name}={version}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The inverse of [`format_versions`]. An entry without `=` is left out.
+pub fn parse_versions(value: &str) -> BTreeMap<String, String> {
+    value
+        .split(',')
+        .filter_map(|entry| entry.split_once('='))
+        .map(|(name, version)| (name.to_string(), version.to_string()))
+        .collect()
+}
+
+/// Why `jig.yaml`'s `operators:` cannot be used with `cases`, or `None` when it can. A case-level
+/// `operators:` starts from a cluster without Stackable CRDs, which the suite's install never leaves.
+/// A case whose scenario does not load is left to the error that reports it.
+pub fn case_refusal(
+    config: &crate::config::Config,
+    cases: &[crate::config::TestCase],
+) -> Option<String> {
+    if config.operators.is_empty() {
+        return None;
+    }
+    let installing: Vec<&str> = cases
+        .iter()
+        .filter(|case| {
+            crate::config::Scenario::from_file(&case.scenario_file)
+                .is_ok_and(|scenario| scenario.installs_operators())
+        })
+        .map(|case| case.name.as_str())
+        .collect();
+    if installing.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "jig.yaml's 'operators:' installs SDP operators before the first case, and a case-level \
+         'operators:' needs a cluster without Stackable CRDs; move {} {} to a suite whose jig.yaml \
+         has no 'operators:'",
+        if installing.len() == 1 {
+            "case"
+        } else {
+            "cases"
+        },
+        installing.join(", "),
+    ))
+}

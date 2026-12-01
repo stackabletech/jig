@@ -1124,7 +1124,7 @@ fn a_custom_image_is_marked_wherever_a_combination_is_read_but_not_in_the_junit_
     let summary = render_combinations(std::slice::from_ref(&report), false, Style::plain());
     assert!(summary.contains(&format!("[2/2] {label}")), "{summary}");
 
-    let junit = junit::render("4a4abc57", &[report], true, None, None);
+    let junit = junit::render("4a4abc57", &[report], true, None, None, None);
     assert!(
         junit.contains(
             "<testcase name=\"listener_class=cluster-internal, zookeeper_version=3.9.5\" \
