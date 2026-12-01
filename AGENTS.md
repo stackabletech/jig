@@ -71,6 +71,7 @@ jig/
 │   │   │   ├── facts.rs        # Cluster facts, detected from the API group list
 │   │   │   ├── stamp.rs        # The labels and annotations jig puts on what it creates
 │   │   │   ├── interrupt.rs    # Ctrl+C: the flag, and the process groups of running commands
+│   │   │   ├── pause.rs        # --pause-on-failure: where a failed combination waits for an answer
 │   │   │   ├── process.rs      # Running a shell command: its process group, pipes and deadline
 │   │   │   ├── assertion.rs    # Field matching + diff rendering
 │   │   │   ├── embedded.rs     # XML/YAML/JSON inside a string value

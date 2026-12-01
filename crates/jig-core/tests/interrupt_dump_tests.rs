@@ -61,6 +61,7 @@ async fn an_interrupted_scenario_is_not_dumped_even_after_a_failure() {
     };
     let dir = std::env::temp_dir().join(format!("jig-dump-interrupted-{}", std::process::id()));
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,

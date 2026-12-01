@@ -106,6 +106,7 @@ tasks:
     .expect("the mock answers");
     let (tx, mut rx) = mpsc::unbounded_channel();
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,

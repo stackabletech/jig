@@ -229,6 +229,9 @@ pub struct CombinationReport {
     pod_images: BTreeMap<String, BTreeSet<String>>,
     /// Which attempt of its combination this is, under `--repeat` above 1.
     pub attempt: Option<Attempt>,
+    /// `--pause-on-failure` stopped before its teardown, so a teardown that never ran was the
+    /// answer at the prompt, whatever the cleanup mode.
+    paused: bool,
 }
 
 /// One run of a combination that `--repeat` runs several times.
@@ -282,6 +285,7 @@ impl CombinationReport {
             custom_images,
             pod_images: BTreeMap::new(),
             attempt: None,
+            paused: false,
         }
     }
 
@@ -328,6 +332,11 @@ impl CombinationReport {
             && self.namespace.is_some()
     }
 
+    /// Kept at a `--pause-on-failure` prompt, which skips the teardown the cleanup mode would run.
+    fn kept_at_pause(&self) -> bool {
+        self.paused && matches!(self.teardown, Teardown::NotRun) && self.namespace.is_some()
+    }
+
     /// A combination that passed and whose namespace is still there and not being deleted.
     fn passed_and_kept(&self) -> bool {
         self.passed_and_left() && self.terminating().is_none()
@@ -343,6 +352,7 @@ impl CombinationReport {
         self.passed_and_kept()
             || self.teardown_left_it()
             || self.interrupted_and_left()
+            || self.kept_at_pause()
             || (namespace_kept
                 && !self.namespace_deleted_empty
                 && self.terminating().is_none()
@@ -499,6 +509,7 @@ impl RunReport {
                 entry.namespaces.push((name.clone(), namespace.clone()));
             }
             Event::NamespaceEmpty => entry.namespace_found_empty = true,
+            Event::Paused { .. } => entry.paused = true,
             Event::PodImages { images } => entry.pod_images.clone_from(images),
             Event::StateDumped { path, .. } => entry.state_dump.clone_from(path),
             // Only a teardown that finished deleted it. One that failed leaves it there.
@@ -1069,6 +1080,7 @@ impl RunReport {
             } else if namespace_kept
                 || combination.terminating().is_some()
                 || combination.teardown_left_it()
+                || combination.kept_at_pause()
             {
                 format!(
                     "{namespace}  {}",

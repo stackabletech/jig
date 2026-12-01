@@ -29,6 +29,7 @@ pub mod matrix_runner;
 pub mod operator_stop;
 pub mod operators;
 pub mod output;
+pub mod pause;
 pub mod plan;
 pub mod poll;
 pub mod preflight;

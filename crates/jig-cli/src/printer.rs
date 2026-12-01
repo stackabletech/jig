@@ -12,6 +12,7 @@ use jig_core::{
     live::{LiveDisplay, Phase, UnitState, UnitStatus, short_label, varying_dimensions},
     outln,
     output::{EventFormatter, MatrixFormatter},
+    pause::{PauseGate, Resume},
     report::RunReport,
     style::Style,
     telemetry::Telemetry,
@@ -44,6 +45,52 @@ async fn next_event<E>(
     }
 }
 
+/// The gate a `--pause-on-failure` pause waits at, and the line saying what the keys do.
+pub(crate) struct Pause {
+    pub(crate) gate: Arc<PauseGate>,
+    pub(crate) prompt: String,
+}
+
+/// Asks at a pause, with the live block off the screen, and answers the gate.
+async fn ask(pause: &Pause, live: &mut LiveDisplay, style: Style) {
+    live.suspend();
+    outln!("{} {}", style.yellow("paused:"), pause.prompt);
+    let resume = read_answer(std::io::BufReader::new(std::io::stdin())).await;
+    let said = match resume {
+        Resume::TearDown => "going on",
+        Resume::Keep => "stdin closed: keeping the namespaces and going on",
+        Resume::KeepAndStop => "keeping the namespaces and stopping the run",
+    };
+    outln!("{} {said}", style.yellow("paused:"));
+    pause.gate.answer(resume);
+    live.resume();
+}
+
+/// Enter is [`Resume::TearDown`], the end of the input [`Resume::Keep`], and Ctrl+C, seen as the
+/// interrupt flag, [`Resume::KeepAndStop`].
+///
+/// Read on a thread of its own, not tokio's blocking pool, which the runtime waits for on its way
+/// out: after Ctrl+C the read never returns.
+pub(crate) async fn read_answer<R: std::io::BufRead + Send + 'static>(mut input: R) -> Resume {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = tx.send(input.read_line(&mut line));
+    });
+    let interrupted = async {
+        while !jig_core::interrupt::is_interrupted() {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    tokio::select! {
+        read = rx => match read {
+            Ok(Ok(read)) if read > 0 => Resume::TearDown,
+            _ => Resume::Keep,
+        },
+        () = interrupted => Resume::KeepAndStop,
+    }
+}
+
 /// Leaves the live block's record in scrollback and flushes the spans.
 fn finish(live: &mut LiveDisplay, telemetry: Option<&Telemetry>) {
     for line in live.finish() {
@@ -63,6 +110,8 @@ pub(crate) struct MatrixPrinter {
     telemetry: Option<Arc<Telemetry>>,
     /// Every combination runs the same scenario, so one task list serves them all.
     task_ids: Vec<String>,
+    pause: Option<Pause>,
+    style: Style,
 }
 
 impl MatrixPrinter {
@@ -84,7 +133,15 @@ impl MatrixPrinter {
             live,
             telemetry,
             task_ids,
+            pause: None,
+            style,
         }
+    }
+
+    /// Asks at every `--pause-on-failure` pause.
+    pub(crate) fn with_pause(mut self, pause: Option<Pause>) -> Self {
+        self.pause = pause;
+        self
     }
 
     /// Prints every event until the run closes the channel, then returns the case's report.
@@ -92,6 +149,16 @@ impl MatrixPrinter {
         let mut ticker = repaint_ticker();
         while let Some(event) = next_event(&mut rx, &mut ticker, &mut self.live).await {
             self.handle(&event);
+            if let (
+                MatrixEvent::Scenario {
+                    event: Event::Paused { .. },
+                    ..
+                },
+                Some(pause),
+            ) = (&event, &self.pause)
+            {
+                ask(pause, &mut self.live, self.style).await;
+            }
         }
         finish(&mut self.live, self.telemetry.as_deref());
         self.report
@@ -155,6 +222,7 @@ impl MatrixPrinter {
                     Event::TaskStarted { task_id } => Some(task_id.clone()),
                     Event::StateDumpStarted { .. } => Some("saving state".to_string()),
                     Event::CleanupStarted => Some("cleaning up".to_string()),
+                    Event::Paused { .. } => Some("paused".to_string()),
                     _ => None,
                 };
                 if let Some(detail) = detail {
@@ -237,6 +305,8 @@ pub(crate) struct SinglePrinter {
     task_ids: Vec<String>,
     /// When the most recent task started, which every task row's elapsed time counts from.
     task_started: Instant,
+    pause: Option<Pause>,
+    style: Style,
 }
 
 impl SinglePrinter {
@@ -278,7 +348,15 @@ impl SinglePrinter {
             telemetry,
             task_ids,
             task_started: Instant::now(),
+            pause: None,
+            style,
         }
+    }
+
+    /// Asks at a `--pause-on-failure` pause.
+    pub(crate) fn with_pause(mut self, pause: Option<Pause>) -> Self {
+        self.pause = pause;
+        self
     }
 
     /// Prints every event until the run closes the channel, then returns the case's report.
@@ -286,6 +364,9 @@ impl SinglePrinter {
         let mut ticker = repaint_ticker();
         while let Some(event) = next_event(&mut rx, &mut ticker, &mut self.live).await {
             self.handle(&event);
+            if let (Event::Paused { .. }, Some(pause)) = (&event, &self.pause) {
+                ask(pause, &mut self.live, self.style).await;
+            }
         }
         finish(&mut self.live, self.telemetry.as_deref());
         self.report
@@ -384,6 +465,22 @@ mod tests {
     use jig_core::style::ColorChoice;
 
     use super::*;
+
+    #[tokio::test]
+    async fn enter_tears_down_and_the_end_of_the_input_keeps() {
+        assert_eq!(
+            read_answer(std::io::Cursor::new(b"\n".to_vec())).await,
+            Resume::TearDown
+        );
+        assert_eq!(
+            read_answer(std::io::Cursor::new(b"anything\n".to_vec())).await,
+            Resume::TearDown
+        );
+        assert_eq!(
+            read_answer(std::io::Cursor::new(Vec::new())).await,
+            Resume::Keep
+        );
+    }
 
     /// With `--parallel`, a combination that starts late must count from its own start. Setting
     /// its row from the case's start on every scenario event showed the case's elapsed time on a

@@ -827,6 +827,7 @@ impl EventFormatter {
             Event::TaskConditionMet { task_id, condition } => {
                 format!("{ts} [{task_id}] running: condition '{condition}' is true")
             }
+            Event::Paused { namespaces, failed } => paused(&ts, namespaces, failed),
             Event::NamespaceEmpty => {
                 format!("{ts} Nothing was created in the namespace, so it is not kept")
             }
@@ -896,4 +897,25 @@ impl EventFormatter {
             }
         }
     }
+}
+
+/// What `--pause-on-failure` prints before it asks: what failed, where, and how to look.
+fn paused(ts: &str, namespaces: &[String], failed: &[(String, String)]) -> String {
+    let mut out = format!("{ts} Paused before teardown");
+    for (task_id, error) in failed {
+        let first = error.lines().next().unwrap_or_default();
+        let _ = write!(out, "\n  failed     {task_id}: {first}");
+    }
+    for namespace in namespaces {
+        let _ = write!(out, "\n  namespace  {namespace}");
+    }
+    if let Some(namespace) = namespaces.first() {
+        let _ = write!(
+            out,
+            "\n  inspect    kubectl -n {namespace} get all,events\n             \
+             kubectl -n {namespace} describe pods\n             \
+             kubectl -n {namespace} logs <pod> --all-containers"
+        );
+    }
+    out
 }

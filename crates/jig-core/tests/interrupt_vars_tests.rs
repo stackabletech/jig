@@ -38,6 +38,7 @@ tasks:
     )
     .unwrap();
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,

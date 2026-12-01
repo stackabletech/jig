@@ -88,6 +88,7 @@ tasks:
     .expect("the scenario parses");
     let config = RunConfig::from(yaml_serde::from_str::<Config>("{}").expect("parses"));
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::OnSuccess,

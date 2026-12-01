@@ -79,6 +79,7 @@ async fn the_task_running_when_interrupted_is_cancelled_rather_than_failed() {
 
     // A deadline far beyond the interrupt, so the task can only end because of it.
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,

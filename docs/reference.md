@@ -2048,6 +2048,7 @@ For a local cluster, unset it for the jig process.
 | `--shard <i>/<n>` | | run only the i-th of n parts of the run, to spread it over n clusters; see [Splitting a run over several clusters](operations.md#splitting-a-run-over-several-clusters) |
 | `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
 | `--fail-fast` | off | stop at the first failed combination: it runs no further task, and no further combination or case starts; combinations already running under `--parallel` finish. Each combination not started is `skipped` with the reason `fail-fast` in the counts and every report, and in the closing list of a plain run; the live view says `fail-fast: jig did not start <n> cases` instead, since its closing list has only the failed rows |
+| `--pause-on-failure` | off | before a failed combination's teardown, print its namespaces and how to inspect them, and wait for Enter or Ctrl+C; needs a terminal and `--parallel 1`, see [Pausing at a failure](#pausing-at-a-failure) |
 | `--repeat <n>` | `1` | run each selected combination n times, each in its own namespace, from 1 to 100; see [Measuring a flaky failure](#measuring-a-flaky-failure) |
 | `--timeout <dur>` | `5m` | default task deadline |
 | `--poll-interval <dur>` | `5s` | how often an assertion is re-checked |
@@ -2079,6 +2080,34 @@ that it fails, without waiting out an honest deadline to find out.
 
 `--parallel` does not cross case boundaries. A run of several cases finishes one before starting the
 next, so it only overlaps combinations within a case.
+
+### Pausing at a failure
+
+`--pause-on-failure` stops a combination in which a task failed before its teardown, so the namespace can be looked at as the failure left it, before teardown deletes it or restarts what the case changed:
+
+```text
+[  46.0s] Paused before teardown
+  failed     check-metrics: Response to GET http://localhost:8080/metrics (in metrics-server): ...
+  namespace  jig-smoke-1a2b3c4d0000
+  inspect    kubectl -n jig-smoke-1a2b3c4d0000 get all,events
+             kubectl -n jig-smoke-1a2b3c4d0000 describe pods
+             kubectl -n jig-smoke-1a2b3c4d0000 logs <pod> --all-containers
+paused: Enter deletes the namespaces and goes on; Ctrl+C keeps them and stops the run
+```
+
+The pause comes once every task of the combination has ended, after `--dump-dir` has written its state, so a task that did not depend on the failed one has run too, and no task deadline runs while jig waits.
+Each failed task is listed with the first line of its error; the full failure report follows after teardown as usual.
+The case's own [`namespaces:`](#namespaces) are listed after the run's.
+
+- Enter tears down as `--cleanup` says and goes on with the run. Under the default `on-success` that keeps a failed namespace anyway, so Enter only goes on; under `always` it deletes it.
+- Ctrl+C keeps the namespaces, as `--cleanup never` would, and stops the run like any other interrupt: the cases not reached are `skipped` as `interrupted`, the reports are written, and jig exits 130. The failure report names the kept namespaces.
+- The end of the input, Ctrl+D, keeps the namespaces and goes on.
+
+The live view leaves the screen for the prompt and comes back after it.
+
+It needs a terminal on stdin, and is refused at startup without one, so a CI job given the flag fails at once rather than waiting for an Enter nobody can press.
+It is refused with `--parallel` above 1 too, since the other combinations would run on, and fill the screen, while one waits.
+A combination with no failed task never pauses.
 
 ### Measuring a flaky failure
 

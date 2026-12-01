@@ -392,6 +392,13 @@ pub enum Event {
         cancelled: bool,
         elapsed: Duration,
     },
+    /// Under `--pause-on-failure`: a task failed, every task has ended, and the scenario waits
+    /// before teardown for an answer at the terminal. `namespaces` is the run's own first.
+    /// `failed` is each failed task with its error.
+    Paused {
+        namespaces: Vec<String>,
+        failed: Vec<(String, String)>,
+    },
     /// The scenario failed and its namespace holds nothing the run created, so `--cleanup
     /// on-success` deletes it rather than keeping it. Always followed by `CleanupStarted`.
     NamespaceEmpty,
@@ -490,6 +497,7 @@ impl Event {
             | Self::NamespaceCreated { .. }
             | Self::ScenarioCompleted { .. }
             | Self::NamespaceEmpty
+            | Self::Paused { .. }
             | Self::PodImages { .. }
             | Self::StateDumpStarted { .. }
             | Self::StateDumped { .. }
@@ -706,6 +714,11 @@ impl Event {
             }
             Self::CleanupFailed { error, .. } => all(&mut [error]),
             Self::CleanupWarning { message } => all(&mut [message]),
+            Self::Paused { failed, .. } => {
+                for (task_id, error) in failed {
+                    all(&mut [task_id, error]);
+                }
+            }
             Self::ScenarioCompleted { .. }
             | Self::NamespaceEmpty
             | Self::PodImages { .. }

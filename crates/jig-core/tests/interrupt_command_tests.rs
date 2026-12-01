@@ -56,6 +56,7 @@ async fn a_terminated_command_cancels_the_step() {
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
     };
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,

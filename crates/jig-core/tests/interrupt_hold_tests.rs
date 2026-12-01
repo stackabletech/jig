@@ -59,6 +59,7 @@ async fn an_interrupted_hold_cancels_the_step() {
     };
     // A deadline far beyond the interrupt, so the hold can only end because of it.
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,

@@ -62,6 +62,7 @@ async fn interrupted_teardown(cleanup: CleanupMode) -> bool {
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
     };
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup,

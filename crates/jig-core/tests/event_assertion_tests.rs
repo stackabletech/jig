@@ -127,6 +127,7 @@ async fn run_for(
     .expect("the scenario must parse");
     let config: Config = yaml_serde::from_str("{}").expect("the config must parse");
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,

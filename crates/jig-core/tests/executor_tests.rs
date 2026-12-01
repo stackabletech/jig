@@ -68,6 +68,7 @@ fn check_step_remaining(command: &str, remains: Duration) -> Step {
 
 fn default_opts() -> RunOptions {
     RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,
@@ -1901,6 +1902,7 @@ async fn a_namespace_still_terminating_after_teardown_is_reported_with_what_hold
         }],
     };
     let opts = RunOptions {
+        pause_on_failure: None,
         cleanup_timeout: Duration::from_millis(200),
         ..default_opts()
     };
@@ -1958,6 +1960,7 @@ async fn remaining_after_stuck_teardown(reactor: MockReactor) -> Remaining {
         }],
     };
     let opts = RunOptions {
+        pause_on_failure: None,
         cleanup_timeout: Duration::from_millis(200),
         ..default_opts()
     };
@@ -4891,6 +4894,7 @@ async fn an_apply_fails_at_the_deadline_naming_the_kind_the_cluster_does_not_ser
     let runner = Runner::new(reactor.clone());
     let (tx, mut rx) = mpsc::unbounded_channel();
     let opts = RunOptions {
+        pause_on_failure: None,
         timeout: Duration::from_millis(300),
         ..default_opts()
     };
@@ -4930,6 +4934,7 @@ async fn a_kind_nothing_installs_fails_after_the_short_wait_not_the_deadline() {
     let runner = Runner::new(reactor.clone());
     let (tx, _rx) = mpsc::unbounded_channel();
     let opts = RunOptions {
+        pause_on_failure: None,
         timeout: jig_core::executor::UNEXPECTED_KIND_WAIT * 4,
         ..default_opts()
     };

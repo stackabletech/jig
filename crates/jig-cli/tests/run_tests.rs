@@ -507,3 +507,16 @@ fn parallel_is_refused_for_an_exclusive_case_in_every_shard() {
         );
     }
 }
+
+/// Without a terminal nothing could press Enter, and a CI job would hang until its own timeout.
+#[test]
+fn pause_on_failure_without_a_terminal_is_refused() {
+    let output = run_without_a_cluster(&["--case", "znode", "--pause-on-failure"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("--pause-on-failure waits for Enter, and stdin is not a terminal"),
+        "{stderr}"
+    );
+}

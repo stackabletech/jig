@@ -56,6 +56,7 @@ async fn a_failure_before_the_interrupt_keeps_the_step_failed() {
         unserved_kinds: jig_core::config::UnservedKindsConfig::default(),
     };
     let opts = RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,

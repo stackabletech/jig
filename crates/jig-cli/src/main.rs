@@ -234,6 +234,12 @@ struct RunArgs {
     #[arg(help_heading = HOW, long)]
     fail_fast: bool,
 
+    /// Before a failed combination's teardown, print its namespaces and how to inspect them, and
+    /// wait: Enter tears down and goes on, Ctrl+C keeps the namespaces and stops the run. Needs a
+    /// terminal on stdin, and --parallel 1
+    #[arg(help_heading = HOW, long)]
+    pause_on_failure: bool,
+
     /// Disable assertions (demo mode)
     #[arg(help_heading = HOW, long)]
     no_assertions: bool,
@@ -497,6 +503,37 @@ enum CleanupArg {
 
 /// Only reached for the non-default modes, which is why `on-success` says nothing about keeping a
 /// failed namespace — that is what the startup block is not printing.
+/// Why `--pause-on-failure` cannot run, if it cannot. A run without a terminal on stdin would wait
+/// for an Enter nobody can press, which in CI is a job that hangs until its own timeout.
+fn pause_refusal(stdin_is_terminal: bool, parallel: usize) -> Option<String> {
+    if !stdin_is_terminal {
+        return Some(
+            "--pause-on-failure waits for Enter, and stdin is not a terminal, so nothing could \
+             answer it"
+                .to_string(),
+        );
+    }
+    if parallel > 1 {
+        return Some(format!(
+            "--pause-on-failure pauses one combination at a time, and --parallel {parallel} would \
+             run others on while it waits; use --parallel 1"
+        ));
+    }
+    None
+}
+
+/// What the prompt of `--pause-on-failure` says the two keys do under `mode`.
+fn pause_prompt(mode: CleanupMode) -> String {
+    let enter = match mode {
+        CleanupMode::Always => "Enter deletes the namespaces and goes on",
+        CleanupMode::OnSuccess => {
+            "Enter goes on, and --cleanup on-success keeps the namespaces as it keeps any failed one"
+        }
+        CleanupMode::Never => "Enter goes on, and --cleanup never keeps the namespaces",
+    };
+    format!("{enter}; Ctrl+C keeps them and stops the run")
+}
+
 fn cleanup_description(mode: CleanupMode) -> &'static str {
     match mode {
         CleanupMode::Always => "always (--cleanup always) — failed namespaces are deleted too",
@@ -702,6 +739,11 @@ async fn handle_interrupt(
     style: Style,
 ) {
     wait_for_stop_signal().await;
+    // Read before the flag is set, since the prompt answers as soon as it sees the flag.
+    let paused = opts
+        .pause_on_failure
+        .as_ref()
+        .is_some_and(|gate| gate.is_waiting());
     jig_core::interrupt::mark_interrupted();
     // Commands run in their own process groups, so the signal reached only jig. Teardown's keep
     // running to their deadline.
@@ -717,7 +759,7 @@ async fn handle_interrupt(
     // the interrupt flag set above, but that is one tick away — printing before it does means the
     // repaint erases whatever we said.
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    if matches!(opts.cleanup, CleanupMode::Never) {
+    if paused || matches!(opts.cleanup, CleanupMode::Never) {
         outln!("\n{}", style.yellow("interrupted"));
     } else {
         outln!(
@@ -1753,7 +1795,13 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         parallel,
         repeat,
         shard,
+        pause_on_failure,
     } = args;
+    if pause_on_failure
+        && let Some(refusal) = pause_refusal(std::io::stdin().is_terminal(), parallel)
+    {
+        anyhow::bail!(refusal);
+    }
     let (test_directory, found) = test_directory_or_search(test_directory);
     refuse_wrong_test_directory(&test_directory, config.as_deref());
     let config_flag = config.clone();
@@ -1798,6 +1846,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         timeout,
         poll_interval,
         max_timeout,
+        pause_on_failure: pause_on_failure.then(|| Arc::new(jig_core::pause::PauseGate::default())),
     };
 
     let report_paths = ReportPaths {
@@ -1979,6 +2028,17 @@ struct RunSetup {
 }
 
 impl RunSetup {
+    /// What a printer needs to ask at a `--pause-on-failure` pause.
+    fn pause(&self) -> Option<printer::Pause> {
+        self.opts
+            .pause_on_failure
+            .clone()
+            .map(|gate| printer::Pause {
+                gate,
+                prompt: pause_prompt(self.opts.cleanup),
+            })
+    }
+
     /// The combinations of `tc` this run executes: those [`run_combinations`] expands, and under
     /// `--shard` only this shard's.
     fn combinations(
@@ -2402,7 +2462,8 @@ async fn run_matrix_cases(
             setup.live_enabled,
             style,
             std::time::Instant::now(),
-        );
+        )
+        .with_pause(setup.pause());
         let printer = tokio::spawn(printer.print(rx));
 
         let result = MatrixRunner::run(
@@ -2527,7 +2588,8 @@ async fn run_single_cases(
             setup.live_enabled,
             style,
             std::time::Instant::now(),
-        );
+        )
+        .with_pause(setup.pause());
         let printer = tokio::spawn(printer.print(rx));
 
         let outcome = runner
@@ -2689,6 +2751,28 @@ mod tests {
             fallback_exit_after(CleanupMode::OnSuccess, ten_minutes),
             ten_minutes + RUN_EXIT_GRACE
         );
+    }
+
+    #[test]
+    fn pause_on_failure_needs_a_terminal_and_one_combination_at_a_time() {
+        assert_eq!(pause_refusal(true, 1), None);
+        assert!(pause_refusal(false, 1).is_some_and(|r| r.contains("not a terminal")));
+        assert!(pause_refusal(true, 2).is_some_and(|r| r.contains("--parallel 2")));
+    }
+
+    /// Enter does what the cleanup mode does, so the prompt has to say which that is.
+    #[test]
+    fn the_pause_prompt_says_what_enter_does_under_each_cleanup_mode() {
+        assert!(pause_prompt(CleanupMode::Always).starts_with("Enter deletes the namespaces"));
+        assert!(pause_prompt(CleanupMode::OnSuccess).contains("--cleanup on-success keeps"));
+        assert!(pause_prompt(CleanupMode::Never).contains("--cleanup never keeps"));
+        for mode in [
+            CleanupMode::Always,
+            CleanupMode::OnSuccess,
+            CleanupMode::Never,
+        ] {
+            assert!(pause_prompt(mode).ends_with("Ctrl+C keeps them and stops the run"));
+        }
     }
 
     #[test]

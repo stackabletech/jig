@@ -510,6 +510,8 @@ pub struct RunOptions {
     pub cleanup_timeout: Duration,
     /// Where a scenario's state is written before teardown. `None` writes nothing.
     pub dump: Option<crate::dump::StateDump>,
+    /// `--pause-on-failure`: a scenario with a failed task waits here before teardown.
+    pub pause_on_failure: Option<Arc<crate::pause::PauseGate>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -656,6 +658,7 @@ impl Runner {
         let mut reported_skips: std::collections::HashSet<String> =
             std::collections::HashSet::new();
         let mut any_failed = false;
+        let mut failures: Vec<(String, String)> = Vec::new();
         let mut environmental = None;
         while !dag.is_done() {
             // One task per pass, so a task unblocked by the one that just finished takes its
@@ -700,6 +703,7 @@ impl Runner {
                 }
                 TaskVerdict::Failed(e) => {
                     any_failed = true;
+                    failures.push((task_id.clone(), format!("{e:#}")));
                     if environmental.is_none()
                         && let Some(failure) =
                             e.downcast_ref::<crate::environment::EnvironmentalFailure>()
@@ -741,15 +745,31 @@ impl Runner {
                 .await;
         }
 
-        let should_cleanup = match opts.cleanup {
-            CleanupMode::Always => true,
-            // A cancelled task is not a failure, so an interrupted scenario is torn down unless a
-            // task failed before the signal.
-            CleanupMode::OnSuccess => {
-                !any_failed || self.holds_nothing(&namespaces, &applied, &event_tx).await
+        // After the dump, so the dump sees what the pause shows, and before teardown changes it.
+        let kept_at_pause = match &opts.pause_on_failure {
+            Some(gate) if any_failed && !crate::interrupt::is_interrupted() => {
+                let answer = gate.arm();
+                let _ = event_tx.send(Event::Paused {
+                    namespaces: namespaces.clone(),
+                    failed: failures,
+                });
+                // A printer that went away without answering leaves the decision to the cleanup
+                // mode.
+                !matches!(answer.await, Ok(crate::pause::Resume::TearDown) | Err(_))
             }
-            CleanupMode::Never => false,
+            _ => false,
         };
+
+        let should_cleanup = !kept_at_pause
+            && match opts.cleanup {
+                CleanupMode::Always => true,
+                // A cancelled task is not a failure, so an interrupted scenario is torn down unless a
+                // task failed before the signal.
+                CleanupMode::OnSuccess => {
+                    !any_failed || self.holds_nothing(&namespaces, &applied, &event_tx).await
+                }
+                CleanupMode::Never => false,
+            };
 
         let installed = applied.operators();
         let (cleanup_elapsed, teardown_failed, discovery_failure, kept_operators) =

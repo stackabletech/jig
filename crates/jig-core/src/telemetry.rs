@@ -147,6 +147,8 @@ mod event {
         CHECK_PASSED = "check.passed";
         CHECK_FAILED = "check.failed";
         NAMESPACE_EMPTY = "namespace.empty";
+        /// `--pause-on-failure` stopped before teardown to wait for an answer at the terminal.
+        SCENARIO_PAUSED = "scenario.paused";
         /// One of the case's `namespaces:` was created, with its generated name under
         /// `k8s.namespace.name`.
         NAMESPACE_CREATED = "namespace.created";
@@ -1068,6 +1070,7 @@ impl State {
             }
 
             Event::NamespaceEmpty => self.event(index, event::NAMESPACE_EMPTY, Vec::new()),
+            Event::Paused { .. } => self.event(index, event::SCENARIO_PAUSED, Vec::new()),
 
             // Recorded in `--report-json` only. The `container.image.*` conventions describe one
             // container, and this is a namespace's worth.

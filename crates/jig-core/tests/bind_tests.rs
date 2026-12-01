@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 
 fn opts() -> RunOptions {
     RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,
@@ -407,6 +408,7 @@ async fn a_secret_is_redacted_from_everything_kept() {
     reactor.set_dump(Duration::ZERO, &[&problem]);
     let dump_dir = scratch_dir();
     let opts = RunOptions {
+        pause_on_failure: None,
         dump: Some(jig_core::dump::StateDump::new(dump_dir.clone())),
         ..opts()
     };
@@ -531,6 +533,7 @@ async fn a_failed_binding_step_withholds_its_stdout(
     setup(&reactor);
     let yaml = SECRET_SCENARIO.replace("- run: ./login.sh", &format!("- {kind}: ./login.sh"));
     let opts = RunOptions {
+        pause_on_failure: None,
         timeout: Duration::from_millis(300),
         ..opts()
     };
@@ -577,6 +580,7 @@ async fn a_failed_binding_step_redacts_its_stdout_from_its_stderr(#[case] kind: 
     );
     let yaml = SECRET_SCENARIO.replace("- run: ./login.sh", &format!("- {kind}: ./login.sh"));
     let opts = RunOptions {
+        pause_on_failure: None,
         timeout: Duration::from_millis(300),
         ..opts()
     };
@@ -602,6 +606,7 @@ async fn the_dump_is_redacted(#[case] login_exit: i32, #[case] log: Vec<u8>) {
     reactor.set_dump_file("login.log", &log);
     let dump_dir = scratch_dir();
     let opts = RunOptions {
+        pause_on_failure: None,
         dump: Some(jig_core::dump::StateDump::new(dump_dir.clone())),
         ..opts()
     };
@@ -648,6 +653,7 @@ async fn a_failed_assertion_does_not_show_part_of_a_secret() {
     .expect("the assertion must be writable");
     let yaml = format!("{SECRET_SCENARIO}      - manifests: client.yaml\n");
     let opts = RunOptions {
+        pause_on_failure: None,
         timeout: Duration::from_millis(300),
         ..opts()
     };

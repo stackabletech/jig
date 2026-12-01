@@ -685,6 +685,7 @@ pub fn is_notable(event: &crate::events::Event) -> bool {
             | Event::CheckFailed { .. }
             | Event::CleanupFailed { .. }
             | Event::CleanupWarning { .. }
+            | Event::Paused { .. }
     ) || matches!(event, Event::StateDumped { problems, .. } if !problems.is_empty())
         // No step row shows a start at the end of the task, and the reader of a failure needs to
         // know that the operator ran again after it.
@@ -805,6 +806,8 @@ pub struct LiveDisplay {
     phase: Option<Phase>,
     namespace: Option<String>,
     scenario_failed: bool,
+    /// Off the screen for a prompt, between [`Self::suspend`] and [`Self::resume`].
+    suspended: bool,
 }
 
 impl LiveDisplay {
@@ -820,6 +823,7 @@ impl LiveDisplay {
             phase: None,
             namespace: None,
             scenario_failed: false,
+            suspended: false,
         }
     }
 
@@ -934,7 +938,7 @@ impl LiveDisplay {
             self.refresh();
             return;
         }
-        if !self.enabled {
+        if !self.enabled || self.suspended {
             crate::outln!("{line}");
             return;
         }
@@ -961,9 +965,23 @@ impl LiveDisplay {
             self.stand_down();
             return;
         }
-        if self.enabled {
+        if self.enabled && !self.suspended {
             self.redraw();
         }
+    }
+
+    /// Takes the block off the screen and draws nothing until [`Self::resume`], so a prompt has the
+    /// terminal to itself. A line logged meanwhile is printed as a plain run prints it.
+    pub fn suspend(&mut self) {
+        if self.enabled && !self.suspended {
+            self.erase();
+            self.suspended = true;
+        }
+    }
+
+    /// Draws the block again from the next refresh.
+    pub fn resume(&mut self) {
+        self.suspended = false;
     }
 
     /// Give up the terminal without writing a record, for an interrupted run.

@@ -23,6 +23,7 @@ const FORBIDDEN: &str = "configmaps \"settings\" is forbidden: User \
 
 fn opts() -> RunOptions {
     RunOptions {
+        pause_on_failure: None,
         run_id: "testrun".to_string(),
         assertions_enabled: true,
         cleanup: CleanupMode::Always,
