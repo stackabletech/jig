@@ -23,8 +23,7 @@ consts:
     - {name: worker-resources-from-pod-overrides, cpu_min: 310m, cpu_max: 610m, memory: 3Gi, heap: 2457}
 
 dimensions:
-  # Newest only, as upstream's `trino-latest` does for this case: it tests how the operator computes
-  # resources, which does not vary by Trino version.
+  # Newest only: it tests how the operator computes resources, which does not vary by Trino version.
   - trino_version: last
 
 tasks:

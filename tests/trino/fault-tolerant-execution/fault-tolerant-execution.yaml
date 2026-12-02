@@ -7,7 +7,7 @@
 # The TrinoCatalogs are `trino.stackable.tech/v1alpha2`, which trino-operator serves from
 # release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
-  # Every version, as upstream.
+  # Every version.
   - trino_version
 
 tasks:

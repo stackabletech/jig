@@ -79,7 +79,7 @@ spec:
         - name: trino
           # `$jig/exact` on both maps: the claim is what the operator computed, and a *fourth*
           # request appearing (ephemeral-storage, say) is a change worth noticing here even though
-          # it would be noise anywhere else. Upstream matches these as a subset.
+          # it would be noise anywhere else.
           resources:
             requests:
               $jig/exact: true

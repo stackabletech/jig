@@ -125,8 +125,8 @@ metadata:
   labels:
     jig.stackable.tech/assertion: absent
 #
-# Not upstream: the other rolegroup has to survive. "Ten objects are gone" passes just as well if the
-# operator tore down the whole cluster, and nothing in the kuttl version would have noticed.
+# Also checked: the other rolegroup has to survive. "Ten objects are gone" passes just as well if
+# the operator tore down the whole cluster, and nothing in the kuttl version would have noticed.
 #
 ---
 apiVersion: apps/v1

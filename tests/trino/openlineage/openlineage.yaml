@@ -8,7 +8,7 @@
 # The TrinoCatalogs are `trino.stackable.tech/v1alpha2` and `clusterConfig.lineage` exists from
 # trino-operator release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
-  # Newest only, as upstream's `trino-latest`.
+  # Newest only.
   - trino_version: last
   # What tells these apart is `check-lineage`: with TLS, a coordinator that does not trust the
   # receiver's CA delivers nothing, and with auth, nginx keeps no body without the token.

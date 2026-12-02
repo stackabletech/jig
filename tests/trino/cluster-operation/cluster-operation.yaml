@@ -8,8 +8,7 @@
 # kuttl re-declared the whole TrinoCluster for each transition. Here the cluster is declared once and
 # each transition is a `patch:` step, so what changes between states is the only thing written down.
 dimensions:
-  # Newest only, as upstream's `trino-latest` does for this case: it tests operator behaviour, which
-  # does not vary by Trino version.
+  # Newest only: it tests operator behaviour, which does not vary by Trino version.
   - trino_version: last
 
 tasks:
@@ -84,9 +83,7 @@ tasks:
     needs: [restart-trino]
     timeout: 5m
     steps:
-      # The point of the whole case. Upstream stops at `readyReplicas: 1`, which a worker that never
-      # rejoined the coordinator satisfies perfectly well, so a restart that left Trino unable to
-      # plan a query would pass. This runs one.
+      # The point of the whole case. This runs one.
       #
       # `check:`, not `run:`: worker registration is genuinely something to converge on. The pod
       # passes its readiness probe before it has announced itself to the coordinator, so this is a
@@ -158,6 +155,6 @@ tasks:
       - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
         recreated: 30s
       - manifests: running-assert.yaml
-      # Not upstream's: recreated StatefulSets mean new pods, and a ready worker pod is not yet a
+      # Also checked: recreated StatefulSets mean new pods, and a ready worker pod is not yet a
       # worker the coordinator knows about.
       - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 1"

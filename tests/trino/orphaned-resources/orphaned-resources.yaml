@@ -8,8 +8,7 @@
 #
 # This is the case that exercises negative assertions, which ZooKeeper never did.
 dimensions:
-  # Newest only, as upstream's `trino-latest` does for this case: it tests operator behaviour, which
-  # does not vary by Trino version.
+  # Newest only: it tests operator behaviour, which does not vary by Trino version.
   - trino_version: last
 
 tasks:

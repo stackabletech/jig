@@ -23,8 +23,8 @@ spec:
         replicas: 1
   workers:
     config:
-      # Not upstream's. Without it the stop below waits out the worker's full graceful-shutdown
-      # period, which is minutes of doing nothing.
+      # Without it the stop below waits out the worker's full graceful-shutdown period, which is
+      # minutes of doing nothing.
       gracefulShutdownTimeout: 5s
       logging:
         enableVectorAgent: false

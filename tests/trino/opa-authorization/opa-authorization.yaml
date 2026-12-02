@@ -15,7 +15,7 @@
 # release-26.11 on, so the case does not run against the 26.7.0 operators.
 dimensions:
   - trino_version
-  # Newest only, as upstream's `hive-latest`.
+  # Newest only.
   - hive_version: last
 
 tasks:

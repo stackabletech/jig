@@ -12,8 +12,8 @@
 #
 # With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
 dimensions:
-  # Newest only, as upstream's `trino-latest`: the authenticators are configured by the operator, and
-  # nothing here tells Trino versions apart.
+  # Newest only: the authenticators are configured by the operator, and nothing here tells Trino
+  # versions apart.
   - trino_version: last
   - ldap_use_tls
 

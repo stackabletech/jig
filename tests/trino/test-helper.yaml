@@ -1,4 +1,3 @@
-# Migrated from 00-rbac.yaml.j2 and 20-install-check.yaml.
 #
 # A pod with a Trino client in it, kept alive by `sleep infinity`, so the query checks run from
 # inside the cluster. They have to: the coordinator is only reachable on a Service, and the checks

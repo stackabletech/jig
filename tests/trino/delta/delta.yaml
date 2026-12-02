@@ -11,7 +11,7 @@ dimensions:
   # images carry the fix and leaves the setting out. 477 and 481 pass without it on 26.7.0, so
   # the port runs them all.
   - trino_version
-  # Newest only, as upstream's `hive-latest`.
+  # Newest only.
   - hive_version: last
   - s3_use_tls
 

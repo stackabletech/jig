@@ -35,8 +35,8 @@ metadata:
 spec:
   type: NodePort
   ports:
-    # Not upstream's. A NodePort Service with no port allocated is still `type: NodePort`, so the
-    # type alone does not say the coordinator is reachable.
+    # A NodePort Service with no port allocated is still `type: NodePort`, so the type alone does
+    # not say the coordinator is reachable.
     - name: https
       port: 8443
       nodePort: {$jig/regex: '[0-9]+'}
