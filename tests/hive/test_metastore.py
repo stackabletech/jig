@@ -107,15 +107,15 @@ if __name__ == "__main__":
     all_args.add_argument(
         "-m", "--metastore", help="The host or service to connect to", required=True
     )
-    # Not upstream's. `cluster-operation` runs the metastore on Derby with no S3 connection, so it
-    # can check only the tables in local storage.
+    # `cluster-operation` runs the metastore on Derby with no S3 connection, so it can check only
+    # the tables in local storage.
     all_args.add_argument(
         "--local-only",
         action="store_true",
         help="Skip the tables at S3 locations",
     )
-    # Not upstream's. A check that creates a missing table cannot tell a table that survived from one
-    # it has just made.
+    # A check that creates a missing table cannot tell a table that survived from one it has just
+    # made.
     all_args.add_argument(
         "--existing",
         action="store_true",

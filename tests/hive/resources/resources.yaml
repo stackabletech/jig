@@ -34,8 +34,8 @@ tasks:
     needs: [install-hive]
     timeout: 2m
     steps:
-      # Not upstream. `run:`, not `check:`: install-hive already asserted readiness, so every JVM
-      # has started with whatever flags it was going to get.
+      # `run:`, not `check:`: install-hive already asserted readiness, so every JVM has started with
+      # whatever flags it was going to get.
       - run: >
           ./check_heap.sh {{ namespace }}
           {% for row in consts.rolegroups %}hive-metastore-{{ row.name }}-0:{{ row.heap }} {% endfor %}

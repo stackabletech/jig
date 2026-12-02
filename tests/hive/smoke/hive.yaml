@@ -1,4 +1,3 @@
-# Migrated from 60-install-hive.yaml.j2.
 #
 # The overrides are not decoration: `COMMON_VAR` is set at both role and rolegroup level so the
 # assertion can prove the rolegroup wins, and `ROLE_VAR`/`GROUP_VAR` prove each level reaches the

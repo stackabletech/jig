@@ -63,7 +63,7 @@ spec:
       containers:
         - name: hive
           # `$jig/exact`: the claim is what the operator computed, so a request or limit it adds is
-          # a change worth seeing here. Upstream matches these as a subset.
+          # a change worth seeing here.
           resources:
             requests:
               $jig/exact: true

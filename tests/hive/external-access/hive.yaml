@@ -24,7 +24,6 @@ spec:
       default:
         replicas: 1
 ---
-# Upstream's `kubectl wait --for=condition=available`.
 apiVersion: hive.stackable.tech/v1alpha1
 kind: HiveCluster
 metadata:

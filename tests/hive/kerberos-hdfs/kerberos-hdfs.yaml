@@ -28,7 +28,6 @@ dimensions:
   - hive_version
 
 consts:
-  # Upstream's `hdfs-latest` and `zookeeper-latest`.
   hadoop_version: "3.5.0"
   zookeeper_version: "3.9.6"
 

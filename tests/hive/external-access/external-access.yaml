@@ -3,7 +3,7 @@
 #
 # Needs Hive 4.2.1, which SDP 26.11 is the first release to ship.
 #
-# Not upstream's: the Listener's class, the annotation only this case's class sets, and a metastore
+# Also checked: the Listener's class, the annotation only this case's class sets, and a metastore
 # client creating and reading a table through the address the Listener publishes. Upstream stops at
 # the Services' type, ClusterIP, which the stock `cluster-internal` class the operator falls back to
 # gives as well (20-assert.yaml:32), so it passes with an operator that ignores `listenerClass`.

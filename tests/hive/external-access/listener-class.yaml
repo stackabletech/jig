@@ -4,7 +4,7 @@ metadata:
   name: test-cluster-internal-{{ namespace }}
 spec:
   serviceType: ClusterIP
-  # Not upstream. The stock `cluster-internal` class, which the operator falls back to, is a
-  # ClusterIP too, so without something only this class sets, nothing tells it apart from the stock one.
+  # The stock `cluster-internal` class, which the operator falls back to, is a ClusterIP too, so
+  # without something only this class sets, nothing tells it apart from the stock one.
   serviceAnnotations:
     example.com/listener-class: test-cluster-internal
