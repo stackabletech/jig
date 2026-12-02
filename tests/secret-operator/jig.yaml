@@ -1,13 +1,10 @@
-# Level with stackabletech/secret-operator `tests/` at commit 76f0056811 (2026-11-24), so a sync with
-# upstream starts from there.
+# Level with stackabletech/secret-operator `tests/` at commit 76f0056811 (2026-11-24).
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.rsa_key_length`).
 #
-# The cluster needs commons-, secret- and listener-operator, as for every suite, and `cert-manager-tls`
-# needs cert-manager. Upstream's case installs cert-manager itself, and shares it between concurrent
-# cases through a marker ConfigMap whose finalizers count the users. A controller with cluster-scoped
-# CRDs and webhooks is a property of the cluster rather than of one namespace, so here it is
-# installed beforehand, once:
+# The cluster needs commons-, secret- and listener-operator, as for every suite, and
+# `cert-manager-tls` needs cert-manager. A controller with cluster-scoped CRDs and webhooks is a
+# property of the cluster rather than of one namespace, so it is installed beforehand, once:
 #
 #   helm install cert-manager oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 \
 #     --namespace cert-manager --create-namespace --set crds.enabled=true
@@ -19,12 +16,11 @@
 #     Issuer (cert-manager.io/v1) in issuer.yaml (case cert-manager-tls, task setup)
 #     Certificate (cert-manager.io/v1) in issuer.yaml (case cert-manager-tls, task setup)
 #
-# Upstream's `kerberos-ad` case is commented out in its test definition and is not ported, and nor is
-# its `ad-custom-samaccountname` dimension: both need an Active Directory.
+# No case covers Kerberos against Active Directory, which needs an Active Directory to run against.
 
 consts:
-  # A released tag, where upstream takes the moving `-stackable0.0.0-dev` one. Nothing in the suite
-  # varies the KDC, so upstream's one-value `krb5` dimension is a const here.
+  # A released tag rather than the moving `-stackable0.0.0-dev` one. Nothing in the suite varies the
+  # KDC, so it is a const.
   krb5_image_tag: 1.21.1-stackable26.7.0
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
 
@@ -43,14 +39,12 @@ dimensions:
     values: ["ConfigMap", "Secret"]
     default: "ConfigMap"
 
-# Upstream's `openshift` dimension is deliberately absent: jig detects it as a cluster fact, so a
-# local run does not expand over a property of the cluster it is pointed at. Use
-# `--fact openshift=true` to exercise the OpenShift path without an OpenShift cluster.
+# OpenShift is a detected cluster fact, not a dimension. `--fact openshift=true` exercises the
+# OpenShift path without an OpenShift cluster.
 #
-# No presets. Upstream's `nightly` suite is every value of every dimension, which is `--all`, and its
-# `openshift` suite is the fact above.
+# No presets: a nightly run is `--all`.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce
