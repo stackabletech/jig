@@ -15,7 +15,7 @@ dimensions:
   # Every version, as upstream does. No assertion names the version: what differs between them is
   # the product's own log4j output, which the aggregator's parser either accepts or flags.
   - hadoop_version
-  # Upstream's `zookeeper-latest`. ZooKeeper only holds the namenodes' failover lock here.
+  # ZooKeeper only holds the namenodes' failover lock here.
   - zookeeper_version: last
 
 tasks:

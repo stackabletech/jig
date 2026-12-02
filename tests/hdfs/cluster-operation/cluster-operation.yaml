@@ -1,23 +1,22 @@
 # Migrated from hdfs-operator tests/templates/kuttl/cluster-operation.
 #
-# **Needs an hdfs-operator newer than 26.7.0.** The sweep selects by the `app.kubernetes.io/managed-by`
-# label, which is `hdfs.stackable.tech_hdfs-controller` from stackabletech/hdfs-operator#819 on.
+# **Needs an hdfs-operator newer than 26.7.0.** The sweep selects by the
+# `app.kubernetes.io/managed-by` label, which is `hdfs.stackable.tech_hdfs-controller` from
+# stackabletech/hdfs-operator#819 on.
 #
 # Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
 # conditions and what actually happened to the StatefulSets. Then deletes every object the operator
 # applied and requires each back, which is how a kind the operator applies but does not watch shows
 # up.
 #
-# Not upstream's: a file written through WebHDFS before the cluster stops has to read back after the
-# restart and after the sweep, and each time the namenodes have to form HA again with the datanode in
-# service (`webhdfs.py cluster`). Upstream stops at `readyReplicas` and the `Available` condition,
-# which say nothing about whether the namenodes found their metadata again on the retained volumes.
+# Also checked: a file written through WebHDFS before the cluster stops has to read back after the
+# restart and after the sweep, and each time the namenodes have to form HA again with the datanode
+# in service (`webhdfs.py cluster`).
 #
 # kuttl re-declared the whole HdfsCluster for each transition. Here the cluster is declared once and
 # each transition is a `patch:` step, so what changes between states is the only thing written down.
 dimensions:
-  # Newest only, as upstream's `hadoop-latest` and `zookeeper-latest` do for this case: it tests
-  # operator behaviour, which does not vary by version.
+  # Newest only: it tests operator behaviour, which does not vary by version.
   - hadoop_version: last
   - zookeeper_version: last
 

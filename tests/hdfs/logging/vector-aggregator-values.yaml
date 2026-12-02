@@ -306,9 +306,9 @@ customConfig:
       condition: >-
         .pod == "test-hdfs-custom-log-journalnode-default-0" &&
         .container == "vector"
-    # Not upstream's. Without it, nothing shows the prepared events arrived, and
-    # `filteredInvalidEvents` stays at zero just as well when the agent never read them. The file
-    # holds valid events beside the malformed ones, so the parser has to pass at least one through.
+    # Without it, nothing shows the prepared events arrived, and `filteredInvalidEvents` stays at
+    # zero just as well when the agent never read them. The file holds valid events beside the
+    # malformed ones, so the parser has to pass at least one through.
     filteredPreparedLogsLog4j:
       type: filter
       inputs: [validEvents]

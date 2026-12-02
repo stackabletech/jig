@@ -38,7 +38,7 @@ metadata:
   labels:
     jig.stackable.tech/assertion: absent
 #
-# Not upstream: the other rolegroup has to survive. "Everything is gone" passes just as well if the
+# Also checked: the other rolegroup has to survive. "Everything is gone" passes just as well if the
 # operator tore down the whole cluster.
 #
 ---

@@ -1,14 +1,14 @@
-# Ported from hdfs-operator tests/templates/kuttl/topology-provider: a Kerberized HDFS whose datanodes
-# are placed in racks by Stackable's topology provider, from their node's hostname label and their
-# own rolegroup label.
+# Ported from hdfs-operator tests/templates/kuttl/topology-provider: a Kerberized HDFS whose
+# datanodes are placed in racks by Stackable's topology provider, from their node's hostname label
+# and their own rolegroup label.
 #
 # Needs ZooKeeper 3.9.6, which SDP 26.11 is the first release to ship. With older operators, run
 # `--set zookeeper_version=3.9.5`.
 #
-# Not upstream's: every datanode has to be in service in the rack its own pod's labels give, as the
-# namenode reports it. Upstream greps `dfsadmin -printTopology` for one line matching
-# `Rack: /.*/rackcheck` (20-access-hdfs.yaml.j2:40), which holds when a single datanode of the three
-# got a rack, and for any hostname.
+# Also checked: every datanode has to be in service in the rack its own pod's labels give, as the
+# namenode reports it. Upstream greps `dfsadmin -printTopology` for one line matching `Rack:
+# /.*/rackcheck` (20-access-hdfs.yaml.j2:40), which holds when a single datanode of the three got a
+# rack, and for any hostname.
 #
 # The node's hostname is read as `spec.nodeName`, which equals the `kubernetes.io/hostname` label on
 # k3d and kind but not on every cluster; jig cannot read a label of an object named by another
@@ -18,8 +18,8 @@
 # The realm is `last` of the suite's two, where upstream uses CLUSTER.LOCAL: nothing here depends on
 # it, and the KDC fixture is the one `kerberos` uses. The client is `kerberos`'s too, running as its
 # `admin` principal in place of upstream's `testuser`, with the same superuser mapping. Upstream's
-# ServiceAccount and Role grant only OpenShift's privileged SCC to the client and are left out, as in
-# `kerberos`; the KDC has its own.
+# ServiceAccount and Role grant only OpenShift's privileged SCC to the client and are left out, as
+# in `kerberos`; the KDC has its own.
 #
 # What tells each dimension's values apart: every dimension is pinned to one value.
 dimensions:

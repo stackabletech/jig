@@ -267,16 +267,17 @@ tasks:
                 - name: journal_node_bytes_written
                   labels: {$jig/exact: true, context: dfs, journalid: hdfs, hostname: {$jig/regex: 'hdfs-journalnode-default-\d+'}}
 
-  # Upstream's chaos monkey: pods deleted under the cluster, first some, then all of them repeatedly,
-  # ZooKeeper included. On one combination only, since it takes longer than the rest of the case.
-  # "3.9.6" is the last `zookeeper_version`, written out because a condition cannot ask for `last`.
+  # Upstream's chaos monkey: pods deleted under the cluster, first some, then all of them
+  # repeatedly, ZooKeeper included. On one combination only, since it takes longer than the rest of
+  # the case. "3.9.6" is the last `zookeeper_version`, written out because a condition cannot ask
+  # for `last`.
   #
   # Upstream force-deletes, because pods on some providers stay Terminating for a long time. These
-  # deletions are graceful, since `delete:` cannot force, so on such a cluster a `recreated:`
-  # window runs out on a pod that never left. On k3d a deleted pod was back within 2s, and the second
-  # pod of a StatefulSet within 45s of the first; the windows are that plus a margin.
+  # deletions are graceful, since `delete:` cannot force, so on such a cluster a `recreated:` window
+  # runs out on a pod that never left. On k3d a deleted pod was back within 2s, and the second pod
+  # of a StatefulSet within 45s of the first; the windows are that plus a margin.
   #
-  # Not upstream's: every deletion has to be followed by a new pod, so the readiness that follows is
+  # Also checked: every deletion has to be followed by a new pod, so the readiness that follows is
   # not the old pods' status; after each round the namenodes have to agree on one active and one
   # standby; and at the end the file written before the first round has to read back.
   - id: chaos-monkey
