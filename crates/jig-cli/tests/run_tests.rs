@@ -252,7 +252,11 @@ fn an_otlp_endpoint_the_exporter_cannot_use_exits_2() {
     let output = run_without_a_cluster(&["--case", "znode", "--otlp", "http://bad host:4318"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
-    assert!(stderr.contains("invalid URI"), "{stderr}");
+    assert!(
+        stderr.contains("failed to build the OTLP span exporter"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("bad host:4318"), "{stderr}");
 }
 
 /// A rejected credential fails a retry the same way, so it is a refusal rather than the
