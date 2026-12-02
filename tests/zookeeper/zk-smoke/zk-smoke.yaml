@@ -47,10 +47,11 @@ tasks:
           container: zookeeper
 
   # Without this, the TLS combinations assert nothing about TLS beyond a Service port number and
-  # zoo.cfg. After run-tests rather than install-zookeeper, so ZooKeeper has already proven it serves
-  # clients, which makes these `run:` steps: a failure is a TLS failure and reports in seconds.
+  # zoo.cfg. After run-tests rather than install-zookeeper, so ZooKeeper has already proven it
+  # serves clients, which makes these `run:` steps: a failure is a TLS failure and reports in
+  # seconds.
   #
-  # Not upstream's: the refusals trust the servers and each has to be the servers' alert, with a
+  # Also checked: the refusals trust the servers and each has to be the servers' alert, with a
   # certificate the servers accept as control. Upstream's one refusal presents the quorum keystore
   # with the quorum truststore, which the client port's certificate does not chain to, so it passes
   # whether or not the servers ask for a client certificate (test_tls.sh.j2:54-67).
