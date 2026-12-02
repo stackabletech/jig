@@ -1,12 +1,11 @@
-# Level with stackabletech/listener-operator `tests/` at commit cf065e7149 (2026-11-20), so a sync
-# with upstream starts from there.
+# Level with stackabletech/listener-operator `tests/` at commit cf065e7149 (2026-11-20).
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.address_type`).
 #
-# The cluster needs commons-, secret- and listener-operator, as for every suite. `custom-lbclass` stands in for a load
-# balancer controller by writing the Service's status itself, so the cluster's own controller has
-# to leave a Service with a `loadBalancerClass` alone. k3s's servicelb does; a controller that
-# claims every class would overwrite the address the case asserts.
+# The cluster needs commons-, secret- and listener-operator, as for every suite. `custom-lbclass`
+# stands in for a load balancer controller by writing the Service's status itself, so the cluster's
+# own controller has to leave a Service with a `loadBalancerClass` alone. k3s's servicelb does; a
+# controller that claims every class would overwrite the address the case asserts.
 #
 # A single node is enough for every case.
 
@@ -23,14 +22,12 @@ dimensions:
   load_balancer_allocate_node_ports:
     type: bool
 
-# Upstream's `openshift` dimension is deliberately absent: jig detects it as a cluster fact, so a
-# local run does not expand over a property of the cluster it is pointed at. Use
-# `--fact openshift=true` to exercise the OpenShift path without an OpenShift cluster.
+# OpenShift is a detected cluster fact, not a dimension. `--fact openshift=true` exercises the
+# OpenShift path without an OpenShift cluster.
 #
-# No presets. Upstream's `nightly` suite is every value of every dimension, which is `--all`, and its
-# `openshift` suite is the fact above.
+# No presets: a nightly run is `--all`.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce
