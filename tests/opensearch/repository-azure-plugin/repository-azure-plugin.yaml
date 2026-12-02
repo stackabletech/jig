@@ -1,6 +1,7 @@
-# Ported from opensearch-operator tests/templates/kuttl/repository-azure-plugin: remote-backed storage
-# in Azure Blob Storage through the repository-azure plugin, with the account key in the keystore.
-# Azure is Azurite, Microsoft's emulator, so the case needs no Azure account and no credentials.
+# Ported from opensearch-operator tests/templates/kuttl/repository-azure-plugin: remote-backed
+# storage in Azure Blob Storage through the repository-azure plugin, with the account key in the
+# keystore. Azure is Azurite, Microsoft's emulator, so the case needs no Azure account and no
+# credentials.
 #
 # **Needs opensearch-operator 26.3.0 or newer** by its changelog, for the keystore (#76) and the
 # security settings (#117). Run on 26.11.0 only.
@@ -9,9 +10,9 @@
 # of an index written to the cluster are in the container, under that index's UUID, for every
 # primary shard holding documents.
 #
-# Not upstream's: the container listed. Upstream asserts that OpenSearch's own upload statistics
-# grew (30-test-opensearch.yaml:126-144), which is the cluster's word for it and true of any
-# remote-store repository; Azurite is never asked.
+# Also checked: the container listed. Upstream asserts that OpenSearch's own upload statistics grew
+# (30-test-opensearch.yaml:126-144), which is the cluster's word for it and true of any remote-store
+# repository; Azurite is never asked.
 #
 # Dropped:
 # - The Azure CLI Job creating the container, and its 1 GB image. azure_check.py signs the two
