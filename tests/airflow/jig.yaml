@@ -1,8 +1,7 @@
-# Level with stackabletech/airflow-operator `tests/` at commit b29c46767f (2026-11-26), so a sync
-# with upstream starts from there.
+# Level with stackabletech/airflow-operator `tests/` at commit b29c46767f (2026-11-26).
 #
 # The PostgreSQL and Redis fixtures, the credentials and the helper pod sit here rather than in
-# `smoke/`, because nearly every upstream case uses them. So do the credentials of the private DAG
+# `smoke/`, because nearly every case uses them. So do the credentials of the private DAG
 # repository, which three cases clone.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.airflow_version`).
@@ -12,14 +11,12 @@ consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
   postgres_chart_version: "16.4.2"
   redis_chart_version: "17.11.3"
-  # Upstream pins Keycloak 23.0.4, and keeps OPA in an `opa-latest` dimension with a single value.
   keycloak_version: "26.8.1"
   opa_version: "1.20.2"
 
 dimensions:
-  # Upstream carries `airflow` and `airflow-latest` because beku cannot express "newest only" per
-  # case. Here it is one dimension, and a case wanting the newest says `- airflow_version: last`.
-  # Keep in version order: `last` is positional, not semver.
+  # A case wanting the newest says `- airflow_version: last`. Keep in version order: `last` is
+  # positional, not semver.
   airflow_version:
     type: image
     values: ["3.0.6", "3.2.2", "3.3.2"]
@@ -37,7 +34,7 @@ dimensions:
     default: "no-tls"
 
   # How git-sync authenticates to the private DAG repository: a token over HTTPS, or a deploy key
-  # over SSH. Upstream's `access`.
+  # over SSH.
   git_access:
     values: ["https", "ssh"]
     default: "https"
@@ -58,11 +55,9 @@ presets:
     cases:
       - smoke
     others: last
-  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
-  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
-  # other half is what `nightly` already does.
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce
