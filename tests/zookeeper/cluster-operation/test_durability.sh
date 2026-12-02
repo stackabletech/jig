@@ -6,7 +6,7 @@
 #
 # The case already asserts the PVC is Bound at 1Gi. A dataDir pointed at the container's ephemeral
 # layer would bind that PVC, pass that assertion, serve clients happily, and lose everything on the
-# first restart — so `Bound` says a volume exists, not that anything is in it.
+# first restart, so `Bound` says a volume exists, not that anything is in it.
 #
 # Split into two subcommands rather than one script because the two halves belong at different points
 # in the DAG: write while the cluster is up, verify after it has been stopped, paused and restarted.
@@ -34,13 +34,13 @@ case "${MODE}" in
       exit 1
     fi
     # A create returns once the transaction is committed to the log, so there is nothing to flush
-    # afterwards — if the log is on the PVC, it is on the PVC now.
+    # afterwards: if the log is on the PVC, it is on the PVC now.
     echo "[SUCCESS] wrote ${PROBE} before the cluster is stopped"
     ;;
 
   verify)
     if ! output=$(zk get "${PROBE}"); then
-      echo "[ERROR] ${PROBE} is gone after the restart — ZooKeeper did not keep its data"
+      echo "[ERROR] ${PROBE} is gone after the restart: ZooKeeper did not keep its data"
       echo "        the dataDir is not on the PersistentVolume, or the volume was replaced"
       echo "${output}"
       exit 1

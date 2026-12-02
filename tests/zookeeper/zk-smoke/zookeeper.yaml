@@ -6,7 +6,7 @@
   was deleting them at all.
 
   The CA secrets below are deliberately *not* suffixed. They live in `default`, are created by
-  secret-operator rather than applied by jig, and are never torn down by either — so per-combination
+  secret-operator rather than applied by jig, and are never torn down by either, so per-combination
   names would leak one CA per run forever instead of reusing one. Sharing a CA between combinations
   is also just fine: autoGenerate is idempotent and they only need to trust it.
 #}
@@ -182,7 +182,7 @@ spec:
               memory: 512Mi
           # envOverrides, merged. The role sets COMMON_VAR and ROLE_VAR; this group overrides
           # COMMON_VAR and adds GROUP_VAR, so group-value winning here is the merge working.
-          # Compare the secondary rolegroup below, which keeps role-value — that pair is the actual
+          # Compare the secondary rolegroup below, which keeps role-value: that pair is the actual
           # claim, and the shell this replaced only ever checked one side of it.
           #
           # Matched by `name` rather than position: the operator emits MYID_OFFSET and four more
@@ -578,7 +578,7 @@ status:
   rolegroup at offset 10, server.20 the secondary at offset 20. A broken offset would collide the
   ids and this is where it would show.
 
-  `$jig/exact` is unconditional here because this case never runs with a Vector agent — everything
+  `$jig/exact` is unconditional here because this case never runs with a Vector agent: everything
   about the agent lives in `logging`, which is the case that has an aggregator to ship to. Worth
   knowing if that ever changes: with an agent the operator adds a `vector.yaml` key and leaves
   logback.xml untouched, checked against a real aggregator 2026-08-12.

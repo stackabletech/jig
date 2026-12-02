@@ -7,7 +7,7 @@
 #   2. the JVM is actually running with it
 #
 # Upstream checks only the first. An operator that computed 409 perfectly and then failed to pass it
-# to Java — a renamed variable, a start script that stopped reading it — passes that check while
+# to Java (a renamed variable, a start script that stopped reading it) passes that check while
 # ZooKeeper runs on whatever default the JVM picked.
 
 set -uo pipefail

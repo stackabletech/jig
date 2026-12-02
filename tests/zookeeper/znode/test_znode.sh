@@ -9,7 +9,7 @@
 #   1. a client using znode A's connection string writes and reads back
 #   2. that write is visible at <chroot-a>/probe on a connection with *no* chroot, which is what
 #      proves the client was rooted where the ConfigMap said rather than somewhere else
-#   3. znode B cannot see it — two znodes sharing one cluster are isolated, which is the property
+#   3. znode B cannot see it: two znodes sharing one cluster are isolated, which is the property
 #      every Stackable product consuming ZooKeeper depends on
 #
 # Plaintext against the secure port is deliberate: the operator sets client.portUnification=true, so
@@ -65,7 +65,7 @@ fi
 echo "[SUCCESS] the write landed at ${CHROOT_A}/probe in the global tree"
 
 # Control for the isolation check. If B's connection is simply broken, the `get` below fails for the
-# wrong reason and the test passes by accident — which is how upstream's test_tls.sh passed for
+# wrong reason and the test passes by accident, which is how upstream's test_tls.sh passed for
 # years. Prove the connection works before concluding anything from a failure on it.
 if ! output=$(zk "${SERVER}${CHROOT_B}" ls /); then
   echo "[ERROR] cannot connect through znode B's connection string, so the isolation check below"
@@ -75,7 +75,7 @@ if ! output=$(zk "${SERVER}${CHROOT_B}" ls /); then
 fi
 
 if output=$(zk "${SERVER}${CHROOT_B}" get /probe); then
-  echo "[ERROR] znode B can read znode A's data — the znodes are not isolated"
+  echo "[ERROR] znode B can read znode A's data: the znodes are not isolated"
   echo "${output}"
   exit 1
 fi

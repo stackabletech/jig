@@ -2,9 +2,9 @@
 #
 # Two separate claims, in this order because the second destroys the setup for the first:
 #
-#   1. the chroot is a real boundary in the ZooKeeper tree — a client using the discovery ConfigMap
+#   1. the chroot is a real boundary in the ZooKeeper tree: a client using the discovery ConfigMap
 #      lands inside it, and two znodes on one cluster cannot see each other's data
-#   2. the discovery ConfigMap tracks status.znodePath — the operator's plumbing
+#   2. the discovery ConfigMap tracks status.znodePath: the operator's plumbing
 #
 # Upstream tests only the second, which passes even if no client ever honoured the chroot. The
 # override in task 2 points the ConfigMap at a path that was never created, so behaviour has to be
@@ -29,7 +29,7 @@ tasks:
     timeout: 5m
     # The two chroots and the connection string only exist once the operator has reconciled, so they
     # are read off the discovery ConfigMaps rather than declared. Reading them is what the operator's
-    # discovery contract is *for*, and saying so here is the point — the shell version spelled it as
+    # discovery contract is *for*, and saying so here is the point: the shell version spelled it as
     # three jsonpath queries and you had to know the contract to see what they meant.
     vars:
       server:   {apiVersion: v1, kind: ConfigMap, name: test-znode,   field: data.ZOOKEEPER_HOSTS}

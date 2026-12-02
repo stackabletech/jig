@@ -1,5 +1,4 @@
-# Level with stackabletech/zookeeper-operator `tests/` at commit e1c8707e90 (2026-11-24), so a sync
-# with upstream starts from there.
+# Level with stackabletech/zookeeper-operator `tests/` at commit e1c8707e90 (2026-11-24).
 #
 # Needs zookeeper-operator 26.11.0 or a build from main since then. On 26.7.0, zk-smoke fails its
 # zoo.cfg assertion, which expects the auto-purge defaults of stackabletech/zookeeper-operator#1068.
@@ -12,13 +11,10 @@ consts:
 
 dimensions:
   # type: image gives a dimension two fields, `.version` and `.custom_image`, so a manifest reads
-  # them separately rather than splitting a string. Not the same value syntax as
-  # test-definition.yaml: kuttl's packed "<version>,<image>" is rejected, so a value list carrying
-  # one is converted rather than copied.
-  # One dimension, not upstream's `zookeeper` plus `zookeeper-latest`. A case that only needs the
-  # newest version says so itself: `- zookeeper_version: last`, as `znode` and `cluster-operation`
-  # do. Keep this list in version order, since `last` is positional rather than a semver comparison.
-  #
+  # them separately rather than splitting a string.
+  # A case that only needs the newest version says so itself, `- zookeeper_version: last`, as
+  # `znode` and `cluster-operation` do. Keep this list in version order, since `last` is positional
+  # rather than a semver comparison.
   zookeeper_version:
     type: image
     values: ["3.9.5", "3.9.6"]
@@ -28,9 +24,8 @@ dimensions:
   use_client_auth_tls:
     type: bool
 
-# No `dev` preset and no `default_preset`: `dev` existed only to pin `openshift: "false"` so a local
-# run would not expand over a dimension that is really a property of the cluster. jig detects that
-# now, so a plain `jig run` needs no preset at all.
+# No `default_preset`: whether the cluster is OpenShift is detected, not a dimension, so a plain
+# `jig run` needs no preset to stay small.
 
 presets:
   nightly:
@@ -38,12 +33,10 @@ presets:
       zookeeper_version: last
       use_server_tls: "true"
       use_client_auth_tls: "true"
-  # Upstream's `openshift` suite is deliberately not translated. It pinned `openshift: "true"` plus
-  # the TLS dimensions, and with detection the first half is "run on an OpenShift cluster" while the
-  # second half is what `nightly` already does. A preset for it would differ from `nightly` in
-  # nothing.
-  # Mirrors smoke-latest: one case, everything pinned to last. Upstream lists both TLS dimensions as
-  # true, false, so its `last` is without TLS; a bool's `last` here is true, hence the `set:`.
+  # No `openshift` preset: on an OpenShift cluster `nightly` is that run, since OpenShift is
+  # detected.
+  # One case, everything at its last value except TLS: a bool's `last` is true, and the smoke run is
+  # the one without TLS.
   smoke_latest:
     cases:
       - zk-smoke
@@ -52,9 +45,8 @@ presets:
       use_client_auth_tls: "false"
     others: last
 
-# Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
-# opened every case in this directory with the same `kubectl patch`: jig applies what is declared
-# here and decides nothing, so a case needing `baseline` changes this line.
+# Put on the generated namespace before any task runs. jig applies what is declared here and
+# decides nothing, so a case needing `baseline` changes this line.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce

@@ -16,7 +16,7 @@ tasks:
 
   # Was `check-overrides`, three yq greps deep. Both halves of that check are now declarative and
   # live where they belong: configOverrides in the exact zoo.cfg assertion, envOverrides in the
-  # StatefulSet assertion — both in zookeeper.yaml, both polled by install-zookeeper. What is left
+  # StatefulSet assertion: both in zookeeper.yaml, both polled by install-zookeeper. What is left
   # is the one thing that genuinely needs a shell, reading a file out of a running container.
   - id: check-containerdebug
     needs: [install-zookeeper]

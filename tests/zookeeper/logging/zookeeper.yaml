@@ -101,7 +101,7 @@ spec:
                 configMapKeyRef:
                   name: zookeeper-vector-aggregator-discovery
                   key: ADDRESS
-            # What the log events say they came from — and the aggregator's own config filters on
+            # What the log events say they came from, and the aggregator's own config filters on
             # exactly these, so the rolegroup below reporting the same pair is a failure that would
             # otherwise show up as "some counter did not move" three tasks later.
             - name: ROLE_NAME

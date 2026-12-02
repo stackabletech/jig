@@ -72,7 +72,7 @@ def metric_value(text, name):
 def check_monitoring(hosts):
     for host in hosts:
         # The jmx exporter. Note the path: ":9505" on its own serves the exporter's HTML landing
-        # page, which answers 200 while containing no metrics at all — so asserting the status code
+        # page, which answers 200 while containing no metrics at all, so asserting the status code
         # of the bare port tests that a web server is running and nothing about monitoring.
         url = host + ":9505/metrics"
         response = try_get(url)
@@ -113,7 +113,7 @@ def check_quorum(hosts):
     """Assert the servers formed one ensemble: exactly one leader and the rest followers.
 
     Not upstream. `ruok` answers the same way whether a server is in a quorum or came up
-    standalone, so without this the suite passes on three servers that never found each other —
+    standalone, so without this the suite passes on three servers that never found each other,
     which is also what makes it a test of `myidOffset`, since colliding myids are one way the
     ensemble fails to form.
     """
