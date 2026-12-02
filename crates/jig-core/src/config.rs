@@ -1153,7 +1153,7 @@ pub(crate) fn matrix_combinations(
     expand_matrix_with_pins(&config.dimensions, &scenario.dimensions, &pins)
 }
 
-/// The combinations of one case that this run executes: every one from [`matrix_combinations`] for
+/// The combinations of one case that this run executes: every one from `matrix_combinations` for
 /// a matrix run, otherwise the single combination a plain run resolves.
 pub fn run_combinations(
     config: &RunConfig,
@@ -1641,7 +1641,7 @@ impl Scenario {
     }
 
     /// Where each `bind:` name of the case is bound. A name is bound at most once, which
-    /// [`check_bindings`] enforces.
+    /// `check_bindings` enforces.
     pub fn bind_sites(&self) -> HashMap<&str, BindSite<'_>> {
         let mut sites = HashMap::new();
         for task in &self.tasks {

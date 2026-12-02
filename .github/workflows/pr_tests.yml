@@ -1,11 +1,13 @@
 ---
 # ADAPTED, not verbatim. Derived from stackabletech/stackablectl's pr_general.yml, which is
 # a `workflow_call` reusable workflow invoked by three path-filtered entrypoints. jig does
-# not need that indirection, so the test job is inlined here with a direct `pull_request`
-# trigger. The Go setup steps from the original are dropped (they existed for stackable-cockpit).
+# not need that indirection, so the test job is inlined here with direct `pull_request` and
+# `push` triggers. The Go setup steps from the original are dropped (they existed for stackable-cockpit).
 name: Tests
 
 on:
+  push:
+    branches: [main]
   pull_request:
   merge_group:
 
