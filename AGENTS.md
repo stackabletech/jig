@@ -15,6 +15,7 @@
   A commit message says why it works that way and not the obvious alternative, which option it rejected, and which tests were verified against a deliberate break.
   Read a file's history before changing how it works.
   The reasoning behind a decision is seldom restated in the code.
+- **`RELEASE.md`** is how a release is cut and checked.
 
 ## Project Overview
 

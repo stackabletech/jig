@@ -1,16 +1,12 @@
 ---
-# Derived from stackabletech/stackablectl's release_stackablectl.yml (a draft release that the
-# build jobs fill and a last job publishes), and from the operators' build.yaml for the image, which
-# goes through the same stackabletech/actions so it is signed and carries an SBOM like theirs.
+# Releasing is described in RELEASE.md.
 #
-# The binary SBOM path was checked on 2026-08-20: `cargo cyclonedx --all --spec-version 1.5
-# --describe binaries` against this workspace emits exactly one file,
-# `crates/jig-cli/jig_bin.cdx.xml`, because jig-core has no binary. Checked with 0.5.4 locally
-# against the 0.5.7 pinned below. cargo-cyclonedx 0.5.4 cannot parse a version-4 Cargo.lock and
-# warns; the SBOM was complete anyway.
+# A draft release that the build jobs fill and a last job publishes, as stackable-cockpit's
+# release_stackablectl.yml does, and the image through the same stackabletech/actions as the
+# operators' build.yaml, so it is signed and carries an SBOM like theirs.
 #
-# To release X.Y.Z: set `version` in Cargo.toml to X.Y.Z, rename CHANGELOG.md's `## [Unreleased]`
-# to `## [X.Y.Z] - <date>`, merge that, then push the tag `jig-X.Y.Z` on the merge commit.
+# `cargo cyclonedx --all --spec-version 1.5 --describe binaries` emits exactly one file for this
+# workspace, `crates/jig-cli/jig_bin.cdx.xml`, because jig-core has no binary.
 name: Release
 
 on:
@@ -47,6 +43,21 @@ jobs:
 
       # A tag that disagrees with Cargo.toml would publish a binary whose --version names another
       # release.
+      # The binaries build with RUST_TOOLCHAIN_VERSION and the image with the Dockerfile's
+      # RUST_IMAGE, while tests and CI use rust-toolchain.toml. A release built with a toolchain the
+      # tests never ran on is refused.
+      - name: Check the toolchain pins agree
+        run: |
+          CHANNEL=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          if [ "$CHANNEL" != "$RUST_TOOLCHAIN_VERSION" ]; then
+            echo "rust-toolchain.toml has $CHANNEL, release.yml has $RUST_TOOLCHAIN_VERSION" >&2
+            exit 1
+          fi
+          if ! grep -q "^ARG RUST_IMAGE=docker.io/library/rust:$CHANNEL-alpine@" docker/Dockerfile; then
+            echo "docker/Dockerfile's RUST_IMAGE is not rust:$CHANNEL-alpine" >&2
+            exit 1
+          fi
+
       - name: Check the tag against Cargo.toml
         id: version
         run: |
@@ -139,11 +150,18 @@ jobs:
           mv "target/$TARGET/release/jig" "jig-$TARGET"
           mv crates/jig-cli/jig_bin.cdx.xml "jig-$TARGET.cdx.xml"
 
-      - name: Upload Release Binary and SBOM
+      # shasum is on both the Linux and the macOS runners, and its output is what `sha256sum -c`
+      # reads.
+      - name: Checksum Binary
+        env:
+          TARGET: ${{ matrix.target }}
+        run: shasum -a 256 "jig-$TARGET" > "jig-$TARGET.sha256"
+
+      - name: Upload Release Binary, Checksum and SBOM
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ matrix.target }}
-        run: gh release upload "$RELEASE_TAG" "jig-$TARGET" "jig-$TARGET.cdx.xml"
+        run: gh release upload "$RELEASE_TAG" "jig-$TARGET" "jig-$TARGET.sha256" "jig-$TARGET.cdx.xml"
 
   image:
     name: Image for ${{ matrix.arch }}

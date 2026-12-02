@@ -972,7 +972,8 @@ The release also has static Linux binaries, for a job that runs jig directly wit
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "jig-<version>" --repo stackabletech/jig \
-            --pattern jig-x86_64-unknown-linux-musl --dir "$RUNNER_TEMP"
+            --pattern 'jig-x86_64-unknown-linux-musl*' --dir "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP" && sha256sum -c jig-x86_64-unknown-linux-musl.sha256)
           sudo install -m 0755 "$RUNNER_TEMP/jig-x86_64-unknown-linux-musl" /usr/local/bin/jig
 ```
 
