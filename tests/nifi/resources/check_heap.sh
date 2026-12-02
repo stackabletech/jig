@@ -13,7 +13,7 @@ NAMESPACE="$1"
 # pod:expected_heap_mib pairs, passed in by the scenario from `consts.rolegroups`.
 TARGETS=("${@:2}")
 if [ ${#TARGETS[@]} -eq 0 ]; then
-  echo "[FAIL] no targets given — expected pod:heap_mib pairs after the namespace"
+  echo "[FAIL] no targets given, expected pod:heap_mib pairs after the namespace"
   exit 1
 fi
 

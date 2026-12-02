@@ -1,7 +1,7 @@
 # Migrated from nifi-operator tests/templates/kuttl/resources.
 #
-# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
-# it, and a Kubernetes podOverride — and each one lands where it should without leaking into the
+# The claim: a resource setting can arrive three ways, the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride, and each one lands where it should without leaking into the
 # others. Then the operator's heap arithmetic has to follow the memory limit it ended up with.
 #
 # With the 26.7.0 operators, run `--set nifi_version=2.9.0,zookeeper_version=3.9.5`: NiFi 2.12.0 and
