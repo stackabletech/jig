@@ -55,7 +55,9 @@ Its CHANGELOG section is `## [0.2.0-rc.1]`.
 ## A failed run
 
 The release stays a draft until every job has passed, so nobody downloads a partial one.
-Fix the cause on `main`, delete the draft release and the tag, and tag again:
+A job that failed for a reason outside the code, such as a runner or registry outage, is retried with "Re-run failed jobs".
+Re-running the whole workflow fails, because the draft release exists already.
+For a failure in the code, fix the cause on `main`, delete the draft release and the tag, and tag again:
 
 ```bash
 gh release delete jig-X.Y.Z --repo stackabletech/jig --yes

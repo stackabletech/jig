@@ -16,6 +16,8 @@ sha256sum -c jig-x86_64-unknown-linux-musl.sha256
 install -m 0755 jig-x86_64-unknown-linux-musl ~/.local/bin/jig
 ```
 
+On macOS, check the checksum with `shasum -a 256 -c` instead of `sha256sum -c`.
+
 Each release has binaries for Linux (static, musl) and macOS on x86_64 and aarch64, each with a CycloneDX SBOM, and the image `oci.stackable.tech/sdp/jig:<version>` with jig, kubectl, helm and stackablectl, built from [docker/Dockerfile](docker/Dockerfile).
 [RELEASE.md](RELEASE.md) says how a release is cut.
 
