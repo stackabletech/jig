@@ -898,7 +898,7 @@ Export problems are reported through `tracing`, so `RUST_LOG=warn` reports a col
 
 ## Running jig in CI
 
-A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release or, while there is none, to a commit.
+A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release.
 jig installs the operators the suite's `jig.yaml` lists, at the versions of the SDP release the job names.
 It uses the container image, which carries jig with pinned kubectl, helm and stackablectl, so nothing but Docker is needed on the runner:
 
@@ -909,7 +909,7 @@ jobs:
     permissions:
       contents: read
     env:
-      JIG_IMAGE: oci.stackable.tech/sdp/jig:<version>
+      JIG_IMAGE: oci.stackable.tech/sdp/jig:0.1.0
       KIND_VERSION: v0.33.0
       KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
       KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
@@ -944,9 +944,8 @@ jobs:
           if-no-files-found: ignore
 ```
 
-- `<version>` in `JIG_IMAGE` is a jig release, `x.y.z` from the `jig-x.y.z` tag that published it.
+- The tag in `JIG_IMAGE` is a jig release, `x.y.z` from the `jig-x.y.z` tag that published it.
   The image path is whatever `IMAGE_REGISTRY` and `IMAGE_REPOSITORY` in jig's `release.yml` publish to.
-  On 2026-12-02 no `jig-*` tag exists, so neither the image nor the binaries below are published, and a job builds jig from source as [Building jig in the job](#building-jig-in-the-job) shows.
 - `--release` installs the operators the suite lists at the versions that SDP release names, and the reports name the release.
   See [The operators a suite installs](#the-operators-a-suite-installs).
   Without it, jig installs the versions `jig.yaml` gives, which is `0.0.0-dev` in an operator repository.
@@ -971,7 +970,7 @@ The release also has static Linux binaries, for a job that runs jig directly wit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "jig-<version>" --repo stackabletech/jig \
+          gh release download jig-0.1.0 --repo stackabletech/jig \
             --pattern 'jig-x86_64-unknown-linux-musl*' --dir "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP" && sha256sum -c jig-x86_64-unknown-linux-musl.sha256)
           sudo install -m 0755 "$RUNNER_TEMP/jig-x86_64-unknown-linux-musl" /usr/local/bin/jig
@@ -981,7 +980,7 @@ A job that runs jig directly needs stackablectl on `PATH` for the operator insta
 
 ### Building jig in the job
 
-Without a release, a job builds jig from a commit of `stackabletech/jig` with cargo:
+To test a commit of `stackabletech/jig` that is in no release, a job builds jig from it with cargo:
 
 ```yaml
       - name: Install jig

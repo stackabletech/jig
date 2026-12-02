@@ -8,22 +8,26 @@ It replaces [kuttl](https://kuttl.dev) for testing the Stackable Data Platform (
 
 ## Installing
 
-On 2026-12-02 there is no jig release, so build it from source.
-This needs a Rust toolchain.
+Download the binary for your platform from the [latest release](https://github.com/stackabletech/jig/releases/latest), check it against the `.sha256` next to it, and put it on `PATH` as `jig`:
 
 ```bash
-cargo install --locked --git https://github.com/stackabletech/jig.git jig-cli
+gh release download jig-0.1.0 --repo stackabletech/jig --pattern 'jig-x86_64-unknown-linux-musl*'
+sha256sum -c jig-x86_64-unknown-linux-musl.sha256
+install -m 0755 jig-x86_64-unknown-linux-musl ~/.local/bin/jig
 ```
 
-That installs a binary called `jig` into `~/.cargo/bin`.
-To work on jig instead, clone it and use `target/release/jig`:
+Each release has binaries for Linux (static, musl) and macOS on x86_64 and aarch64, each with a CycloneDX SBOM, and the image `oci.stackable.tech/sdp/jig:<version>` with jig, kubectl, helm and stackablectl, built from [docker/Dockerfile](docker/Dockerfile).
+[RELEASE.md](RELEASE.md) says how a release is cut.
+
+To build from source instead, which needs a Rust toolchain:
 
 ```bash
-cargo build --release
+cargo install --locked --git https://github.com/stackabletech/jig.git --tag jig-0.1.0 jig-cli
 ```
 
-A `jig-x.y.z` tag makes the release workflow attach a binary, its SHA-256 and a CycloneDX SBOM for Linux (static, musl) and macOS on x86_64 and aarch64, and publish a container image with jig, kubectl, helm and stackablectl, built from [docker/Dockerfile](docker/Dockerfile).
-[RELEASE.md](RELEASE.md) says how to cut one.
+That installs `jig` into `~/.cargo/bin`.
+To work on jig, clone it and use `target/release/jig` from `cargo build --release`.
+
 How an operator repository runs jig in CI is in [docs/operations.md](docs/operations.md#running-jig-in-ci).
 
 jig runs other command-line tools rather than talking to them as libraries, so these have to be on `PATH`:

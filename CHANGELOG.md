@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-02
+
 The first release of jig, a Kubernetes integration-test runner for the Stackable Data Platform (SDP) operators that replaces kuttl.
 The language is described in [docs/reference.md](https://github.com/stackabletech/jig/blob/main/docs/reference.md), and what a run does to a cluster and reports to CI in [docs/operations.md](https://github.com/stackabletech/jig/blob/main/docs/operations.md).
 
