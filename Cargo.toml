@@ -33,10 +33,10 @@ opentelemetry-semantic-conventions = { version = "0.33", features = ["semconv_ex
 petgraph = "0.8"
 # Only in tests, to read `--report-markdown` the way GitHub does, tables included.
 pulldown-cmark = { version = "0.13", default-features = false }
-quick-xml = "0.41"
+quick-xml = "0.42"
 rand = "0.10"
 regex = "1"
-rstest = "0.26"
+rstest = "0.29"
 # Only to recognise a certificate the kubeconfig does not accept among kube's errors, by downcasting,
 # so it must match kube's rustls; deny.toml refuses a second copy.
 rustls = { version = "0.23", default-features = false }

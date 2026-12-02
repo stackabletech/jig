@@ -39,7 +39,7 @@ fn attributes(element: &BytesStart) -> Vec<(String, String)> {
         .map(|attribute| {
             let attribute = attribute.expect("an attribute must be well-formed");
             (
-                String::from_utf8(attribute.key.as_ref().to_vec()).expect("UTF-8"),
+                attribute.key.as_ref().to_string(),
                 attribute
                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                     .expect("an attribute value must unescape")
@@ -99,7 +99,7 @@ fn parse(xml: &str) -> Document {
             _ => (None, false),
         };
         if let Some(element) = element {
-            let name = String::from_utf8(element.name().as_ref().to_vec()).expect("UTF-8");
+            let name = element.name().as_ref().to_string();
             let attributes = attributes(&element);
             match name.as_str() {
                 "testsuites" | "testsuite" => {
@@ -151,17 +151,15 @@ fn parse(xml: &str) -> Document {
         }
 
         let text = match event {
-            XmlEvent::Text(text) => text.xml10_content().expect("text must decode").into_owned(),
+            XmlEvent::Text(text) => text.xml10_content().into_owned(),
             XmlEvent::GeneralRef(reference) => match reference
                 .resolve_char_ref()
                 .expect("a character reference must resolve")
             {
                 Some(c) => c.to_string(),
-                None => quick_xml::escape::resolve_predefined_entity(
-                    &reference.decode().expect("UTF-8"),
-                )
-                .expect("only the predefined entities exist")
-                .to_string(),
+                None => quick_xml::escape::resolve_predefined_entity(&reference)
+                    .expect("only the predefined entities exist")
+                    .to_string(),
             },
             XmlEvent::End(_) => {
                 open.pop();

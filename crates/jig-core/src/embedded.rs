@@ -374,31 +374,26 @@ fn parse_xml(text: &str) -> Result<Value> {
             XmlEvent::Text(text) => {
                 // XML 1.0 end-of-line rules: every config file in every operator repo declares 1.0,
                 // and the two versions normalise line endings differently.
-                let decoded = text.xml10_content().context("not valid XML: bad escape")?;
-                current(&mut stack).text.push_str(decoded.as_ref());
+                current(&mut stack).text.push_str(&text.xml10_content());
             }
             // `&amp;` and `&#38;` arrive as their own event rather than inside the text. An
             // unresolvable one is an error: dropping it would shorten a value that an assertion is
             // about to be compared against, which is the one failure an assertion tool must not have.
             XmlEvent::GeneralRef(reference) => {
-                let name = reference
-                    .decode()
-                    .context("not valid XML: entity name is not UTF-8")?;
+                let name: &str = &reference;
                 let resolved = match reference
                     .resolve_char_ref()
                     .context("not valid XML: bad character reference")?
                 {
                     Some(character) => character.to_string(),
-                    None => quick_xml::escape::resolve_predefined_entity(&name)
+                    None => quick_xml::escape::resolve_predefined_entity(name)
                         .map(str::to_string)
                         .with_context(|| format!("not valid XML: unknown entity '&{name};'"))?,
                 };
                 current(&mut stack).text.push_str(&resolved);
             }
             XmlEvent::CData(data) => {
-                let raw = String::from_utf8(data.to_vec())
-                    .context("not valid XML: CDATA is not UTF-8")?;
-                current(&mut stack).text.push_str(&raw);
+                current(&mut stack).text.push_str(&data);
             }
             XmlEvent::Eof => break,
             _ => {}
@@ -445,14 +440,12 @@ impl Frame {
 }
 
 fn frame_for(start: &quick_xml::events::BytesStart) -> Result<Frame> {
-    let name = String::from_utf8(start.name().as_ref().to_vec())
-        .context("not valid XML: element name is not UTF-8")?;
+    let name = start.name().as_ref().to_string();
 
     let mut children = Mapping::new();
     for attribute in start.attributes() {
         let attribute = attribute.context("not valid XML: malformed attribute")?;
-        let key = String::from_utf8(attribute.key.as_ref().to_vec())
-            .context("not valid XML: attribute name is not UTF-8")?;
+        let key = attribute.key.as_ref().to_string();
         // `normalized_value` rather than the deprecated `unescape_value`: it applies XML
         // attribute-value normalisation as well as resolving entities, so a tab or a newline inside
         // an attribute becomes a space. That is what a conformant parser does, and it means an
