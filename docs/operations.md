@@ -339,7 +339,7 @@ Each operator gets a `refused:` line, and the advice follows once for all of the
 Two runs that start at the same moment can both find an operator missing and both install it, and Helm fails the second install.
 jig then asks stackablectl again, and goes on when every operator is there at its version.
 
-The install needs an identity that may create CRDs, ClusterRoles, webhook configurations and the `stackable-operators` namespace, which in practice is a cluster-admin, such as the kubeconfig kind and k3d write.
+The install needs an identity that may create CRDs, ClusterRoles and their bindings, webhook configurations, CSIDrivers and the `stackable-operators` namespace, which in practice is a cluster-admin, such as the kubeconfig kind and k3d write.
 An identity without those permissions runs with `--skip-release` against operators installed another way.
 
 An install that stackablectl fails, or after which an operator does not run its version within 10 minutes, stops the run with exit `3` and writes the reports with the reason, as a cluster that does not answer at startup does.
@@ -944,15 +944,19 @@ The repository is private and a repository's own `github.token` cannot read anot
       - name: Install jig
         env:
           JIG_DEPLOY_KEY: ${{ secrets.JIG_DEPLOY_KEY }}
+          JIG_TOOLCHAIN: <channel>
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: |
           mkdir -p ~/.ssh
           curl -sSf https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > ~/.ssh/known_hosts
           eval "$(ssh-agent -s)"
           ssh-add - <<< "$JIG_DEPLOY_KEY"
-          cargo install --locked --git ssh://git@github.com/stackabletech/jig.git --rev <commit> jig-cli
+          rustup toolchain install "$JIG_TOOLCHAIN" --profile minimal
+          cargo "+$JIG_TOOLCHAIN" install --locked --git ssh://git@github.com/stackabletech/jig.git --rev <commit> jig-cli
 ```
 
 `CARGO_NET_GIT_FETCH_WITH_CLI` makes cargo fetch with git, which authenticates through the agent.
 Pin `--rev` to a commit, so the job does not change with every push to jig's `main`.
+`JIG_TOOLCHAIN` is the `channel` in jig's `rust-toolchain.toml` at that commit, because `cargo install --git` ignores that file and would build with whatever toolchain the runner has.
+A pull request from a fork gets no `JIG_DEPLOY_KEY`, so the job fails there.
 The job then runs `jig` from `~/.cargo/bin` with the runner's own kubectl and helm, and with stackablectl installed for the operator install.
