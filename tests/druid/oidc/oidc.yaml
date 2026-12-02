@@ -10,12 +10,12 @@
 # that with HTTP 500 rather than a new login. Druid's own processes keep authenticating each other
 # with the generated `druid_system` password, which an ingestion shows.
 #
-# Upstream's login.py switches certificate verification off for Druid (login.py:24) and stops at
-# the URL the login lands on (login.py:44-47), so a console that redirects there without accepting
-# the session passes; nothing is refused. Its ingestion check runs as `druid_system`, which says
-# nothing about OIDC.
+# Upstream's login.py switches certificate verification off for Druid (login.py:24) and stops at the
+# URL the login lands on (login.py:44-47), so a console that redirects there without accepting the
+# session passes; nothing is refused. Its ingestion check runs as `druid_system`, which says nothing
+# about OIDC.
 #
-# Not upstream's: the refusals, the session read and query, and Keycloak with plain HTTP switched off
+# Also checked: the refusals, the session read and query, and Keycloak with plain HTTP switched off
 # under `oidc_use_tls`, where dev mode would serve both. The store is the suite's Garage, where
 # upstream installs a Bitnami MinIO with a certificate checked into the repo; upstream's
 # `s3-use-tls` has one value, `true`, as here. Keycloak is 26.8.1, as in the other suites.

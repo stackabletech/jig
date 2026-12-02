@@ -13,8 +13,8 @@
 # nothing writes to and a PostgreSQL nothing here depends on; upstream's `hadoop` therefore has no
 # counterpart.
 dimensions:
-  # Newest only, where upstream runs every version: exposure is the operator's and the listener
-  # operator's doing, and nothing here tells one Druid version from another.
+  # Newest only: exposure is the operator's and the listener operator's doing, and nothing here
+  # tells one Druid version from another.
   - druid_version: last
   - zookeeper_version: last
 
