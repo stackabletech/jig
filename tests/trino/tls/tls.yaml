@@ -9,8 +9,7 @@
 # dimension here because authentication does nothing without TLS, so two of upstream's eight are
 # byte-for-byte duplicates of two others; see the comment in jig.yaml.
 dimensions:
-  # Newest only: this is about the operator's TLS wiring, which
-  # does not vary by Trino version.
+  # Newest only: this is about the operator's TLS wiring, which does not vary by Trino version.
   - trino_version: last
   - client_security
   - use_internal_tls

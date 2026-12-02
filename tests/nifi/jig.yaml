@@ -1,8 +1,7 @@
 # Level with stackabletech/nifi-operator `tests/` at commit 7013b70ae3 (2026-11-27).
 #
-# Convention: use snake_case for all keys (consts, dimensions). This allows dot notation in Tera
-# templates: {{ consts.zookeeper_version }} Hyphenated names force bracket notation: {{
-# consts['zookeeper-version'] }}
+# Convention: snake_case for all keys, so Tera reads them with dot notation,
+# `{{ consts.zookeeper_version }}`, rather than as `{{ consts['zookeeper-version'] }}`.
 
 # A const rather than a dimension: the suite tests against the newest ZooKeeper only
 # (stackabletech/nifi-operator#998). NiFi still uses it as its state manager when

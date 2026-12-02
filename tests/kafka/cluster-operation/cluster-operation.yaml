@@ -5,8 +5,9 @@
 # applied and requires each back, which is how a kind the operator applies but does not watch shows
 # up.
 #
-# Also checked: a record written before the cluster stops has to read back after the restart and
-# after the sweep, with the client config the operator renders.
+# A record written before the cluster stops has to read back after the restart and after the sweep,
+# with the client config the operator renders. `readyReplicas` and the `Available` condition also
+# hold for a broker that lost its log directory, or one that serves on a stale address.
 #
 # kuttl re-declared the whole KafkaCluster for each transition. Here the cluster is declared once
 # and each transition is a `patch:` step, so what changes between states is the only thing written

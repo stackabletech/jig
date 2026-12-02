@@ -35,7 +35,7 @@ presets:
   nightly:
     set:
       opensearch_version: last
-  # One case, everything at its last value except TLS: the smoke run is without server TLS, and a
+  # The smoke cases, everything at its last value except TLS: the smoke run is without server TLS, and a
   # bool's `last` is true, hence the `set:`.
   smoke_latest:
     cases:

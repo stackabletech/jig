@@ -27,8 +27,8 @@ spec:
         replicas: 1
   workers:
     config:
-      # Upstream's comment: "Let the test run faster". Without it the workers take their full
-      # graceful-shutdown period to go when the rolegroup is removed.
+      # Without it the workers take their full graceful-shutdown period to go when the rolegroup is
+      # removed.
       gracefulShutdownTimeout: 5s
       logging:
         enableVectorAgent: false

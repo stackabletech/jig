@@ -5,8 +5,9 @@
 # applied and requires each back, which is how a kind the operator applies but does not watch shows
 # up.
 #
-# Also checked: a dashboard stored before the pause has to read back through the API after the
-# restart and after the sweep.
+# A dashboard stored before the pause has to read back through the API after the restart and after
+# the sweep. `readyReplicas` and the `Available` condition also hold for a Superset that cannot reach
+# its metadata database, or whose admin login broke.
 #
 # kuttl re-declared the whole SupersetCluster for each transition. Here the cluster is declared once
 # and each transition is a `patch:` step, so what changes between states is the only thing written

@@ -5,8 +5,9 @@
 # The claim: a SupersetCluster whose role names a ListenerClass of its own is exposed the way that
 # class says, and Superset answers on the address the Listener publishes.
 #
-# Also checked: the Listener's class, the annotation only this case's class sets, and the login
-# through the published address.
+# The case asserts the Listener's class, the annotation only this case's class sets, and the login
+# through the published address. The Service's type alone is the same for the stock
+# `external-unstable` class.
 dimensions:
   # Newest only: exposure is the operator's and the listener operator's doing, and no assertion here
   # could tell one Superset version from another.

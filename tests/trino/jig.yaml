@@ -1,7 +1,5 @@
 # Level with stackabletech/trino-operator `tests/` at commit 167024d4ac (2026-11-24).
 #
-#
-#
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.trino_version`).
 # Fixture versions the tests do not distinguish. Consts rather than dimensions on purpose: a
 # dimension is something the run *varies*, and nothing in any case tells one ZooKeeper patch release
@@ -26,9 +24,10 @@ dimensions:
   # How a client reaches the coordinator. One dimension rather than a TLS flag and an authentication
   # flag, because authentication does nothing without TLS: the CR only gains its `authentication:`
   # block with TLS, and so does the check script's config. Authentication without TLS would be the
-  # same test as neither, so three values give the same coverage as two flags with six combinations
-  # instead of eight.
-  #
+  # same test as neither, so three values cover what two flags do, in six combinations instead of
+  # eight.
+  # Dimension pairs that do not collapse like this one would want `exclude:` constraints, which jig
+  # does not have.
   client_security:
     values: ["none", "tls", "tls_auth"]
     default: "none"

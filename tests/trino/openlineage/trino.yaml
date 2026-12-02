@@ -51,8 +51,7 @@ spec:
         replicas: 1
   workers:
     config:
-      # Upstream's comment: "Let the test run faster".
-      gracefulShutdownTimeout: 5s
+      gracefulShutdownTimeout: 5s # Let the test run faster
       logging:
         enableVectorAgent: false
     roleGroups:

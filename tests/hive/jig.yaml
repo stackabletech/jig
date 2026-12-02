@@ -3,7 +3,6 @@
 # `test_metastore.py`, `test-metastore.yaml`, the PostgreSQL and MinIO fixtures and the KDC sit here
 # rather than in a case directory, because more than one case uses each.
 #
-#
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hive_version`).
 
 # Fixture versions nothing distinguishes. They are consts, since no case varies over them.

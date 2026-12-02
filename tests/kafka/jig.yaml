@@ -27,8 +27,8 @@ dimensions:
     values: ["3.9.2", "4.3.1"]
     default: "4.3.1"
 
-  # The ZooKeeper the brokers register with. A case wanting only the newest says `-
-  # zookeeper_version: last`. No assertion names the version. What differs between its values is
+  # The ZooKeeper the brokers register with. A case wanting only the newest says
+  # `- zookeeper_version: last`. No assertion names the version. What differs between its values is
   # whether a broker can register and create a topic, which the broker's readiness and `smoke`'s
   # round trip observe.
   zookeeper_version:
@@ -78,7 +78,7 @@ presets:
   # Every dimension at `last`.
   nightly:
     others: last
-  # One case, which runs with client TLS and client authentication.
+  # The smoke cases, with client TLS and client authentication.
   smoke_latest:
     cases:
       - smoke
