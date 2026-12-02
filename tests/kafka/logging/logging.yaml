@@ -12,7 +12,7 @@
 # release-26.11 on, so `check-vector-config` fails against the 26.7.0 Kafka operator.
 dimensions:
   - kafka_version
-  # Upstream's `zookeeper-latest`. ZooKeeper is only where the brokers register here.
+  # ZooKeeper is only where the brokers register here.
   - zookeeper_version: last
 
 tasks:

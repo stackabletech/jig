@@ -61,9 +61,9 @@ customConfig:
       condition: >-
         .pod == "test-kafka-broker-custom-log-config-0" &&
         .container == "vector"
-    # Not upstream's. Without these two, nothing shows the prepared events arrived, and
-    # `filteredInvalidEvents` stays at zero just as well when the agent never read them. Each file
-    # holds valid events beside the malformed ones, so each parser has to pass at least one through.
+    # Without these two, nothing shows the prepared events arrived, and `filteredInvalidEvents`
+    # stays at zero just as well when the agent never read them. Each file holds valid events beside
+    # the malformed ones, so each parser has to pass at least one through.
     filteredPreparedLogsLog4j:
       type: filter
       inputs: [validEvents]

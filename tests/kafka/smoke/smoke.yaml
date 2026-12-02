@@ -33,10 +33,10 @@ tasks:
       - check: |
           kubectl exec -n {{ namespace }} --container kafka test-kafka-broker-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
-  # Not upstream's. Upstream never sends a record, so a broker that answers metadata requests and
-  # cannot accept a write passes everything. The address comes from the discovery ConfigMap, as a
-  # client's would, and the client config from the one the operator renders, so with
-  # `use_client_tls` this is a TLS client against the TLS listener.
+  # Upstream never sends a record, so a broker that answers metadata requests and cannot accept a
+  # write passes everything. The address comes from the discovery ConfigMap, as a client's would,
+  # and the client config from the one the operator renders, so with `use_client_tls` this is a TLS
+  # client against the TLS listener.
   - id: check-round-trip
     needs: [install-kafka]
     timeout: 3m
@@ -68,8 +68,8 @@ tasks:
             body:
               $jig/metric:
                 - name: jmx_scrape_error
-                # Not upstream's. `jmx_scrape_error` is the exporter's own metric and is there even
-                # when no Kafka MBean is exported. This counter is Kafka's, and has to be above 0.
+                # `jmx_scrape_error` is the exporter's own metric and is there even when no Kafka
+                # MBean is exported. This counter is Kafka's, and has to be above 0.
                 - name: kafka_server_brokertopicmetrics_messagesin_total
                   labels: {$jig/exact: true, topic: smoke}
                   value: {$jig/gt: 0}

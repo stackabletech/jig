@@ -3,17 +3,17 @@
 # **Needs a kafka-operator from release-26.11 on**, which has the KafkaTopic CRD and the topic agent
 # that `clusterConfig.managementAccess` deploys. Kafka 4.3.1 has no 26.7.0 image either.
 #
-# The claim: a KafkaTopic is the topic in Kafka, through its whole life. The agent creates the topic,
-# adds partitions and replaces its topic-level configs; it refuses what Kafka cannot do and says so in
-# the conditions; it adopts a topic it did not create, defers to an older KafkaTopic for the same
-# topic, pauses, and deletes the topic only under `deletionPolicy: Delete`. Without an agent, the
-# operator holds a deletion until the KafkaCluster goes.
+# The claim: a KafkaTopic is the topic in Kafka, through its whole life. The agent creates the
+# topic, adds partitions and replaces its topic-level configs; it refuses what Kafka cannot do and
+# says so in the conditions; it adopts a topic it did not create, defers to an older KafkaTopic for
+# the same topic, pauses, and deletes the topic only under `deletionPolicy: Delete`. Without an
+# agent, the operator holds a deletion until the KafkaCluster goes.
 #
-# Not upstream's: where the claim is about the topic itself, the case also asks Kafka, with `topic.sh`
-# in a broker pod: the configs reset, adopted, held during a pause and applied after it, the throttled
-# topic never created, and the Retain and Delete topics kept or deleted. The status is the agent's
-# report of Kafka, so an agent that reports a reset it did not make passes upstream's assertion and
-# fails this one.
+# Also checked: where the claim is about the topic itself, the case also asks Kafka, with `topic.sh`
+# in a broker pod: the configs reset, adopted, held during a pause and applied after it, the
+# throttled topic never created, and the Retain and Delete topics kept or deleted. The status is the
+# agent's report of Kafka, so an agent that reports a reset it did not make passes upstream's
+# assertion and fails this one.
 #
 # Each upstream `kubectl apply` of a partial KafkaTopic is a `patch:` here, so what changes between
 # states is the only thing written down.

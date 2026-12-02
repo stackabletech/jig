@@ -7,7 +7,7 @@
 # image.
 dimensions:
   - kafka_version
-  # Upstream's `zookeeper-latest`. ZooKeeper is only where the brokers register here.
+  # ZooKeeper is only where the brokers register here.
   - zookeeper_version: last
 
 tasks:
@@ -42,8 +42,8 @@ tasks:
                 secondary: null
       - manifests: secondary-gone.yaml
 
-  # Not upstream's. The surviving broker has to take a write and give it back through the address in
-  # the discovery ConfigMap, with the client config the operator renders.
+  # The surviving broker has to take a write and give it back through the address in the discovery
+  # ConfigMap, with the client config the operator renders.
   - id: check-round-trip
     needs: [remove-rolegroup]
     timeout: 3m

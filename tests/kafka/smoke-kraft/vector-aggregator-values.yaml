@@ -105,9 +105,9 @@ customConfig:
       condition: >-
         .pod == "test-kafka-controller-custom-log-config-0" &&
         .container == "containerdebug"
-    # Not upstream's. Without these, nothing shows the prepared events arrived, and
-    # `filteredInvalidEvents` stays at zero just as well when an agent never read them. Each file
-    # holds valid events beside the malformed ones, so each parser has to pass at least one through.
+    # Without these, nothing shows the prepared events arrived, and `filteredInvalidEvents` stays at
+    # zero just as well when an agent never read them. Each file holds valid events beside the
+    # malformed ones, so each parser has to pass at least one through.
     filteredPreparedLogsLog4j:
       type: filter
       inputs: [validEvents]

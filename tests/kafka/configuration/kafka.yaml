@@ -85,8 +85,9 @@ status:
   readyReplicas: 1
   replicas: 1
 ---
-# Not upstream: the claim the pod's volume was created from, bound at the size the template asks
-# for. The template alone is what the operator wrote, not what the StatefulSet controller made of it.
+# Also checked: the claim the pod's volume was created from, bound at the size the template asks
+# for. The template alone is what the operator wrote, not what the StatefulSet controller made of
+# it.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

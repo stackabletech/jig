@@ -18,8 +18,8 @@ metadata:
     jig.stackable.tech/assertion: absent
 {%- endfor %}
 ---
-# Not upstream's. Clients find the brokers through this ConfigMap, so a removed rolegroup's bootstrap
-# address left in it sends them to a Service that no longer exists.
+# Clients find the brokers through this ConfigMap, so a removed rolegroup's bootstrap address left
+# in it sends them to a Service that no longer exists.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -30,7 +30,7 @@ data:
   $jig/exact: true
   KAFKA: test-kafka-broker-default-bootstrap.{{ namespace }}.svc.cluster.local:9093
 ---
-# Not upstream's: the other rolegroup has to survive. "Everything is gone" passes just as well if the
+# Also checked: the other rolegroup has to survive. "Everything is gone" passes just as well if the
 # operator tore down the whole cluster.
 apiVersion: apps/v1
 kind: StatefulSet
