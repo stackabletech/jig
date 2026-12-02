@@ -300,7 +300,8 @@ install        ready after 48s, installed already: commons=0.0.0-dev, listener=0
 
 - **Only the missing operators are installed**, with `stackablectl operator install <name>=<version>... --no-cache`.
   An operator `stackablectl operator installed` reports at its version is left alone, so a second run installs nothing.
-- **An operator installed at another version refuses the run**, with [exit code 2](operations.md#exit-codes) and nothing installed. jig never upgrades or uninstalls an operator, because whoever installed it may still be using it.
+- **An operator installed at another version refuses the run**, with [exit code 2](operations.md#exit-codes) and nothing installed.
+  jig never upgrades or uninstalls an operator, because whoever installed it may still be using it.
   Uninstall it, or run with one of the flags below: on a cluster with an SDP release installed, `--release <that release>` tests against it and `--skip-release` against whatever it runs.
 - **An operator whose CRDs a Service in another namespace serves refuses the run** when stackablectl does not report it.
   `--skip-operator` tests against it.
@@ -692,7 +693,8 @@ A failed command's error is its exit code and the last line it wrote to stderr, 
 The command's whole stdout and stderr are under the task's error in [the failure report](#when-a-task-fails), and in the task's `output` in `--report-json`.
 In the log and in an error, a multi-line command such as a `run: |` block is quoted by its first line and `…`.
 
-A command still running at the deadline is ended, with every process it started. jig sends its process group SIGTERM and SIGKILL five seconds later if anything in it is still running, so a script's `trap … EXIT` gets to clean up.
+A command still running at the deadline is ended, with every process it started.
+jig sends its process group SIGTERM and SIGKILL five seconds later if anything in it is still running, so a script's `trap … EXIT` gets to clean up.
 The step fails as timed out either way.
 The failure says how long it had run and shows what it had written by then.
 A `check:` with an earlier attempt that finished shows that attempt's output instead, because it is complete, and its exit code.
@@ -856,7 +858,8 @@ A string has to be one of these names whole, so `TLS alert` alone is an error, a
 An answer fails the step at once, `run:` or `check:`, since the request got through.
 A `check:` retries a failure with another name, and fails at the deadline saying which it got: `GET https://… (in checks-0) got no answer, but not with "certificate not trusted": timed out (curl: (28) …)`.
 A failure jig has no name for is reported with curl's own line, and fails every `rejected:`.
-A host that cannot be reached, such as an address nothing answers for, is one of those, and so is an answer that started and then stalled or broke off, which is no `timed out`. curl 8 does not say why it could not connect, so jig sends a request it could not connect for once more with `--verbose`, without credentials or a body, and names it by the reason that run gives.
+A host that cannot be reached, such as an address nothing answers for, is one of those, and so is an answer that started and then stalled or broke off, which is no `timed out`.
+curl 8 does not say why it could not connect, so jig sends a request it could not connect for once more with `--verbose`, without credentials or a body, and names it by the reason that run gives.
 
 #### `control:` (the same request has to get through first)
 
@@ -872,7 +875,8 @@ A host that cannot be reached, such as an address nothing answers for, is one of
     response: {status: 200, body: "true"}
 ```
 
-`control:` changes some of the request's keys and says what answer that request has to get. jig sends the control first, on every attempt, and only then the request, so a refusal and its control reach the same server, and differ in what the step says they differ in.
+`control:` changes some of the request's keys and says what answer that request has to get.
+jig sends the control first, on every attempt, and only then the request, so a refusal and its control reach the same server, and differ in what the step says they differ in.
 A control that does not get its answer is retried by a `check:`, and fails the step naming the control.
 
 It changes `method`, `headers`, `json`, `form`, `body`, `basic`, `bearer`, `ca`, `cert`, `key` and `insecure`, and needs its own `response:`.
@@ -895,7 +899,8 @@ Beside a shell command or a `program:` it takes [other keys](#control-on-a-comma
 
 Credentials, the headers and the body go to curl on stdin, as its config, so they are not on the command line jig prints, in the failure report or in the pod's process list.
 A value read from a Secret is replaced with `<secret <name>/<key>>` in everything jig prints or keeps from then on, as a [secret binding](#secrets) is, when it is at least 8 characters long.
-A shorter one is not, since replacing it would give it away. jig does not warn about a shorter one, at run time or in `jig lint`, which cannot read the Secret: a value that short is a password a test chose, such as `admin`, and curl reads it on stdin, so it is printed only where a server echoes it back.
+A shorter one is not, since replacing it would give it away.
+jig does not warn about a shorter one, at run time or in `jig lint`, which cannot read the Secret: a value that short is a password a test chose, such as `admin`, and curl reads it on stdin, so it is printed only where a server echoes it back.
 A literal `password:` in the scenario is not replaced: it is in the scenario already.
 
 #### How it is sent
@@ -1203,7 +1208,8 @@ A second Ctrl+C sends it too before it exits.
 A run refuses to start while another run has an operator stopped, or left one stopped when it was killed.
 A start at the task's end that fails stops the run with [exit code 3](operations.md#a-failure-that-is-not-the-tests), because every combination still to run would run without the operator.
 
-- **The name is the Service the operator's conversion webhook names**, as the startup block prints it under `operator`, such as `commons-operator` or `zookeeper-operator`. jig looks through the conversion webhooks of every `*.stackable.tech` CRD on the cluster, not only of the kinds the case applies, then follows the Service's pods to their ReplicaSet and its Deployment.
+- **The name is the Service the operator's conversion webhook names**, as the startup block prints it under `operator`, such as `commons-operator` or `zookeeper-operator`.
+  jig looks through the conversion webhooks of every `*.stackable.tech` CRD on the cluster, not only of the kinds the case applies, then follows the Service's pods to their ReplicaSet and its Deployment.
   A name no webhook leads to, a Service with no pod behind it, as for an operator run from a local build, and pods that do not all belong to one Deployment are refused, so a typo never stops an unrelated Deployment.
   The name is not rendered.
 - **The case has to be `exclusive: true`**, or it does not parse: every namespace on the cluster depends on the operator.
@@ -1215,7 +1221,8 @@ A start at the task's end that fails stops the run with [exit code 3](operations
 - **If something else changes `spec.replicas` while it is stopped**, such as a Helm upgrade, the start leaves that count and only removes jig's label and annotation, and says so.
 - **Stop and start only.** There is no scaling to another count.
 
-While the operator is stopped, its webhooks do not answer, for every namespace on the cluster. commons-operator's restarter webhook has `failurePolicy: Ignore`, so a StatefulSet created meanwhile is created without what the webhook would add.
+While the operator is stopped, its webhooks do not answer, for every namespace on the cluster.
+commons-operator's restarter webhook has `failurePolicy: Ignore`, so a StatefulSet created meanwhile is created without what the webhook would add.
 An operator whose webhook fails closed makes the API server refuse what it intercepts.
 An object of a CRD whose conversion webhook is down cannot be read at a version other than its storage version.
 
@@ -1326,7 +1333,8 @@ Whether a longer text is specific takes a run to tell: point the step at a close
     args: [tls, "zk-server.{{ namespace }}.svc.cluster.local:2282", get, /data]
 ```
 
-Beside a `run:` or `check:` with `rejected:`, `control:` changes some of the command and has to exit 0. jig runs it first, on every attempt, and only then the command, so a refusal counts only while the same command, changed in what the step says the refusal is about, gets through.
+Beside a `run:` or `check:` with `rejected:`, `control:` changes some of the command and has to exit 0.
+jig runs it first, on every attempt, and only then the command, so a refusal counts only while the same command, changed in what the step says the refusal is about, gets through.
 A control that exits non-zero is retried by a `check:`, and fails the step naming the control, with its exit code and last line, and its output in the failure report.
 
 | beside | `control:` changes |
@@ -1375,7 +1383,8 @@ When the API server issues a shorter token than the step's deadline needs, becau
   The file is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created readable only by the user, and removed when the step ends or jig exits on a second Ctrl+C.
   A jig killed with SIGKILL leaves it, holding a token valid until it expires or [`jig cleanup`](operations.md#jig-cleanup-and-the-lease) deletes the namespace and with it the ServiceAccount.
 
-The token is never printed: every output, the reports, `--otlp` and `--dump-dir` show `<secret token of tenant/intruder>` where it would appear, as for a [secret `bind:`](#secrets). jig creates the namespaces and nothing else: the ServiceAccount, its Role and the RoleBinding are the test's own manifests, since what the identity was granted is part of the claim and a reader has to see it.
+The token is never printed: every output, the reports, `--otlp` and `--dump-dir` show `<secret token of tenant/intruder>` where it would appear, as for a [secret `bind:`](#secrets).
+jig creates the namespaces and nothing else: the ServiceAccount, its Role and the RoleBinding are the test's own manifests, since what the identity was granted is part of the claim and a reader has to see it.
 A ServiceAccount an operator creates is a valid `as:` too.
 Objects applied as the ServiceAccount are deleted by teardown as any other, with jig's identity, and what a failure report shows, the namespace's pods, Warning events and container logs, is read with jig's identity too.
 
@@ -1602,7 +1611,8 @@ A count of 0 lists the Events that match.
 Fields the live resource carries but the assertion does not declare are ignored.
 Declare a field when being wrong about it would otherwise go unnoticed, not because it happens to be there.
 
-Lists are matched by identity where Kubernetes declares one. jig reads `x-kubernetes-list-map-keys` from the API schema, so `env` matches by `name`, and `ports` by `containerPort` and `protocol` together.
+Lists are matched by identity where Kubernetes declares one.
+jig reads `x-kubernetes-list-map-keys` from the API schema, so `env` matches by `name`, and `ports` by `containerPort` and `protocol` together.
 Declare one entry and its position doesn't matter, and entries the assertion does not declare are ignored.
 
 Every other list is matched by position and whole: it has to hold exactly the declared elements, in order, and an element more or less is a mismatch.
@@ -2178,7 +2188,8 @@ The [startup block](#the-startup-block) names the context and the API server it 
 A context the kubeconfig does not have is refused with exit code 2, naming the contexts it has.
 
 A proxy is taken from the cluster's `proxy-url` in the kubeconfig, else from `HTTPS_PROXY` or `https_proxy`.
-`http://` and `socks5://` both work. jig does not read `NO_PROXY`, so with `HTTPS_PROXY` set a local cluster is reached through the proxy as well.
+`http://` and `socks5://` both work.
+jig does not read `NO_PROXY`, so with `HTTPS_PROXY` set a local cluster is reached through the proxy as well.
 For a local cluster, unset it for the jig process.
 
 ### `jig run`

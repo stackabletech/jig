@@ -28,7 +28,8 @@ Objects exempt from the two safeguards jig applies to cluster-scoped resources.
 You rarely need this.
 
 A namespaced object is isolated by the namespace jig generates per combination.
-A cluster-scoped one is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the *same* object, so the first combination to finish deletes it out from under the others still using it. jig guards against that two ways:
+A cluster-scoped one is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the *same* object, so the first combination to finish deletes it out from under the others still using it.
+jig guards against that two ways:
 
 - **At startup**, after the [startup block](reference.md#the-startup-block) and before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
   Give every cluster-scoped object a per-combination name, such as `name: nifi-users-{{ namespace }}`.
@@ -43,7 +44,8 @@ A cluster-scoped one is not: every combination that applies an `AuthenticationCl
   The ownerReference means deleting the namespace collects the object too, including the manual deletion you do later after a kept-failed namespace or `--cleanup never`.
 
 A listed cluster-scoped object gets neither.
-The list has no effect on namespaced objects. jig treats it as owned elsewhere: it does not check the name, attaches no owner and does not delete it at teardown, so an object a test applies under this list stays on the cluster after the run.
+The list has no effect on namespaced objects.
+jig treats it as owned elsewhere: it does not check the name, attaches no owner and does not delete it at teardown, so an object a test applies under this list stays on the cluster after the run.
 
 ```yaml
 cluster_scoped:
@@ -161,7 +163,8 @@ A workload with an owner is left to go with its owner, so one whose owner teardo
 A case that installs a demo or stack with stackablectl, as [Testing a demo or stack](reference.md#testing-a-demo-or-stack) describes, puts things on the cluster that jig did not create and does not remove: the release's operators in `stackable-operators`, their CRDs, ClusterRoles and CSI drivers, and the cluster-scoped objects of the demo, such as a SecretClass.
 
 - **Give it a cluster of its own.** `stackablectl demo uninstall` deletes every `*.stackable.tech` CRD, and with them every Stackable object on the cluster, including another suite's.
-- **Mark it [`exclusive: true`](#an-exclusive-case)**, as the cases in `tests/demos/` are, so its combinations run one at a time and no other jig run shares the cluster. stackablectl reuses an operator installed at the version it wants and fails on one installed at another, and two runs of one demo collide on its fixed-name cluster-scoped objects.
+- **Mark it [`exclusive: true`](#an-exclusive-case)**, as the cases in `tests/demos/` are, so its combinations run one at a time and no other jig run shares the cluster.
+  stackablectl reuses an operator installed at the version it wants and fails on one installed at another, and two runs of one demo collide on its fixed-name cluster-scoped objects.
 - **A failed run leaves the demo and its operators behind.** jig's teardown removes the namespace, under `--cleanup always` or after a Ctrl+C, and nothing else.
   Remove the rest with `stackablectl demo uninstall <demo> --release <release> --namespace <namespace> --assume-yes`, using the combination's namespace from the run's output whether or not it still exists, or delete the cluster, which is the one cleanup that does not depend on the uninstall succeeding.
 - **[Running jig in CI](#running-jig-in-ci) needs two changes for it.** That job installs operators with helm, and the demo's own install of the operators matching `--release` collides with them, so a CI job for a demo case drops the "Install the operators" step and runs the same image, which carries stackablectl, against a cluster with no Stackable operators on it.
@@ -316,7 +319,8 @@ The operator's Deployment then still carries `jig.stackable.tech/stopped-by: <ru
 A Deployment whose `spec.replicas` something else changed meanwhile keeps that count and loses only jig's label and annotation.
 One that cannot be started counts as not removed, and the cleanup exits `1`.
 
-A run refuses to start, with exit `2`, while any Deployment carries `jig.stackable.tech/stopped-by`, naming the run and the `jig cleanup --run <id>` that starts it, because the Lease of a killed run expires after 60 seconds and its results would describe a cluster without that operator. jig cannot tell a run still going from a killed one, so the message offers both readings.
+A run refuses to start, with exit `2`, while any Deployment carries `jig.stackable.tech/stopped-by`, naming the run and the `jig cleanup --run <id>` that starts it, because the Lease of a killed run expires after 60 seconds and its results would describe a cluster without that operator.
+jig cannot tell a run still going from a killed one, so the message offers both readings.
 A start at a task's end that fails stops the run with exit `3`, naming the `jig cleanup --run <id>` that starts it.
 
 ## The operators a suite installs
@@ -342,7 +346,8 @@ To go on, uninstall it, run with the installed version (--operator zookeeper=26.
 ```
 
 Each operator gets a `refused:` line, and the advice follows once for all of them.
-Two runs that start at the same moment can both find an operator missing and both install it, and Helm fails the second install. jig then asks stackablectl again, and goes on when every operator is there at its version.
+Two runs that start at the same moment can both find an operator missing and both install it, and Helm fails the second install.
+jig then asks stackablectl again, and goes on when every operator is there at its version.
 
 The install needs an identity that may create CRDs, ClusterRoles and their bindings, webhook configurations, CSIDrivers and the `stackable-operators` namespace, which in practice is a cluster-admin, such as the kubeconfig kind and k3d write.
 An identity without those permissions runs with `--skip-release` against operators installed another way.
@@ -408,7 +413,8 @@ Ctrl+C stops the run and tears down each running combination's namespace the way
 SIGTERM does the same, which is what a killed CI job sends.
 A cancelled task is not a failure, so `on-success` deletes an interrupted combination's namespace unless a task failed before the signal, and `never` keeps it.
 A combination that had already finished keeps what its own teardown left.
-Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig. jig sends them SIGTERM before tearing down, and SIGKILL to whatever of a group is still running five seconds later.
+Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig.
+jig sends them SIGTERM before tearing down, and SIGKILL to whatever of a group is still running five seconds later.
 A `helm uninstall` or `stackablectl operator uninstall` that teardown runs is left to finish, whether it started before the signal or after it, bounded by the teardown deadline, because ending it partway leaks what the chart had not deleted yet.
 A second Ctrl+C exits immediately, without the closing list, the counts or the reports, and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
 Before it exits it starts any operator an [`operator:`](reference.md#operator-stop-an-operator-for-part-of-a-task) step left stopped, as [An operator a killed run left stopped](#an-operator-a-killed-run-left-stopped) describes, and so does the forced exit below.
@@ -785,7 +791,8 @@ The file is written wherever `--report-json` is, including after an interrupt or
 `check-znode` failed:
 
 ```
-assertion timed out after 5m StatefulSet/zk-server-default: readyReplicas 0 != 1
+assertion timed out after 5m
+StatefulSet/zk-server-default: readyReplicas 0 != 1
 ```
 
 Reproduce:
@@ -887,7 +894,8 @@ Export problems are reported through `tracing`, so `RUST_LOG=warn` reports a col
 
 ## Running jig in CI
 
-A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release. jig installs the operators the suite's `jig.yaml` lists, at the versions of the SDP release the job names.
+A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release.
+jig installs the operators the suite's `jig.yaml` lists, at the versions of the SDP release the job names.
 It uses the container image, which carries jig with pinned kubectl, helm and stackablectl, so nothing but Docker is needed on the runner:
 
 ```yaml
