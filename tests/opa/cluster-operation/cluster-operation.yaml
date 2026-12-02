@@ -5,16 +5,15 @@
 # applied and requires each back, which is how a kind the operator applies but does not watch shows
 # up.
 #
-# Not upstream's: one user allowed and one denied, at the URL the discovery ConfigMap gives a
-# client, before the stop, after the restart and after the sweep. Upstream checks that a pod named
-# like a server is Running and the `Available` condition, which a server with no bundle loaded, or a
+# Also checked: one user allowed and one denied, at the URL the discovery ConfigMap gives a client,
+# before the stop, after the restart and after the sweep. Upstream checks that a pod named like a
+# server is Running and the `Available` condition, which a server with no bundle loaded, or a
 # discovery ConfigMap naming the wrong Service, satisfies as well.
 #
 # kuttl re-declared the whole OpaCluster for each transition. Here the cluster is declared once and
 # each transition is a `patch:` step, so what changes between states is the only thing written down.
 dimensions:
-  # Newest only, as upstream's `opa-latest` does for this case: it tests operator behaviour, which
-  # does not vary by OPA version.
+  # Newest only: it tests operator behaviour, which does not vary by OPA version.
   - opa_version: last
 
 tasks:

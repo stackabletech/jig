@@ -4,7 +4,7 @@
 # The stand-in runs on the testing-tools image rather than upstream's `python:3.9`, since it needs
 # only the standard library.
 #
-# Not upstream's: the whole user info is compared, so an id other than the one asked for, or a
+# Also checked: the whole user info is compared, so an id other than the one asked for, or a
 # username the AAS cannot have, fails. Upstream checks only that `id` and `username` are present
 # (test-regorule.py:17-18). A lookup by username, which the AAS backend cannot serve, has to be
 # refused as unsupported.
@@ -13,8 +13,8 @@
 #
 # With the 26.7.0 operators, run `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image.
 dimensions:
-  # Newest only, as upstream's `opa-latest` does for this case: the lookup is the fetcher's, and no
-  # assertion here could tell one OPA version from another.
+  # Newest only: the lookup is the fetcher's, and no assertion here could tell one OPA version from
+  # another.
   - opa_version: last
 
 tasks:

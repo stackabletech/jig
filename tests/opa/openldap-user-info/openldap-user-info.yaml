@@ -27,8 +27,8 @@ consts:
     - {name: wrong-ca,           ca: other, groups_search_base: "ou=groups,dc=example,dc=org",      group_member_attribute: "",        custom_attributes: false}
 
 dimensions:
-  # Newest only, as upstream's `opa-latest` does for this case: the lookups are the fetcher's, and no
-  # assertion here could tell one OPA version from another.
+  # Newest only: the lookups are the fetcher's, and no assertion here could tell one OPA version
+  # from another.
   - opa_version: last
 
 tasks:

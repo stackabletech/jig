@@ -17,8 +17,8 @@ consts:
     - {name: resources-from-pod-overrides, cpu_min: 70m, cpu_max: 150m, memory: 256Mi}
 
 dimensions:
-  # Newest only, as upstream's `opa-latest` does for this case: it tests how the operator computes
-  # resources, and no assertion here could tell one OPA version from another.
+  # Newest only: it tests how the operator computes resources, and no assertion here could tell one
+  # OPA version from another.
   - opa_version: last
 
 tasks:

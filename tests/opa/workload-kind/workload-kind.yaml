@@ -4,7 +4,7 @@
 #
 # Needs opa-operator 26.11.0 or later, where `workloadKind` and the PodDisruptionBudget arrived.
 #
-# Not upstream's: after each switch one user is allowed and one denied, at the URL the discovery
+# Also checked: after each switch one user is allowed and one denied, at the URL the discovery
 # ConfigMap gives a client, which goes through the role Service. Upstream asserts the Pod labels the
 # Service selects on and says that is the point, but never sends a request through it. The Pods
 # themselves are asserted too, so a decision cannot come from a Pod of the kind just replaced.
@@ -15,8 +15,8 @@
 #
 # The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
 dimensions:
-  # Newest only, as upstream's `opa-latest` does for this case: the Pod template is the same for both
-  # workload kinds, so no OPA version behaves differently here.
+  # Newest only: the Pod template is the same for both workload kinds, so no OPA version behaves
+  # differently here.
   - opa_version: last
 
 tasks:

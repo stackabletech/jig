@@ -13,8 +13,8 @@
 #
 # The Vector agent is off, and upstream's `VECTOR_AGGREGATOR` branches are left to a `logging` port.
 dimensions:
-  # Newest only, as upstream's `opa-latest` does for this case: the merge is the operator's, and no
-  # assertion here could tell one OPA version from another.
+  # Newest only: the merge is the operator's, and no assertion here could tell one OPA version from
+  # another.
   - opa_version: last
 
 tasks:

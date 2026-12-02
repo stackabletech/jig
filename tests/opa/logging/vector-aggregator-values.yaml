@@ -80,9 +80,9 @@ customConfig:
       condition: >-
         starts_with(string!(.pod), "test-opa-server-automatic-log-config") &&
         .container == "prepare"
-    # Not upstream's. Without these two, nothing shows the prepared events arrived, and
-    # `filteredInvalidEvents` stays at zero just as well when the agent never read them. Each file
-    # holds valid events beside the malformed ones, so each parser has to pass at least one through.
+    # Without these two, nothing shows the prepared events arrived, and `filteredInvalidEvents`
+    # stays at zero just as well when the agent never read them. Each file holds valid events beside
+    # the malformed ones, so each parser has to pass at least one through.
     filteredPreparedLogsOpa:
       type: filter
       inputs: [validEvents]

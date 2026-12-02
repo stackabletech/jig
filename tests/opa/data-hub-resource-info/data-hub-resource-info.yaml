@@ -36,7 +36,7 @@ consts:
   postgres_chart_version: "12.5.6"
 
 dimensions:
-  # Newest only, as upstream's `opa-latest` does for this case.
+  # Newest only.
   - opa_version: last
 
 tasks:

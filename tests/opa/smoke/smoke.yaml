@@ -82,8 +82,8 @@ tasks:
             status: 200
             body: {$jig/contains: bundle_loaded_counter}
 
-  # Not upstream's. A changed bundle ConfigMap reaches the running server without a restart, so
-  # the decisions flip. OPA polls the bundle builder every 10 to 20 seconds.
+  # A changed bundle ConfigMap reaches the running server without a restart, so the decisions flip.
+  # OPA polls the bundle builder every 10 to 20 seconds.
   - id: check-bundle-change
     needs: [check-decisions]
     timeout: 3m
