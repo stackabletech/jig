@@ -339,6 +339,9 @@ Each operator gets a `refused:` line, and the advice follows once for all of the
 Two runs that start at the same moment can both find an operator missing and both install it, and Helm fails the second install.
 jig then asks stackablectl again, and goes on when every operator is there at its version.
 
+The install needs an identity that may create CRDs, ClusterRoles, webhook configurations and the `stackable-operators` namespace, which in practice is a cluster-admin, such as the kubeconfig kind and k3d write.
+An identity without those permissions runs with `--skip-release` against operators installed another way.
+
 An install that stackablectl fails, or after which an operator does not run its version within 10 minutes, stops the run with exit `3` and writes the reports with the reason, as a cluster that does not answer at startup does.
 The reason names the operators it was installing.
 A local build Tilt deploys into `stackable-operators` makes the install fail this way: Tilt renders the chart with `helm template` and applies it, so stackablectl reports no release for it, and Helm refuses to install over objects it does not own.
@@ -706,7 +709,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      # ... checkout, the cluster and the operators as in the unsharded job ...
+      # ... env, checkout and the cluster as in the unsharded job ...
 
       - name: Run jig
         run: |
@@ -714,7 +717,7 @@ jobs:
           docker run --rm --init --network host --user "$(id -u):$(id -g)" \
             -v "$HOME/.kube/config:/kubeconfig:ro" -e KUBECONFIG=/kubeconfig \
             -v "$GITHUB_WORKSPACE:/work:ro" -v "$RUNNER_TEMP/jig:/results" \
-            "$JIG_IMAGE" run --all --test-directory tests/jig --parallel 2 \
+            "$JIG_IMAGE" run --all --test-directory tests/jig --parallel 2 --release "$SDP_RELEASE" \
             --shard "${{ matrix.shard }}/4" \
             --report-junit /results/junit.xml --dump-dir /results/dump
 
@@ -854,6 +857,7 @@ Export problems are reported through `tracing`, so `RUST_LOG=warn` reports a col
 ## Running jig in CI
 
 A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release.
+jig installs the operators the suite's `jig.yaml` lists, at the versions of the SDP release the job names.
 It uses the container image, which carries jig with pinned kubectl, helm and stackablectl, so nothing but Docker is needed on the runner:
 
 ```yaml
@@ -867,7 +871,7 @@ jobs:
       KIND_VERSION: v0.33.0
       KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
       KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
-      OPERATOR_VERSION: 26.7.0
+      SDP_RELEASE: "26.7"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -880,20 +884,13 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/kind" /usr/local/bin/kind
           kind create cluster --image "$KIND_NODE_IMAGE" --wait 120s
 
-      - name: Install the operators
-        run: |
-          for operator in commons secret listener zookeeper; do
-            helm install --wait "$operator-operator" \
-              "oci://oci.stackable.tech/sdp-charts/$operator-operator" --version "$OPERATOR_VERSION"
-          done
-
       - name: Run jig
         run: |
           mkdir -p "$RUNNER_TEMP/jig"
           docker run --rm --init --network host --user "$(id -u):$(id -g)" \
             -v "$HOME/.kube/config:/kubeconfig:ro" -e KUBECONFIG=/kubeconfig \
             -v "$GITHUB_WORKSPACE:/work:ro" -v "$RUNNER_TEMP/jig:/results" \
-            "$JIG_IMAGE" run --all --test-directory tests/jig --parallel 2 \
+            "$JIG_IMAGE" run --all --test-directory tests/jig --parallel 2 --release "$SDP_RELEASE" \
             --report-junit /results/junit.xml --dump-dir /results/dump
 
       - name: Upload the results
@@ -906,10 +903,13 @@ jobs:
 ```
 
 - `<version>` in `JIG_IMAGE` is a jig release, `x.y.z` from the `jig-x.y.z` tag that published it.
-- The image path is whatever `IMAGE_REGISTRY` and `IMAGE_REPOSITORY` in jig's `release.yml` publish to.
+  The image path is whatever `IMAGE_REGISTRY` and `IMAGE_REPOSITORY` in jig's `release.yml` publish to.
+  On 2026-12-02 no `jig-*` tag exists, so neither the image nor the binaries below are published, and a job builds jig from source as [Building jig in the job](#building-jig-in-the-job) shows.
+- `--release` installs the operators the suite lists at the versions that SDP release names, and the reports name the release; see [The operators a suite installs](#the-operators-a-suite-installs).
+  Without it, jig installs the versions `jig.yaml` gives, which is `0.0.0-dev` in an operator repository.
 - `--network host` lets the container reach the API server at the `127.0.0.1` address kind writes into the kubeconfig.
   `--user` makes the results belong to the runner, and the image's `HOME` is writable by any UID for the helm and kubectl caches.
-- To test the pull request's own operator build, set its version for that operator instead, such as `0.0.0-pr123`, and keep a released version for the others.
+- To test the pull request's own operator build, add `--operator zookeeper=0.0.0-pr123`, which replaces that one operator's version and keeps the release's for the others.
 - kubectl supports an API server one minor version either side of its own, so the node image's Kubernetes version has to stay within one minor of the image's kubectl, which `jig --version` does not show: `docker run --rm --entrypoint kubectl "$JIG_IMAGE" version --client` does.
 - A k3d cluster works the same way: `k3d cluster create jig --image rancher/k3s:<version>` in place of the kind step.
 - Without a TTY the output is one line per event, which is what a CI log wants, so `--progress plain` is not needed.
@@ -931,3 +931,27 @@ Downloading one needs `stackabletech/jig` to be public, or a token that can read
             --pattern jig-x86_64-unknown-linux-musl --dir "$RUNNER_TEMP"
           sudo install -m 0755 "$RUNNER_TEMP/jig-x86_64-unknown-linux-musl" /usr/local/bin/jig
 ```
+
+A job that runs jig directly needs stackablectl on `PATH` for the operator install, or `--skip-release` with the operators installed another way.
+
+### Building jig in the job
+
+Without a release, a job builds jig from a commit of `stackabletech/jig` with cargo.
+The repository is private and a repository's own `github.token` cannot read another private one, so the job needs a read-only deploy key of `stackabletech/jig`, here in the secret `JIG_DEPLOY_KEY`:
+
+```yaml
+      - name: Install jig
+        env:
+          JIG_DEPLOY_KEY: ${{ secrets.JIG_DEPLOY_KEY }}
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: |
+          mkdir -p ~/.ssh
+          curl -sSf https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > ~/.ssh/known_hosts
+          eval "$(ssh-agent -s)"
+          ssh-add - <<< "$JIG_DEPLOY_KEY"
+          cargo install --locked --git ssh://git@github.com/stackabletech/jig.git --rev <commit> jig-cli
+```
+
+`CARGO_NET_GIT_FETCH_WITH_CLI` makes cargo fetch with git, which authenticates through the agent.
+Pin `--rev` to a commit, so the job does not change with every push to jig's `main`.
+The job then runs `jig` from `~/.cargo/bin` with the runner's own kubectl and helm, and with stackablectl installed for the operator install.
