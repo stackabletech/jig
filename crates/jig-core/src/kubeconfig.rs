@@ -127,19 +127,19 @@ pub fn pin(kubeconfig: &Kubeconfig, context: Option<&str>) -> Result<Kubeconfig>
             .map(|context| context.name.as_str())
             .collect();
         if names.is_empty() {
-            "it has none".to_string()
+            "It has none".to_string()
         } else {
-            format!("it has {}", names.join(", "))
+            format!("It has {}", names.join(", "))
         }
     };
     let Some(name) = context.or(kubeconfig.current_context.as_deref()) else {
         anyhow::bail!(
-            "the kubeconfig sets no current context, so name one with --context; {}",
+            "the kubeconfig sets no current context, so name one with --context. {}",
             available()
         );
     };
     let Some(named) = kubeconfig.contexts.iter().find(|named| named.name == name) else {
-        anyhow::bail!("the kubeconfig has no context '{name}'; {}", available());
+        anyhow::bail!("the kubeconfig has no context '{name}'. {}", available());
     };
     let chosen = named
         .context

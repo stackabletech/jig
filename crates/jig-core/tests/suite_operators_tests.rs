@@ -177,14 +177,14 @@ fn operator_flags_naming_an_operator_jig_yaml_does_not_list_are_refused() {
 
     assert_eq!(
         unknown,
-        "--operator kafka=1.0.0 names an operator jig.yaml's 'operators:' does not list; it \
+        "--operator kafka=1.0.0 names an operator jig.yaml's 'operators:' does not list. It \
          lists commons, secret, zookeeper"
     );
     assert!(
         skipped.starts_with("--skip-operator kafka names"),
         "{skipped}"
     );
-    assert!(none_listed.ends_with("it lists none"), "{none_listed}");
+    assert!(none_listed.ends_with("It lists none"), "{none_listed}");
     assert_eq!(
         both,
         "secret is given to both --operator and --skip-operator"
@@ -514,7 +514,7 @@ fn a_suite_installing_operators_cannot_have_a_case_installing_its_own() {
     let refusal = case_refusal(&config, &both).unwrap();
 
     assert!(
-        refusal.contains("move case upgrade to a suite"),
+        refusal.contains("Move case upgrade to a suite"),
         "{refusal}"
     );
     assert_eq!(case_refusal(&config, &both[..1]), None);

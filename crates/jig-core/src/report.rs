@@ -1090,9 +1090,7 @@ impl RunReport {
                     )
                 )
             } else {
-                format!(
-                    "{namespace}  (deleted by --cleanup=always; use on-success or never to keep it)"
-                )
+                format!("{namespace}  (deleted by --cleanup=always: on-success or never keeps it)")
             };
             let _ = writeln!(out, "\n  {}  {note}", style.dim("namespace"));
             out.push_str(&extra_namespace_lines(combination));

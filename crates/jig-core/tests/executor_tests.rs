@@ -1085,7 +1085,7 @@ async fn a_check_cut_off_after_a_finished_attempt_reports_the_finished_one() {
         .expect("the check must fail");
     assert!(
         error.contains("the deadline ended the attempt in progress after")
-            && error.contains("the one before it exited with code 2"),
+            && error.contains("The one before it exited with code 2"),
         "{error}"
     );
     assert_eq!(stderr, "connection refused\n");

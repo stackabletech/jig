@@ -190,7 +190,7 @@ async fn an_accepted_status_patch_fails_rejected() {
 )]
 #[case::scale(
     "patch: {apiVersion: apps/v1, kind: StatefulSet, metadata: {name: s}, spec: {replicas: 1}}\nsubresource: scale\n",
-    "'subresource: scale' is not one jig patches; it takes 'status'"
+    "'subresource: scale' is not one jig patches. It takes 'status'"
 )]
 #[case::spec_beside_status(
     "patch: {apiVersion: v1, kind: Service, metadata: {name: s}, spec: {type: LoadBalancer}, status: {loadBalancer: {}}}\nsubresource: status\n",

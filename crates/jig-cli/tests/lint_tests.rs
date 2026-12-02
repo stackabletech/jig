@@ -48,7 +48,7 @@ fn a_case_name_too_long_for_its_namespace_is_an_error() {
     assert!(
         out.contains(
             "the case name is 49 characters, which makes its namespace longer than the 63 \
-             Kubernetes allows; a case name can have at most 46"
+             Kubernetes allows. A case name can have at most 46"
         ),
         "{out}"
     );
@@ -365,7 +365,7 @@ fn an_extra_namespace_too_long_for_its_case_is_an_error() {
     assert!(
         out.contains(
             "namespace 'tenant' makes its generated namespace 66 characters, longer than the 63 \
-             Kubernetes allows; with this case name a name in 'namespaces' can have at most 3"
+             Kubernetes allows. With this case name a name in 'namespaces' can have at most 3"
         ),
         "{out}"
     );

@@ -70,7 +70,7 @@ pub fn parallel_refusal(exclusive: &[String], parallel: usize) -> Option<String>
     };
     Some(format!(
         "--parallel {parallel} cannot run {cases} {} because {they} exclusive: an exclusive case \
-         changes cluster-wide state, so its combinations run one at a time; run without --parallel",
+         changes cluster-wide state, so its combinations run one at a time. Run without --parallel",
         exclusive.join(", "),
     ))
 }
@@ -168,14 +168,14 @@ impl std::fmt::Display for Conflict {
             Self::Kept { run_id, case } => write!(
                 f,
                 "run {run_id} kept the SDP operators its failed case {case} installed, to be \
-                 looked at; `jig cleanup --run {run_id}` removes them and its Lease \
+                 looked at. `jig cleanup --run {run_id}` removes them and its Lease \
                  {NAMESPACE}/{}, and runs start again",
                 lease_name(run_id),
             ),
             Self::HeldExclusively { run_id, case } => write!(
                 f,
                 "run {run_id} is running the exclusive case {case}, which needs the cluster to \
-                 itself; start again once it has ended. If that jig was killed, its Lease \
+                 itself. Start again once it has ended. If that jig was killed, its Lease \
                  {NAMESPACE}/{} expires {}s after its last renewal",
                 lease_name(run_id),
                 LEASE_DURATION.as_secs(),
@@ -183,7 +183,7 @@ impl std::fmt::Display for Conflict {
             Self::OthersRunning { case, run_ids } => write!(
                 f,
                 "case {case} is exclusive and needs the cluster to itself, but {} {} active on \
-                 this cluster; start again once {} ended",
+                 this cluster. Start again once {} ended",
                 if run_ids.len() == 1 { "run" } else { "runs" },
                 if run_ids.len() == 1 {
                     format!("{} is", run_ids[0])
@@ -203,8 +203,8 @@ impl std::fmt::Display for Conflict {
                 ours,
             } => write!(
                 f,
-                "run {run_id} needs {operator}-operator {theirs} and this run needs {ours}; \
-                 start again once it has ended, or run with --operator {operator}={theirs}. If \
+                "run {run_id} needs {operator}-operator {theirs} and this run needs {ours}. \
+                 Start again once it has ended, or run with --operator {operator}={theirs}. If \
                  that jig was killed, its Lease {NAMESPACE}/{} expires {}s after its last renewal",
                 lease_name(run_id),
                 LEASE_DURATION.as_secs(),
@@ -391,7 +391,7 @@ impl RunLease {
             .or_else(|| lapse(state.written, Timestamp::now()))?;
         Some(format!(
             "the Lease {NAMESPACE}/{} of exclusive case {} went {}s without a renewal, so another \
-             run may have taken it over and shared the cluster with the case; repeat it",
+             run may have taken it over and shared the cluster with the case. Repeat it",
             lease_name(&self.run_id),
             state.exclusive.as_deref().unwrap_or_default(),
             lapsed.as_secs(),

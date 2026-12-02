@@ -998,7 +998,7 @@ impl Runner {
         Err(anyhow::Error::new(
             crate::environment::EnvironmentalFailure {
                 reason: format!(
-                    "{restore}, and every combination still to run would run without it; jig cleanup \
+                    "{restore}, and every combination still to run would run without it. jig cleanup \
                  --run {} starts it",
                     ctx.opts.run_id
                 ),
@@ -1714,7 +1714,7 @@ impl Runner {
         if identity.valid_for < needed {
             anyhow::bail!(
                 "the API server issued a token for {account} valid for {}s, shorter than the {}s \
-                 left before the step's deadline; its --service-account-max-token-expiration is \
+                 left before the step's deadline. Its --service-account-max-token-expiration is \
                  below what this step needs, so shorten the task's timeout",
                 identity.valid_for.as_secs(),
                 needed.as_secs()
@@ -4799,7 +4799,7 @@ fn cut_off_check(
         (Some(cut_off), Some(before)) => (
             anyhow::anyhow!(
                 "check command '{}' did not pass: the deadline ended the attempt in progress after \
-                 {:.1}s; the one before it {before}",
+                 {:.1}s. The one before it {before}",
                 crate::output::command_headline(command),
                 cut_off.ran_for.as_secs_f64(),
             ),

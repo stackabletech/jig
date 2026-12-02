@@ -904,7 +904,7 @@ impl Reactor for KubeReactor {
                 tracing::warn!(
                     api_version,
                     %error,
-                    "no OpenAPI schema; lists under this api_version will match whole by position, not by key"
+                    "no OpenAPI schema. Lists under this api_version will match whole by position, not by key"
                 );
                 serde_json::Value::Null
             }

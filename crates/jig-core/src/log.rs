@@ -165,7 +165,7 @@ pub fn workload_labels(
         .is_some_and(|expressions| !expressions.is_empty())
     {
         return Err(format!(
-            "{describe} selects its pods with 'matchExpressions', which 'log' does not read; name \
+            "{describe} selects its pods with 'matchExpressions', which 'log' does not read. Name \
              the pods' labels with 'log: {{labels: …}}'"
         ));
     }

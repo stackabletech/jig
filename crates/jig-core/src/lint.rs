@@ -197,7 +197,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             at,
             format!(
                 "the case name is {} characters, which makes its namespace longer than the 63 \
-                 Kubernetes allows; a case name can have at most {MAX_CASE_NAME_LEN}",
+                 Kubernetes allows. A case name can have at most {MAX_CASE_NAME_LEN}",
                 at.len()
             ),
         ));
@@ -221,7 +221,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
             at,
             format!(
                 "namespace '{longest}' makes its generated namespace {} characters, longer than \
-                 the 63 Kubernetes allows; with this case name a name in 'namespaces' can have \
+                 the 63 Kubernetes allows. With this case name a name in 'namespaces' can have \
                  at most {}",
                 at.len() + 1 + longest.len() + (63 - MAX_CASE_NAME_LEN),
                 MAX_CASE_NAME_LEN.saturating_sub(at.len() + 1)

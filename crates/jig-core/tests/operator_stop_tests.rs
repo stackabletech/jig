@@ -475,7 +475,7 @@ tasks:
     let failure = task_failure(&events).expect("the mock answers");
     assert!(
         failure.contains("names a Service called commons-operator-deployment")
-            && failure.contains("operators it can stop: commons-operator"),
+            && failure.contains("Operators it can stop: commons-operator"),
         "{failure}"
     );
     assert!(reactor.patched_resources().is_empty());

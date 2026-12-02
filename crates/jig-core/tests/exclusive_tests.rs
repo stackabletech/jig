@@ -552,7 +552,7 @@ async fn an_install_record_names_its_run_and_the_cleanup() {
     assert_eq!(
         installs[0].to_string(),
         "namespace stackable-operators holds the operators commons, zookeeper that run bbbb2222 \
-         installed; if that run is still going, wait for it, otherwise jig cleanup --run bbbb2222 \
+         installed. If that run is still going, wait for it, otherwise jig cleanup --run bbbb2222 \
          removes them"
     );
 }

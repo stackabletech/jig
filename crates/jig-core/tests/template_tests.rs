@@ -310,7 +310,7 @@ fn an_unset_env_var_is_named_without_listing_the_environment() {
 
     assert!(
         message.contains(
-            "environment variable `JIG_TEST_UNSET` is not set; `{{ env.JIG_TEST_UNSET | \
+            "environment variable `JIG_TEST_UNSET` is not set. `{{ env.JIG_TEST_UNSET | \
              default(value='...') }}` gives a fallback\n  line 2: c: {{ env.JIG_TEST_UNSET }}"
         ),
         "{message}"

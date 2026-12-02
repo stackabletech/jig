@@ -354,8 +354,8 @@ fn fitting<'a>(parts: &'a [String], left: &mut usize) -> &'a [String] {
 fn not_shown(count: usize, what: &str) -> String {
     match count {
         0 => String::new(),
-        1 => format!("\n1 more {what} not shown; see the job log or `--report-json`.\n"),
-        _ => format!("\n{count} more {what}s not shown; see the job log or `--report-json`.\n"),
+        1 => format!("\n1 more {what} not shown. See the job log or `--report-json`.\n"),
+        _ => format!("\n{count} more {what}s not shown. See the job log or `--report-json`.\n"),
     }
 }
 

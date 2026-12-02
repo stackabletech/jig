@@ -279,7 +279,7 @@ pub async fn ordered_teardown(
         Ok(Some(message)) => (
             anyhow::anyhow!(
                 "namespace {namespace} cannot finish terminating while an API group fails \
-                 discovery, so teardown stopped waiting; the namespace controller deletes it once \
+                 discovery, so teardown stopped waiting. The namespace controller deletes it once \
                  the group is served again: {message}"
             ),
             Some(message),

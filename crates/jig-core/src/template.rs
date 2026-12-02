@@ -213,7 +213,7 @@ fn unset_env_error(template: &str, error: tera::Error) -> anyhow::Error {
         .nth(span.start_line.saturating_sub(1))
         .unwrap_or_default();
     anyhow::anyhow!(
-        "environment variable `{name}` is not set; `{{{{ env.{name} | default(value='...') }}}}` \
+        "environment variable `{name}` is not set. `{{{{ env.{name} | default(value='...') }}}}` \
          gives a fallback\n  line {}: {}",
         span.start_line,
         line.trim()

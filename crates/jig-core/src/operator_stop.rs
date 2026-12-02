@@ -63,7 +63,7 @@ pub async fn resolve(reactor: &dyn Reactor, operator: &str) -> Result<(String, S
         let known: Vec<&str> = services.iter().map(|(_, name)| name.as_str()).collect();
         bail!(
             "no conversion webhook of a *.stackable.tech CRD names a Service called {operator}, so \
-             jig cannot tell which Deployment it is; operators it can stop: {}",
+             jig cannot tell which Deployment it is. Operators it can stop: {}",
             if known.is_empty() {
                 "none".to_string()
             } else {
@@ -151,7 +151,7 @@ pub async fn stop(
         .with_context(|| format!("failed to read Deployment {namespace}/{deployment}"))?;
     if let Some(other) = label(&object, STOPPED_BY_KEY) {
         bail!(
-            "Deployment {namespace}/{deployment} is already stopped by run {other}; `jig cleanup \
+            "Deployment {namespace}/{deployment} is already stopped by run {other}. `jig cleanup \
              --run {other}` starts it again"
         );
     }
@@ -265,7 +265,7 @@ pub async fn restore(reactor: &dyn Reactor, stopped: &StoppedDeployment) -> Resu
     let Some(replicas) = stopped.replicas else {
         bail!(
             "Deployment {namespace}/{name} is marked as stopped by run {} without a readable \
-             {REPLICAS_KEY} annotation, so jig does not know how many replicas to restore; scale \
+             {REPLICAS_KEY} annotation, so jig does not know how many replicas to restore. Scale \
              it by hand and remove the {STOPPED_BY_KEY} label",
             stopped.run_id
         );

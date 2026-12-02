@@ -561,8 +561,8 @@ fn an_operator_flag_naming_an_operator_jig_yaml_does_not_list_is_refused_without
     assert_eq!(unknown.status.code(), Some(2), "stderr: {stderr}");
     assert!(
         stderr.contains(
-            "--operator kafka=0.0.0-pr1 names an operator jig.yaml's 'operators:' does not list; \
-             it lists commons, listener, secret, zookeeper"
+            "--operator kafka=0.0.0-pr1 names an operator jig.yaml's 'operators:' does not list. \
+             It lists commons, listener, secret, zookeeper"
         ),
         "{stderr}"
     );

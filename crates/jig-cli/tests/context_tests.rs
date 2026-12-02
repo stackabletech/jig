@@ -115,7 +115,7 @@ fn a_context_the_kubeconfig_does_not_have_is_refused_naming_those_it_has() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(
-        stderr.contains("the kubeconfig has no context 'nope'; it has elsewhere, fake"),
+        stderr.contains("the kubeconfig has no context 'nope'. It has elsewhere, fake"),
         "{stderr}"
     );
     assert!(cluster.requests().is_empty(), "{:?}", cluster.requests());

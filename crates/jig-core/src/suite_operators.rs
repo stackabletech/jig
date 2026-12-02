@@ -38,7 +38,7 @@ pub fn wanted(
         if !listed.contains_key(name) {
             anyhow::bail!(
                 "--operator {name}={version} names an operator jig.yaml's 'operators:' does not \
-                 list; it lists {}",
+                 list. It lists {}",
                 known()
             );
         }
@@ -51,8 +51,8 @@ pub fn wanted(
     for name in skipped {
         if !listed.contains_key(name) {
             anyhow::bail!(
-                "--skip-operator {name} names an operator jig.yaml's 'operators:' does not list; \
-                 it lists {}",
+                "--skip-operator {name} names an operator jig.yaml's 'operators:' does not list. \
+                 It lists {}",
                 known()
             );
         }
@@ -397,7 +397,7 @@ pub fn case_refusal(
     }
     Some(format!(
         "jig.yaml's 'operators:' installs SDP operators before the first case, and a case-level \
-         'operators:' needs a cluster without Stackable CRDs; move {} {} to a suite whose jig.yaml \
+         'operators:' needs a cluster without Stackable CRDs. Move {} {} to a suite whose jig.yaml \
          has no 'operators:'",
         if installing.len() == 1 {
             "case"

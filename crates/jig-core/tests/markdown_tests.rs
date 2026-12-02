@@ -590,7 +590,7 @@ fn failures_that_do_not_fit_in_a_comment_are_counted() {
     let shown = document.html.matches("<details>").count();
     assert!(shown > 0 && shown < 30, "{shown} sections shown");
     assert!(document.paragraphs.contains(&format!(
-        "{} more failures not shown; see the job log or --report-json.",
+        "{} more failures not shown. See the job log or --report-json.",
         30 - shown
     )));
     assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));
@@ -615,7 +615,7 @@ fn a_matrix_too_large_for_a_comment_cuts_its_table() {
     let shown = document.rows.len();
     assert!(shown > 0 && shown < 5_000, "{shown} rows shown");
     assert!(document.paragraphs.contains(&format!(
-        "{} more combinations not shown; see the job log or --report-json.",
+        "{} more combinations not shown. See the job log or --report-json.",
         5_000 - shown
     )));
     assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));
@@ -648,7 +648,7 @@ fn failures_are_kept_before_passed_rows_when_the_table_is_too_large() {
     let shown = document.rows.len();
     assert!(shown > 6 && shown < 3_005, "{shown} rows shown");
     assert!(document.paragraphs.contains(&format!(
-        "{} more combinations not shown; see the job log or --report-json.",
+        "{} more combinations not shown. See the job log or --report-json.",
         3_005 - shown
     )));
     assert!(
@@ -675,12 +675,12 @@ fn failed_rows_are_cut_last_when_they_alone_do_not_fit() {
     let shown = document.rows.len();
     assert!(shown > 0 && shown < 3_000, "{shown} rows shown");
     assert!(document.paragraphs.contains(&format!(
-        "{} more combinations not shown; see the job log or --report-json.",
+        "{} more combinations not shown. See the job log or --report-json.",
         3_000 - shown
     )));
     assert!(
         document.paragraphs.contains(
-            &"3000 more failures not shown; see the job log or --report-json.".to_string()
+            &"3000 more failures not shown. See the job log or --report-json.".to_string()
         )
     );
     assert!(document.paragraphs.last().unwrap().starts_with("Setup: "));

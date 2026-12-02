@@ -113,7 +113,7 @@ fn a_context_the_kubeconfig_does_not_have_names_those_it_has() {
     let error = pin(&two_contexts(&dir), Some("prod")).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the kubeconfig has no context 'prod'; it has test, test2"
+        "the kubeconfig has no context 'prod'. It has test, test2"
     );
 }
 
@@ -125,7 +125,7 @@ fn no_current_context_asks_for_one() {
     let error = pin(&kubeconfig, None).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the kubeconfig sets no current context, so name one with --context; it has test, test2"
+        "the kubeconfig sets no current context, so name one with --context. It has test, test2"
     );
 }
 

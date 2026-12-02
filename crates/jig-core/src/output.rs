@@ -308,7 +308,7 @@ impl MatrixFormatter {
             }
             MatrixEvent::Stopped { index, reason } => {
                 format!(
-                    "{} {} {}; no further combination starts",
+                    "{} {} {}. No further combination starts",
                     self.tag(*index),
                     self.style.red("STOPPED:"),
                     sanitize(reason)
@@ -690,7 +690,7 @@ impl EventFormatter {
                 if let Some(changed) = changed {
                     let _ = write!(
                         line,
-                        "; something else set spec.replicas to {changed} while it was stopped, \
+                        ". Something else set spec.replicas to {changed} while it was stopped, \
                          which jig left as it is"
                     );
                 }

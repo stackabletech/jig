@@ -290,7 +290,7 @@ fn a_stopped_run_says_why_under_the_combination_that_stopped_it() {
 
     assert_eq!(
         line,
-        "[1/2] STOPPED: helm release 'minio' could not connect: connection refused; no further \
+        "[1/2] STOPPED: helm release 'minio' could not connect: connection refused. No further \
          combination starts"
     );
 }

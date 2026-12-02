@@ -554,7 +554,7 @@ fn pause_refusal(stdin_is_terminal: bool, parallel: usize) -> Option<String> {
     if parallel > 1 {
         return Some(format!(
             "--pause-on-failure pauses one combination at a time, and --parallel {parallel} would \
-             run others on while it waits; use --parallel 1"
+             run others on while it waits. Use --parallel 1"
         ));
     }
     None
@@ -569,7 +569,7 @@ fn pause_prompt(mode: CleanupMode) -> String {
         }
         CleanupMode::Never => "Enter goes on, and --cleanup never keeps the namespaces",
     };
-    format!("{enter}; Ctrl+C keeps them and stops the run")
+    format!("{enter}. Ctrl+C keeps them and stops the run")
 }
 
 fn cleanup_description(mode: CleanupMode) -> &'static str {
@@ -1291,7 +1291,7 @@ async fn cleanup_command(
             jig_core::cleanup::Target::All => "run again with --yes instead of --dry-run",
         };
         outln!(
-            "would remove {counts} labelled {selector} from {}{starts}; {again}",
+            "would remove {counts} labelled {selector} from {}{starts}. {again}",
             reactor.cluster()
         );
         if !found.problems.is_empty() {
@@ -1399,7 +1399,7 @@ async fn cleanup_command(
         exit(EXIT_FAILED);
     }
     if !found.problems.is_empty() {
-        outln!("removed {counts}; kinds that could not be listed may hold more");
+        outln!("removed {counts}. Kinds that could not be listed may hold more");
         exit(EXIT_FAILED);
     }
     outln!("removed {counts}");
@@ -2453,7 +2453,7 @@ async fn refuse_stopped_operators(setup: &RunSetup) {
     }
     for operator in &stopped {
         errln!(
-            "{} Deployment {}/{} is stopped by run {}; if that run is still going, wait for it, \
+            "{} Deployment {}/{} is stopped by run {}. If that run is still going, wait for it, \
              otherwise jig cleanup --run {} starts it",
             setup.style.red("refused:"),
             operator.namespace,
@@ -2622,7 +2622,7 @@ async fn interrupted_before_first_case(
         release_unless_interrupted(lease, wait_for_stop_signal(), style).await;
     }
     outln!(
-        "\n{} before the first case; operators installed so far stay installed",
+        "\n{} before the first case. Operators installed so far stay installed",
         style.yellow("interrupted")
     );
     exit(130);
@@ -2679,8 +2679,8 @@ async fn acquire_lease(
                     .renewed
                     .map_or_else(|| "never".to_string(), |time| time.to_string());
                 outln!(
-                    "{} took over the expired Lease {NAMESPACE}/{} of run {}, last renewed {renewed}; \
-                     what that run left: jig cleanup --run {} --dry-run",
+                    "{} took over the expired Lease {NAMESPACE}/{} of run {}, last renewed {renewed}. \
+                     What that run left: jig cleanup --run {} --dry-run",
                     setup.style.yellow("lease"),
                     lease_name(&other.run_id),
                     other.run_id,

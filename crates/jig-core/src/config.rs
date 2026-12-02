@@ -1056,7 +1056,7 @@ pub(crate) fn parse_dimension_value(
             [single] => Ok((*single).clone()),
             [] if wanted.contains(',') => anyhow::bail!(
                 "'{wanted}' looks like the packed 'version,image' syntax. jig pins image \
-                 dimensions by version alone; declare the custom image in the config instead"
+                 dimensions by version alone. Declare the custom image in the config instead"
             ),
             [] => anyhow::bail!(
                 "dimension '{name}' has no value with version '{wanted}', declared: {}",
@@ -2992,7 +2992,7 @@ impl<'de> Deserialize<'de> for Step {
             Some("status") => true,
             Some(other) => {
                 return Err(serde::de::Error::custom(format!(
-                    "'subresource: {other}' is not one jig patches; it takes 'status'"
+                    "'subresource: {other}' is not one jig patches. It takes 'status'"
                 )));
             }
         };

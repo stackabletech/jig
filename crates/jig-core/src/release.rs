@@ -263,8 +263,8 @@ impl std::fmt::Display for RecordedInstall {
         let run_id = &self.run_id;
         write!(
             f,
-            "namespace {OPERATOR_NAMESPACE} holds the operators {} that run {run_id} installed; \
-             if that run is still going, wait for it, otherwise jig cleanup --run {run_id} \
+            "namespace {OPERATOR_NAMESPACE} holds the operators {} that run {run_id} installed. \
+             If that run is still going, wait for it, otherwise jig cleanup --run {run_id} \
              removes them",
             self.operators.join(", "),
         )
