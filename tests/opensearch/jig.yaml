@@ -1,17 +1,16 @@
-# Level with stackabletech/opensearch-operator `tests/` at commit a8ddcf2c51 (2026-11-24), so a sync
-# with upstream starts from there.
+# Level with stackabletech/opensearch-operator `tests/` at commit a8ddcf2c51 (2026-11-24).
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.opensearch_version`).
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # Where the image keeps OpenSearch. Upstream's `opensearch_home` dimension, whose one value is
-  # this; only its `original-image` suite sets another. That suite, for the cases it selects:
+  # Where the image keeps OpenSearch. The image from the OpenSearch project keeps it elsewhere, so a run
+  # against that image sets both:
   #   jig run --case <case> --set opensearch_home=/usr/share/opensearch \
   #     --image opensearch_version=3.8.0=opensearchproject/opensearch:3.8.0 --set opensearch_version=3.8.0
   opensearch_home: /stackable/opensearch
   # The SDP release in the OpenSearch Dashboards image tag, which the Helm chart cannot derive from
-  # the operator. Upstream's `release` dimension, whose one value is the moving `0.0.0-dev`.
+  # the operator.
   release: 26.11.0
   # The internal users the security plugin starts with. Test credentials, not secrets.
   admin_password: AJVFsGJBbpT6mChn
@@ -29,18 +28,15 @@ dimensions:
     type: bool
     default: true
 
-  # Upstream's other dimensions are not dimensions here:
-  # - `opensearch_home` is a const above, with its one value.
-  # - `release` is a const above.
-  # - `s3-use-tls`, whose one value is `true`, is MinIO's TLS in `backup-restore`, always on.
+  # MinIO in `backup-restore` always uses TLS, so that is not a dimension either.
 
 presets:
-  # As upstream's nightly: the newest OpenSearch, every other dimension expanded.
+  # The newest OpenSearch, every other dimension expanded.
   nightly:
     set:
       opensearch_version: last
-  # Mirrors upstream's smoke-latest. Upstream lists `server-use-tls` as true, false, so its `last` is
-  # without TLS; a bool's `last` here is true, hence the `set:`.
+  # One case, everything at its last value except TLS: the smoke run is without server TLS, and a
+  # bool's `last` is true, hence the `set:`.
   smoke_latest:
     cases:
       - smoke
@@ -48,12 +44,9 @@ presets:
     set:
       use_server_tls: "false"
     others: last
-  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
-  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
-  # other half is what `nightly` already does.
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml`, which
-# labels every namespace, not only on OpenShift.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce
