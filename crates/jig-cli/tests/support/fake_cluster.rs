@@ -57,6 +57,16 @@ pub struct FakeCluster {
 impl FakeCluster {
     /// `name` keeps the kubeconfig of one test apart from another's.
     pub fn start(name: &str) -> Self {
+        Self::start_hanging(name, None)
+    }
+
+    /// Like [`Self::start`], but a request whose `METHOD path` starts with `hang_on` is recorded
+    /// and never answered.
+    #[allow(
+        dead_code,
+        reason = "not every test crate that includes this module starts one"
+    )]
+    pub fn start_hanging(name: &str, hang_on: Option<&'static str>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port must be free");
         let port = listener
             .local_addr()
@@ -67,7 +77,7 @@ impl FakeCluster {
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let recorded = recorded.clone();
-                std::thread::spawn(move || serve(stream, &recorded));
+                std::thread::spawn(move || serve(stream, &recorded, hang_on));
             }
         });
 
@@ -124,7 +134,7 @@ impl FakeCluster {
     }
 }
 
-fn serve(stream: TcpStream, recorded: &Mutex<Vec<String>>) {
+fn serve(stream: TcpStream, recorded: &Mutex<Vec<String>>, hang_on: Option<&str>) {
     let mut writer = stream.try_clone().expect("a TCP stream can be cloned");
     let mut reader = BufReader::new(stream);
     loop {
@@ -174,6 +184,10 @@ fn serve(stream: TcpStream, recorded: &Mutex<Vec<String>>) {
             .lock()
             .expect("the lock must not be poisoned")
             .push(format!("{method} {path}?{body}"));
+        if hang_on.is_some_and(|prefix| format!("{method} {path}").starts_with(prefix)) {
+            std::thread::sleep(std::time::Duration::from_mins(10));
+            return;
+        }
         let (status, answer) = answer(&method, path, &body);
         let response = format!(
             "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{answer}",

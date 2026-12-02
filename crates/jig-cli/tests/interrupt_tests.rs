@@ -251,3 +251,103 @@ fn an_interrupt_while_stackablectl_describes_the_release_stops_it() {
         cluster.requests()
     );
 }
+
+/// Waits until `seen` holds for the requests `cluster` recorded, for up to 30 seconds.
+fn wait_for_request(cluster: &FakeCluster, what: &str, seen: impl Fn(&str) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !cluster.requests().iter().any(|request| seen(request)) {
+        assert!(
+            Instant::now() < deadline,
+            "never saw {what}: {:?}",
+            cluster.requests()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_second_interrupt_leaves_a_lease_whose_deletion_hangs() {
+    let cluster = FakeCluster::start_hanging(
+        "interrupt-hanging-lease",
+        Some("DELETE /apis/coordination.k8s.io/v1/namespaces/kube-system/leases/"),
+    );
+    let bin = cluster.kubeconfig.with_file_name("bin");
+    let pid_file = cluster.kubeconfig.with_file_name("stackablectl.pid");
+    let _ = std::fs::remove_file(&pid_file);
+    hanging_stackablectl(&bin, &pid_file, "operator install ");
+    let tmpdir = cluster.kubeconfig.with_file_name("tmp");
+    let _ = std::fs::remove_dir_all(&tmpdir);
+    std::fs::create_dir_all(&tmpdir).expect("the target directory must be writable");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_jig"))
+        .args([
+            "run",
+            "--test-directory",
+            "tests/fixtures/suite-operators",
+            "--progress",
+            "plain",
+        ])
+        .env("KUBECONFIG", &cluster.kubeconfig)
+        .env("PATH", path)
+        .env("TMPDIR", &tmpdir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("jig must be runnable");
+    let interrupt = || {
+        let sent = Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .expect("kill must be runnable");
+        assert!(sent.success());
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !pid_file.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "stackablectl never started the install"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    interrupt();
+    wait_for_request(&cluster, "the Lease being deleted", |request| {
+        request.starts_with("DELETE ") && request.contains("/leases/jig-run-")
+    });
+    interrupt();
+
+    let exited = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("jig must be waitable") {
+            break status;
+        }
+        if Instant::now() > exited {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("jig was still waiting for the Lease 10s after the second interrupt");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut stdout = String::new();
+    child
+        .stdout
+        .take()
+        .expect("stdout is piped")
+        .read_to_string(&mut stdout)
+        .expect("stdout must be readable");
+    assert_eq!(status.code(), Some(130), "{stdout}");
+    assert!(
+        stdout.contains("leaving the run's Lease to expire"),
+        "{stdout}"
+    );
+    let left: Vec<_> = std::fs::read_dir(&tmpdir)
+        .expect("the temporary directory must be readable")
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
+    assert!(left.is_empty(), "left behind in TMPDIR: {left:?}");
+}

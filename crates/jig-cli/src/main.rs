@@ -2154,7 +2154,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             renewal.abort();
         }
         if let Some(lease) = &lease {
-            lease.release().await;
+            release_unless_interrupted(lease, &mut stop, style).await;
         }
     }
     let operators = match prepared {
@@ -2606,9 +2606,6 @@ fn stop_before_start(
     jig_core::environment::EXIT_STOPPED
 }
 
-/// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run
-/// when another run's Lease forbids it. `None` when this identity may not have a Lease and the run
-/// needs none.
 /// Ctrl+C or SIGTERM before the first case: stops the commands running, deletes the run's Lease
 /// and exits 130, without reports.
 async fn interrupted_before_first_case(
@@ -2622,7 +2619,7 @@ async fn interrupted_before_first_case(
         renewal.abort();
     }
     if let Some(lease) = lease {
-        lease.release().await;
+        release_unless_interrupted(lease, wait_for_stop_signal(), style).await;
     }
     outln!(
         "\n{} before the first case; operators installed so far stay installed",
@@ -2631,6 +2628,30 @@ async fn interrupted_before_first_case(
     exit(130);
 }
 
+/// Deletes the run's Lease before its first case, unless `stop` resolves first, which exits 130
+/// and leaves the Lease to expire. Deleting it waits on the API server, which may not answer.
+async fn release_unless_interrupted(
+    lease: &jig_core::exclusive::RunLease,
+    stop: impl std::future::Future<Output = ()>,
+    style: Style,
+) {
+    tokio::select! {
+        () = lease.release() => {}
+        () = stop => {
+            jig_core::interrupt::terminate_process_groups();
+            outln!(
+                "\n{} leaving the run's Lease to expire within {}s",
+                style.yellow("interrupted,"),
+                jig_core::exclusive::LEASE_DURATION.as_secs()
+            );
+            exit(130);
+        }
+    }
+}
+
+/// Writes this run's Lease, marked exclusive when the first case is, and exits refusing the run
+/// when another run's Lease forbids it. `None` when this identity may not have a Lease and the run
+/// needs none.
 async fn acquire_lease(
     setup: &RunSetup,
     exclusive_cases: &[String],

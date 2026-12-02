@@ -351,6 +351,7 @@ The operators installed so far stay.
 
 Ctrl+C or SIGTERM before the first case, while stackablectl describes the release for `--release`, while the Lease is taken, during the install or during the startup checks after it, stops stackablectl and Helm, deletes the run's Lease once it has one and exits `130`, without reports.
 The operators installed so far stay.
+A second Ctrl+C or SIGTERM while jig waits for the API server to delete the Lease, and one that arrives while a run refused before its first case deletes it, exits `130` at once and leaves the Lease to expire 60 seconds after its last renewal.
 
 ## A namespace that will not delete
 
