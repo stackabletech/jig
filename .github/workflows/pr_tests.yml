@@ -18,16 +18,12 @@ env:
   RUSTDOCFLAGS: "-D warnings"
   RUST_LOG: "info"
 
-# Jobs grant `contents: read`: `permissions: {}` alone cannot clone a private repo.
-# Revisit if jig goes public: the shared template omits the grant.
 permissions: {}
 
 jobs:
   test:
     name: Run Cargo Tests
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,8 +43,6 @@ jobs:
   doc:
     name: Run RustDoc
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

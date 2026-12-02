@@ -964,12 +964,12 @@ jobs:
 - [The dump directory can hold credentials](#saving-a-failed-namespace), and an artifact can be downloaded by anyone who can read the repository.
 
 The release also has static Linux binaries, for a job that runs jig directly with the runner's own kubectl and helm.
-Downloading one needs `stackabletech/jig` to be public, or a token that can read it: the `github.token` of another repository cannot read a private one, and `gh release download` then fails with a 404.
+`gh release download` needs a token, and the job's own `github.token` is enough.
 
 ```yaml
       - name: Install jig
         env:
-          GH_TOKEN: ${{ secrets.JIG_READ_TOKEN }} # any token that can read stackabletech/jig
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "jig-<version>" --repo stackabletech/jig \
             --pattern jig-x86_64-unknown-linux-musl --dir "$RUNNER_TEMP"
@@ -980,26 +980,17 @@ A job that runs jig directly needs stackablectl on `PATH` for the operator insta
 
 ### Building jig in the job
 
-Without a release, a job builds jig from a commit of `stackabletech/jig` with cargo.
-The repository is private and a repository's own `github.token` cannot read another private one, so the job needs a read-only deploy key of `stackabletech/jig`, here in the secret `JIG_DEPLOY_KEY`:
+Without a release, a job builds jig from a commit of `stackabletech/jig` with cargo:
 
 ```yaml
       - name: Install jig
         env:
-          JIG_DEPLOY_KEY: ${{ secrets.JIG_DEPLOY_KEY }}
           JIG_TOOLCHAIN: <channel>
-          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: |
-          mkdir -p ~/.ssh
-          curl -sSf https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > ~/.ssh/known_hosts
-          eval "$(ssh-agent -s)"
-          ssh-add - <<< "$JIG_DEPLOY_KEY"
           rustup toolchain install "$JIG_TOOLCHAIN" --profile minimal
-          cargo "+$JIG_TOOLCHAIN" install --locked --git ssh://git@github.com/stackabletech/jig.git --rev <commit> jig-cli
+          cargo "+$JIG_TOOLCHAIN" install --locked --git https://github.com/stackabletech/jig.git --rev <commit> jig-cli
 ```
 
-`CARGO_NET_GIT_FETCH_WITH_CLI` makes cargo fetch with git, which authenticates through the agent.
 Pin `--rev` to a commit, so the job does not change with every push to jig's `main`.
 `JIG_TOOLCHAIN` is the `channel` in jig's `rust-toolchain.toml` at that commit, because `cargo install --git` ignores that file and would build with whatever toolchain the runner has.
-A pull request from a fork gets no `JIG_DEPLOY_KEY`, so the job fails there.
 The job then runs `jig` from `~/.cargo/bin` with the runner's own kubectl and helm, and with stackablectl installed for the operator install.

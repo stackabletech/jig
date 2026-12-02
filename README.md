@@ -9,10 +9,10 @@ It replaces [kuttl](https://kuttl.dev) for testing the Stackable Data Platform (
 ## Installing
 
 On 2026-12-02 there is no jig release, so build it from source.
-This needs a Rust toolchain and read access to this repository.
+This needs a Rust toolchain.
 
 ```bash
-cargo install --git ssh://git@github.com/stackabletech/jig.git jig-cli
+cargo install --locked --git https://github.com/stackabletech/jig.git jig-cli
 ```
 
 That installs a binary called `jig` into `~/.cargo/bin`.

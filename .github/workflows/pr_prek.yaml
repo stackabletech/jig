@@ -13,15 +13,11 @@ env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN_VERSION: "nightly-2026-11-02"
 
-# Jobs grant `contents: read`: `permissions: {}` alone cannot clone a private repo.
-# Revisit if jig goes public: the shared template omits the grant.
 permissions: {}
 
 jobs:
   prek:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
