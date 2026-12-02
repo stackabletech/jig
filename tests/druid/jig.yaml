@@ -1,36 +1,31 @@
-# Level with stackabletech/druid-operator `tests/` at commit 650e85d238 (2026-11-24), so a sync with
-# upstream starts from there.
+# Level with stackabletech/druid-operator `tests/` at commit 650e85d238 (2026-11-24).
 #
-# One upstream directory is not a case here: `commons` holds the scripts and the ingestion spec the
-# cases copy in, which live in druid_check.py next to this file.
+# The scripts and the ingestion spec the cases copy in live in druid_check.py next to this file.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.druid_version`).
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # OPA of `authorizer`. Upstream's `opa-latest` is 1.16.2, which SDP 26.11 deprecates; nothing in
-  # the case tells two OPA versions apart.
+  # OPA of `authorizer`. Nothing in the case tells two OPA versions apart.
   opa_version: "1.20.2"
-  # Keycloak of `oidc`, as in the other suites; upstream pins 23.0.4.
+  # Keycloak of `oidc`, as in the other suites.
   keycloak_version: "26.8.1"
 
 dimensions:
-  # One dimension, not upstream's `druid` plus `druid-latest`; a case wanting only the newest says
-  # `- druid_version: last`. Keep in version order: `last` is positional, not semver.
+  # A case wanting only the newest says `- druid_version: last`. Keep in version order: `last` is
+  # positional, not semver.
   druid_version:
     type: image
     values: ["37.0.0"]
     default: "37.0.0"
 
-  # The ZooKeeper Druid finds its processes through, and HDFS keeps its failover lock in. One
-  # dimension, not upstream's `zookeeper` plus `zookeeper-latest`.
+  # The ZooKeeper Druid finds its processes through, and HDFS keeps its failover lock in.
   zookeeper_version:
     type: image
     values: ["3.9.5", "3.9.6"]
     default: "3.9.5"
 
-  # The HDFS of the cases with HDFS deep storage. One dimension, not upstream's `hadoop` plus
-  # `hadoop-latest`.
+  # The HDFS of the cases with HDFS deep storage.
   hadoop_version:
     type: image
     values: ["3.4.3", "3.5.0"]
@@ -49,15 +44,13 @@ dimensions:
     type: bool
 
   # Not dimensions:
-  # - upstream's `s3-use-tls`, whose one value is `true`: its test definition says Druid 37, on the
-  #   AWS SDK v2, gets the SigV4 signature wrong over plain HTTP. Every S3 case uses TLS.
-  # - upstream's `ldap-no-bind-credentials`, whose one value is `false`; `true` is disabled upstream
-  #   (stackabletech/druid-operator#383).
-  # - upstream's `openshift`, which jig detects as a cluster fact.
+  # - S3 over TLS: Druid 37, on the AWS SDK v2, gets the SigV4 signature wrong over plain HTTP, so
+  #   every S3 case uses TLS.
+  # - LDAP without bind credentials, which stackabletech/druid-operator#383 tracks.
+  # - OpenShift, which jig detects as a cluster fact.
 
 presets:
-  # As upstream's nightly: the newest Druid, ZooKeeper and HDFS, and TLS to the directory and to
-  # Keycloak.
+  # The newest Druid, ZooKeeper and HDFS, and TLS to the directory and to Keycloak.
   nightly:
     set:
       druid_version: last
@@ -65,15 +58,14 @@ presets:
       hadoop_version: last
       ldap_use_tls: "true"
       oidc_use_tls: "true"
-  # Mirrors upstream's smoke-latest: one case, everything pinned to last.
+  # One case, everything pinned to last.
   smoke_latest:
     cases:
       - smoke
     others: last
-  # Upstream's `openshift` suite is not translated: `openshift` is a cluster fact jig detects, so half
-  # of that suite is "run it on OpenShift" and the other half is what `nightly` already does.
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce
