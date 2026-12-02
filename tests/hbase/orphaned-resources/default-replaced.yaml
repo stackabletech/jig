@@ -1,7 +1,7 @@
-# Upstream's 05-assert and 05-errors. 05-errors names a Service
-# `test-hbase-regionserver-default-listener`, which does not exist; the per-pod Listener's Service is
-# `test-hbase-regionserver-default-0-listener`, asserted here with its Listener and the rolegroup's
-# `-headless` and `-metrics` Services. The role's PodDisruptionBudget stays, since the role does.
+# 05-errors names a Service `test-hbase-regionserver-default-listener`, which does not exist; the
+# per-pod Listener's Service is `test-hbase-regionserver-default-0-listener`, asserted here with its
+# Listener and the rolegroup's `-headless` and `-metrics` Services. The role's PodDisruptionBudget
+# stays, since the role does.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

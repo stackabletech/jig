@@ -20,8 +20,7 @@
 #
 # What tells each dimension's values apart: nothing, and there is only one of each.
 dimensions:
-  # Newest only, as upstream's `hbase-latest`, `hdfs-latest` and `zookeeper-latest`: the operator
-  # merges env the same way for every version.
+  # Newest only: the operator merges env the same way for every version.
   - hbase_version: last
   - hadoop_version: last
   - zookeeper_version: last

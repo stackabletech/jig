@@ -23,8 +23,8 @@ status:
   updatedNumberScheduled: {$jig/sameAs: status.desiredNumberScheduled}
   numberAvailable: {$jig/sameAs: status.desiredNumberScheduled}
 ---
-# Upstream's policy. `checked_table_name` and the namespace rules are what the HBase authorizer
-# sends; the principals are this namespace's.
+# `checked_table_name` and the namespace rules are what the HBase authorizer sends; the principals
+# are this namespace's.
 apiVersion: v1
 kind: ConfigMap
 metadata:

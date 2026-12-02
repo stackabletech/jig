@@ -18,8 +18,7 @@
 # own log4j2.
 dimensions:
   - hbase_version
-  # Upstream's `hdfs-latest` and `zookeeper-latest`. HBase only stores its tables and keeps its
-  # election there.
+  # HBase only stores its tables and keeps its election there.
   - hadoop_version: last
   - zookeeper_version: last
 

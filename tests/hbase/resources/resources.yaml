@@ -24,9 +24,8 @@ consts:
     - {name: restserver-default,                        cpu_min: 100m, cpu_max: 400m,  memory: 512Mi, heap: 409}
 
 dimensions:
-  # Newest only, as upstream's `hbase-latest`, `hdfs-latest` and `zookeeper-latest` do for this case:
-  # it tests how the operator computes resources, and `bin/hbase` turns HBASE_HEAPSIZE into -Xmx the
-  # same way in every version.
+  # Newest only: it tests how the operator computes resources, and `bin/hbase` turns HBASE_HEAPSIZE
+  # into -Xmx the same way in every version.
   - hbase_version: last
   - hadoop_version: last
   - zookeeper_version: last
@@ -58,8 +57,8 @@ tasks:
     needs: [install-hbase]
     timeout: 2m
     steps:
-      # Not upstream. `run:`, not `check:`: install-hbase already asserted readiness, so every JVM
-      # has started with whatever flags it was going to get.
+      # `run:`, not `check:`: install-hbase already asserted readiness, so every JVM has started
+      # with whatever flags it was going to get.
       - run: >
           ./check_heap.sh {{ namespace }}
           {% for row in consts.statefulsets %}test-hbase-{{ row.name }}-0:{{ row.heap }} {% endfor %}
