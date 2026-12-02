@@ -36,11 +36,8 @@ const WHAT: &str = "What runs";
 const HOW: &str = "How it runs";
 const CLEANUP: &str = "Cleanup";
 const OUTPUT: &str = "Output and reports";
-const REFERENCE: &str = concat!(
-    "Every flag, and the language of jig.yaml and a case: ",
-    env!("CARGO_PKG_REPOSITORY"),
-    "/blob/main/docs/reference.md"
-);
+const REFERENCE: &str = "Every flag, and the language of jig.yaml and a case, as this binary \
+                         understands them: `jig docs` for the index, `jig docs <words>` for a section";
 
 #[derive(Parser)]
 #[command(

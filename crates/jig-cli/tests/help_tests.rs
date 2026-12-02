@@ -52,6 +52,10 @@ fn every_test_directory_flag_says_what_it_is() {
 }
 
 #[test]
-fn help_points_at_the_reference() {
-    assert!(help(&[]).contains("docs/reference.md"));
+fn help_points_at_the_docs_built_into_the_binary() {
+    for args in [&[][..], &["run"][..]] {
+        let help = help(args);
+        assert!(help.contains("`jig docs <words>`"), "{args:?}: {help}");
+        assert!(!help.contains("github.com"), "{args:?}: {help}");
+    }
 }
