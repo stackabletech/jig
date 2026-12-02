@@ -5,6 +5,7 @@ members = ["crates/jig-core", "crates/jig-cli"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/stackabletech/jig"
 # Releases are binaries and an image. jig-core is not a library for others, and publishing jig-cli
