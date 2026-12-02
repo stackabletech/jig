@@ -23,11 +23,11 @@ clusters:
       server: https://test2.example:6443
 contexts:
   - name: test
-    context: {{cluster: test, user: lars, namespace: default}}
+    context: {{cluster: test, user: alice, namespace: default}}
   - name: test2
     context: {{cluster: test2, user: robot}}
 users:
-  - name: lars
+  - name: alice
     user:
       client-certificate: {dir}/client.crt
       client-key: {dir}/client.key

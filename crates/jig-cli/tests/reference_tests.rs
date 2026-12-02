@@ -127,9 +127,8 @@ fn every_template_variable_is_documented() {
 /// Walks `--help` for the bare binary and every subcommand. Long flags only: the reference
 /// documents those, and a short alias is not a separate feature.
 ///
-/// The subcommands are *discovered* rather than listed. A hardcoded list meant `lint` and
-/// `list dimensions` were both added without their flags being documented and the guard said nothing
-/// — the same failure the rest of this file exists to prevent, in the file meant to prevent it.
+/// The subcommands are discovered rather than listed, so a new subcommand's flags cannot escape the
+/// check.
 #[test]
 fn every_cli_flag_is_documented() {
     let reference = reference();

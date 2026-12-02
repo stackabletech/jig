@@ -1,7 +1,7 @@
 //! Cluster facts: properties of the cluster jig is pointed at, detected rather than declared.
 //!
-//! `openshift` was a *dimension* upstream, which meant every case carried a value for it and the
-//! matrix expanded over something nobody chooses. It is a fact about the target, so jig sniffs it.
+//! `openshift` is a property of the target cluster, not a choice a run makes, so jig detects it
+//! instead of expanding the matrix over it.
 
 use std::collections::HashMap;
 
@@ -89,8 +89,8 @@ fn a_non_boolean_override_is_rejected() {
 
 #[test]
 fn facts_report_how_they_were_arrived_at() {
-    // Lars: print them, and make it clear why a step ran or was skipped. A value alone does not
-    // explain itself — "false" reads very differently from "false, because nothing detected it".
+    // A value alone does not say why a step ran or was skipped: "false" reads differently from
+    // "false, because nothing detected it".
     let facts = ClusterFacts::detect(&["v1".to_string()]);
     assert_eq!(facts.source_of("openshift"), "detected");
 

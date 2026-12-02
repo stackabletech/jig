@@ -482,9 +482,8 @@ mod tests {
         );
     }
 
-    /// With `--parallel`, a combination that starts late must count from its own start. Setting
-    /// its row from the case's start on every scenario event showed the case's elapsed time on a
-    /// row that had just started, and kept it on an errored row's final line.
+    /// With `--parallel`, a combination that starts late counts from its own start, on a running
+    /// row and on an errored row's final line alike.
     #[test]
     fn a_combination_row_counts_from_its_own_start_not_the_case_s() {
         let case_started = Instant::now()

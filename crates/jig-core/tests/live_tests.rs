@@ -759,9 +759,8 @@ fn too_many_units_for_the_terminal_are_windowed_not_dropped() {
 
 /// The focused item is always inside the window, at every budget and every position.
 ///
-/// Found by Lars resizing mid-run: a seven-task combination in a small terminal showed two finished
-/// tasks and hid the running one under `… 3 more`. The window was positioned first and then had
-/// marker rows subtracted from it, which slid it off the thing it existed to keep visible.
+/// The `… n more` marker rows come out of the budget before the window is placed, or they push the
+/// running task out of a small terminal while finished ones stay visible.
 #[test]
 fn the_focused_item_is_never_windowed_out() {
     use jig_core::live::window;

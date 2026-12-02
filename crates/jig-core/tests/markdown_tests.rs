@@ -436,7 +436,7 @@ fn the_setup_names_the_operators_the_run_used() {
 /// split a row, open HTML, close the `<details>`, end a code block early or mention anyone.
 #[test]
 fn hostile_names_and_errors_stay_text() {
-    let hostile = "a|b`c``d\n<img src=x onerror=alert(1)>@lars #12 </details> **bold**";
+    let hostile = "a|b`c``d\n<img src=x onerror=alert(1)>@someone #12 </details> **bold**";
     let mut report = RunReport::new("znode", Path::new("tests"), false);
     report.plan(0, vec![("mode".to_string(), hostile.to_string())]);
     report.plan(1, vec![("mode".to_string(), "`".to_string())]);

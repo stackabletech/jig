@@ -642,8 +642,8 @@ fn an_override_naming_no_dimension_is_rejected() {
     );
 }
 
-/// The same rejection on both run paths. `--set x=9.9.9` was an error when the run expanded a
-/// matrix and accepted when it did not, so one flag meant two things.
+/// The same rejection on both run paths: `--set x=9.9.9` is an error whether or not the run
+/// expands a matrix.
 #[rstest]
 #[case::single_case(false)]
 #[case::matrix(true)]

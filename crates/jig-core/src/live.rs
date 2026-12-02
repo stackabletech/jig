@@ -183,13 +183,8 @@ pub fn pane_rows(units: &[UnitState], height: usize, reserved: usize) -> usize {
         return 0;
     }
 
-    // Detail is allocated *before* the rows, not out of what they leave behind.
-    //
-    // Subtracting `units.len()` first meant every pending unit reserved a full line of intent while
-    // the one thing actually happening got whatever was left — which on a ten-task case in a short
-    // terminal was nothing at all. A pending row says a task exists; the running unit's steps say
-    // what the run is doing. Backwards.
-    //
+    // Detail is allocated before the rows, not out of what they leave behind, or a ten-task case in
+    // a short terminal shows a line per pending task and nothing of the running one.
     // A third of the block, split between whatever is running, capped so one long task cannot take
     // the screen. The rows window into the rest and admit what they cut.
     let available = height.saturating_sub(reserved);

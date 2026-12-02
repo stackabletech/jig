@@ -2140,10 +2140,9 @@ async fn executor_fail_fast_does_not_run_remaining_independent_tasks() {
     );
 }
 
-// Kubernetes already knows why a namespace is not converging, and before this it never reached the
-// output: a StatefulSet assertion that timed out reported only the field diff, so finding
-// "ErrImagePull" meant running `kubectl get events` by hand against a namespace that teardown was
-// about to delete.
+// Kubernetes already knows why a namespace is not converging. A StatefulSet assertion that times
+// out reports that reason next to the field diff, because teardown is about to delete the namespace
+// where `kubectl get events` would find it.
 
 #[tokio::test]
 async fn a_failed_assertion_reports_what_the_cluster_was_complaining_about() {
@@ -2949,8 +2948,8 @@ async fn only_a_few_previous_logs_are_shown_crash_loops_first() {
 
 #[tokio::test]
 async fn an_event_about_a_pod_already_listed_is_not_repeated() {
-    // Both halves would otherwise print the same image-pull failure back to back, which is the
-    // duplication Lars objected to in the report. The pod's status is the shorter, current telling.
+    // Both halves would otherwise print the same image-pull failure back to back. The pod's status
+    // is the shorter and more current of the two.
     let reactor = MockReactor::new();
     reactor.set_warning_events(&[
         jig_core::reactor::ClusterEvent {
@@ -3066,8 +3065,8 @@ async fn a_command_failure_reports_only_warnings_from_while_it_ran() {
 
 #[tokio::test]
 async fn a_healthy_namespace_adds_nothing_to_a_failure() {
-    // The common case, and the one that was broken: the object exists, everything is running, and
-    // a declared field simply does not match. The cluster has no opinion and should offer none.
+    // The common case: the object exists, everything is running, and a declared field does not
+    // match. The cluster has no opinion and the report offers none.
     let diff = failure_diagnostics(MockReactor::new()).await;
     assert!(!diff.contains("pods that are not ready"), "{diff}");
     assert!(!diff.contains("what the cluster reported"), "{diff}");
@@ -3418,11 +3417,8 @@ async fn a_program_that_does_not_exist_fails_before_anything_is_copied() {
 }
 
 /// A `run:` step is anchored to the case directory, so `./check.sh` in a scenario file means the
-/// script sitting next to it — the same rule `manifests:` and `program:` already follow.
-///
-/// Before this, a shell command inherited jig's own working directory, so every case that touched a
-/// file had to spell out the path from the repo root. Those paths only worked from one directory and
-/// broke outright when a case moved into its operator's repo.
+/// script next to it, as for `manifests:` and `program:`. A path from the repository root would
+/// break when the case moves into another repository.
 #[tokio::test]
 async fn a_run_step_is_anchored_to_the_case_directory() {
     let reactor = MockReactor::new();
@@ -3614,8 +3610,8 @@ spec:
     );
 }
 
-/// The target a patch reports is the object it went to. Read from the body as written, a
-/// templated name showed up as `ConfigMap/{{ consts.cm_name }}` in the log and the traces.
+/// The target a patch reports is the object it went to, with its templated name rendered, in the
+/// log and in the traces.
 #[tokio::test]
 async fn a_patch_reports_its_target_by_the_rendered_name() {
     let reactor = MockReactor::new();
@@ -4156,7 +4152,7 @@ async fn a_check_copies_its_program_again_before_every_attempt() {
 }
 
 /// A check names a pod that another task, or the operator, has yet to create. That is "not yet",
-/// and failed the step on the spot when the copy ran once, before the first attempt.
+/// so the copy is retried with each attempt and does not fail the step on the spot.
 #[tokio::test]
 async fn a_check_waits_for_the_pod_its_program_runs_in() {
     let reactor = MockReactor::new();

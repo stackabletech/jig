@@ -82,9 +82,8 @@ fn a_set_narrows_the_plan() {
     }
 }
 
-/// An image dimension is a mapping internally. It reached the listing as
-/// `Mapping {"version": String("481"), "custom_image": Null}` until two copies of one formatter
-/// were reduced to one, which is the bug this asserts against.
+/// An image dimension is a mapping internally, and the listing shows its version, never
+/// `Mapping {"version": String("481"), "custom_image": Null}`.
 #[test]
 fn an_image_dimension_prints_as_its_version() {
     let planned = plan(

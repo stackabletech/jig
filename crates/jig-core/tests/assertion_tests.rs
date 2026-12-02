@@ -557,12 +557,8 @@ fn one_element_missing_its_key_makes_the_whole_list_positional() {
     assert!(match_fields_with_keys(&expected, &actual, &k).is_ok());
 }
 
-// --- `$jig/lines` -------------------------------------------------------------------------------
-//
-// The claim it exists for: a handful of lines in a generated config file are the assertion and the
-// rest moves with the product. Every use of it before it existed was a regex, and two of those went
-// wrong on the first attempt — the escaping and the newline handling are fiddly in exactly the way
-// a list of strings is not.
+// `$jig/lines`: a handful of lines in a generated config file are the assertion, and the rest
+// moves with the product. A regex for the same claim gets the escaping and the newlines wrong.
 
 fn jvm_config() -> yaml_serde::Value {
     yaml_serde::from_str(

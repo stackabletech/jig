@@ -913,9 +913,6 @@ fn the_failure_report_cannot_reshape_the_terminal() {
 }
 
 /// Both failed tasks get their own block in the report, not only the first one found.
-///
-/// The detailed block resolved the task with `.find()`, so a combination with two failures printed
-/// one of them. Together with the summary naming the other, neither view showed both.
 #[test]
 fn the_report_shows_every_failed_task_not_only_the_first() {
     let mut report = RunReport::new("zk-smoke", Path::new("tests"), false);
