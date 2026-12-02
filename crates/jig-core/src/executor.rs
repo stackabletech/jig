@@ -3362,7 +3362,9 @@ impl Runner {
             deadline,
             ctx.opts.poll_interval,
             || async {
-                let found = crate::operators::find_stackable(self.reactor.as_ref()).await?;
+                let found =
+                    crate::operators::find_installed(self.reactor.as_ref(), expected.keys())
+                        .await?;
                 let behind = crate::operators::not_at(&found, &expected);
                 if behind.is_empty() {
                     return Ok(());

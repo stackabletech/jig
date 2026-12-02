@@ -741,3 +741,128 @@ async fn a_release_stackablectl_cannot_describe_is_a_failure_not_a_refusal() {
         "stackablectl release describe '26.11' -o json --no-cache exited 1: no release '26.11'"
     );
 }
+
+/// A pod of the Helm release stackablectl installs as `<name>-operator`, logging `version`.
+fn released_pod(reactor: &MockReactor, name: &str, version: &str) {
+    let release = format!("{name}-operator");
+    let pod = format!("{release}-deployment-pod");
+    reactor.set_resource(
+        "v1",
+        "Pod",
+        &pod,
+        yaml(&format!(
+            "metadata: {{name: {pod}, labels: {{app.kubernetes.io/instance: {release}}}}}
+spec: {{containers: [{{name: {release}, image: {release}}}]}}
+status:
+  phase: Running
+  containerStatuses: [{{name: {release}, image: {release}}}]"
+        )),
+    );
+    reactor.set_log(
+        &pod,
+        &release,
+        &format!("INFO Starting built_info.pkg_version=\"{version}\"\n"),
+    );
+}
+
+/// The CRDs of SDP 25.11 and older come from the Helm chart without a conversion webhook, so the
+/// operator is found by the pods of its Helm release.
+#[tokio::test]
+async fn an_operator_whose_crds_serve_no_webhook_is_found_by_its_helm_release() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &installed_json(&[("zookeeper", "25.11.0")]),
+        "",
+    );
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        "zookeeperclusters.zookeeper.stackable.tech",
+        yaml(
+            "metadata: {name: zookeeperclusters.zookeeper.stackable.tech}
+spec: {group: zookeeper.stackable.tech}",
+        ),
+    );
+    released_pod(&reactor, "zookeeper", "25.11.0");
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "25.11.0")]),
+        Duration::from_secs(2),
+    )
+    .await;
+
+    assert!(matches!(outcome, Ok(Outcome::Ready { .. })), "{outcome:?}");
+}
+
+/// An operator of a later release registers its CRDs, webhook included, once it runs, so its pods
+/// logging the version do not yet mean its kinds are served.
+#[tokio::test]
+async fn before_its_crds_are_registered_an_operator_s_pods_do_not_count() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &installed_json(&[("zookeeper", "26.11.0")]),
+        "",
+    );
+    released_pod(&reactor, "zookeeper", "26.11.0");
+
+    let (outcome, _) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "26.11.0")]),
+        Duration::from_millis(300),
+    )
+    .await;
+
+    let error = format!("{:#}", outcome.expect_err("no CRD serves the kinds yet"));
+    assert!(
+        error.contains("zookeeper-operator: serves no CRD yet, waiting for 26.11.0"),
+        "{error}"
+    );
+}
+
+/// Helm reports the wanted version and the pods run another build, such as one Tilt deployed over
+/// the release. Nothing jig does changes that, so the run is refused at once instead of waiting
+/// out the deadline.
+#[tokio::test]
+async fn an_installed_release_running_another_build_is_refused_at_once() {
+    let reactor = MockReactor::new();
+    reactor.set_command_result(
+        INSTALLED,
+        0,
+        &installed_json(&[("zookeeper", "26.11.0")]),
+        "",
+    );
+    running_operator(&reactor, "zookeeper", "stackable-operators", "0.0.0-dev");
+    released_pod(&reactor, "zookeeper", "0.0.0-dev");
+
+    let started = Instant::now();
+    let (outcome, announced) = ensure_on(
+        &reactor,
+        &versions(&[("zookeeper", "26.11.0")]),
+        Duration::from_secs(10),
+    )
+    .await;
+
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let Ok(Outcome::Refused(mismatches)) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(
+        mismatches,
+        [Mismatch::Build {
+            operator: "zookeeper".to_string(),
+            wanted: "26.11.0".to_string(),
+            running: "0.0.0-dev".to_string(),
+        }]
+    );
+    assert_eq!(
+        mismatches[0].to_string(),
+        "zookeeper-operator 26.11.0 is installed, but its pods run 0.0.0-dev"
+    );
+    assert!(mismatch_advice(&mismatches).contains("--skip-operator zookeeper"));
+    assert!(announced.is_empty());
+}

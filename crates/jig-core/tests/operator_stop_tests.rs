@@ -721,3 +721,49 @@ async fn an_exit_that_cannot_wait_starts_only_its_own_runs_operators() {
     assert!(restored[0].1.is_ok(), "{restored:?}");
     assert_restored(&reactor).await;
 }
+
+/// An operator of SDP 25.11 or older serves no conversion webhook, so its Deployment is found by
+/// the Helm release stackablectl named after it.
+#[tokio::test]
+async fn an_operator_serving_no_webhook_is_found_by_its_helm_release() {
+    let reactor = MockReactor::new();
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        "s3connections.s3.stackable.tech",
+        yaml("metadata: {name: s3connections.s3.stackable.tech}\nspec: {group: s3.stackable.tech}"),
+    );
+    operator_pod(
+        &reactor,
+        "ReplicaSet",
+        "commons-operator-deployment-7d8478df9c",
+    );
+    reactor.set_resource(
+        "apps/v1",
+        "Deployment",
+        DEPLOYMENT,
+        yaml(
+            "metadata:
+  name: commons-operator-deployment
+  namespace: stackable-operators
+  labels: {app.kubernetes.io/instance: commons-operator}
+  generation: 1
+  resourceVersion: \"4711\"
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: commons}}
+status: {observedGeneration: 1, availableReplicas: 1, updatedReplicas: 1}",
+        ),
+    );
+    let reactor = Arc::new(reactor);
+    pods_go_when_stopped(&reactor);
+
+    let (result, events) = run(&reactor, &scenario(STOP_THEN_START), CleanupMode::Always).await;
+
+    assert!(result.passed, "{:?}", task_failure(&events));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::OperatorStopped { deployment, .. } if deployment == DEPLOYMENT
+    )));
+    assert_restored(&reactor).await;
+}

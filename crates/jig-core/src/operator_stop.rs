@@ -51,8 +51,11 @@ pub struct Started {
 
 /// The Deployment behind `operator`, as `(namespace, name)`.
 ///
-/// Refuses a name no conversion webhook of a `*.stackable.tech` CRD leads to, a Service with no pod
-/// behind it, and pods that are not all owned through a ReplicaSet by one Deployment.
+/// Found through the conversion webhook of a `*.stackable.tech` CRD that names a Service called
+/// `operator`, or, for an operator serving no webhook, as the one Deployment in
+/// [`crate::release::OPERATOR_NAMESPACE`] of the Helm release called `operator`. Refuses a name
+/// neither leads to, a Service with no pod behind it, and pods that are not all owned through a
+/// ReplicaSet by one Deployment.
 pub async fn resolve(reactor: &dyn Reactor, operator: &str) -> Result<(String, String)> {
     let crds = crate::release::stackable_crds(reactor).await?;
     let services: std::collections::BTreeSet<(String, String)> = crds
@@ -60,10 +63,31 @@ pub async fn resolve(reactor: &dyn Reactor, operator: &str) -> Result<(String, S
         .filter_map(crate::operators::conversion_service)
         .collect();
     let Some((namespace, service)) = services.iter().find(|(_, name)| name == operator) else {
+        let namespace = crate::release::OPERATOR_NAMESPACE;
+        let released = reactor
+            .list(
+                namespace,
+                DEPLOYMENT_API_VERSION,
+                DEPLOYMENT,
+                Some(&format!("app.kubernetes.io/instance={operator}")),
+            )
+            .await
+            .with_context(|| format!("failed to list the Deployments in {namespace}"))?;
+        let names: Vec<String> = released.iter().filter_map(name_of).collect();
+        match names.as_slice() {
+            [deployment] => return Ok((namespace.to_string(), deployment.clone())),
+            [] => {}
+            _ => bail!(
+                "the Helm release {operator} in {namespace} has more than one Deployment ({}), so \
+                 jig cannot tell which one to stop",
+                names.join(", ")
+            ),
+        }
         let known: Vec<&str> = services.iter().map(|(_, name)| name.as_str()).collect();
         bail!(
-            "no conversion webhook of a *.stackable.tech CRD names a Service called {operator}, so \
-             jig cannot tell which Deployment it is. Operators it can stop: {}",
+            "no conversion webhook of a *.stackable.tech CRD names a Service called {operator}, \
+             and no Deployment in {namespace} belongs to a Helm release of that name, so jig \
+             cannot tell which Deployment it is. Operators it can stop: {}",
             if known.is_empty() {
                 "none".to_string()
             } else {

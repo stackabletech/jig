@@ -306,7 +306,10 @@ install        ready after 48s, installed already: commons=0.0.0-dev, listener=0
 - **An operator whose CRDs a Service in another namespace serves refuses the run** when stackablectl does not report it.
   `--skip-operator` tests against it.
   A local build Tilt deploys into `stackable-operators` is not caught this way, since Tilt applies the chart without a Helm release: the install fails, and the failure names `--skip-operator`.
+- **An operator stackablectl reports at its version whose pods run another build refuses the run**, such as a build Tilt deployed over an installed release, because waiting would not change it.
+  `--skip-operator` tests against that build.
 - **jig waits until each operator runs its version**, as [`operators:` on a case](#operators) does: every running pod behind its `<name>-operator` Service has logged that `pkg_version`.
+  The operators of SDP 25.11 and older serve no conversion webhook, so while a Stackable CRD on the cluster has none, an operator no webhook leads to is judged by the running pods of its Helm release, `app.kubernetes.io/instance=<name>-operator` in `stackable-operators`, its CSI node driver included.
   A pull request build logs `0.0.0-pr<n>`.
   The wait ends after 10 minutes, and an install that fails or runs out stops the run with [exit code 3](operations.md#exit-codes).
 - **`--release <sdp-release>`** installs every listed operator at the version that SDP release names, as `stackablectl release describe <sdp-release>` reports it, rather than the version `jig.yaml` gives: `--release 26.11` tests the suite against 26.11, and on a cluster with 26.11 installed installs nothing.
@@ -479,6 +482,7 @@ Teardown removes them again, so the cluster is left with no SDP operators and no
 
 It becomes a task named `install-operators`, which every task without a `needs:` needs, so a task of that name is an error.
 The task runs `stackablectl release install <release> -i <operator>... --no-cache`, then waits until each operator runs the version `stackablectl release describe` gives it: every running pod behind the Service its CRDs' conversion webhook names, `<operator>-operator`, has logged that `pkg_version`, which is the version a build from `main` logs as `0.0.0-dev`.
+An operator of SDP 25.11 or older, which serves no webhook, is judged by the running pods of its Helm release instead, as for [the suite's `operators:`](#operators-the-sdp-operators-the-suite-needs).
 A task that fails there names what each operator runs, such as `zookeeper-operator: 26.3.0, waiting for 26.7.0`.
 
 - **The cluster has to start without Stackable CRDs.** The install fails, before it runs stackablectl, while any `*.stackable.tech` CRD exists, and names them.
@@ -1210,7 +1214,8 @@ A start at the task's end that fails stops the run with [exit code 3](operations
 
 - **The name is the Service the operator's conversion webhook names**, as the startup block prints it under `operator`, such as `commons-operator` or `zookeeper-operator`.
   jig looks through the conversion webhooks of every `*.stackable.tech` CRD on the cluster, not only of the kinds the case applies, then follows the Service's pods to their ReplicaSet and its Deployment.
-  A name no webhook leads to, a Service with no pod behind it, as for an operator run from a local build, and pods that do not all belong to one Deployment are refused, so a typo never stops an unrelated Deployment.
+  An operator that serves no webhook, as those of SDP 25.11 and older do, is the one Deployment in `stackable-operators` labelled `app.kubernetes.io/instance=<name>`, the Helm release stackablectl installed it as.
+  A name neither leads to, a Service with no pod behind it, as for an operator run from a local build, and pods that do not all belong to one Deployment are refused, so a typo never stops an unrelated Deployment.
   The name is not rendered.
 - **The case has to be `exclusive: true`**, or it does not parse: every namespace on the cluster depends on the operator.
 - **A stop lasts until its task ends.** A `start:` of an operator no earlier step of the same task stopped does not parse, nor does a second `stop:` of one the task already stopped.

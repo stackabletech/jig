@@ -170,6 +170,67 @@ pub async fn find_stackable(reactor: &dyn Reactor) -> Result<RunOperators> {
     behind_webhooks(reactor, &crds).await
 }
 
+/// Finds each of `names`, as stackablectl names them, by the pods of its Helm release in
+/// `namespace`, which carry `app.kubernetes.io/instance=<name>-operator`. Each is named as its
+/// Service would be, `<namespace>/<name>-operator`, which is what [`not_at`] looks for.
+///
+/// Unlike [`find_stackable`] this needs no conversion webhook, which the operators of SDP 25.11
+/// and older do not serve. A DaemonSet of the release, such as a CSI node driver, counts too, so
+/// every running pod of the release has to log the version.
+pub async fn find_released<'a>(
+    reactor: &dyn Reactor,
+    namespace: &str,
+    names: impl IntoIterator<Item = &'a String>,
+) -> Result<RunOperators> {
+    let mut found = RunOperators::default();
+    for name in names {
+        let release = format!("{name}-operator");
+        let containers = containers_selected(
+            reactor,
+            namespace,
+            &format!("app.kubernetes.io/instance={release}"),
+            &format!("Helm release {namespace}/{release}"),
+        )
+        .await?;
+        found.operators.push(Operator {
+            service: format!("{namespace}/{release}"),
+            crds: Vec::new(),
+            containers,
+        });
+    }
+    Ok(found)
+}
+
+/// The operators among `names`, as stackablectl names them, found as [`find_stackable`] finds them,
+/// and, while some Stackable CRD serves no conversion webhook, the rest as [`find_released`] finds
+/// them in [`crate::release::OPERATOR_NAMESPACE`].
+///
+/// The CRDs of SDP 25.11 and older come from the Helm chart without a webhook, so only the pods of
+/// the release lead to their operator. A later operator registers its CRDs, webhook included, once
+/// it runs, so before that its pods alone would count it as up while its kinds are not served yet.
+pub async fn find_installed<'a>(
+    reactor: &dyn Reactor,
+    names: impl IntoIterator<Item = &'a String>,
+) -> Result<RunOperators> {
+    let mut found = find_stackable(reactor).await?;
+    if found.without_webhook.is_empty() {
+        return Ok(found);
+    }
+    let unserved: Vec<&String> = names
+        .into_iter()
+        .filter(|name| {
+            let service = format!("{name}-operator");
+            !found
+                .operators
+                .iter()
+                .any(|operator| operator.service.rsplit('/').next() == Some(service.as_str()))
+        })
+        .collect();
+    let released = find_released(reactor, crate::release::OPERATOR_NAMESPACE, unserved).await?;
+    found.operators.extend(released.operators);
+    Ok(found)
+}
+
 /// Groups `crds` by the Service their conversion webhook names, and reads the pods behind each.
 async fn behind_webhooks(reactor: &dyn Reactor, crds: &[Value]) -> Result<RunOperators> {
     let mut found = RunOperators::default();
@@ -243,10 +304,27 @@ async fn containers_behind(
         .filter_map(|(k, v)| Some(format!("{}={}", k.as_str()?, v.as_str()?)))
         .collect::<Vec<_>>()
         .join(",");
+    containers_selected(
+        reactor,
+        namespace,
+        &selector,
+        &format!("Service {namespace}/{service}"),
+    )
+    .await
+}
+
+/// The containers of the running pods `selector` selects in `namespace`, each with the versions
+/// its log names. `what` names the pods in an error.
+async fn containers_selected(
+    reactor: &dyn Reactor,
+    namespace: &str,
+    selector: &str,
+    what: &str,
+) -> Result<Vec<OperatorContainer>> {
     let pods = reactor
-        .list(namespace, "v1", "Pod", Some(&selector))
+        .list(namespace, "v1", "Pod", Some(selector))
         .await
-        .with_context(|| format!("failed to list the pods of Service {namespace}/{service}"))?;
+        .with_context(|| format!("failed to list the pods of {what}"))?;
 
     let mut containers = Vec::new();
     for pod in &pods {

@@ -5,7 +5,7 @@
 //! refuses the run rather than being replaced, since another run or a person may be using it.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     time::{Duration, Instant},
 };
@@ -158,6 +158,14 @@ pub enum Mismatch {
     /// stackablectl does not report it, and a Service of that name outside
     /// [`OPERATOR_NAMESPACE`] serves its CRDs, such as one a local build deployed.
     Elsewhere { operator: String, service: String },
+    /// stackablectl reports it at the wanted version, and every running pod of its Helm release
+    /// that logs a version logs another one, such as a build Tilt deployed over the release.
+    /// Nothing jig does changes that, so waiting would only time out.
+    Build {
+        operator: String,
+        wanted: String,
+        running: String,
+    },
 }
 
 impl std::fmt::Display for Mismatch {
@@ -174,6 +182,14 @@ impl std::fmt::Display for Mismatch {
             Self::Elsewhere { operator, service } => write!(
                 f,
                 "{operator}-operator is not installed by stackablectl, but {service} serves its CRDs"
+            ),
+            Self::Build {
+                operator,
+                wanted,
+                running,
+            } => write!(
+                f,
+                "{operator}-operator {wanted} is installed, but its pods run {running}"
             ),
         }
     }
@@ -193,7 +209,7 @@ pub fn mismatch_advice(mismatches: &[Mismatch]) -> String {
                 installed.push(format!("--operator {operator}={version}"));
                 skips.push(format!("--skip-operator {operator}"));
             }
-            Mismatch::Elsewhere { operator, .. } => {
+            Mismatch::Elsewhere { operator, .. } | Mismatch::Build { operator, .. } => {
                 skips.push(format!("--skip-operator {operator}"));
             }
         }
@@ -297,6 +313,24 @@ pub async fn ensure(
             }
         }
     }
+    if !present.is_empty() {
+        let found =
+            crate::operators::find_released(reactor, OPERATOR_NAMESPACE, present.keys()).await?;
+        for ((operator, wanted), found) in present.iter().zip(&found.operators) {
+            let logged: BTreeSet<&str> = found
+                .containers
+                .iter()
+                .filter_map(|container| container.package_version.as_deref())
+                .collect();
+            if !logged.is_empty() && !logged.contains(wanted.as_str()) {
+                mismatches.push(Mismatch::Build {
+                    operator: operator.clone(),
+                    wanted: wanted.clone(),
+                    running: logged.into_iter().collect::<Vec<_>>().join(" and "),
+                });
+            }
+        }
+    }
     if !mismatches.is_empty() {
         return Ok(Outcome::Refused(mismatches));
     }
@@ -321,7 +355,7 @@ pub async fn ensure(
         }
     }
     crate::poll::poll_until(deadline, interval, || async {
-        let found = crate::operators::find_stackable(reactor).await?;
+        let found = crate::operators::find_installed(reactor, wanted.keys()).await?;
         let behind = crate::operators::not_at(&found, wanted);
         if behind.is_empty() {
             return Ok(());

@@ -356,6 +356,7 @@ An install that stackablectl fails, or after which an operator does not run its 
 The reason names the operators it was installing.
 A local build Tilt deploys into `stackable-operators` makes the install fail this way: Tilt renders the chart with `helm template` and applies it, so stackablectl reports no release for it, and Helm refuses to install over objects it does not own.
 `--skip-operator <name>` tests against that build instead.
+A build Tilt deployed over an installed release is refused before anything is installed, with exit `2`, since its pods log another version than the release and waiting would not change that.
 `stackablectl release describe` failing for `--release` stops the run the same way.
 The operators installed so far stay.
 
