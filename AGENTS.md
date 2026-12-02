@@ -1,10 +1,11 @@
-# jig — AI Agent Guide
+# jig: AI Agent Guide
 
 ## Where things are written down
 
 - **`docs/reference.md`** is the language.
   It covers every config key, step type, directive, template variable and CLI flag, written for someone writing a test.
-  **A user-visible feature is not finished until it is in there.** This file is the contributor half and does not repeat it.
+  **A user-visible feature is not finished until it is in there.**
+  This file is the contributor half and does not repeat it.
 - **`docs/operations.md`** is what a run does around the test: teardown, exit codes, the JUnit report, `--dump-dir`, the OpenTelemetry names, `cluster_scoped:` and `unserved_kinds:`.
   Material a CI job or a cluster owner needs, and a test author does not, goes there, with a one-sentence pointer in the reference.
 - **`crates/jig-cli/tests/reference_tests.rs`** reads both pages and enforces the documentation for directives, cluster facts, template variables, CLI flags and OpenTelemetry span, span event and `jig.*` attribute names.
@@ -25,11 +26,11 @@ It uses a DAG of tasks with explicit dependencies, label-based assertions co-loc
 Event-driven with channels.
 Four main components:
 
-1. **Parser/Loader** (`config.rs`) — reads `jig.yaml` config and scenario files, produces typed models
-2. **DAG Executor** (`executor.rs`) — walks dependency graph, emits events, drives task/step execution
-3. **Reactor** (`reactor.rs` trait, `kube_reactor.rs` impl) — abstracts Kubernetes API calls.
+1. **Parser/Loader** (`config.rs`): reads `jig.yaml` config and scenario files, produces typed models
+2. **DAG Executor** (`executor.rs`): walks dependency graph, emits events, drives task/step execution
+3. **Reactor** (`reactor.rs` trait, `kube_reactor.rs` impl): abstracts Kubernetes API calls.
    `MockReactor` for tests.
-4. **Output Renderer** (`output.rs`) — subscribes to events, renders progress lines and diffs
+4. **Output Renderer** (`output.rs`): subscribes to events, renders progress lines and diffs
 
 Four things consume the event stream, each on its own path: `output.rs` (plain), `live.rs` (the live view), `telemetry.rs` (`--otlp`) and `report.rs` (the failure report, `--report-json`, `--report-junit` and `--report-markdown`).
 Two of them match exhaustively, so a new event cannot slip past unhandled.
@@ -42,7 +43,7 @@ Check `live.rs` and `report.rs` by hand.
 jig/
 ├── Cargo.toml                  # workspace root
 ├── crates/
-│   ├── jig-core/               # library crate — all logic
+│   ├── jig-core/               # library crate: all logic
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── config.rs       # Config + Scenario parsing, dimension resolution, discovery
@@ -94,7 +95,7 @@ jig/
 │   │   │   ├── markdown.rs     # --report-markdown, from the same report
 │   │   │   └── style.rs        # Colour, and whether to use it
 │   │   └── tests/              # Every test is an integration test against the public API
-│   └── jig-cli/                # binary crate — CLI only
+│   └── jig-cli/                # binary crate: CLI only
 │       ├── src/main.rs         # clap CLI: run, list, lint, render, cleanup
 │       ├── src/printer.rs      # A case's events to the log, the live block and the report
 │       └── tests/              # The binary end to end, and reference_tests.rs (see above)
@@ -119,7 +120,8 @@ cargo run -- run --case zk-smoke --test-directory tests/zookeeper      # run aga
 cargo run -- list cases --test-directory tests/zookeeper               # list test cases
 ```
 
-**Run the deliberately-failing examples after touching anything that renders output.** The commands are in [the reference](docs/reference.md#seeing-the-failure-output-without-breaking-something).
+**Run the deliberately-failing examples after touching anything that renders output.**
+The commands are in [the reference](docs/reference.md#seeing-the-failure-output-without-breaking-something).
 Each fails in 15-45s and needs a cluster but no CRDs.
 
 Four separate defects reached the failure report before anyone noticed: a path split on `.`, whole files dumped instead of diffed, repeated parent keys, and missing colour.
@@ -165,7 +167,7 @@ In priority order, so you know which one yields when two of them conflict.
 Comments, docs and commit messages each have a reader holding only that artefact: no conversation, no diff in progress, no memory of why.
 Two rules cover all three.
 
-**Write the constraint, not the narration.** If the text says what the code or change *is*, cut it — the code and the diff already say it.
+**Write the constraint, not the narration.** If the text says what the code or change *is*, cut it: the code and the diff already say it.
 Keep what says what breaks, what is not allowed, or what a reader would otherwise get wrong.
 
 **Delete anything that will be false in six months.** "New", "currently", "recently", "for now", "the next step is".
@@ -173,44 +175,53 @@ Nobody comes back to fix these.
 
 **One sentence per line** in Markdown, which is the house style across Stackable.
 A sentence that grows does not reflow its neighbours, so a diff shows the sentence that changed.
-Long lines are expected; `.markdownlint.yaml` sets the limit to 9999 for this reason.
+Long lines are expected.
+`.markdownlint.yaml` sets the limit to 9999 for this reason.
 Hard-wrapped prose in the older documents predates the rule.
 
 ### Comments
 
 Default to none, and match the density around you.
-A comment earns its place for one of four things: a constraint the code cannot express (an invariant, an ordering requirement, a unit, ownership); a workaround with its cause named; a deliberate omission, so the next reader does not "fix" it; a toolchain annotation.
+A comment earns its place for one of four things: a constraint the code cannot express (an invariant, an ordering requirement, a unit, ownership).
+A workaround with its cause named.
+A deliberate omission, so the next reader does not "fix" it.
+A toolchain annotation.
 
 Never restate the next line or the function name.
-Never explain why the change is correct — that is addressed to a reviewer and becomes noise on merge.
+Never explain why the change is correct: that is addressed to a reviewer and becomes noise on merge.
 Never write call-site facts ("used by X", "added for the Y flow"): they rot as the code moves.
 No TODO without an owner and a ticket.
 No section banners.
 Keep inline comments short.
-Past two or three lines, the argument for the change has usually leaked in; it belongs in the commit.
+Past two or three lines, the argument for the change has usually leaked in.
+It belongs in the commit.
 
-A doc comment is a **contract**, not a description: write one where the signature leaves a question the caller must answer — units, failure modes, what panics, what it takes ownership of.
+A doc comment is a **contract**, not a description: write one where the signature leaves a question the caller must answer: units, failure modes, what panics, what it takes ownership of.
 A doc comment restating the function name is worse than none, because it looks maintained.
 
-**The argument for a design lives in the commit that made it, not in the code.** That is settled for this repo, and it is why `git log` is the design record.
+**The argument for a design lives in the commit that made it, not in the code.**
+That is settled for this repo, and it is why `git log` is the design record.
 
 ### Docs
 
 The reader arrived with a task: lead with what they do, then what it is.
-No "simply", "just", "easy", "straightforward" — they blame the reader when it goes wrong.
-Document the constraint, not the field: allowed values, interactions and what breaks earn words; a table row restating a field name does not.
+No "simply", "just", "easy", "straightforward": they blame the reader when it goes wrong.
+Document the constraint, not the field: allowed values, interactions and what breaks earn words.
+A table row restating a field name does not.
 One concept per section, and link rather than repeat.
 
 Use the full name Stackable Data Platform (SDP) once in anything external, then SDP.
-Bundled Apache components get their Apache names in formal prose — check first, because Trino is not one.
-Never invent a version number, a roadmap item or a behaviour; say the question is open.
+Bundled Apache components get their Apache names in formal prose: check first, because Trino is not one.
+Never invent a version number, a roadmap item or a behaviour.
+Say the question is open.
 
 ### Commit messages
 
 Subject imperative and under ~72 characters, naming what changes.
-Body says *why*, since the diff already shows what; if the why is in the subject, there is no body.
+Body says *why*, since the diff already shows what.
+If the why is in the subject, there is no body.
 Do not enumerate the diff as bullets.
-No session references — "as discussed", "we decided", or a person's name and what they asked: the reader was not there.
+No session references, "as discussed", "we decided", or a person's name and what they asked: the reader was not there.
 Reference issues by number.
 Never a private tracker ID.
 
@@ -218,8 +229,10 @@ Never a private tracker ID.
 
 load-bearing, belt and braces, wired up, in flight, orbit, land and surface as verbs, non-trivial, meaningfully, fundamentally, robust, seamless, leverage, delve.
 
-Also: "not X, but Y" where Y alone was the point; stacked hedges ("may potentially"); and a three-item list where one item carries the meaning.
-Keep connective tissue — "because", "so", "unless", "which means" carry cause and condition, and cutting them makes the text worse.
+Also: "not X, but Y" where Y alone was the point.
+Stacked hedges ("may potentially").
+And a three-item list where one item carries the meaning.
+Keep connective tissue: "because", "so", "unless", "which means" carry cause and condition, and cutting them makes the text worse.
 
 ### The test
 
@@ -250,8 +263,7 @@ Two things are specific to this repository.
 
 1. Add variant to `Step` enum in `config.rs`
 2. Update `Step::deserialize` to parse the new key
-3. Add `execute_<type>_step` method in `executor.rs`, or in a file of its own under `executor/`
-   when it brings its own types, as `http:` and `log:` do
+3. Add `execute_<type>_step` method in `executor.rs`, or in a file of its own under `executor/` when it brings its own types, as `http:` and `log:` do
 4. Call it from `execute_task`
 5. Add relevant events to `events.rs` if needed
 6. Update `EventFormatter` in `output.rs`
@@ -259,14 +271,14 @@ Two things are specific to this repository.
 8. If it creates something teardown has to remove, record it in `AppliedLog`.
    That log is walked in reverse, which puts a fixture and the thing depending on it in the right order
 9. **Say what `jig lint` can check about it, in `lint.rs`'s `check_step`.** That match is exhaustive on purpose, so the crate will not compile until the new variant is handled.
-   "Nothing is checkable" is a valid answer; give it the empty arm and a comment saying why, as `patch:` does
+   "Nothing is checkable" is a valid answer.
+   Give it the empty arm and a comment saying why, as `patch:` does
 
 ### Adding a New Assertion Feature
 
-1. Modify `match_fields` / `compare_values` in `assertion.rs`. A new matcher is a `Directive`, and
-   `matcher` and `is_matcher` match on it exhaustively, so the crate will not compile until both
-   say whether it stands in for a value. Its arms in `compare_values` and `matcher_summary` have a
-   catch-all and can be forgotten
+1. Modify `match_fields` / `compare_values` in `assertion.rs`.
+   A new matcher is a `Directive`, and `matcher` and `is_matcher` match on it exhaustively, so the crate will not compile until both say whether it stands in for a value.
+   Its arms in `compare_values` and `matcher_summary` have a catch-all and can be forgotten
 2. Add tests in `crates/jig-core/tests/assertion_tests.rs`.
    There is no `#[cfg(test)]` module in `assertion.rs`.
    Tests live in `tests/` and go through the public API.
@@ -287,8 +299,9 @@ Two things are specific to this repository.
 ### Adding a New Event
 
 1. Add variant to `Event` enum in `events.rs`
-2. Add formatting in `EventFormatter::format` in `output.rs` — this is the `--progress plain` view and the whole of what a non-TTY run, meaning CI, gets.
-   An event that has nothing to say there returns `String::new()`; `LiveDisplay::log` swallows an empty line rather than printing it
+2. Add formatting in `EventFormatter::format` in `output.rs`: this is the `--progress plain` view and the whole of what a non-TTY run, meaning CI, gets.
+   An event that has nothing to say there returns `String::new()`.
+   `LiveDisplay::log` swallows an empty line rather than printing it
 3. **Add it to the live view too, which is a separate path.** `live.rs`'s `apply_step_event` and `apply_task_event` build the unit's step/task subtree, an event that says what the running step is doing needs only an arm in their shared `running_detail`, and the `detail` match in the CLI's `printer.rs` sets the row header saying what a unit is doing *right now*.
    These matches have a catch-all, so nothing will fail to compile.
    `helm:` shipped invisible this way

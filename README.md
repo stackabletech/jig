@@ -34,8 +34,7 @@ jig runs other command-line tools rather than talking to them as libraries, so t
 | `helm` | `helm:` steps |
 | `stackablectl` | a suite whose `jig.yaml` lists `operators:`, and cases with `operators:` |
 
-A kubeconfig pointing at the cluster to test against is the only other requirement.
-jig reads it once, at its current context or the one `--context` names, and stays on that cluster until the run ends.
+A kubeconfig pointing at the cluster to test against is the only other requirement. jig reads it once, at its current context or the one `--context` names, and stays on that cluster until the run ends.
 
 ## A first test
 
@@ -166,7 +165,7 @@ jig cleanup --all --dry-run     # everything jig created on the cluster
 - **Four kinds of assertion.** `match` waits for one object to match, `absent` for one to be gone, `all` for every object of a kind carrying the given labels to match, and `any` for an Event to match.
   `jig.stackable.tech/count` makes `all` claim exactly that many objects, and `"0"` claims that none is left, or with `any` that no such Event exists.
 - **Lists matched by key** where the schema declares list-map keys, and otherwise whole, so an element more or less is a mismatch.
-- **A dimension matrix.** A suite declares what it varies — a product version, a TLS flag — and a case declares which of those it uses.
+- **A dimension matrix.** A suite declares what it varies (a product version, a TLS flag) and a case declares which of those it uses.
   `--all` runs every combination, each in its own namespace, and `--set` pins a dimension to one value or replaces a string const for one run.
 - **The operators a suite needs.** `jig.yaml`'s `operators:` lists them as an operator repository's `tests/release.yaml` does, and `jig run` installs those the cluster lacks before the first case, as `scripts/run-tests` does.
   `--release 26.11` tests the suite against an SDP release, `--operator zookeeper=0.0.0-pr123` installs a pull request's build, and `--skip-release` tests against what the cluster runs.
@@ -185,43 +184,31 @@ jig cleanup --all --dry-run     # everything jig created on the cluster
 The comparison is against kuttl 0.28 with beku and `scripts/run-tests`, which expand the matrix for it in the operator repositories.
 Configured with collectors, `reportGranularity: test`, CEL assertions and `.gotmpl.yaml` namespace templating, kuttl 0.28 also gets pod logs and events on failure, one JUnit row per test with its duration, comparisons between objects and per-namespace names, so none of those are listed here.
 
-- **The matrix is typed and checked.** Dimensions are declared in `jig.yaml`, and `--set zookeepr_version=3.9.5` is refused before anything reaches the cluster.
-  kuttl has no matrix, and beku ignores a patch naming a dimension that does not exist.
+- **The matrix is typed and checked.** Dimensions are declared in `jig.yaml`, and `--set zookeepr_version=3.9.5` is refused before anything reaches the cluster. kuttl has no matrix, and beku ignores a patch naming a dimension that does not exist.
 - **`jig lint` checks every case without a cluster**, rendered under its dimensions' default values.
-  It reports a manifest that does not render or parse, with file, line and column, a missing file, a `needs:` naming no task, and a dimension `jig.yaml` does not declare.
-  kuttl has no lint.
-  beku renders the Jinja of every combination without a cluster, but kuttl parses a test's files, `.gotmpl.yaml` included, only when it starts that test on the cluster.
-- **Isolation is enforced.** A cluster-scoped object whose name lacks `{{ namespace }}` is refused unless `cluster_scoped:` lists it.
-  kuttl can template the namespace into a name but does not require it, and two tests sharing a fixed SecretClass name fail each other.
+  It reports a manifest that does not render or parse, with file, line and column, a missing file, a `needs:` naming no task, and a dimension `jig.yaml` does not declare. kuttl has no lint. beku renders the Jinja of every combination without a cluster, but kuttl parses a test's files, `.gotmpl.yaml` included, only when it starts that test on the cluster.
+- **Isolation is enforced.** A cluster-scoped object whose name lacks `{{ namespace }}` is refused unless `cluster_scoped:` lists it. kuttl can template the namespace into a name but does not require it, and two tests sharing a fixed SecretClass name fail each other.
 - **`all` with a count.** `jig.stackable.tech/count: "3"` requires exactly three Pods with the labels, every one ready.
-  An unnamed kuttl assert passes when one object matches, and an errors file over the same selector passes when there are none.
-  kuttl asserts a number only where one object has it as a field, such as a StatefulSet's `readyReplicas`, because CEL reads named objects only.
-- **A hold.** `remains: 30s` fails when a paused cluster scales back up within the 30 seconds after its assertion first matched.
-  kuttl has no hold.
-- **Diffs of the asserted fields only, lists matched by key.** `env` matches by `name` from the schema's `x-kubernetes-list-map-keys`, and `conditions[type=Ready]` selects one element.
-  kuttl diffs the whole object with unasserted fields of 10 lines or more elided, and a list has to match in length and order.
-- **Matchers inside embedded documents.** `$jig/xml` diffs one property of a `hive-site.xml` in a ConfigMap.
-  kuttl compares that value as one string: an assert matches it whole, and CEL searches its text with `contains` or `matches`.
-- **An early stop on a missing image.** An assertion stops 45 seconds after a pod's image pull fails with "not found", naming the pod and the image.
-  kuttl waits out the step timeout.
+  An unnamed kuttl assert passes when one object matches, and an errors file over the same selector passes when there are none. kuttl asserts a number only where one object has it as a field, such as a StatefulSet's `readyReplicas`, because CEL reads named objects only.
+- **A hold.** `remains: 30s` fails when a paused cluster scales back up within the 30 seconds after its assertion first matched. kuttl has no hold.
+- **Diffs of the asserted fields only, lists matched by key.** `env` matches by `name` from the schema's `x-kubernetes-list-map-keys`, and `conditions[type=Ready]` selects one element. kuttl diffs the whole object with unasserted fields of 10 lines or more elided, and a list has to match in length and order.
+- **Matchers inside embedded documents.** `$jig/xml` diffs one property of a `hive-site.xml` in a ConfigMap. kuttl compares that value as one string: an assert matches it whole, and CEL searches its text with `contains` or `matches`.
+- **An early stop on a missing image.** An assertion stops 45 seconds after a pod's image pull fails with "not found", naming the pod and the image. kuttl waits out the step timeout.
 
 kuttl has what jig does not:
 
-- `--parallel` across test cases.
-  jig's `--parallel` runs the combinations of one case at once.
-- An errors file over a state an object must not reach.
-  jig's `absent` and an `all` with a count of `"0"` claim that no object is there, by name or by labels, and take no other fields.
+- `--parallel` across test cases. jig's `--parallel` runs the combinations of one case at once.
+- An errors file over a state an object must not reach. jig's `absent` and an `all` with a count of `"0"` claim that no object is there, by name or by labels, and take no other fields.
 - `kuttl assert` and `kuttl errors` against a live cluster.
-- A kubeconfig per step, for tests across clusters.
-  jig's `as:` changes the identity a step uses, not the cluster.
+- A kubeconfig per step, for tests across clusters. jig's `as:` changes the identity a step uses, not the cluster.
 - `crdDir`, `manifestDirs` and commands for the whole suite, and `startKIND` or `startControlPlane` to create the cluster.
 
 ## Documentation
 
-- **[docs/reference.md](docs/reference.md)** — the language: every config key, step type, directive, template variable and CLI flag.
+- **[docs/reference.md](docs/reference.md)**, the language: every config key, step type, directive, template variable and CLI flag.
   Start with [How a run is put together](docs/reference.md#how-a-run-is-put-together), which defines the terms the rest uses.
-- **[docs/operations.md](docs/operations.md)** — what a run leaves on the cluster, exit codes, reports and traces.
-- **[AGENTS.md](AGENTS.md)** — working on jig itself.
+- **[docs/operations.md](docs/operations.md)**: what a run leaves on the cluster, exit codes, reports and traces.
+- **[AGENTS.md](AGENTS.md)**: working on jig itself.
 
 ## Licence
 

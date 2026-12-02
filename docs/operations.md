@@ -28,8 +28,7 @@ Objects exempt from the two safeguards jig applies to cluster-scoped resources.
 You rarely need this.
 
 A namespaced object is isolated by the namespace jig generates per combination.
-A cluster-scoped one is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the *same* object, so the first combination to finish deletes it out from under the others still using it.
-jig guards against that two ways:
+A cluster-scoped one is not: every combination that applies an `AuthenticationClass` named `nifi-users` is applying the *same* object, so the first combination to finish deletes it out from under the others still using it. jig guards against that two ways:
 
 - **At startup**, after the [startup block](reference.md#the-startup-block) and before any namespace is created, jig fails the run if a cluster-scoped object it would apply has a name that does not carry `{{ namespace }}`.
   Give every cluster-scoped object a per-combination name, such as `name: nifi-users-{{ namespace }}`.
@@ -37,13 +36,14 @@ jig guards against that two ways:
   On an [assertion](reference.md#assertions) the same field is an error.
   Whether a kind is cluster-scoped is read from the cluster's own discovery, so this check needs a cluster and does not run under `jig lint`.
   A kind whose `CustomResourceDefinition` the case applies takes its scope from that CRD's `spec.scope`.
-  Any other kind the cluster cannot resolve is reported as a warning and not checked: one the cluster does not serve yet is named as such, and says so when [`unserved_kinds.allow`](#unserved_kinds) lists it; any other discovery failure carries its reason.
+  Any other kind the cluster cannot resolve is reported as a warning and not checked: one the cluster does not serve yet is named as such, and says so when [`unserved_kinds.allow`](#unserved_kinds) lists it.
+  Any other discovery failure carries its reason.
   The check walks every combination each case expands to under this run's `--set` and preset, even when the run executes only the default one, and ignores `if:` conditions, so a task gated off on this cluster is still checked.
 - **At apply time**, jig sets an ownerReference from the run's namespace on every cluster-scoped object it creates, and deletes the object at teardown.
   The ownerReference means deleting the namespace collects the object too, including the manual deletion you do later after a kept-failed namespace or `--cleanup never`.
 
-A listed cluster-scoped object gets neither; the list has no effect on namespaced objects.
-jig treats it as owned elsewhere: it does not check the name, attaches no owner and does not delete it at teardown, so an object a test applies under this list stays on the cluster after the run.
+A listed cluster-scoped object gets neither.
+The list has no effect on namespaced objects. jig treats it as owned elsewhere: it does not check the name, attaches no owner and does not delete it at teardown, so an object a test applies under this list stays on the cluster after the run.
 
 ```yaml
 cluster_scoped:
@@ -58,7 +58,8 @@ A `patch:` step is not covered either, since a patch cannot create an object.
 Neither is anything a `run:` step creates, such as `kubectl apply -f clusterrole.yaml`, since jig does not see it.
 
 A `{{ vars.* }}` binding is read from the live cluster only once its task runs, so the startup check renders a placeholder in its place.
-The placeholder carries no namespace, so a cluster-scoped name built only from a binding is refused; carry `{{ namespace }}` in it as well.
+The placeholder carries no namespace, so a cluster-scoped name built only from a binding is refused.
+Carry `{{ namespace }}` in it as well.
 A manifest file that does not render before the run is reported as a warning, with the render error, and is not checked.
 
 ### A case that installs its own CRD
@@ -74,7 +75,8 @@ There are two ways through:
   Combinations that render it differently overwrite each other's version.
 
 Either way, an object of the kind applied after the CRD waits for the API server to serve it, as described under [`manifests:`](reference.md#manifests).
-The CRD has to be applied before that object, in an earlier step or in a task it `needs:`; a CRD applied by a task running alongside gives the object only the 30-second wait.
+The CRD has to be applied before that object, in an earlier step or in a task it `needs:`.
+A CRD applied by a task running alongside gives the object only the 30-second wait.
 
 ## `unserved_kinds:`
 
@@ -140,14 +142,17 @@ With `--cleanup on-success`, a failed namespace that holds nothing is deleted an
 Empty means jig applied nothing in the run and a listing of every namespaced kind finds nothing besides Events, the `default` ServiceAccount and the `kube-root-ca.crt` ConfigMap, so a failure before anything was created, such as a chart repository that could not be reached, leaves nothing behind.
 Whatever a `run:` step or a chart created counts, and a namespace that cannot be listed in full is kept.
 `--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one whose teardown succeeds.
-A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it under [`teardown: best_effort`](reference.md#teardown), is named too, after the failure report, as `namespace  <name>  (kept — kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several; `--report-json` marks it `namespace_kept`.
-When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed — once debugged: jig cleanup --run <id>)`.
-It removes the failed combinations' namespaces too, which is why the line counts them; when every kept namespace passed it says only `(2 namespaces kept — jig cleanup --run <id>)`.
+A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it under [`teardown: best_effort`](reference.md#teardown), is named too, after the failure report, as `namespace  <name>  (kept: kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several.
+`--report-json` marks it `namespace_kept`.
+When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed, once debugged: jig cleanup --run <id>)`.
+It removes the failed combinations' namespaces too, which is why the line counts them.
+When every kept namespace passed it says only `(2 namespaces kept: jig cleanup --run <id>)`.
 A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
 
 Before deleting the namespace, teardown stops everything that recreates Pods: it deletes every `*.stackable.tech` object in it, then each StatefulSet, Deployment, ReplicaSet, DaemonSet and Job that has no `ownerReferences`, whatever its labels, and then force-deletes the Pods and waits for them to go.
 Its waits check every second, or at `--poll-interval` when that is shorter.
-A case's [`namespaces:`](reference.md#namespaces) are torn down the same way before the run's own, last declared first, within the same `--cleanup-timeout`; one that does not go is reported, and the others are still torn down.
+A case's [`namespaces:`](reference.md#namespaces) are torn down the same way before the run's own, last declared first, within the same `--cleanup-timeout`.
+One that does not go is reported, and the others are still torn down.
 They are kept and deleted together with the run's namespace, and `--report-json` lists them under `namespaces`, by the name the case declares, sharing `namespace_kept` and `namespace_terminating`.
 A workload with an owner is left to go with its owner, so one whose owner teardown does not delete, such as another operator's custom resource or a CronJob, keeps recreating its Pods, and teardown waits for them until `--cleanup-timeout`.
 
@@ -174,7 +179,8 @@ Every `jig run` holds a Lease for that.
 - **An exclusive case does not start** while another run's Lease exists.
 
 The Lease is in `kube-system` because that namespace exists on every cluster: a namespace of jig's own would have to be created by whichever run came first, and `jig cleanup --all` would delete it under a run still using it.
-Each run writes its own Lease before it reads the others, so two runs starting at the same moment cannot both miss each other; at worst both refuse.
+Each run writes its own Lease before it reads the others, so two runs starting at the same moment cannot both miss each other.
+At worst both refuse.
 
 ### The Lease's permissions
 
@@ -194,10 +200,8 @@ rules:
 
 A cluster-admin, such as the kubeconfig kind and k3d write, has it already.
 
-- **A run with an exclusive case is refused without it**, with exit `2`, since it cannot have the cluster to itself:
-  `refused: case zookeeper-statefulset is exclusive, which takes a Lease in kube-system that this identity may not have: ...`.
-- **Any other run warns and goes on without a Lease**, when the API server answers 403 on the Lease:
-  `warning: running without a Lease, so a jig run with an exclusive case cannot see this one and may change cluster-wide state under it`.
+- **A run with an exclusive case is refused without it**, with exit `2`, since it cannot have the cluster to itself: `refused: case zookeeper-statefulset is exclusive, which takes a Lease in kube-system that this identity may not have: ...`.
+- **Any other run warns and goes on without a Lease**, when the API server answers 403 on the Lease: `warning: running without a Lease, so a jig run with an exclusive case cannot see this one and may change cluster-wide state under it`.
   Such a run is invisible to exclusive runs, and does not see them either, so on a cluster where some identities have the Role and others do not, an exclusive case can upgrade or stop operators under it.
 
 ### Refusals
@@ -205,22 +209,22 @@ A cluster-admin, such as the kubeconfig kind and k3d write, has it already.
 At startup, with exit `2`, nothing created and the refused run's own Lease deleted again:
 
 ```text
-refused: run 4a4abc57 is running the exclusive case zookeeper-statefulset, which needs the cluster to itself; start again once it has ended. If that jig was killed, its Lease kube-system/jig-run-4a4abc57 expires 60s after its last renewal
-refused: case zookeeper-statefulset is exclusive and needs the cluster to itself, but run 4a4abc57 is active on this cluster; start again once it has ended
+refused: run 4a4abc57 is running the exclusive case zookeeper-statefulset, which needs the cluster to itself. Start again once it has ended. If that jig was killed, its Lease kube-system/jig-run-4a4abc57 expires 60s after its last renewal
+refused: case zookeeper-statefulset is exclusive and needs the cluster to itself, but run 4a4abc57 is active on this cluster. Start again once it has ended
 ```
 
 The second applies when the run's first case is exclusive.
 An exclusive case later in the run checks when the run reaches it, and a run that started in the meantime stops this one with exit `3`, as [a failure that is not the test's](#a-failure-that-is-not-the-tests) does: the earlier cases keep their results, and the exclusive case and those after it are under `stopped.cases_not_started` in `--report-json`.
 
 ```text
-run stopped: case zookeeper-statefulset is exclusive and needs the cluster to itself, but run 4a4abc57 is active on this cluster; start again once it has ended
+run stopped: case zookeeper-statefulset is exclusive and needs the cluster to itself, but run 4a4abc57 is active on this cluster. Start again once it has ended
   jig did not start 2 cases
 ```
 
 `--parallel` above 1 is refused before jig connects to the cluster, with exit `2`, since the combinations of an exclusive case share what it changes:
 
 ```text
-Error: --parallel 2 cannot run case zookeeper-statefulset because it is exclusive: an exclusive case changes cluster-wide state, so its combinations run one at a time; run without --parallel
+Error: --parallel 2 cannot run case zookeeper-statefulset because it is exclusive: an exclusive case changes cluster-wide state, so its combinations run one at a time. Run without --parallel
 ```
 
 `--parallel` only applies under `--all`, `--preset` or `--repeat`, so a run of one combination per case is not refused for it.
@@ -232,7 +236,7 @@ One whose `renewTime` is older than that belongs to a jig that was killed before
 The next run to start deletes it and names what that run may have left:
 
 ```text
-lease took over the expired Lease kube-system/jig-run-4a4abc57 of run 4a4abc57, last renewed 2026-11-28T20:44:36.053543Z; what that run left: jig cleanup --run 4a4abc57 --dry-run
+lease took over the expired Lease kube-system/jig-run-4a4abc57 of run 4a4abc57, last renewed 2026-11-28T20:44:36.053543Z. What that run left: jig cleanup --run 4a4abc57 --dry-run
 ```
 
 Expiry is judged by the clock of the machine jig runs on, so a clock running ahead of the one that renewed the Lease takes it over that much early.
@@ -241,13 +245,14 @@ The first renewal that succeeds again writes the Lease back and warns that anoth
 When an exclusive case was running, the run stops once that case has ended, with exit `3`, as [a failure that is not the test's](#a-failure-that-is-not-the-tests) does, since its result is one to repeat:
 
 ```text
-run stopped: the Lease kube-system/jig-run-4a4abc57 of exclusive case zookeeper-statefulset went 66s without a renewal, so another run may have taken it over and shared the cluster with the case; repeat it
+run stopped: the Lease kube-system/jig-run-4a4abc57 of exclusive case zookeeper-statefulset went 66s without a renewal, so another run may have taken it over and shared the cluster with the case. Repeat it
 ```
 
 The case ends first, teardown included, since stopping it partway would leave its operators or namespace to the run that may have taken over.
 A run with no exclusive case at the time only warns.
 
-A killed jig also leaves its copy of the kubeconfig, `jig-kubeconfig-<random>` in `$TMPDIR`, with the credential it holds; see [One cluster for the whole run](reference.md#one-cluster-for-the-whole-run).
+A killed jig also leaves its copy of the kubeconfig, `jig-kubeconfig-<random>` in `$TMPDIR`, with the credential it holds.
+See [One cluster for the whole run](reference.md#one-cluster-for-the-whole-run).
 
 A run deletes its Lease when its last case has ended, after a failure and after a first Ctrl+C too.
 A second Ctrl+C and the forced exit after `--cleanup-timeout` leave the Lease to expire.
@@ -267,18 +272,20 @@ lease kept zookeeper-statefulset left the operators commons, secret, listener, z
 The kept Lease does not expire, and every run refuses to start while it exists, with exit `2`:
 
 ```text
-refused: run 4a4abc57 kept the SDP operators its failed case zookeeper-statefulset installed, to be looked at; `jig cleanup --run 4a4abc57` removes them and its Lease kube-system/jig-run-4a4abc57, and runs start again
+refused: run 4a4abc57 kept the SDP operators its failed case zookeeper-statefulset installed, to be looked at. `jig cleanup --run 4a4abc57` removes them and its Lease kube-system/jig-run-4a4abc57, and runs start again
 ```
 
 Without it the next case's install would meet another release's operators and CRDs.
-Later cases of the same run still start; one with `operators:` fails its install, since Stackable CRDs exist.
+Later cases of the same run still start.
+One with `operators:` fails its install, since Stackable CRDs exist.
 Under `--cleanup always` teardown removes the operators whatever the result, and nothing is kept.
 
 ### `jig cleanup` and the Lease
 
 `jig cleanup --run <id>` deletes that run's Lease beside its namespaces, and `--dry-run` lists it as `lease`.
 When the Lease [kept operators](#a-failed-case-that-installed-operators), it removes them first, after the namespaces and as a run's teardown does: `stackablectl operator uninstall`, every webhook configuration calling a Service in `stackable-operators`, every `*.stackable.tech` CRD, and `stackable-operators`, waiting for that to go.
-It removes the same way the operators a run recorded on `stackable-operators` with the label `jig.stackable.tech/installed-by: <id>` before installing them, which is all a run killed before its teardown leaves to name them; `--all` takes every run's.
+It removes the same way the operators a run recorded on `stackable-operators` with the label `jig.stackable.tech/installed-by: <id>` before installing them, which is all a run killed before its teardown leaves to name them.
+`--all` takes every run's.
 `--dry-run` lists them as `operators`.
 When that fails, the Lease stays, so no run starts on the operators, and the cleanup exits `1`.
 Use it for a run that was killed, so the next run does not wait up to 60 seconds for the Lease to expire.
@@ -286,7 +293,7 @@ Use it for a run that was killed, so the next run does not wait up to 60 seconds
 A run refuses to start, with exit `2`, while `stackable-operators` carries `jig.stackable.tech/installed-by`, because the Lease of a killed run expires after 60 seconds and the next install would meet the operators and CRDs it left:
 
 ```text
-refused: namespace stackable-operators holds the operators commons, zookeeper that run 4a4abc57 installed; if that run is still going, wait for it, otherwise jig cleanup --run 4a4abc57 removes them
+refused: namespace stackable-operators holds the operators commons, zookeeper that run 4a4abc57 installed. If that run is still going, wait for it, otherwise jig cleanup --run 4a4abc57 removes them
 ```
 
 jig cannot tell a run still going from a killed one, so the message offers both readings.
@@ -298,7 +305,7 @@ An identity that may not list Leases in `kube-system` cleans up without them, an
 
 ### An operator a killed run left stopped
 
-An [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step's stop is undone when its task ends, also after a failure, a deadline or a first Ctrl+C.
+An [`operator:`](reference.md#operator-stop-an-operator-for-part-of-a-task) step's stop is undone when its task ends, also after a failure, a deadline or a first Ctrl+C.
 A second Ctrl+C and the forced exit after `--cleanup-timeout` do not wait for the task, so before they exit they send the patches that start every operator the run stopped, for at most 5 seconds and without waiting for the rollout, and name any they could not start.
 Only a jig killed by SIGKILL, an OOM kill or a CI runner that went away, or one whose patches failed, leaves an operator stopped.
 The operator's Deployment then still carries `jig.stackable.tech/stopped-by: <run id>` and the replica count in the annotation `jig.stackable.tech/replicas`.
@@ -309,20 +316,19 @@ The operator's Deployment then still carries `jig.stackable.tech/stopped-by: <ru
 A Deployment whose `spec.replicas` something else changed meanwhile keeps that count and loses only jig's label and annotation.
 One that cannot be started counts as not removed, and the cleanup exits `1`.
 
-A run refuses to start, with exit `2`, while any Deployment carries `jig.stackable.tech/stopped-by`, naming the run and the `jig cleanup --run <id>` that starts it, because the Lease of a killed run expires after 60 seconds and its results would describe a cluster without that operator.
-jig cannot tell a run still going from a killed one, so the message offers both readings.
+A run refuses to start, with exit `2`, while any Deployment carries `jig.stackable.tech/stopped-by`, naming the run and the `jig cleanup --run <id>` that starts it, because the Lease of a killed run expires after 60 seconds and its results would describe a cluster without that operator. jig cannot tell a run still going from a killed one, so the message offers both readings.
 A start at a task's end that fails stops the run with exit `3`, naming the `jig cleanup --run <id>` that starts it.
 
 ## The operators a suite installs
 
-`jig run` installs the operators [`jig.yaml`'s `operators:`](reference.md#operators--the-sdp-operators-the-suite-needs) lists and the cluster lacks, into `stackable-operators` with stackablectl, before the first case.
+`jig run` installs the operators [`jig.yaml`'s `operators:`](reference.md#operators-the-sdp-operators-the-suite-needs) lists and the cluster lacks, into `stackable-operators` with stackablectl, before the first case.
 They stay when the run ends, whatever its result, and `jig cleanup` does not remove them: nothing records that jig installed them, and the next run of the suite uses them as they are.
 `stackablectl operator uninstall <name>` removes one.
 
 The run's Lease carries the annotation `jig.stackable.tech/operator-versions: <name>=<version>,...` for as long as it runs, so a run started meanwhile that needs another version of one of them is refused, with exit `2` and its own Lease deleted again:
 
 ```text
-refused: run 4a4abc57 needs zookeeper-operator 26.11.0 and this run needs 0.0.0-dev; start again once it has ended, or run with --operator zookeeper=26.11.0. If that jig was killed, its Lease kube-system/jig-run-4a4abc57 expires 60s after its last renewal
+refused: run 4a4abc57 needs zookeeper-operator 26.11.0 and this run needs 0.0.0-dev. Start again once it has ended, or run with --operator zookeeper=26.11.0. If that jig was killed, its Lease kube-system/jig-run-4a4abc57 expires 60s after its last renewal
 ```
 
 A run given `--skip-release` records no versions and is not refused for them.
@@ -336,8 +342,7 @@ To go on, uninstall it, run with the installed version (--operator zookeeper=26.
 ```
 
 Each operator gets a `refused:` line, and the advice follows once for all of them.
-Two runs that start at the same moment can both find an operator missing and both install it, and Helm fails the second install.
-jig then asks stackablectl again, and goes on when every operator is there at its version.
+Two runs that start at the same moment can both find an operator missing and both install it, and Helm fails the second install. jig then asks stackablectl again, and goes on when every operator is there at its version.
 
 The install needs an identity that may create CRDs, ClusterRoles and their bindings, webhook configurations, CSIDrivers and the `stackable-operators` namespace, which in practice is a cluster-admin, such as the kubeconfig kind and k3d write.
 An identity without those permissions runs with `--skip-release` against operators installed another way.
@@ -368,7 +373,7 @@ The failure report then has no failed task, and says so above what teardown left
   every task passed, and teardown failed:
   namespace jig-c-1 is still terminating: NamespaceFinalizersRemaining
 
-  namespace  jig-c-1  (terminating, held by NamespaceFinalizersRemaining — kubectl get ns jig-c-1 -o yaml)
+  namespace  jig-c-1  (terminating, held by NamespaceFinalizersRemaining: kubectl get ns jig-c-1 -o yaml)
   still in it  ConfigMap/held  finalizers: example.com/hold
 ```
 
@@ -377,14 +382,17 @@ The failure report then has no failed task, and says so above what teardown left
 The JUnit failure message starts with `teardown:`, and the Markdown report says `Every task passed, and teardown failed:`.
 Under `best_effort`, the combination keeps the verdict its tasks gave it, and everything below is reported the same way.
 
-A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on; whatever it names may be left on the cluster.
-The run's report at the end repeats each warning: in a failed combination's footer as a `cleanup` line, and for a passed one as a `cleanup` line, or under `passed, teardown warned:` when the run has several combinations; `--report-json` lists them under the combination's `cleanup_warnings`.
+A delete that teardown cannot do, such as one an admission policy refuses, is printed as a warning naming what it could not delete and why, and teardown carries on.
+Whatever it names may be left on the cluster.
+The run's report at the end repeats each warning: in a failed combination's footer as a `cleanup` line, and for a passed one as a `cleanup` line, or under `passed, teardown warned:` when the run has several combinations.
+`--report-json` lists them under the combination's `cleanup_warnings`.
 A namespace still there at `--cleanup-timeout` is reported with the conditions the namespace controller set on it, such as `NamespaceFinalizersRemaining` naming the finalizer that holds it.
 One condition ends the wait early, once it has stayed set for 30 seconds: `NamespaceDeletionDiscoveryFailure`, set while an API group fails discovery, typically an `APIService` whose backend is down.
 The 30 seconds start again whenever it clears, so an `APIService` that flaps does not end the wait.
 The namespace controller cannot finish deleting any namespace until that group is served again, so the report names the group, and the namespace goes by itself once the group recovers.
 Under `teardown: must_succeed` it also [stops the run](#a-failure-that-is-not-the-tests), since no namespace on the cluster can go until then.
-A namespace teardown had deleted and that is still terminating is reported as `(terminating, held by <conditions> — kubectl get ns <name> -o yaml)` rather than `kept`, in a failed combination's footer as well as for a passed one, because another `kubectl delete ns` does nothing for it; `kubectl describe ns` does not show the conditions, the YAML does.
+A namespace teardown had deleted and that is still terminating is reported as `(terminating, held by <conditions>: kubectl get ns <name> -o yaml)` rather than `kept`, in a failed combination's footer as well as for a passed one, because another `kubectl delete ns` does nothing for it.
+`kubectl describe ns` does not show the conditions, the YAML does.
 Several such passed combinations, under `best_effort`, are listed under `passed, namespace still terminating:`, each with the conditions holding it.
 `--report-json` gives such a combination `namespace_kept: false`, `namespace_terminating: true` and the conditions under `namespace_conditions`, each a `condition` and its `message`.
 
@@ -400,10 +408,10 @@ Ctrl+C stops the run and tears down each running combination's namespace the way
 SIGTERM does the same, which is what a killed CI job sends.
 A cancelled task is not a failure, so `on-success` deletes an interrupted combination's namespace unless a task failed before the signal, and `never` keeps it.
 A combination that had already finished keeps what its own teardown left.
-Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig; jig sends them SIGTERM before tearing down, and SIGKILL to whatever of a group is still running five seconds later.
+Commands jig started for `run:`, `check:` and `helm:` steps run in their own process groups, so the signal reaches only jig. jig sends them SIGTERM before tearing down, and SIGKILL to whatever of a group is still running five seconds later.
 A `helm uninstall` or `stackablectl operator uninstall` that teardown runs is left to finish, whether it started before the signal or after it, bounded by the teardown deadline, because ending it partway leaks what the chart had not deleted yet.
 A second Ctrl+C exits immediately, without the closing list, the counts or the reports, and leaves the namespaces behind, since teardown can hang on the namespace you are trying to escape, and prints the command that deletes them.
-Before it exits it starts any operator an [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step left stopped, as [An operator a killed run left stopped](#an-operator-a-killed-run-left-stopped) describes, and so does the forced exit below.
+Before it exits it starts any operator an [`operator:`](reference.md#operator-stop-an-operator-for-part-of-a-task) step left stopped, as [An operator a killed run left stopped](#an-operator-a-killed-run-left-stopped) describes, and so does the forced exit below.
 If the run has not ended by itself 10 seconds after `--cleanup-timeout` has passed since the signal, or 10 seconds after the signal under `--cleanup never`, jig exits without writing the reports and prints the same delete command.
 An interrupted run exits with 130 once its teardown has ended, and prints no failure report for a combination it abandoned, since nothing failed in it.
 A combination of the interrupted case in which a task failed before the signal gets its failure report, with its `state` line under `--dump-dir`.
@@ -438,7 +446,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 - A `--set` names a dimension or value that is not declared, or an `--add` or `--image` a dimension that is not.
 - `jig cleanup --run` is given something other than a run id, or `jig cleanup --all` has neither `--yes` nor `--dry-run`.
 - The case does not exist, or there are no cases.
-- A case with [`operators:`](reference.md#operators) is selected, or `jig.yaml`'s [`operators:`](reference.md#operators--the-sdp-operators-the-suite-needs) has something to install, and stackablectl is not on `PATH`.
+- A case with [`operators:`](reference.md#operators) is selected, or `jig.yaml`'s [`operators:`](reference.md#operators-the-sdp-operators-the-suite-needs) has something to install, and stackablectl is not on `PATH`.
 - `jig.yaml` lists `operators:` and a case of the suite has its own.
 - `--operator` or `--skip-operator` names an operator `jig.yaml`'s `operators:` does not list, `--release` names a release without a listed operator, or `jig.yaml` lists no `operators:` for `--release` to install.
 - An operator `jig.yaml`'s `operators:` lists is [installed at another version](#the-operators-a-suite-installs), or another active run needs another version of it.
@@ -479,7 +487,7 @@ Some failures say nothing about the combination that hit them and would repeat i
 When a combination fails that way, the run stops:
 
 ```text
-[1/2] STOPPED: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: connect: connection refused; no further combination starts
+[1/2] STOPPED: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: connect: connection refused. No further combination starts
 [2/2] skipped: run stopped: variant=b
 ...
 run stopped: helm release 'minio' could not connect: dial tcp 127.0.0.1:9: connect: connection refused
@@ -510,7 +518,8 @@ A cluster that cannot be reached when the run starts stops it before anything is
 `--report-json`, `--report-junit` and `--report-markdown` are still written: the JSON has an empty `cases`, `passed: false` and every case the run would have run under `stopped.cases_not_started`, the [JUnit XML](#junit-xml) has one `<error>` testcase carrying the reason, and the [Markdown](#markdown-for-a-pull-request) has the reason and the cases.
 A run that [refused to start](#exit-codes), which exits 2, writes none of them, since it has no run to report.
 
-The Kubernetes client's own log of each failed attempt is not printed; `RUST_LOG=kube_client=debug` prints it on stderr, and `RUST_LOG` replaces the default filter, which passes only jig's and OpenTelemetry's errors.
+The Kubernetes client's own log of each failed attempt is not printed.
+`RUST_LOG=kube_client=debug` prints it on stderr, and `RUST_LOG` replaces the default filter, which passes only jig's and OpenTelemetry's errors.
 
 ## Saving a failed namespace
 
@@ -541,7 +550,8 @@ The failure report prints it as `state` under the namespace.
   Everything else is written as the cluster holds it, including env values in Pods and StatefulSets, ConfigMaps, custom resources, and whatever a container prints.
   Before uploading it anywhere others can read, make sure the tests keep credentials in Secrets and the product does not log them.
 - `managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are left out of every object.
-- A log is the last 10,000 lines, and at most 4 MiB of them; past that the newest lines are missing and `problems.txt` says so.
+- A log is the last 10,000 lines, and at most 4 MiB of them.
+  Past that the newest lines are missing and `problems.txt` says so.
   Init containers are included.
   A container that never started has no log and gets no file, and a previous log the kubelet has already discarded is named in `problems.txt` instead.
 - Saving stops after 60 seconds and teardown goes ahead.
@@ -606,7 +616,8 @@ That needs no knowledge of how an operator is named or installed.
 
 - `version` is the first `git_version` in the first 16 KiB of the container's log, which is where a Stackable operator logs its build.
   It is absent for a process that logs none, and once the container's log has rotated past its start.
-  Where one container behind the Service logs a version, the startup line leaves out the others, such as the CSI provisioner sidecar beside the listener operator; `containers` keeps them.
+  Where one container behind the Service logs a version, the startup line leaves out the others, such as the CSI provisioner sidecar beside the listener operator.
+  `containers` keeps them.
 - `containers` is empty when no running pod is behind the Service, such as for an operator run from a local build with the Service routed to it.
   The startup line says `not running in the cluster`, and nothing records which build ran instead.
 - A CRD whose conversion strategy names no Service is listed under `without_webhook`, and the startup block names it as unknown.
@@ -641,7 +652,8 @@ It is written wherever `--report-json` is: after an interrupt or a stop too, inc
 Each case is a `<testsuite>` and each combination a `<testcase>`, named by its dimensions as `name=value, name=value`, or by the case when it has none, with the case as its `classname`.
 The name has no `(custom image)` marker, so a combination keeps its test history whether or not it ran a custom image.
 A task is not a testcase: tasks depend on each other, so one failure would show as a failed row followed by rows skipped because of it, and `--set` reproduces a combination, not a task.
-The tasks are in the failure text instead, and neither tasks nor steps have a duration in the XML; [`--report-json` has each step's](#how-long-each-step-took).
+The tasks are in the failure text instead, and neither tasks nor steps have a duration in the XML.
+[`--report-json` has each step's](#how-long-each-step-took).
 
 | Combination | JUnit |
 | --- | --- |
@@ -683,18 +695,26 @@ Under [`--repeat`](reference.md#measuring-a-flaky-failure) above 1, every attemp
 jig run --all --test-directory tests/jig --shard 2/4 --report-junit results/junit-2.xml
 ```
 
-jig only splits the run; creating the clusters and starting the jobs is CI's, as in [the example below](#a-sharded-run-in-github-actions).
+jig only splits the run.
+Creating the clusters and starting the jobs is CI's, as in [the example below](#a-sharded-run-in-github-actions).
 
 - The unit is a combination, not a case, because one case often holds most of a suite's combinations: an operator's `smoke` case can be 32 of 43.
-- The combinations are dealt out in turn, in the order `jig list cases --expanded` lists them: cases by name, each case's combinations in the order its dimensions expand. Combination 1 goes to shard 1, combination 2 to shard 2, combination n+1 to shard 1 again. So the parts differ in size by one at most, and every job computes the same split from the same checkout and flags.
-- Every job has to pass the same `--all`, `--preset`, `--set`, `--case`, `--add` and `--image`, since they decide what is being split. Adding a case or a dimension value moves combinations between shards, which does not matter between runs.
+- The combinations are dealt out in turn, in the order `jig list cases --expanded` lists them: cases by name, each case's combinations in the order its dimensions expand.
+  Combination 1 goes to shard 1, combination 2 to shard 2, combination n+1 to shard 1 again.
+  So the parts differ in size by one at most, and every job computes the same split from the same checkout and flags.
+- Every job has to pass the same `--all`, `--preset`, `--set`, `--case`, `--add` and `--image`, since they decide what is being split.
+  Adding a case or a dimension value moves combinations between shards, which does not matter between runs.
 - A combination's `--repeat` attempts stay in one shard.
-- A shard that gets no combination, because n is larger than the run, runs nothing and exits `0`. A selection that matches nothing is refused before the split, in every shard alike, as without `--shard`.
-- An [exclusive case](#an-exclusive-case) still has its cluster to itself: each shard takes its own Lease on its own cluster for the combinations it was dealt. `--parallel` above 1 with an exclusive case is refused in every shard, also in one the case's combinations do not fall to, so the refusal does not come and go with the split.
-- `i` runs from 1 to `n`. Anything else, including `0/4` and `5/4`, is refused at startup, before anything connects to a cluster.
+- A shard that gets no combination, because n is larger than the run, runs nothing and exits `0`.
+  A selection that matches nothing is refused before the split, in every shard alike, as without `--shard`.
+- An [exclusive case](#an-exclusive-case) still has its cluster to itself: each shard takes its own Lease on its own cluster for the combinations it was dealt.
+  `--parallel` above 1 with an exclusive case is refused in every shard, also in one the case's combinations do not fall to, so the refusal does not come and go with the split.
+- `i` runs from 1 to `n`.
+  Anything else, including `0/4` and `5/4`, is refused at startup, before anything connects to a cluster.
 - The [startup block](reference.md#the-startup-block) has a `shard` line, `2/4 of 7 cases, 43 combinations`, and its `plan` line counts the shard's part.
   `--report-json` has a top-level `"shard": "2/4"`, `--report-junit` a `jig.stackable.tech/shard` property beside `jig.stackable.tech/run` in every `<testsuite>`, and `--report-markdown` `--shard 2/4` in its setup line.
-  Each job has its own run id; the shard is what tells their reports apart.
+  Each job has its own run id.
+  The shard is what tells their reports apart.
 
 ### A sharded run in GitHub Actions
 
@@ -732,7 +752,9 @@ jobs:
 ```
 
 - `fail-fast: false` keeps the other shards running when one fails, so one run reports every failure.
-- The `4` in `--shard` and the length of the `shard` list have to agree. A list longer than the number is refused in the jobs past it; a shorter one leaves combinations unrun without anything saying so.
+- The `4` in `--shard` and the length of the `shard` list have to agree.
+  A list longer than the number is refused in the jobs past it.
+  A shorter one leaves combinations unrun without anything saying so.
 - Each artifact needs its own name, since two jobs uploading to one name fail.
 - With `--parallel` the shards' clusters each run that many combinations at once, so four shards at `--parallel 2` run eight.
 
@@ -763,8 +785,7 @@ The file is written wherever `--report-json` is, including after an interrupt or
 `check-znode` failed:
 
 ```
-assertion timed out after 5m
-StatefulSet/zk-server-default: readyReplicas 0 != 1
+assertion timed out after 5m StatefulSet/zk-server-default: readyReplicas 0 != 1
 ```
 
 Reproduce:
@@ -784,7 +805,8 @@ Setup: jig <version>, cluster facts `openshift=false (detected)`, `--parallel 2`
   A row is named by the combination's dimensions, by the case when it has none, and by both as `case (dimensions)` when the run had several cases.
   A duration is the test's, without its teardown, and `–` for one that never finished.
 - Each failed or errored combination gets a collapsed section with the error of every task that failed, or the combination's own error, the last diff of a failed assertion, and its reproduce command.
-  An error or a diff shows its first 15 lines, each cut at 200 characters, and says how many lines it left out; the rest is in the failure report on the terminal.
+  An error or a diff shows its first 15 lines, each cut at 200 characters, and says how many lines it left out.
+  The rest is in the failure report on the terminal.
 - A [stopped run](#a-failure-that-is-not-the-tests) says why after the headline, and names the cases it never reached.
   One stopped before its first combination has no headline and opens with the reason.
 - The comment stays under 60 000 characters, below GitHub's limit of 65 536.
@@ -794,7 +816,8 @@ Setup: jig <version>, cluster facts `openshift=false (detected)`, `--parallel 2`
 - The setup line has the jig version, the [cluster facts](reference.md#cluster-facts), the startup block's `operator` lines as [the operators a run used](#the-operators-a-run-used) describes, `--parallel` when it is above 1, and every `--set` const, `--image` and `--add`.
 
 Every name, dimension value and error is in a code span or a code block, so a value holding `|`, a backtick, HTML, `@name` or `#123` renders as text and does not split a table row, mention anyone or link an issue.
-A namespace, a kept namespace and a cleanup warning are not in the comment; the terminal and `--report-json` have them.
+A namespace, a kept namespace and a cleanup warning are not in the comment.
+The terminal and `--report-json` have them.
 
 ## Traces / OpenTelemetry
 
@@ -824,22 +847,28 @@ Failures set the span status to error and propagate outward, so filtering a trac
 | `state_dump` | saving a failed namespace under `--dump-dir`; each thing it could not save is a `state_dump.not_saved` event on it |
 | `cleanup` | the ordered teardown, which is usually the surprise; each delete it could not do is a `cleanup.warning` event on it |
 
-Attributes use OpenTelemetry conventions where they exist — `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `http.request.method`, `url.full`, `server.address`, `server.port`, `http.response.status_code`, `k8s.pod.name`, `k8s.container.name`, `file.path`, `file.directory`, `error.type` — and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.operators.release` and `jig.operators.versions` (`<operator>=<version>`, comma-separated), `jig.operator`, `jig.operator.replicas` and `jig.operator.restored_after` (`passed`, `failed` or `cancelled`), `jig.namespace`, `jig.var.name`, `jig.var.value`, `jig.var.from_task`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`, `jig.log.lines`, `jig.log.cut`, `jig.rejected`, the text a [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) step expects, on its step span, and `jig.service_account`, a step's [`as:`](reference.md#as--run-a-step-as-a-serviceaccount) as written, on its step span.
+Attributes use OpenTelemetry conventions where they exist: `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `http.request.method`, `url.full`, `server.address`, `server.port`, `http.response.status_code`, `k8s.pod.name`, `k8s.container.name`, `file.path`, `file.directory`, `error.type`, and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.operators.release` and `jig.operators.versions` (`<operator>=<version>`, comma-separated), `jig.operator`, `jig.operator.replicas` and `jig.operator.restored_after` (`passed`, `failed` or `cancelled`), `jig.namespace`, `jig.var.name`, `jig.var.value`, `jig.var.from_task`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`, `jig.log.lines`, `jig.log.cut`, `jig.rejected`, the text a [`rejected:`](reference.md#rejected-the-request-has-to-be-refused-for-this-reason) step expects, on its step span, and `jig.service_account`, a step's [`as:`](reference.md#as-run-a-step-as-a-serviceaccount) as written, on its step span.
 
-**Every span below the case root names its case, its combination and its namespace.** Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
+**Every span below the case root names its case, its combination and its namespace.**
+Filtering on `k8s.namespace.name` or `jig.combination.index` gathers one combination's whole subtree while the run is still going, which matters because a span reaches the collector when it ends and its parents stay open until the run finishes.
 The case root carries neither: it is the parent of every combination, so it belongs to no single one.
 
 Runner actions are span *events* rather than spans, since they are instants: `manifest.applying`, `manifest.applied`, `patch.applied`, `object.deleted` (one per object a `delete:` step took), `object.recreated`, `var.bound`, `value.bound`, `value.carried`, `assertion.retrying`, `remains.holding`, `remains.held`, `kind.waiting`, `kind.served`, `helm.installing`, `helm.installed`, `operators.ready`, `operator.stopped`, `operator.started`, `command.started`, `command.control_ran`, `command.completed`, `check.passed`, `task.skipped`, `task.cancelled`, `step.cancelled`, `task.condition_met`, `scenario.cancelled`, `scenario.paused` (a [`--pause-on-failure`](reference.md#pausing-at-a-failure) pause, at the moment it starts to wait), `namespace.empty`, `namespace.created`.
 `command.failed` and `check.failed` are events whose `error.type` repeats the name, and `assertion.failed` is the event for a failed assertion that has no span of its own.
-A `rejected:` step's refusal is a `request.rejected` event carrying the API server's message, or the command's line with the text, in `jig.detail`; when the step fails instead, its span carries `error.type` `accepted` or `rejected-otherwise` and a `rejection.failed` event.
-An [`http:`](reference.md#http--a-request-from-a-pod) step's request is an `http.answered` event, and its control's an `http.control_answered` event, each carrying OpenTelemetry's HTTP client attributes: `http.request.method`, `url.full`, `server.address`, `server.port`, and `http.response.status_code`, or for a request that got no answer `error.type` with jig's name for the failure (`_OTHER` for one it has no name for) and curl's line in `jig.detail`.
+A `rejected:` step's refusal is a `request.rejected` event carrying the API server's message, or the command's line with the text, in `jig.detail`.
+When the step fails instead, its span carries `error.type` `accepted` or `rejected-otherwise` and a `rejection.failed` event.
+An [`http:`](reference.md#http-a-request-from-a-pod) step's request is an `http.answered` event, and its control's an `http.control_answered` event, each carrying OpenTelemetry's HTTP client attributes: `http.request.method`, `url.full`, `server.address`, `server.port`, and `http.response.status_code`, or for a request that got no answer `error.type` with jig's name for the failure (`_OTHER` for one it has no name for) and curl's line in `jig.detail`.
 The step's own request puts the same attributes on its step span, except `error.type` on a step with `rejected:`, where getting no answer is the claim.
-A command's [`control:`](reference.md#control-on-a-command--the-same-command-has-to-succeed-first) is a `command.control_ran` event carrying `process.command_line`, `process.exit.code` and, when it ran as another identity than the step, `jig.service_account`, which is `jig` for `as: null`.
-A `check:` records the attempt that ended it; the attempts before it are its `assertion.retrying` events.
-A [`log:`](reference.md#log--lines-in-a-containers-log) step's read of one container is a `log.read` event carrying `k8s.pod.name`, `k8s.container.name`, the lines read in `jig.log.lines`, and `jig.log.cut`, true when the log went on past the 16 MiB jig reads.
-A [`bind:`](reference.md#bind--a-value-a-command-printed) is a `value.bound` event on its step, and a task reading a value another task bound gets a `value.carried` event naming that task in `jig.var.from_task`; a secret's events carry no `jig.var.value`.
-An [`operator:`](reference.md#operator--stop-an-operator-for-part-of-a-task) step's stop is an `operator.stopped` event and its start an `operator.started` event, each with `jig.operator`, `k8s.deployment.name`, `k8s.namespace.name` of the operator's Deployment, and `jig.operator.replicas`; a start at the end of the task that stopped it carries `jig.operator.restored_after` too.
-Each of a case's [`namespaces:`](reference.md#namespaces) is a `namespace.created` event on the combination's span, with the name the case declares in `jig.namespace` and the generated one in `k8s.namespace.name`; the `k8s.namespace.name` every span carries stays the run's own.
+A command's [`control:`](reference.md#control-on-a-command-the-same-command-has-to-succeed-first) is a `command.control_ran` event carrying `process.command_line`, `process.exit.code` and, when it ran as another identity than the step, `jig.service_account`, which is `jig` for `as: null`.
+A `check:` records the attempt that ended it.
+The attempts before it are its `assertion.retrying` events.
+A [`log:`](reference.md#log-lines-in-a-containers-log) step's read of one container is a `log.read` event carrying `k8s.pod.name`, `k8s.container.name`, the lines read in `jig.log.lines`, and `jig.log.cut`, true when the log went on past the 16 MiB jig reads.
+A [`bind:`](reference.md#bind-a-value-a-command-printed) is a `value.bound` event on its step, and a task reading a value another task bound gets a `value.carried` event naming that task in `jig.var.from_task`.
+A secret's events carry no `jig.var.value`.
+An [`operator:`](reference.md#operator-stop-an-operator-for-part-of-a-task) step's stop is an `operator.stopped` event and its start an `operator.started` event, each with `jig.operator`, `k8s.deployment.name`, `k8s.namespace.name` of the operator's Deployment, and `jig.operator.replicas`.
+A start at the end of the task that stopped it carries `jig.operator.restored_after` too.
+Each of a case's [`namespaces:`](reference.md#namespaces) is a `namespace.created` event on the combination's span, with the name the case declares in `jig.namespace` and the generated one in `k8s.namespace.name`.
+The `k8s.namespace.name` every span carries stays the run's own.
 A failed assertion span carries `error.type` `assertion_failed`, and a failed task span `task_failed`.
 
 To look at one:
@@ -851,14 +880,14 @@ jig run --case some-fail --test-directory examples/failing/tests --all --otlp ht
 ```
 
 `--otlp` with no value uses `OTEL_EXPORTER_OTLP_ENDPOINT`.
-A bare base URL gets `/v1/traces` appended; a URL with a path of its own is used as given.
+A bare base URL gets `/v1/traces` appended.
+A URL with a path of its own is used as given.
 Spans left open by an interrupted run are closed on the way out, so Ctrl+C still produces a usable trace.
 Export problems are reported through `tracing`, so `RUST_LOG=warn` reports a collector that is not listening.
 
 ## Running jig in CI
 
-A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release.
-jig installs the operators the suite's `jig.yaml` lists, at the versions of the SDP release the job names.
+A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release. jig installs the operators the suite's `jig.yaml` lists, at the versions of the SDP release the job names.
 It uses the container image, which carries jig with pinned kubectl, helm and stackablectl, so nothing but Docker is needed on the runner:
 
 ```yaml
@@ -906,7 +935,8 @@ jobs:
 - `<version>` in `JIG_IMAGE` is a jig release, `x.y.z` from the `jig-x.y.z` tag that published it.
   The image path is whatever `IMAGE_REGISTRY` and `IMAGE_REPOSITORY` in jig's `release.yml` publish to.
   On 2026-12-02 no `jig-*` tag exists, so neither the image nor the binaries below are published, and a job builds jig from source as [Building jig in the job](#building-jig-in-the-job) shows.
-- `--release` installs the operators the suite lists at the versions that SDP release names, and the reports name the release; see [The operators a suite installs](#the-operators-a-suite-installs).
+- `--release` installs the operators the suite lists at the versions that SDP release names, and the reports name the release.
+  See [The operators a suite installs](#the-operators-a-suite-installs).
   Without it, jig installs the versions `jig.yaml` gives, which is `0.0.0-dev` in an operator repository.
 - `--network host` lets the container reach the API server at the `127.0.0.1` address kind writes into the kubeconfig.
   `--user` makes the results belong to the runner, and the image's `HOME` is writable by any UID for the helm and kubectl caches.
@@ -915,9 +945,10 @@ jobs:
 - A k3d cluster works the same way: `k3d cluster create jig --image rancher/k3s:<version>` in place of the kind step.
 - Without a TTY the output is one line per event, which is what a CI log wants, so `--progress plain` is not needed.
 - A failed task in `--report-json` has its `error`, which names a command's exit code and the last line of its stderr, and its `output`, the same text the failure report prints under the task's error: the commands, what they wrote and the assertion diffs, with the middle elided past 80 events.
-  A task with [`rejected:`](reference.md#rejected--the-request-has-to-be-refused-for-this-reason) steps, passed or failed, lists them under `rejections`, each with its `request`, the `expected` text as the scenario declares it (a pattern as `{$jig/regex: '<pattern>'}`), the `outcome` (`rejected`, `accepted` or `rejected-otherwise`) and the `message`: the API server's, or for a `run:` or `check:` the line of output with the text, or how the command exited.
+  A task with [`rejected:`](reference.md#rejected-the-request-has-to-be-refused-for-this-reason) steps, passed or failed, lists them under `rejections`, each with its `request`, the `expected` text as the scenario declares it (a pattern as `{$jig/regex: '<pattern>'}`), the `outcome` (`rejected`, `accepted` or `rejected-otherwise`) and the `message`: the API server's, or for a `run:` or `check:` the line of output with the text, or how the command exited.
 - The step fails on any exit code other than `0`.
-  To retry only a run the environment broke, check for [`3`](#exit-codes) in a wrapper; a red result is `1`.
+  To retry only a run the environment broke, check for [`3`](#exit-codes) in a wrapper.
+  A red result is `1`.
 - [The dump directory can hold credentials](#saving-a-failed-namespace), and an artifact can be downloaded by anyone who can read the repository.
 
 The release also has static Linux binaries, for a job that runs jig directly with the runner's own kubectl and helm.

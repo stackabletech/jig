@@ -35,23 +35,31 @@ test directory          tests/trino/            one operator's tests
                 └── assertion  ConfigMap/x      one labelled document inside a manifests: step
 ```
 
-- A **case** is a directory containing `<dirname>.yaml`. `jig run --case smoke` runs one.
-- A **dimension** is something the run varies — a product version, a bool. A case declares which
-  ones it uses.
-- A **combination** is one set of dimension values. A case using a 3-value and a 2-value dimension
-  has six, each in its own namespace, each passing or failing on its own. A case with no dimensions
-  has exactly one. The line that ends `jig run` counts combinations as passed, failed or skipped.
-- A **task** is a node in the case's DAG. It has `needs:`, a timeout, an optional `if:`, and steps.
+- A **case** is a directory containing `<dirname>.yaml`.
+  `jig run --case smoke` runs one.
+- A **dimension** is something the run varies: a product version, a bool.
+  A case declares which ones it uses.
+- A **combination** is one set of dimension values.
+  A case using a 3-value and a 2-value dimension has six, each in its own namespace, each passing or failing on its own.
+  A case with no dimensions has exactly one.
+  The line that ends `jig run` counts combinations as passed, failed or skipped.
+- A **task** is a node in the case's DAG.
+  It has `needs:`, a timeout, an optional `if:`, and steps.
   The live view and the failure report mark each task as passed, failed or skipped.
 - A **step** is one action inside a task, and runs in order with its siblings.
-- An **assertion** is a labelled document inside a `manifests:` step. One step commonly holds many.
+- An **assertion** is a labelled document inside a `manifests:` step.
+  One step commonly holds many.
 
 Four more terms appear before their own sections:
 
-- A **const** is a fixed value from `jig.yaml` or the scenario file, read in templates as `{{ consts.<name> }}`; see [`consts:`](#consts).
-- A **fact** is something jig detects about the cluster, such as whether it is OpenShift, read as `{{ facts.cluster.<name> }}`; see [Cluster facts](#cluster-facts).
-- A **preset** is a named way to run the suite, declared in `jig.yaml` and selected with `--preset`; see [`presets:`](#presets).
-- A **directive** is a mapping key starting with `$jig/`, such as `$jig/regex`, that changes how an assertion compares a value or how an applied value is built; see [Matchers and directives](#matchers-and-directives).
+- A **const** is a fixed value from `jig.yaml` or the scenario file, read in templates as `{{ consts.<name> }}`.
+  See [`consts:`](#consts).
+- A **fact** is something jig detects about the cluster, such as whether it is OpenShift, read as `{{ facts.cluster.<name> }}`.
+  See [Cluster facts](#cluster-facts).
+- A **preset** is a named way to run the suite, declared in `jig.yaml` and selected with `--preset`.
+  See [`presets:`](#presets).
+- A **directive** is a mapping key starting with `$jig/`, such as `$jig/regex`, that changes how an assertion compares a value or how an applied value is built.
+  See [Matchers and directives](#matchers-and-directives).
 
 Two of these collapse in the common case, which is why they get confused.
 A case with no dimensions, or a plain `jig run` without `--all` or `--preset`, has a single combination, so "the case ran" and "the combination ran" are the same sentence.
@@ -61,7 +69,8 @@ The live view shows two levels at a time.
 In a plain run the rows are **tasks** and a running task expands into its **steps**.
 In a matrix run the rows are **combinations** and a running one expands into its **tasks**, the same list you would see at the top level of a plain run, one level in.
 The namespace to `kubectl -n` into is on the summary line of a plain run, and on the first line under a running combination, where it stays through teardown.
-Neither is left in scrollback once the run ends; the failure report names the namespace a failed run keeps.
+Neither is left in scrollback once the run ends.
+The failure report names the namespace a failed run keeps.
 
 ## Layout
 
@@ -76,11 +85,10 @@ tests/                        # --test-directory, searched for without it
     └── test_zookeeper.py     # a program a step runs
 ```
 
-A directory is a test case if it contains `<dirname>.yaml`. There is no list to register it in.
+A directory is a test case if it contains `<dirname>.yaml`.
+There is no list to register it in.
 
-**Every relative path in a case is relative to the case directory.** `manifests:`, `program:`, and a
-shell command's own paths: `run: ./check.sh` runs the script sitting next to the scenario file, and
-`run:` and `check:` execute with the case directory as their working directory.
+**Every relative path in a case is relative to the case directory.** `manifests:`, `program:`, and a shell command's own paths: `run: ./check.sh` runs the script sitting next to the scenario file, and `run:` and `check:` execute with the case directory as their working directory.
 
 Each combination gets its own namespace, `jig-<case>-<random>`, labelled `app.kubernetes.io/managed-by=jig`.
 The random part is 12 characters, so a case name can have at most 46 before the namespace passes the 63 Kubernetes allows, and `jig lint` reports one that is longer.
@@ -88,19 +96,17 @@ The random part is 12 characters, so a case name can have at most 46 before the 
 
 ### Sharing a file between cases
 
-A file two cases both need goes in the test directory, next to `jig.yaml`, and steps reach it as
-`{{ test_dir }}`:
+A file two cases both need goes in the test directory, next to `jig.yaml`, and steps reach it as `{{ test_dir }}`:
 
 ```yaml
 - check: "{{ test_dir }}/check_workers.sh {{ namespace }} 3"
 ```
 
-The path is absolute, so it does not depend on where you started jig, and it survives the case
-moving into an operator repo where `tests/trino/` becomes `tests/`. Quote the string: a YAML scalar
-starting with `{` is otherwise read as a flow mapping.
+The path is absolute, so it does not depend on where you started jig, and it survives the case moving into an operator repo where `tests/trino/` becomes `tests/`.
+Quote the string: a YAML scalar starting with `{` is otherwise read as a flow mapping.
 
-The scope is one operator. Two operators' cases live in directories that become separate repos, so
-a file both want gets copied, not shared.
+The scope is one operator.
+Two operators' cases live in directories that become separate repos, so a file both want gets copied, not shared.
 
 ## `jig.yaml`
 
@@ -140,19 +146,24 @@ presets:
 default_preset: nightly
 ```
 
-Declaring the same name as both a const and a dimension is an error. Templates reading
-`consts.<name>` would ignore the dimension, so every combination would render identically and pass.
+Declaring the same name as both a const and a dimension is an error.
+Templates reading `consts.<name>` would ignore the dimension, so every combination would render identically and pass.
 
 ### `consts:`
 
-Static data the templates read, as `{{ consts.<name> }}`. Values are any YAML — a scalar, or a table
-to iterate. A case can add its own in the same namespace; see
-[the scenario's `consts:`](#consts-1), which is where a table about one case belongs.
+Static data the templates read, as `{{ consts.<name> }}`.
+Values are any YAML: a scalar, or a table to iterate.
+A case can add its own in the same namespace.
+See [the scenario's `consts:`](#consts-1), which is where a table about one case belongs.
 
-Not the same thing as a dimension. A const is fixed; a dimension is what the run varies.
-A string const can still be replaced for one run with `--set`; see [Replacing a const for one run](#replacing-a-const-for-one-run).
+Not the same thing as a dimension.
+A const is fixed.
+A dimension is what the run varies.
+A string const can still be replaced for one run with `--set`.
+See [Replacing a const for one run](#replacing-a-const-for-one-run).
 
-A const or dimension name cannot contain a hyphen; [Templating](#templating) says why.
+A const or dimension name cannot contain a hyphen.
+[Templating](#templating) says why.
 
 ### `dimensions:`
 
@@ -164,14 +175,14 @@ What the run varies.
 | `type: image` | a product version | from `values:`; `default:` required |
 | `values:` alone | anything else | from `values:`; `default:` required |
 
-A value is a string or `true`/`false`. A number is refused, because YAML has already reshaped it
-by the time jig sees it — unquoted `3.10` is the number `3.1`, and the dimension would test a
-version nobody wrote. Quote it. Mapping values mean an image dimension, so they want `type: image`.
+A value is a string or `true`/`false`.
+A number is refused, because YAML has already reshaped it by the time jig sees it: unquoted `3.10` is the number `3.1`, and the dimension would test a version nobody wrote.
+Quote it.
+Mapping values mean an image dimension, so they want `type: image`.
 
-`default:` must be one of `values:`, written out. A default outside them is the one combination a
-plain run tests and `--all` never covers, which makes `jig run` and `jig run --all` disagree about
-what the suite is. `last` is not accepted here — it means the last declared value rather than being one, and the
-three places that take it are a case's own `dimensions:`, a preset's `set:` and a preset's `others:`.
+`default:` must be one of `values:`, written out.
+A default outside them is the one combination a plain run tests and `--all` never covers, which makes `jig run` and `jig run --all` disagree about what the suite is.
+`last` is not accepted here: it means the last declared value rather than being one, and the three places that take it are a case's own `dimensions:`, a preset's `set:` and a preset's `others:`.
 
 An image dimension is read as two fields, not one string:
 
@@ -196,11 +207,11 @@ image:
 `custom_image` is always present and `null` when not declared, so a template can test it without a defined-check.
 A single `"3.9.5,oci.stackable.tech/..."` string, the form kuttl test definitions use, is rejected rather than split.
 
-`default:` names a version and picks up whatever that entry declares, so a plain run and
-`--set zookeeper_version=3.9.5` are the same combination rather than two that differ by a null
-`custom_image`. Declare a custom image in `values:`, never on the `default:`.
+`default:` names a version and picks up whatever that entry declares, so a plain run and `--set zookeeper_version=3.9.5` are the same combination rather than two that differ by a null `custom_image`.
+Declare a custom image in `values:`, never on the `default:`.
 
-Keep `values:` in version order. `last` is positional, not a semver comparison.
+Keep `values:` in version order.
+`last` is positional, not a semver comparison.
 
 ### `namespace:`
 
@@ -222,9 +233,8 @@ namespace:
 
 jig applies what is declared and decides nothing, so a case needing `baseline` writes `baseline`.
 
-A value that no label can hold is still a value jig applies; unlike its
-[own provenance labels](#what-jig-puts-on-the-objects-it-touches) these are the config's claim, so a
-malformed one is the API server's error to report rather than jig's to quietly drop.
+A value that no label can hold is still a value jig applies.
+Unlike its [own provenance labels](#what-jig-puts-on-the-objects-it-touches) these are the config's claim, so a malformed one is the API server's error to report rather than jig's to quietly drop.
 
 ### `presets:`
 
@@ -246,13 +256,16 @@ In a matrix run, dimensions the preset does not pin expand across all their valu
 `last` is the only expression.
 
 `default_preset:` names one to use when `--preset` is absent.
-It pins dimensions, and does not turn a plain `jig run` into a matrix run; only `--all` or an explicit `--preset` does that.
+It pins dimensions, and does not turn a plain `jig run` into a matrix run.
+Only `--all` or an explicit `--preset` does that.
 
 ### `cluster_scoped:` and `unserved_kinds:`
 
-Every cluster-scoped object a case applies needs `{{ namespace }}` in its name, such as `name: nifi-users-{{ namespace }}`, or the run is refused; `cluster_scoped:` exempts an object owned elsewhere, as described in [`cluster_scoped:`](operations.md#cluster_scoped).
+Every cluster-scoped object a case applies needs `{{ namespace }}` in its name, such as `name: nifi-users-{{ namespace }}`, or the run is refused.
+`cluster_scoped:` exempts an object owned elsewhere, as described in [`cluster_scoped:`](operations.md#cluster_scoped).
 Keep the part before `{{ namespace }}` short where an operator builds a name from the object's: an LDAP bind SecretClass is mounted as the volume `<name>-bind-credentials` and a CA SecretClass as `<name>-ca-cert`, and a volume name has at most 63 characters, the namespace included.
-`unserved_kinds:` lets a kind the cluster does not serve at startup past the startup check, for a run that installs it in a way jig cannot see; see [`unserved_kinds:`](operations.md#unserved_kinds).
+`unserved_kinds:` lets a kind the cluster does not serve at startup past the startup check, for a run that installs it in a way jig cannot see.
+See [`unserved_kinds:`](operations.md#unserved_kinds).
 
 ### `teardown:`
 
@@ -267,7 +280,7 @@ A case's own `teardown:` overrides this one.
 A delete teardown carries on past is a warning under both, and a run that keeps the namespace has no teardown to fail.
 What a combination failed by teardown looks like is in [A namespace that will not delete](operations.md#a-namespace-that-will-not-delete).
 
-### `operators:` — the SDP operators the suite needs
+### `operators:` (the SDP operators the suite needs)
 
 ```yaml
 operators:
@@ -285,16 +298,27 @@ install        secret=0.0.0-dev, zookeeper=0.0.0-pr123 (--operator) on k3d-test
 install        ready after 48s, installed already: commons=0.0.0-dev, listener=0.0.0-dev
 ```
 
-- **Only the missing operators are installed**, with `stackablectl operator install <name>=<version>... --no-cache`. An operator `stackablectl operator installed` reports at its version is left alone, so a second run installs nothing.
-- **An operator installed at another version refuses the run**, with [exit code 2](operations.md#exit-codes) and nothing installed. jig never upgrades or uninstalls an operator, because whoever installed it may still be using it. Uninstall it, or run with one of the flags below: on a cluster with an SDP release installed, `--release <that release>` tests against it and `--skip-release` against whatever it runs.
-- **An operator whose CRDs a Service in another namespace serves refuses the run** when stackablectl does not report it. `--skip-operator` tests against it.
+- **Only the missing operators are installed**, with `stackablectl operator install <name>=<version>... --no-cache`.
+  An operator `stackablectl operator installed` reports at its version is left alone, so a second run installs nothing.
+- **An operator installed at another version refuses the run**, with [exit code 2](operations.md#exit-codes) and nothing installed. jig never upgrades or uninstalls an operator, because whoever installed it may still be using it.
+  Uninstall it, or run with one of the flags below: on a cluster with an SDP release installed, `--release <that release>` tests against it and `--skip-release` against whatever it runs.
+- **An operator whose CRDs a Service in another namespace serves refuses the run** when stackablectl does not report it.
+  `--skip-operator` tests against it.
   A local build Tilt deploys into `stackable-operators` is not caught this way, since Tilt applies the chart without a Helm release: the install fails, and the failure names `--skip-operator`.
-- **jig waits until each operator runs its version**, as [`operators:` on a case](#operators) does: every running pod behind its `<name>-operator` Service has logged that `pkg_version`. A pull request build logs `0.0.0-pr<n>`. The wait ends after 10 minutes, and an install that fails or runs out stops the run with [exit code 3](operations.md#exit-codes).
-- **`--release <sdp-release>`** installs every listed operator at the version that SDP release names, as `stackablectl release describe <sdp-release>` reports it, rather than the version `jig.yaml` gives: `--release 26.11` tests the suite against 26.11, and on a cluster with 26.11 installed installs nothing. An operator the release does not contain is an error, unless `--operator` or `--skip-operator` names it. The install line, `--report-json` (`"release"`), every JUnit `<testsuite>` (the property `jig.stackable.tech/release`) and the Markdown setup line name the release.
+- **jig waits until each operator runs its version**, as [`operators:` on a case](#operators) does: every running pod behind its `<name>-operator` Service has logged that `pkg_version`.
+  A pull request build logs `0.0.0-pr<n>`.
+  The wait ends after 10 minutes, and an install that fails or runs out stops the run with [exit code 3](operations.md#exit-codes).
+- **`--release <sdp-release>`** installs every listed operator at the version that SDP release names, as `stackablectl release describe <sdp-release>` reports it, rather than the version `jig.yaml` gives: `--release 26.11` tests the suite against 26.11, and on a cluster with 26.11 installed installs nothing.
+  An operator the release does not contain is an error, unless `--operator` or `--skip-operator` names it.
+  The install line, `--report-json` (`"release"`), every JUnit `<testsuite>` (the property `jig.stackable.tech/release`) and the Markdown setup line name the release.
   A suite whose `jig.yaml` lists no `operators:`, such as [a demo suite](#testing-a-demo-or-stack), takes `--release` too: jig installs nothing, checks that stackablectl knows the release, and templates read it as [`{{ release }}`](#templating).
-- **`--operator <name>=<version>`** installs another version of a listed operator, such as `--operator zookeeper=0.0.0-pr123`, also on top of `--release`. **`--skip-operator <name>`** leaves one to whatever the cluster runs, and **`--skip-release`** installs none of them. Each flag naming an operator `operators:` does not list is refused.
+- **`--operator <name>=<version>`** installs another version of a listed operator, such as `--operator zookeeper=0.0.0-pr123`, also on top of `--release`.
+  **`--skip-operator <name>`** leaves one to whatever the cluster runs, and **`--skip-release`** installs none of them.
+  Each flag naming an operator `operators:` does not list is refused.
 - **A run that needs other versions than one still running refuses to start.** Each run records the versions it needs on its [Lease](operations.md#the-operators-a-suite-installs), and refuses when another run's live Lease records a different version of one of them.
-- **A suite with `operators:` cannot have a case with its own [`operators:`](#operators)**, which needs a cluster without Stackable CRDs. Such a case goes in a suite of its own, as `tests/upgrade` is. `jig lint` and `jig run` both refuse it.
+- **A suite with `operators:` cannot have a case with its own [`operators:`](#operators)**, which needs a cluster without Stackable CRDs.
+  Such a case goes in a suite of its own, as `tests/upgrade` is.
+  `jig lint` and `jig run` both refuse it.
 - **stackablectl has to be an executable file on `PATH`**, unless the run is given `--skip-release` or skips every operator.
 
 The install comes before the startup block, since the startup checks need the CRDs the operators install, and before them jig has taken the run's Lease.
@@ -322,13 +346,14 @@ tasks:
       - run: kubectl -n {{ namespace }} get pods
 ```
 
-Seven top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:`, `namespaces:`, `operators:` and `tasks:`. An unknown key is an error.
+Seven top-level keys, `dimensions:`, `consts:`, `teardown:`, `exclusive:`, `namespaces:`, `operators:` and `tasks:`.
+An unknown key is an error.
 `teardown:` overrides [`jig.yaml`'s](#teardown) for this case.
 
 ### `consts:`
 
-Data this case's templates read, in the same `consts.` namespace as `jig.yaml`'s. Values are any
-YAML, so a case can declare a **table** and iterate it:
+Data this case's templates read, in the same `consts.` namespace as `jig.yaml`'s.
+Values are any YAML, so a case can declare a **table** and iterate it:
 
 ```yaml
 consts:
@@ -352,8 +377,7 @@ data:
 {% endfor %}
 ```
 
-The table is visible everywhere the renderer reaches, which includes `run:` steps — so a shell
-script can be handed the same rows rather than keeping its own copy:
+The table is visible everywhere the renderer reaches, which includes `run:` steps, so a shell script can be handed the same rows rather than keeping its own copy:
 
 ```yaml
 - run: >
@@ -361,39 +385,39 @@ script can be handed the same rows rather than keeping its own copy:
     {% for row in consts.rolegroups %}trino-{{ row.name }}-0:{{ row.heap }} {% endfor %}
 ```
 
-A name declared both here and in `jig.yaml`, or both here and as a dimension, is an error. Neither
-is resolved silently: the first would make a template's meaning depend on a file you are not
-reading, and the second would make every combination render identically and pass.
+A name declared both here and in `jig.yaml`, or both here and as a dimension, is an error.
+Neither is resolved silently: the first would make a template's meaning depend on a file you are not reading, and the second would make every combination render identically and pass.
 
-**A table is not a dimension.** A dimension multiplies runs: three versions means three namespaces,
-each passing or failing on its own. A table describes what exists inside *one* run — four rolegroups
-in one cluster, asserted together. The test is whether the rows could be run in separate namespaces
-without losing the claim. For `resources` they could not: the whole point is that a role's config, a
-rolegroup's override and a `podOverride` coexist without leaking into each other, which is
-unobservable one at a time.
+**A table is not a dimension.** A dimension multiplies runs: three versions means three namespaces, each passing or failing on its own.
+A table describes what exists inside *one* run: four rolegroups in one cluster, asserted together.
+The test is whether the rows could be run in separate namespaces without losing the claim.
+For `resources` they could not: the whole point is that a role's config, a rolegroup's override and a `podOverride` coexist without leaking into each other, which is unobservable one at a time.
 
-The other tell is selectability. `--set` picks a dimension value; nothing picks a table row, because
-rows are not alternatives.
+The other tell is selectability.
+`--set` picks a dimension value.
+Nothing picks a table row, because rows are not alternatives.
 
 ### `dimensions:`
 
-Which of the config's dimensions this case expands over. A case naming none runs once.
+Which of the config's dimensions this case expands over.
+A case naming none runs once.
 
-An entry is a bare name, or a name with `last` so the case can narrow a dimension the config
-declares once to its last declared value:
+An entry is a bare name, or a name with `last` so the case can narrow a dimension the config declares once to its last declared value:
 
 ```yaml
 dimensions:
   - zookeeper_version: last
 ```
 
-Any value other than `last` is an error, not a silent "take everything". A `--set`
-on the command line beats it.
+Any value other than `last` is an error, not a silent "take everything".
+A `--set` on the command line beats it.
 
 A `--set` is checked against the config, on every subcommand that takes one.
-A key naming neither a declared dimension nor a const is an error, and so is a value the dimension does not declare — either would otherwise select nothing, run the default, and report a pass for a test of something else; a key naming a const [replaces it](#replacing-a-const-for-one-run).
+A key naming neither a declared dimension nor a const is an error, and so is a value the dimension does not declare: either would otherwise select nothing, run the default, and report a pass for a test of something else.
+A key naming a const [replaces it](#replacing-a-const-for-one-run).
 That matters most for the paste-a-combination workflow below: renaming a dimension makes every stale paste in a CI job or a runbook fail loudly instead of quietly testing the wrong thing.
-A dimension named by two `--set`s is refused too, even with the same value twice, because a `--set` pins one value; `jig run --all` without that `--set` runs every value.
+A dimension named by two `--set`s is refused too, even with the same value twice, because a `--set` pins one value.
+`jig run --all` without that `--set` runs every value.
 
 ### `exclusive:`
 
@@ -418,14 +442,18 @@ namespaces: [tenant]
 ```
 
 More namespaces for the case, for a claim that needs two of them: that a reference does not reach across namespaces, or that an identity confined to one namespace is refused in another.
-Each is named `<run namespace>-<name>` and read in templates as `{{ namespaces.<name> }}`; `{{ namespace }}` stays the run's own.
+Each is named `<run namespace>-<name>` and read in templates as `{{ namespaces.<name> }}`.
+`{{ namespace }}` stays the run's own.
 
-- **A name is 1 to 8 lowercase letters and digits, starting with a letter**, and none repeats. A longer name would push the namespace past the 63 characters Kubernetes allows, which [`jig lint`](#jig-lint) checks per case, since the case name takes its share.
-- **They are created after the run's namespace, with the same labels**, the [`namespace:` labels](#namespace) included, so `jig cleanup --run` finds them, and torn down before it, each with the same [ordered teardown](operations.md#what-a-run-leaves-behind).
+- **A name is 1 to 8 lowercase letters and digits, starting with a letter**, and none repeats.
+  A longer name would push the namespace past the 63 characters Kubernetes allows, which [`jig lint`](#jig-lint) checks per case, since the case name takes its share.
+- **They are created after the run's namespace, with the same labels**, the [`namespace:` labels](#namespace) included, so `jig cleanup --run` finds them, and torn down before it, each with the same [ordered teardown](operations.md#teardown-and-kept-namespaces).
 - **They are kept and deleted together with the run's namespace.** Under `--cleanup on-success`, a failed combination counts as empty only when every one of them is.
-- **An object goes where its `metadata.namespace` says**, on a `manifests:` document, an assertion, a `patch:` and a `delete:`. Any of the case's namespaces is accepted, and any other is an error. A cluster-scoped object keeps its ownerReference to the run's namespace.
+- **An object goes where its `metadata.namespace` says**, on a `manifests:` document, an assertion, a `patch:` and a `delete:`.
+  Any of the case's namespaces is accepted, and any other is an error.
+  A cluster-scoped object keeps its ownerReference to the run's namespace.
 - **A `program:` or an `http:` request runs in a pod of one of them as `pod: <name>/<pod>`**, such as `pod: tenant/client`, described [under `run:` and `check:`](#a-pod-in-another-of-the-cases-namespaces).
-  `pod:` and [`as:`](#as--run-a-step-as-a-serviceaccount) take the short name, `tenant`, and a template takes the full one, `{{ namespaces.tenant }}`.
+  `pod:` and [`as:`](#as-run-a-step-as-a-serviceaccount) take the short name, `tenant`, and a template takes the full one, `{{ namespaces.tenant }}`.
 - **The live view shows the run's namespace only.** The plain output prints a line per namespace, and the failure footer, `--report-json` and `--otlp` name every one.
 
 ### `operators:`
@@ -441,36 +469,46 @@ operators:
 Install the SDP operators of a release before the case's first task, for a case whose subject is the operators themselves, such as [an upgrade](#writing-an-upgrade-test).
 Teardown removes them again, so the cluster is left with no SDP operators and no Stackable CRDs.
 
-- **`release`** is a release stackablectl knows, from its own list or from the release file. It is rendered.
+- **`release`** is a release stackablectl knows, from its own list or from the release file.
+  It is rendered.
 - **`install`** names the operators as stackablectl does: `zookeeper`, `spark-k8s`.
-- **`release_file`** is optional, rendered, and relative to the case directory. It is passed to every stackablectl call of the case as `--release-file`, which is how a release that is not published, such as `dev`, is named.
+- **`release_file`** is optional, rendered, and relative to the case directory.
+  It is passed to every stackablectl call of the case as `--release-file`, which is how a release that is not published, such as `dev`, is named.
 - **`timeout`** is optional and defaults to `10m`.
 
 It becomes a task named `install-operators`, which every task without a `needs:` needs, so a task of that name is an error.
 The task runs `stackablectl release install <release> -i <operator>... --no-cache`, then waits until each operator runs the version `stackablectl release describe` gives it: every running pod behind the Service its CRDs' conversion webhook names, `<operator>-operator`, has logged that `pkg_version`, which is the version a build from `main` logs as `0.0.0-dev`.
 A task that fails there names what each operator runs, such as `zookeeper-operator: 26.3.0, waiting for 26.7.0`.
 
-- **The cluster has to start without Stackable CRDs.** The install fails, before it runs stackablectl, while any `*.stackable.tech` CRD exists, and names them. Every Stackable CRD on the cluster is then the case's, which is what lets teardown delete them all.
-- **Teardown removes the operators after the namespace.** Once the namespace is gone, it runs `stackablectl operator uninstall`, deletes every webhook configuration calling a Service in `stackable-operators`, such as the restarter webhook commons-operator creates itself, deletes every `*.stackable.tech` CRD, and deletes `stackable-operators` and waits for it to go, so the next case's install does not meet it terminating. The pods go first because their volumes are unmounted by the secret and listener operators.
-- **A failed combination keeps its operators with its namespace**, under the default `--cleanup on-success` and under `--cleanup never`, to be looked at together. A failed combination whose namespace holds nothing still counts as holding the operators. A namespace that does not go leaves the operators installed too.
-- **The install is recorded before stackablectl runs**, on `stackable-operators` as the label `jig.stackable.tech/installed-by: <run id>` and the annotation `jig.stackable.tech/operators: <operator>,...`, which jig creates for stackablectl to install into. A jig killed before its teardown, by a second Ctrl+C, the forced exit or SIGKILL, leaves the record, and [`jig cleanup --run <id>`](operations.md#jig-cleanup-and-the-lease) removes the operators from it. The record goes with the namespace once teardown has removed the operators. A run refuses to start, with [exit code 2](operations.md#exit-codes), while `stackable-operators` carries the record, naming the run and its `jig cleanup --run <id>`, because the Lease of a killed run expires after 60 seconds and the next case's install would meet the operators and CRDs it left.
-- **Kept operators keep the run's Lease**, so no jig run starts on the cluster until `jig cleanup --run <id>` has removed the namespace, the operators, the CRDs and the Lease; see [A failed case that installed operators](operations.md#a-failed-case-that-installed-operators).
+- **The cluster has to start without Stackable CRDs.** The install fails, before it runs stackablectl, while any `*.stackable.tech` CRD exists, and names them.
+  Every Stackable CRD on the cluster is then the case's, which is what lets teardown delete them all.
+- **Teardown removes the operators after the namespace.** Once the namespace is gone, it runs `stackablectl operator uninstall`, deletes every webhook configuration calling a Service in `stackable-operators`, such as the restarter webhook commons-operator creates itself, deletes every `*.stackable.tech` CRD, and deletes `stackable-operators` and waits for it to go, so the next case's install does not meet it terminating.
+  The pods go first because their volumes are unmounted by the secret and listener operators.
+- **A failed combination keeps its operators with its namespace**, under the default `--cleanup on-success` and under `--cleanup never`, to be looked at together.
+  A failed combination whose namespace holds nothing still counts as holding the operators.
+  A namespace that does not go leaves the operators installed too.
+- **The install is recorded before stackablectl runs**, on `stackable-operators` as the label `jig.stackable.tech/installed-by: <run id>` and the annotation `jig.stackable.tech/operators: <operator>,...`, which jig creates for stackablectl to install into.
+  A jig killed before its teardown, by a second Ctrl+C, the forced exit or SIGKILL, leaves the record, and [`jig cleanup --run <id>`](operations.md#jig-cleanup-and-the-lease) removes the operators from it.
+  The record goes with the namespace once teardown has removed the operators.
+  A run refuses to start, with [exit code 2](operations.md#exit-codes), while `stackable-operators` carries the record, naming the run and its `jig cleanup --run <id>`, because the Lease of a killed run expires after 60 seconds and the next case's install would meet the operators and CRDs it left.
+- **Kept operators keep the run's Lease**, so no jig run starts on the cluster until `jig cleanup --run <id>` has removed the namespace, the operators, the CRDs and the Lease.
+  See [A failed case that installed operators](operations.md#a-failed-case-that-installed-operators).
 - **The case has to be `exclusive: true`**, or it does not parse.
-- **The suite's `jig.yaml` cannot list [`operators:`](#operators--the-sdp-operators-the-suite-needs)**, whose install leaves Stackable CRDs on the cluster.
+- **The suite's `jig.yaml` cannot list [`operators:`](#operators-the-sdp-operators-the-suite-needs)**, whose install leaves Stackable CRDs on the cluster.
 - **stackablectl has to be an executable file on `PATH`.** A run that selects such a case is refused before it connects to the cluster, with [exit code 2](operations.md#exit-codes), rather than failing the install with 127.
-- **The startup block cannot name these operators**, as [The operators a run used](operations.md#the-operators-a-run-used) does, since they are not installed when the run starts. The `install-operators` task's output names the version of each.
+- **The startup block cannot name these operators**, as [The operators a run used](operations.md#the-operators-a-run-used) does, since they are not installed when the run starts.
+  The `install-operators` task's output names the version of each.
 
 ### `tasks:`
 
-A DAG. `needs:` decides what may run, and a task whose dependency failed is skipped.
+A DAG.
+`needs:` decides what may run, and a task whose dependency failed is skipped.
 
-**Tasks do not run in parallel.** One task runs at a time: whichever unblocked task comes first in
-the file, after which the unblocked set is worked out again — so a task that the one just finished
-unblocked takes its declared place immediately rather than waiting for a whole batch.
+**Tasks do not run in parallel.** One task runs at a time: whichever unblocked task comes first in the file, after which the unblocked set is worked out again, so a task that the one just finished unblocked takes its declared place immediately rather than waiting for a whole batch.
 
-Two independent tasks are therefore ordered as they are written, not by their names. Don't rely on
-that either: write the `needs:` if the order matters. `--parallel` is about dimension combinations,
-not tasks.
+Two independent tasks are therefore ordered as they are written, not by their names.
+Don't rely on that either: write the `needs:` if the order matters.
+`--parallel` is about dimension combinations, not tasks.
 
 | Key | | |
 | --- | --- | --- |
@@ -481,23 +519,25 @@ not tasks.
 | `vars:` | map | values read from the cluster before the steps run |
 | `steps:` | list | required |
 
-A duration is digits with a unit, concatenated: `30s`, `10m`, `1h30m`. A bare number is an error.
+A duration is digits with a unit, concatenated: `30s`, `10m`, `1h30m`.
+A bare number is an error.
 
-The task timeout is the deadline for everything inside it: every assertion, every retry, every
-`remains:` window. A step's own `timeout:` can only shorten it.
+The task timeout is the deadline for everything inside it: every assertion, every retry, every `remains:` window.
+A step's own `timeout:` can only shorten it.
 
-`if:` is the body of a Tera `{% if %}`, so it sees the whole template context. Most often a fact:
-`if: facts.cluster.openshift`. A task skipped by its condition does **not** skip its dependents. A
-task that fails does.
+`if:` is the body of a Tera `{% if %}`, so it sees the whole template context.
+Most often a fact: `if: facts.cluster.openshift`.
+A task skipped by its condition does **not** skip its dependents.
+A task that fails does.
 A condition that cannot be evaluated, such as `dimensions.nosuch | length > 0`, fails its task, and teardown follows `--cleanup` as for any other failure.
 Comparing an undefined name is not an error: `dimensions.nosuch == "x"` is false, and the task is skipped.
 
-The output says which way the condition went, both ways: `Skipped: condition '...' is false`, or
-`running: condition '...' is true`.
+The output says which way the condition went, both ways: `Skipped: condition '...' is false`, or `running: condition '...' is true`.
 
-### `vars:` — read a value from the live cluster
+### `vars:` (read a value from the live cluster)
 
-A task declares what it needs to read. Its steps get it as `{{ vars.<name> }}`.
+A task declares what it needs to read.
+Its steps get it as `{{ vars.<name> }}`.
 
 ```yaml
 - id: check-znode
@@ -522,9 +562,9 @@ A task declares what it needs to read. Its steps get it as `{{ vars.<name> }}`.
 Each of the four is a template, rendered with everything a step sees except `vars`, because a task's bindings are read before any of them is bound.
 `name: "{{ namespace }}-zk"` reads a different object in each namespace, and `jig lint` reports a binding that does not render.
 
-The field path is the syntax jig's diffs print: dotted, a quoted segment when it contains a dot,
-`[n]` for an array index. So `data."zoo.cfg"` and `status.ingressAddresses[0].address`. A path
-copied out of a failure pastes straight into a binding.
+The field path is the syntax jig's diffs print: dotted, a quoted segment when it contains a dot, `[n]` for an array index.
+So `data."zoo.cfg"` and `status.ingressAddresses[0].address`.
+A path copied out of a failure pastes straight into a binding.
 
 `[field=value]` reads the list element whose `field` holds `value`, as the [list selector](#selecting-a-list-element) in an assertion does: `status.conditions[type=Available].message`.
 The value is compared as text, so `ports[containerPort=8080]` finds the number.
@@ -532,14 +572,16 @@ The value is compared as text, so `ports[containerPort=8080]` finds the number.
 A selector matching no element or several leaves the field unreadable, and the error names the values the list holds or shows each element that matched.
 A key that itself contains `[` is read by quoting it.
 
-Each binding polls until the field is readable, bounded by the task deadline. A missing field names
-the keys that are there. Every bound value is printed.
+Each binding polls until the field is readable, bounded by the task deadline.
+A missing field names the keys that are there.
+Every bound value is printed.
 
-Bindings are per task and don't carry to the next one. Declare them again. Re-reading is usually
-what you want anyway, since the pod in between may have been recreated.
-A value a later task has to compare with what was there before is a [`bind:`](#bind--a-value-a-command-printed), which carries.
+Bindings are per task and don't carry to the next one.
+Declare them again.
+Re-reading is usually what you want anyway, since the pod in between may have been recreated.
+A value a later task has to compare with what was there before is a [`bind:`](#bind-a-value-a-command-printed), which carries.
 
-### `bind:` — a value a command printed
+### `bind:` (a value a command printed)
 
 A `run:` or `check:` step hands what its command printed to the steps after it and to the tasks that need its task.
 
@@ -566,7 +608,7 @@ A command that exits 0 and prints nothing fails its step, because an empty value
 A `check:` binds the output of the attempt that passed.
 To wait for a value rather than fail on an empty one, make the command fail until it prints something, as a trailing `| grep .` does.
 
-A bound name is read as `{{ vars.<name> }}`, the same spelling as a [`vars:`](#vars--read-a-value-from-the-live-cluster) binding:
+A bound name is read as `{{ vars.<name> }}`, the same spelling as a [`vars:`](#vars-read-a-value-from-the-live-cluster) binding:
 
 - in the later steps of the same task
 - in every task that `needs:` the binding task, directly or through another task, including in its `if:` and `vars:`
@@ -581,7 +623,8 @@ Each of these is an error when the scenario is parsed, or under `jig lint` for a
 - `bind:` on a step other than `run:` and `check:`, or with `remains:` or `rejected:`, or on an `http:` request, which has no stdout
 
 A task skipped by its `if:` binds nothing.
-A task that reads the value then fails, naming the skipped task; one that does not read it runs as usual.
+A task that reads the value then fails, naming the skipped task.
+One that does not read it runs as usual.
 
 The binding step prints `bound queued_before = 1342`, a multi-line value as its first line and `…`.
 A task reading a value another task bound prints `read queued_before = 1342 from task queue-flow-files` before its first step, and the failure report keeps that line under the task if it fails.
@@ -594,7 +637,7 @@ bind:
 ```
 
 No template renders a secret, and `{{ vars.token }}` is an error.
-A secret is for `bearer:` and `password:` of an [`http:`](#http--a-request-from-a-pod) request, which read it as `{var: token}`.
+A secret is for `bearer:` and `password:` of an [`http:`](#http-a-request-from-a-pod) request, which read it as `{var: token}`.
 
 From the moment it is bound, jig replaces the value with `<secret token>` in everything it prints or keeps: the plain and live output, the failure report, `--report-json`, `--report-junit`, `--report-markdown`, `--otlp`, and the files under `--dump-dir`.
 That covers a command that prints the value later, with or without the whitespace around it, and the binding command's own output.
@@ -609,8 +652,8 @@ The binding step prints `bound token (secret)`.
 
 ## Steps
 
-A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:`, `operators:` or `operator:`, plus
-optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, [`subresource:`](#subresource-status--write-the-status) on a `patch:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log--lines-in-a-containers-log), [`bind:`](#bind--a-value-a-command-printed) on a `run:` or `check:`, [`as:`](#as--run-a-step-as-a-serviceaccount) on a `manifests:`, `patch:`, `delete:`, and a `run:` or `check:` with a shell command, and `control:` on an [`http:` request](#control--the-same-request-has-to-get-through-first) or [beside a command's `rejected:`](#control-on-a-command--the-same-command-has-to-succeed-first). Steps run in order.
+A step has exactly one of `manifests:`, `run:`, `check:`, `helm:`, `patch:`, `delete:`, `operators:` or `operator:`, plus optional `timeout:` and `remains:` on any but an `operators:` or `operator:`, `recreated:` on a `delete:`, [`subresource:`](#subresource-status-write-the-status) on a `patch:`, `rejected:` on any but a `helm:`, `delete:`, `operators:`, `operator:` or [`log:`](#log-lines-in-a-containers-log), [`bind:`](#bind-a-value-a-command-printed) on a `run:` or `check:`, [`as:`](#as-run-a-step-as-a-serviceaccount) on a `manifests:`, `patch:`, `delete:`, and a `run:` or `check:` with a shell command, and `control:` on an [`http:` request](#control-the-same-request-has-to-get-through-first) or [beside a command's `rejected:`](#control-on-a-command-the-same-command-has-to-succeed-first).
+Steps run in order.
 
 ```yaml
 steps:
@@ -623,9 +666,8 @@ steps:
 
 ### `manifests:`
 
-Apply every document in the file that is not an assertion, poll every document that is. Apply and
-assert documents take effect in the order they appear in the file, so a file can say "apply this,
-wait for it, then apply the next thing".
+Apply every document in the file that is not an assertion, poll every document that is.
+Apply and assert documents take effect in the order they appear in the file, so a file can say "apply this, wait for it, then apply the next thing".
 
 A namespaced object is applied into the run's namespace, so `metadata.namespace` can be left out.
 Written, it has to be one of the case's namespaces, `{{ namespace }}` or one of [`namespaces:`](#namespaces), and the object is applied there.
@@ -641,23 +683,24 @@ A held document says so, with the kind and how long it may wait, and says again 
 
 ### `run:` and `check:`
 
-`run:` executes once; exit 0 passes. `check:` retries until it exits 0 or the deadline passes, or until a Job in the namespace fails, as [described for assertions](#when-an-assertion-stops-before-its-deadline).
+`run:` executes once.
+Exit 0 passes.
+`check:` retries until it exits 0 or the deadline passes, or until a Job in the namespace fails, as [described for assertions](#when-an-assertion-stops-before-its-deadline).
 
 A failed command's error is its exit code and the last line it wrote to stderr, such as `exited with code 1: AssertionError: No events were sent`, which is the line [the end of a run](#the-end-of-a-run) shows for it.
 `command terminated with exit code N`, which `kubectl exec` appends, is skipped, and so are the frames of a Java stack trace (`at ...(File.java:12)`, `... 3 more`), so a Java client is named by its exception.
 The command's whole stdout and stderr are under the task's error in [the failure report](#when-a-task-fails), and in the task's `output` in `--report-json`.
 In the log and in an error, a multi-line command such as a `run: |` block is quoted by its first line and `…`.
 
-A command still running at the deadline is ended, with every process it started.
-jig sends its process group SIGTERM and SIGKILL five seconds later if anything in it is still running, so a script's `trap … EXIT` gets to clean up; the step fails as timed out either way.
+A command still running at the deadline is ended, with every process it started. jig sends its process group SIGTERM and SIGKILL five seconds later if anything in it is still running, so a script's `trap … EXIT` gets to clean up.
+The step fails as timed out either way.
 The failure says how long it had run and shows what it had written by then.
 A `check:` with an earlier attempt that finished shows that attempt's output instead, because it is complete, and its exit code.
 
-Both run with the case directory as the working directory, under `bash -euo pipefail`. So a script
-next to the scenario file is `./check.sh`, and one shared with a sibling case is
-`{{ test_dir }}/check.sh`.
+Both run with the case directory as the working directory, under `bash -euo pipefail`.
+So a script next to the scenario file is `./check.sh`, and one shared with a sibling case is `{{ test_dir }}/check.sh`.
 
-Both take a shell command as a string, or a mapping to run a program inside a pod, an [`http:`](#http--a-request-from-a-pod) request, or a [`log:`](#log--lines-in-a-containers-log) read:
+Both take a shell command as a string, or a mapping to run a program inside a pod, an [`http:`](#http-a-request-from-a-pod) request, or a [`log:`](#log-lines-in-a-containers-log) read:
 
 ```yaml
 - check:
@@ -674,12 +717,15 @@ Both take a shell command as a string, or a mapping to run a program inside a po
 | `container:` | only when the pod has more than one |
 | `args:` | list, default empty |
 
-jig copies the file in, marks it executable and runs it. The kernel picks between a shebang and an
-ELF header, so a compiled binary works as well as a shell script. Nothing reads the file's contents.
+jig copies the file in, marks it executable and runs it.
+The kernel picks between a shebang and an ELF header, so a compiled binary works as well as a shell script.
+Nothing reads the file's contents.
 The only check is that it exists, which `jig render` makes too.
 
-jig owns the path inside the pod. `args` is a list, so shell quoting never comes up. The copy happens
-on every run. A failed copy and a failed program report differently.
+jig owns the path inside the pod.
+`args` is a list, so shell quoting never comes up.
+The copy happens on every run.
+A failed copy and a failed program report differently.
 Under `check:` the copy is repeated before every attempt, so a pod that is replaced while the check retries, or does not exist yet, counts as not passing yet rather than failing the step.
 A `remains:` hold copies before every attempt too, but a copy that fails there breaks the hold like a failed run of the program.
 The copy is a `kubectl cp`, so the image needs `tar` and `chmod`.
@@ -687,13 +733,14 @@ The copy is a `kubectl cp`, so the image needs `tar` and `chmod`.
 When the deadline or Ctrl+C ends a program, it ends inside the container too, together with whatever it started there.
 Ending `kubectl exec` alone would not do that, because Kubernetes does not signal the process it started, so jig runs the program under the pod's `sh`, which sends SIGTERM to the program's process group once the exec stream closes, and SIGKILL five seconds later if the program is still running.
 Those five seconds run inside the pod after the local `kubectl exec` has exited, so jig does not wait for them.
-The SIGKILL uses `sleep` from the image; without it, SIGKILL follows SIGTERM at once.
+The SIGKILL uses `sleep` from the image.
+Without it, SIGKILL follows SIGTERM at once.
 A program that moves itself into a new process group or session is out of reach.
 In a container without `sh`, which jig recognises from the container runtime's "executable file not found" error, the program runs directly and keeps running after the deadline, until it exits or the pod is deleted.
 The same is true of a `kubectl exec` written into a shell `run:` or `check:`, which jig cannot reach into: put it in a `program:`, or bound it with `timeout` inside the container.
 
-Data files alongside the program are not supported. A program needing one has to `kubectl cp` it
-itself.
+Data files alongside the program are not supported.
+A program needing one has to `kubectl cp` it itself.
 
 #### A pod in another of the case's namespaces
 
@@ -705,21 +752,23 @@ tasks:
       - check: {program: zkcli.sh, pod: tenant/client, args: ["zk-server.{{ namespace }}.svc.cluster.local:2282", get, /data]}
 ```
 
-`pod: <name>/<pod>` names a pod in the namespace [`namespaces:`](#namespaces) declares as `<name>`, on a `program:` and on an [`http:`](#http--a-request-from-a-pod) request, which is how a client in a namespace of its own, such as an attacker's, reaches a server in the run's.
-It is the form [`as:`](#as--run-a-step-as-a-serviceaccount) takes, `tenant/intruder`, so a step's pod and the ServiceAccount that created it read alike.
-The part before the first `/` is a namespace only when `namespaces:` declares it, and is not rendered; the pod's name after it is rendered.
+`pod: <name>/<pod>` names a pod in the namespace [`namespaces:`](#namespaces) declares as `<name>`, on a `program:` and on an [`http:`](#http-a-request-from-a-pod) request, which is how a client in a namespace of its own, such as an attacker's, reaches a server in the run's.
+It is the form [`as:`](#as-run-a-step-as-a-serviceaccount) takes, `tenant/intruder`, so a step's pod and the ServiceAccount that created it read alike.
+The part before the first `/` is a namespace only when `namespaces:` declares it, and is not rendered.
+The pod's name after it is rendered.
 On an `http:` request, a kind `kubectl exec` finds a pod of before the `/` is a workload in the run's namespace, as `daemonset/<name>` is, and `tenant/daemonset/<name>` is one in `tenant`: `pod`, `deployment`, `statefulset`, `daemonset`, `replicaset`, `replicationcontroller`, `job` and `service`, in their plural and short forms, with or without the API group.
 A namespace the case does not declare is an error when the case is parsed, and so in [`jig lint`](#jig-lint), so a step reaches the case's own namespaces and nothing else on the cluster.
 
 jig copies the program in, runs it and sends the request there with its own identity, as in the run's namespace.
-The pod runs as its own `serviceAccountName`, which is the identity under test; a pod a ServiceAccount created with [`as:`](#as--run-a-step-as-a-serviceaccount) is still exec'd into by jig.
+The pod runs as its own `serviceAccountName`, which is the identity under test.
+A pod a ServiceAccount created with [`as:`](#as-run-a-step-as-a-serviceaccount) is still exec'd into by jig.
 A `log:` step reads the run's namespace only.
 
 A resource's condition is an assertion, not a `kubectl wait`: `status.conditions[type=Available]` [selects it](#selecting-a-list-element).
 A `kubectl wait` kept for something no assertion can say takes `--timeout=0`.
 `check:` already owns the retrying and the deadline, and two deadlines can disagree.
 
-### `http:` — a request from a pod
+### `http:` (a request from a pod)
 
 A third form of `run:` and `check:`: one HTTP request, sent from inside a pod, so it reaches what the pod reaches and uses the certificates mounted there.
 
@@ -807,10 +856,9 @@ A string has to be one of these names whole, so `TLS alert` alone is an error, a
 An answer fails the step at once, `run:` or `check:`, since the request got through.
 A `check:` retries a failure with another name, and fails at the deadline saying which it got: `GET https://… (in checks-0) got no answer, but not with "certificate not trusted": timed out (curl: (28) …)`.
 A failure jig has no name for is reported with curl's own line, and fails every `rejected:`.
-A host that cannot be reached, such as an address nothing answers for, is one of those, and so is an answer that started and then stalled or broke off, which is no `timed out`.
-curl 8 does not say why it could not connect, so jig sends a request it could not connect for once more with `--verbose`, without credentials or a body, and names it by the reason that run gives.
+A host that cannot be reached, such as an address nothing answers for, is one of those, and so is an answer that started and then stalled or broke off, which is no `timed out`. curl 8 does not say why it could not connect, so jig sends a request it could not connect for once more with `--verbose`, without credentials or a body, and names it by the reason that run gives.
 
-#### `control:` — the same request has to get through first
+#### `control:` (the same request has to get through first)
 
 ```yaml
 - run:
@@ -824,29 +872,30 @@ curl 8 does not say why it could not connect, so jig sends a request it could no
     response: {status: 200, body: "true"}
 ```
 
-`control:` changes some of the request's keys and says what answer that request has to get.
-jig sends the control first, on every attempt, and only then the request, so a refusal and its control reach the same server, and differ in what the step says they differ in.
+`control:` changes some of the request's keys and says what answer that request has to get. jig sends the control first, on every attempt, and only then the request, so a refusal and its control reach the same server, and differ in what the step says they differ in.
 A control that does not get its answer is retried by a `check:`, and fails the step naming the control.
 
 It changes `method`, `headers`, `json`, `form`, `body`, `basic`, `bearer`, `ca`, `cert`, `key` and `insecure`, and needs its own `response:`.
 The URL, the pod and the container stay the request's.
-Keys that go together are replaced together: a control setting `basic:` drops the request's `bearer:`, and one setting `cert:` and `key:` replaces both; `json:`, `form:` and `body:` are one key, and so are `ca:` and `insecure:`.
+Keys that go together are replaced together: a control setting `basic:` drops the request's `bearer:`, and one setting `cert:` and `key:` replaces both.
+`json:`, `form:` and `body:` are one key, and so are `ca:` and `insecure:`.
 `null` removes a key, so `cert: null` sends the control without the request's certificate.
 
 `control:` goes beside any `http:` request, not only a refusal, such as a wrong password's 401 beside the right password's 200.
-Beside a shell command or a `program:` it takes [other keys](#control-on-a-command--the-same-command-has-to-succeed-first).
+Beside a shell command or a `program:` it takes [other keys](#control-on-a-command-the-same-command-has-to-succeed-first).
 `jig lint` warns about an `http:` request with `rejected:` and no `control:`, because `rejected: connection refused` passes against any closed port, and any other name against any server that fails the same way.
 
 #### Credentials
 
 `password:` under `basic:` and `bearer:` take a string, or:
 
-- `{secret: <name>, key: <key>}`, a key of a Secret in the run's namespace, read by jig on every attempt, so a Secret created or rotated while a `check:` waits is read as it is then. A missing Secret or key fails the attempt
-- `{var: <name>}`, a value a [`bind:`](#bind--a-value-a-command-printed) bound, typically a secret one, under the rules a `{{ vars.<name> }}` read follows, except that a secret is allowed
+- `{secret: <name>, key: <key>}`, a key of a Secret in the run's namespace, read by jig on every attempt, so a Secret created or rotated while a `check:` waits is read as it is then.
+  A missing Secret or key fails the attempt
+- `{var: <name>}`, a value a [`bind:`](#bind-a-value-a-command-printed) bound, typically a secret one, under the rules a `{{ vars.<name> }}` read follows, except that a secret is allowed
 
 Credentials, the headers and the body go to curl on stdin, as its config, so they are not on the command line jig prints, in the failure report or in the pod's process list.
-A value read from a Secret is replaced with `<secret <name>/<key>>` in everything jig prints or keeps from then on, as a [secret binding](#secrets) is, when it is at least 8 characters long; a shorter one is not, since replacing it would give it away.
-jig does not warn about a shorter one, at run time or in `jig lint`, which cannot read the Secret: a value that short is a password a test chose, such as `admin`, and curl reads it on stdin, so it is printed only where a server echoes it back.
+A value read from a Secret is replaced with `<secret <name>/<key>>` in everything jig prints or keeps from then on, as a [secret binding](#secrets) is, when it is at least 8 characters long.
+A shorter one is not, since replacing it would give it away. jig does not warn about a shorter one, at run time or in `jig lint`, which cannot read the Secret: a value that short is a password a test chose, such as `admin`, and curl reads it on stdin, so it is printed only where a server echoes it back.
 A literal `password:` in the scenario is not replaced: it is in the scenario already.
 
 #### How it is sent
@@ -861,7 +910,7 @@ The names above are read from curl's exit code and its error line, which `crates
 So a request with a body still reaches the server once.
 `jig render` prints each request and its control with the `response:` they have to get.
 
-### `log:` — lines in a container's log
+### `log:` (lines in a container's log)
 
 A fourth form of `run:` and `check:`: lines a container's log has to have, or must not have, read through the Kubernetes API.
 
@@ -883,7 +932,7 @@ A fourth form of `run:` and `check:`: lines a container's log has to have, or mu
 | `lacks:` | lines that must not be in the log |
 
 At least one of `contains:` and `lacks:` is required, and neither may be an empty list.
-An entry is matched as [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason) matches its text: a string is a fixed substring of a line, and `{$jig/regex: '<pattern>'}` has to match one whole line, so a pattern for a line that only contains something is `.*<something>.*`.
+An entry is matched as [`rejected:`](#rejected-the-request-has-to-be-refused-for-this-reason) matches its text: a string is a fixed substring of a line, and `{$jig/regex: '<pattern>'}` has to match one whole line, so a pattern for a line that only contains something is `.*<something>.*`.
 An entry is not rendered.
 An empty string, an entry with a newline in it and a pattern that does not compile are parse errors, and so are `rejected:` and `bind:` on the step.
 
@@ -892,9 +941,12 @@ An empty string, an entry with a newline in it and a pattern that does not compi
 A `lacks:` line fails the step at once, `run:` or `check:`, since a written line does not go away.
 `remains:` on a `check:` keeps reading for the window, and fails on a `lacks:` line written during it.
 
-**Which pods.** A pod name reads that pod. A workload reads every pod its `spec.selector.matchLabels` selects, and `labels:` every pod carrying all the labels. A workload selecting with `matchExpressions` is an error: name the labels instead.
+**Which pods.** A pod name reads that pod.
+A workload reads every pod its `spec.selector.matchLabels` selects, and `labels:` every pod carrying all the labels.
+A workload selecting with `matchExpressions` is an error: name the labels instead.
 Each pod has to have every `contains:` line, and no pod may have a `lacks:` line.
-A name or selector that matches no pod yet is not yet under `check:`, and fails at the deadline naming it: `pods with labels spark-role=driver selects no pod`. Under `run:` it fails at once.
+A name or selector that matches no pod yet is not yet under `check:`, and fails at the deadline naming it: `pods with labels spark-role=driver selects no pod`.
+Under `run:` it fails at once.
 A terminating pod is read as long as the API server still returns it.
 
 **Which instance.** The current container's whole log, as `kubectl logs` reads it.
@@ -959,27 +1011,22 @@ Install a chart into the test namespace.
 | `version:` | **required when `repo:` is set** |
 | `values:` | a values file, relative to the case directory |
 
-Always `helm upgrade --install`, so re-running a case is safe and there is no separate upgrade mode
-to choose.
+Always `helm upgrade --install`, so re-running a case is safe and there is no separate upgrade mode to choose.
 
-**The values file is a template**, rendered exactly like a manifest, so it can read
-`{{ namespace }}`, `{{ dimensions.* }}` and the rest of the context. It is piped to helm on stdin,
-so nothing is written to disk. `jig render` prints the rendered values, which is the only way to see
-what helm will actually be given.
+**The values file is a template**, rendered exactly like a manifest, so it can read `{{ namespace }}`, `{{ dimensions.* }}` and the rest of the context.
+It is piped to helm on stdin, so nothing is written to disk.
+`jig render` prints the rendered values, which is the only way to see what helm will actually be given.
 
-**`version:` is required with `repo:`** because an unpinned chart makes the test irreproducible: the
-fixture moves under you and a green run goes red with no commit to blame.
+**`version:` is required with `repo:`** because an unpinned chart makes the test irreproducible: the fixture moves under you and a green run goes red with no commit to blame.
 
-**It never waits.** Assert what the chart produced in a following step, so the deadline and the
-error message are the same ones every other readiness claim uses.
+**It never waits.** Assert what the chart produced in a following step, so the deadline and the error message are the same ones every other readiness claim uses.
 
-At teardown the release is uninstalled at its reverse position among everything else the run
-created, so a chart standing up a dependency is removed after whatever depended on it.
+At teardown the release is uninstalled at its reverse position among everything else the run created, so a chart standing up a dependency is removed after whatever depended on it.
 
 ### `patch:`
 
-Change fields on an object that already exists. The document is both the target and the change:
-`apiVersion`, `kind` and `metadata.name` say what to patch, everything else is what to set.
+Change fields on an object that already exists.
+The document is both the target and the change: `apiVersion`, `kind` and `metadata.name` say what to patch, everything else is what to set.
 
 ```yaml
 steps:
@@ -994,19 +1041,17 @@ steps:
           reconciliationPaused: false
 ```
 
-It is sent as a JSON merge patch, so a `null` deletes a field and an array is replaced whole rather
-than merged. Nothing else in the object is touched, which is the difference from `manifests:` —
-that applies a whole object and owns every field it sends.
+It is sent as a JSON merge patch, so a `null` deletes a field and an array is replaced whole rather than merged.
+Nothing else in the object is touched, which is the difference from `manifests:`: that applies a whole object and owns every field it sends.
 
-The object has to exist. A patch that names something absent fails rather than creating it, so a
-typo in the name is a failure and not a second object.
+The object has to exist.
+A patch that names something absent fails rather than creating it, so a typo in the name is a failure and not a second object.
 
 The object is looked for in the run's namespace, or in the one `metadata.namespace` names, which has to be one of the case's.
 
-Missing `apiVersion`, `kind` or `metadata.name` is a parse error, caught before the run starts
-rather than after its fixtures are up.
+Missing `apiVersion`, `kind` or `metadata.name` is a parse error, caught before the run starts rather than after its fixtures are up.
 
-#### `subresource: status` — write the status
+#### `subresource: status` (write the status)
 
 ```yaml
 - patch:
@@ -1022,7 +1067,8 @@ On a kind with a status subresource, which built-in kinds with a status and most
 `subresource: status` sends the same merge patch to the status subresource instead, as `kubectl patch --subresource=status` does, to stand in for a controller that writes the status, or for an identity that should not be able to.
 
 - **`status` and the object's identity only.** The status subresource drops every other field without an error too, so `spec`, or `metadata` beyond `name` and `namespace`, beside it is a parse error, and so is a body without `status`.
-- **A kind without a status subresource** answers `404`, which fails the step as a missing object does; patch its `status` without `subresource:`.
+- **A kind without a status subresource** answers `404`, which fails the step as a missing object does.
+  Patch its `status` without `subresource:`.
 - **RBAC grants it separately**, as `<resource>/status`, so `as:` with `rejected: forbidden` claims that an identity cannot write the status, in the authorizer's `cannot patch resource "zookeeperznodes/status"`.
 - The step is named `patch ZookeeperZnode/evil/status` in every output.
 
@@ -1070,7 +1116,7 @@ The propagation is the API server's default, so a deleted StatefulSet's pods are
 An object jig applied stays in the record teardown works from.
 Teardown deleting it again is not an error when it is gone, and removes it when something has put it back.
 
-#### `recreated:` — the deleted object has to come back
+#### `recreated:` (the deleted object has to come back)
 
 ```yaml
 - delete: {apiVersion: v1, kind: ConfigMap, metadata: {name: test-zk}}
@@ -1110,11 +1156,11 @@ The step then waits, within its deadline, until each operator runs the version t
 An operator whose old pod is still running beside the new one is not there yet.
 
 `{{ operators.version }}` is the version the operators run: the install sets it, and each `operators:` step sets it again, for the steps after it in its task and for every task that starts after it.
-Tasks run one at a time, so a task that does not need the step's task reads whichever value was set when it started; one that reads the version should need the step's task.
+Tasks run one at a time, so a task that does not need the step's task reads whichever value was set when it started.
+One that reads the version should need the step's task.
 A release that names more than one operator version among the installed ones leaves it unset, and a template reading it fails.
 
-**After the step, a Warning Event about a Stackable object fails the task.**
-The task of the step, and every task that needs it directly or through another task, fails once its steps have passed if the run's namespace or one of the case's [`namespaces:`](#namespaces) holds a Warning Event whose object is of a `*.stackable.tech` kind and that is newer than the moment the step found every operator at the release, naming each one:
+**After the step, a Warning Event about a Stackable object fails the task.** The task of the step, and every task that needs it directly or through another task, fails once its steps have passed if the run's namespace or one of the case's [`namespaces:`](#namespaces) holds a Warning Event whose object is of a `*.stackable.tech` kind and that is newer than the moment the step found every operator at the release, naming each one:
 
 ```text
 the operators reported a Warning Event about a Stackable object after task 'upgrade' changed them:
@@ -1127,7 +1173,7 @@ Events during the swap are left out too: the old operator reconciles until its p
 A reconcile that keeps failing reports again on its next attempt.
 It is checked when each task ends rather than while its assertions poll, so an Event after the last such task goes unseen, and a reconcile error operator-rs does not report as an Event is not seen at all.
 
-### `operator:` — stop an operator for part of a task
+### `operator:` (stop an operator for part of a task)
 
 ```yaml
 exclusive: true
@@ -1152,52 +1198,57 @@ Both wait within the step's deadline.
 **Whatever the task does, an operator it stopped is started again when the task ends**: passed, failed, past its deadline, or cancelled by Ctrl+C or SIGTERM.
 That happens before the next task and before teardown, under every `--cleanup` mode, also when the namespace is kept for debugging, so the namespace a failed task leaves has seen the operator run again after the failure.
 The failure report and the output name it: `restored commons-operator (1 replica) after the task failed`.
-After an interrupt, jig only sends the patch and does not wait for the rollout; a second Ctrl+C sends it too before it exits.
+After an interrupt, jig only sends the patch and does not wait for the rollout.
+A second Ctrl+C sends it too before it exits.
 A run refuses to start while another run has an operator stopped, or left one stopped when it was killed.
 A start at the task's end that fails stops the run with [exit code 3](operations.md#a-failure-that-is-not-the-tests), because every combination still to run would run without the operator.
 
-- **The name is the Service the operator's conversion webhook names**, as the startup block prints it under `operator`, such as `commons-operator` or `zookeeper-operator`. jig looks through the conversion webhooks of every `*.stackable.tech` CRD on the cluster, not only of the kinds the case applies, then follows the Service's pods to their ReplicaSet and its Deployment. A name no webhook leads to, a Service with no pod behind it, as for an operator run from a local build, and pods that do not all belong to one Deployment are refused, so a typo never stops an unrelated Deployment. The name is not rendered.
+- **The name is the Service the operator's conversion webhook names**, as the startup block prints it under `operator`, such as `commons-operator` or `zookeeper-operator`. jig looks through the conversion webhooks of every `*.stackable.tech` CRD on the cluster, not only of the kinds the case applies, then follows the Service's pods to their ReplicaSet and its Deployment.
+  A name no webhook leads to, a Service with no pod behind it, as for an operator run from a local build, and pods that do not all belong to one Deployment are refused, so a typo never stops an unrelated Deployment.
+  The name is not rendered.
 - **The case has to be `exclusive: true`**, or it does not parse: every namespace on the cluster depends on the operator.
-- **A stop lasts until its task ends.** A `start:` of an operator no earlier step of the same task stopped does not parse, nor does a second `stop:` of one the task already stopped. A case that needs a longer window puts it in one task.
-- **The stop is recorded on the Deployment**, as the label `jig.stackable.tech/stopped-by: <run id>` and the annotation `jig.stackable.tech/replicas` with the count, in the same patch that sets `spec.replicas: 0`. A jig killed while an operator is stopped leaves both, and [`jig cleanup`](operations.md#an-operator-a-killed-run-left-stopped) starts it again from them.
+- **A stop lasts until its task ends.** A `start:` of an operator no earlier step of the same task stopped does not parse, nor does a second `stop:` of one the task already stopped.
+  A case that needs a longer window puts it in one task.
+- **The stop is recorded on the Deployment**, as the label `jig.stackable.tech/stopped-by: <run id>` and the annotation `jig.stackable.tech/replicas` with the count, in the same patch that sets `spec.replicas: 0`.
+  A jig killed while an operator is stopped leaves both, and [`jig cleanup`](operations.md#an-operator-a-killed-run-left-stopped) starts it again from them.
 - **A Deployment scaled to 0 already, or stopped by another run, is refused.**
 - **If something else changes `spec.replicas` while it is stopped**, such as a Helm upgrade, the start leaves that count and only removes jig's label and annotation, and says so.
 - **Stop and start only.** There is no scaling to another count.
 
-While the operator is stopped, its webhooks do not answer, for every namespace on the cluster.
-commons-operator's restarter webhook has `failurePolicy: Ignore`, so a StatefulSet created meanwhile is created without what the webhook would add; an operator whose webhook fails closed makes the API server refuse what it intercepts.
+While the operator is stopped, its webhooks do not answer, for every namespace on the cluster. commons-operator's restarter webhook has `failurePolicy: Ignore`, so a StatefulSet created meanwhile is created without what the webhook would add.
+An operator whose webhook fails closed makes the API server refuse what it intercepts.
 An object of a CRD whose conversion webhook is down cannot be read at a version other than its storage version.
 
 ### `timeout:`
 
-Shortens the deadline for this step. The task deadline still applies.
+Shortens the deadline for this step.
+The task deadline still applies.
 
-### `remains:` — the claim has to keep being true
+### `remains:` (the claim has to keep being true)
 
-An ordinary assertion polls until it matches, which proves a state was reached. `remains:` proves it
-stayed.
+An ordinary assertion polls until it matches, which proves a state was reached.
+`remains:` proves it stayed.
 
 ```yaml
 - manifests: paused-assert.yaml
   remains: 30s
 ```
 
-On a `manifests:` step it holds every assertion in the file at once: for the next 30 seconds, all of
-this stays true. On a `check:` step the command has to keep exiting 0. It is rejected on a `run:`
-step, which executes once, on a `helm:` or `patch:` step, which apply once, on a `delete:` step, whose claim is `recreated:`, and beside `rejected:`.
+On a `manifests:` step it holds every assertion in the file at once: for the next 30 seconds, all of this stays true.
+On a `check:` step the command has to keep exiting 0.
+It is rejected on a `run:` step, which executes once, on a `helm:` or `patch:` step, which apply once, on a `delete:` step, whose claim is `recreated:`, and beside `rejected:`.
 
-Running out of the task deadline mid-window is a failure, not a pass. The message says which
-happened: `held for 10.0s of 20.0s, then stopped matching` with the diff from the moment it broke,
-or a message naming the task deadline.
+Running out of the task deadline mid-window is a failure, not a pass.
+The message says which happened: `held for 10.0s of 20.0s, then stopped matching` with the diff from the moment it broke, or a message naming the task deadline.
 
-It samples, it does not observe. Checks run at `--poll-interval`, so a regression that persists is
-caught and one shorter than the interval is caught only by luck.
+It samples, it does not observe.
+Checks run at `--poll-interval`, so a regression that persists is caught and one shorter than the interval is caught only by luck.
 
-You need it when an assertion's expected value is unchanged from the previous step's. `replicas: 0`
-after a step that already set replicas to zero matches on the first poll and passes before the
-operator could have acted. An operator ignoring `reconciliationPaused` entirely would pass it.
+You need it when an assertion's expected value is unchanged from the previous step's.
+`replicas: 0` after a step that already set replicas to zero matches on the first poll and passes before the operator could have acted.
+An operator ignoring `reconciliationPaused` entirely would pass it.
 
-### `rejected:` — the request has to be refused, for this reason
+### `rejected:` (the request has to be refused, for this reason)
 
 ```yaml
 - manifests: internal-topic.yaml
@@ -1214,9 +1265,9 @@ Where the text is looked for depends on the step:
 
 | step | refused by | the text has to appear in |
 | --- | --- | --- |
-| `manifests:`, `patch:` | the API server: schema validation, a CEL rule, an admission webhook, or RBAC for a step with [`as:`](#as--run-a-step-as-a-serviceaccount) | the `message` of the `Status` it answered with |
+| `manifests:`, `patch:` | the API server: schema validation, a CEL rule, an admission webhook, or RBAC for a step with [`as:`](#as-run-a-step-as-a-serviceaccount) | the `message` of the `Status` it answered with |
 | `run:`, `check:` with a shell command or `program:` | the command, exiting non-zero | a line of its stdout or its stderr |
-| `run:`, `check:` with [`http:`](#http--a-request-from-a-pod) | the connection, before any HTTP answer | jig's [name for the failure](#rejected-on-an-http-request), whole |
+| `run:`, `check:` with [`http:`](#http-a-request-from-a-pod) | the connection, before any HTTP answer | jig's [name for the failure](#rejected-on-an-http-request), whole |
 
 A string is a fixed substring of that text, as `grep --fixed-strings` reads it.
 `{$jig/regex: '<pattern>'}` has to match one whole line of it, as a [`$jig/regex`](#matchers-and-directives) matches a whole value, which is how alternatives such as `certificate_required|bad_certificate` are written.
@@ -1261,7 +1312,7 @@ Whether a longer text is specific takes a run to tell: point the step at a close
 `rejected:` is an error on `helm:`, `delete:` and `log:`, and together with `remains:`.
 `jig lint` reports all of these, a `manifests:` file of other than one document to apply included.
 
-#### `control:` on a command — the same command has to succeed first
+#### `control:` on a command (the same command has to succeed first)
 
 ```yaml
 - run:
@@ -1275,8 +1326,7 @@ Whether a longer text is specific takes a run to tell: point the step at a close
     args: [tls, "zk-server.{{ namespace }}.svc.cluster.local:2282", get, /data]
 ```
 
-Beside a `run:` or `check:` with `rejected:`, `control:` changes some of the command and has to exit 0.
-jig runs it first, on every attempt, and only then the command, so a refusal counts only while the same command, changed in what the step says the refusal is about, gets through.
+Beside a `run:` or `check:` with `rejected:`, `control:` changes some of the command and has to exit 0. jig runs it first, on every attempt, and only then the command, so a refusal counts only while the same command, changed in what the step says the refusal is about, gets through.
 A control that exits non-zero is retried by a `check:`, and fails the step naming the control, with its exit code and last line, and its output in the failure report.
 
 | beside | `control:` changes |
@@ -1286,17 +1336,18 @@ A control that exits non-zero is retried by a `check:`, and fails the step namin
 
 `env:` is a mapping of variables set for the control only, rendered: in the pod for a program, where `env` from the image starts it, and exported before a shell command, which reads them as `$NAME`.
 The program and the shell command stay the step's.
-A `program:`'s target is in its `args:`, so jig cannot see that both reach the same server, as it can for an `http:` request; keep the server in a const both use, which a [dead-port break](#rejected--the-request-has-to-be-refused-for-this-reason) then moves for both.
+A `program:`'s target is in its `args:`, so jig cannot see that both reach the same server, as it can for an `http:` request.
+Keep the server in a const both use, which a [dead-port break](#rejected-the-request-has-to-be-refused-for-this-reason) then moves for both.
 A control with `as:` runs with a token of that account, requested as the step's own is.
 `as:` is an error in a program's control, as it is on the program.
 
 `control:` without `rejected:` is an error, since a command that has to succeed shows that itself, and so is a control on a `log:` step.
-`jig lint` warns about a command's `rejected:` without `control:`, as it does for an `http:` request, except `rejected: forbidden` under `as:`, which only the authorizer prints, and where the [`as:` warning](#as--run-a-step-as-a-serviceaccount) asks for the account to be seen working instead.
+`jig lint` warns about a command's `rejected:` without `control:`, as it does for an `http:` request, except `rejected: forbidden` under `as:`, which only the authorizer prints, and where the [`as:` warning](#as-run-a-step-as-a-serviceaccount) asks for the account to be seen working instead.
 Without `as:` nothing asks that, so `rejected: forbidden` wants a control there too.
 A control that runs as the step's ServiceAccount, which one without `as:` beside a step with `as:` does, is that account seen working.
 `jig render` prints the control under its command.
 
-### `as:` — run a step as a ServiceAccount
+### `as:` (run a step as a ServiceAccount)
 
 ```yaml
 namespaces: [tenant]
@@ -1312,33 +1363,40 @@ tasks:
 ```
 
 Make a step's requests with a ServiceAccount's identity instead of jig's, for a claim about what that identity may do: that it is refused outside what its Role grants, or that an identity an operator created cannot reach another namespace.
-`as: <name>` is a ServiceAccount in the run's namespace, and `as: <name>/<account>` one in the namespace [`namespaces:`](#namespaces) declares as `<name>`. Neither is rendered.
+`as: <name>` is a ServiceAccount in the run's namespace, and `as: <name>/<account>` one in the namespace [`namespaces:`](#namespaces) declares as `<name>`.
+Neither is rendered.
 
 Before the step, jig asks the TokenRequest API for a token of the ServiceAccount, valid for 10 minutes or the step's deadline and a minute more, whichever is longer.
 When the API server issues a shorter token than the step's deadline needs, because of its `--service-account-max-token-expiration`, the step fails before it runs: an expired token is answered `401 Unauthorized`, which `rejected: forbidden` does not match, so the step would otherwise fail without saying why.
 
-- **`manifests:`, `patch:` and `delete:`** make every request with the token, discovery included. A server-side apply needs `create` and `patch` on the kind, and a `delete:` needs `get` or `list` to find what it deletes.
-- **`run:` and `check:` with a shell command** get `KUBECONFIG` pointing at a kubeconfig that holds the API server's address and CA and the token, and nothing of jig's own credentials, with the ServiceAccount's namespace as the context's namespace, as in a pod running as it. The file is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created readable only by the user, and removed when the step ends or jig exits on a second Ctrl+C. A jig killed with SIGKILL leaves it, holding a token valid until it expires or [`jig cleanup`](operations.md#jig-cleanup-and-the-lease) deletes the namespace and with it the ServiceAccount.
+- **`manifests:`, `patch:` and `delete:`** make every request with the token, discovery included.
+  A server-side apply needs `create` and `patch` on the kind, and a `delete:` needs `get` or `list` to find what it deletes.
+- **`run:` and `check:` with a shell command** get `KUBECONFIG` pointing at a kubeconfig that holds the API server's address and CA and the token, and nothing of jig's own credentials, with the ServiceAccount's namespace as the context's namespace, as in a pod running as it.
+  The file is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created readable only by the user, and removed when the step ends or jig exits on a second Ctrl+C.
+  A jig killed with SIGKILL leaves it, holding a token valid until it expires or [`jig cleanup`](operations.md#jig-cleanup-and-the-lease) deletes the namespace and with it the ServiceAccount.
 
-The token is never printed: every output, the reports, `--otlp` and `--dump-dir` show `<secret token of tenant/intruder>` where it would appear, as for a [secret `bind:`](#secrets).
-jig creates the namespaces and nothing else: the ServiceAccount, its Role and the RoleBinding are the test's own manifests, since what the identity was granted is part of the claim and a reader has to see it.
+The token is never printed: every output, the reports, `--otlp` and `--dump-dir` show `<secret token of tenant/intruder>` where it would appear, as for a [secret `bind:`](#secrets). jig creates the namespaces and nothing else: the ServiceAccount, its Role and the RoleBinding are the test's own manifests, since what the identity was granted is part of the claim and a reader has to see it.
 A ServiceAccount an operator creates is a valid `as:` too.
 Objects applied as the ServiceAccount are deleted by teardown as any other, with jig's identity, and what a failure report shows, the namespace's pods, Warning events and container logs, is read with jig's identity too.
 
-It combines with [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason), which is how a refusal by RBAC is claimed: `rejected: forbidden` matches the authorizer's `User "system:serviceaccount:..." cannot ...`, in the API server's answer to `manifests:` and `patch:` and in what a `kubectl` command prints, and not a PodSecurity or quota refusal of a request RBAC allowed.
+It combines with [`rejected:`](#rejected-the-request-has-to-be-refused-for-this-reason), which is how a refusal by RBAC is claimed: `rejected: forbidden` matches the authorizer's `User "system:serviceaccount:..." cannot ...`, in the API server's answer to `manifests:` and `patch:` and in what a `kubectl` command prints, and not a PodSecurity or quota refusal of a request RBAC allowed.
 A step that fails to get a token fails, with or without `rejected:`: a ServiceAccount that does not exist is not a refusal.
 
-- **Not on a `manifests:` file with an assertion.** A read the identity may not make would let an `absent` assertion pass; claim a refused read with a `check:` with `as:` and `rejected: forbidden`.
-- **Not on a `program:` or an `http:` request**, which run in a pod with that pod's identity, nor on a `log:` step, nor on `helm:`, `operators:` and `operator:`. A pod that has to act as a ServiceAccount sets `serviceAccountName`, and can sit in [another of the case's namespaces](#a-pod-in-another-of-the-cases-namespaces).
-- **A step's line ends in `as tenant/intruder`** in the live view, and the plain output prints the account and its namespace when the token is in hand. `--report-json` lists each such step of a task under `as`, and a rejection made as one carries it as `as`; `--otlp` puts it on the step's span as `jig.service_account`.
+- **Not on a `manifests:` file with an assertion.** A read the identity may not make would let an `absent` assertion pass.
+  Claim a refused read with a `check:` with `as:` and `rejected: forbidden`.
+- **Not on a `program:` or an `http:` request**, which run in a pod with that pod's identity, nor on a `log:` step, nor on `helm:`, `operators:` and `operator:`.
+  A pod that has to act as a ServiceAccount sets `serviceAccountName`, and can sit in [another of the case's namespaces](#a-pod-in-another-of-the-cases-namespaces).
+- **A step's line ends in `as tenant/intruder`** in the live view, and the plain output prints the account and its namespace when the token is in hand.
+  `--report-json` lists each such step of a task under `as`, and a rejection made as one carries it as `as`.
+  `--otlp` puts it on the step's span as `jig.service_account`.
 
 `jig lint` warns about an `as:` naming a ServiceAccount no manifest of the case applies, which an operator may create, and about a `rejected:` with `as:` when no earlier step of the task or a task it needs succeeds as the same ServiceAccount: a token the API server does not accept is refused everything, so a refusal shows the Role refused only once the identity was seen to work.
 Whether the Role allows what the step does is not checked, and neither is whether this cluster's authorizer says `forbidden`.
 
 ## Assertions
 
-An assertion is a YAML document in a manifest file carrying the label
-`jig.stackable.tech/assertion`. Everything else in the file is applied to the cluster.
+An assertion is a YAML document in a manifest file carrying the label `jig.stackable.tech/assertion`.
+Everything else in the file is applied to the cluster.
 
 An applied document that declares `status:` is almost always an assertion missing its label: the API server discards `status` on apply to a kind with a status subresource, so the step passes having asserted nothing.
 `jig lint` warns about it, and so does a run, after the [startup block](#the-startup-block).
@@ -1371,15 +1429,16 @@ data:
 | `all` | poll until every object of the kind carrying the other labels matches, and, with `jig.stackable.tech/count`, until exactly that many do; see [Every object of a kind](#every-object-of-a-kind) |
 | `any` | poll until an Event matches the declared fields, or with `jig.stackable.tech/count: "0"` until none does; see [Events](#events) |
 
-`absent` matches on name only. Declaring fields is an error: ignoring them silently would be a false
-pass.
+`absent` matches on name only.
+Declaring fields is an error: ignoring them silently would be a false pass.
 
 An assertion is read from the run's namespace unless it declares one of the case's [`namespaces:`](#namespaces).
-`metadata.namespace` can be left out; written, it has to be `"{{ namespace }}"` or `"{{ namespaces.<name> }}"`, and a cluster-scoped kind takes none.
+`metadata.namespace` can be left out.
+Written, it has to be `"{{ namespace }}"` or `"{{ namespaces.<name> }}"`, and a cluster-scoped kind takes none.
 Any other value fails the task before anything in the file is applied, and `jig lint` reports it.
 
-Any other label under `jig.stackable.tech/` than this one and [`jig.stackable.tech/count`](#how-many-objects) is rejected. A near-miss would otherwise be
-server-side applied against live resources.
+Any other label under `jig.stackable.tech/` than this one and [`jig.stackable.tech/count`](#how-many-objects) is rejected.
+A near-miss would otherwise be server-side applied against live resources.
 The label is read from `metadata.labels` only.
 Set at the document root or elsewhere in its top-level `metadata`, such as `metadata.annotations`, it is an error, because the document would be applied rather than asserted.
 Deeper down, such as in a pod template, it is ordinary content.
@@ -1400,21 +1459,26 @@ status:
 ```
 
 The other labels are a label selector: only objects carrying every one of them are read, and without other labels every object of the kind is.
-They are plain strings; a matcher or an unquoted `true` there is rejected at parse time.
+They are plain strings.
+A matcher or an unquoted `true` there is rejected at parse time.
 A `metadata.name` is rejected too, since one named object is a `match` assertion.
 
 - **Every selected object has to match**, and the assertion polls until all of them do, so an object still starting holds it rather than failing it.
-  Each poll reads what exists at that moment, so an object created after the assertion passed is not checked; put the assertion after whatever creates the objects.
+  Each poll reads what exists at that moment, so an object created after the assertion passed is not checked.
+  Put the assertion after whatever creates the objects.
 - **No object selected fails**, naming the kind and the labels: a demo that created no Jobs is broken, not finished.
   Selecting too few fails only with [a count](#how-many-objects).
 - **A failure** says how many of the selected objects do not match, shows the diff of the first three by name, names up to ten more and counts the rest.
-- **One namespace of the case only**, the run's unless `metadata.namespace` names another of the case's. A cluster-scoped kind is rejected before the file is applied, because listing it would read every such object on the cluster.
+- **One namespace of the case only**, the run's unless `metadata.namespace` names another of the case's.
+  A cluster-scoped kind is rejected before the file is applied, because listing it would read every such object on the cluster.
 
 A label selector matches every object carrying those labels, whoever made it.
 The Service listener-operator creates for a Listener carries the Listener's labels, and its owner is the Listener, not the product's custom resource.
-So `all` is a claim about every object labelled that way, not about every object one owner made; to assert ownership, name the objects and declare their `ownerReferences`.
+So `all` is a claim about every object labelled that way, not about every object one owner made.
+To assert ownership, name the objects and declare their `ownerReferences`.
 
-It combines with everything else an assertion takes: [`remains:`](#remains--the-claim-has-to-keep-being-true) holds every selected object for the window, including one created during it, and an empty selection or a wrong count mid-window breaks the hold; list selectors, `$jig/exact` and the matchers apply to each object.
+It combines with everything else an assertion takes: [`remains:`](#remains-the-claim-has-to-keep-being-true) holds every selected object for the window, including one created during it, and an empty selection or a wrong count mid-window breaks the hold.
+List selectors, `$jig/exact` and the matchers apply to each object.
 To say no object of the kind carrying the labels exists, give it [a count of 0](#none-left).
 
 #### How many objects
@@ -1436,12 +1500,17 @@ status:
     status: "True"
 ```
 
-- **Exactly that many**, and every one of them matching. The assertion polls until both hold, and too many fails as well as too few. A rolling update's surge or terminating pods count until they are gone: a plain poll waits for that, but under `remains:` they fail the assertion.
+- **Exactly that many**, and every one of them matching.
+  The assertion polls until both hold, and too many fails as well as too few.
+  A rolling update's surge or terminating pods count until they are gone: a plain poll waits for that, but under `remains:` they fail the assertion.
 - **Not part of the selector**, like the assertion label.
-- **A whole number written as a string**, so `"3"` or `"{{ consts.replicas }}"`; `"0"` is [None left](#none-left). An unquoted `3` is rejected with a hint to quote it, and so is the count on a document that is neither an `all` nor an [`any`](#events) assertion, by `jig lint` and before a run applies the file.
+- **A whole number written as a string**, so `"3"` or `"{{ consts.replicas }}"`.
+  `"0"` is [None left](#none-left).
+  An unquoted `3` is rejected with a hint to quote it, and so is the count on a document that is neither an `all` nor an [`any`](#events) assertion, by `jig lint` and before a run applies the file.
 - **A wrong count is reported first**, as `3 expected, 1 found`, naming the objects found, each terminating one with its `deletionTimestamp`, followed by the diffs of any of them that do not match.
 
-There is no "at least n". A count is a fixed replica count's claim, and a minimum would need a different design.
+There is no "at least n".
+A count is a fixed replica count's claim, and a minimum would need a different design.
 
 #### None left
 
@@ -1457,11 +1526,17 @@ metadata:
     spark-role: driver
 ```
 
-- **Polled until it holds**, as a named `absent` is, since deletion takes time. Under [`remains:`](#remains--the-claim-has-to-keep-being-true) the selection has to stay empty for the window, which is the claim that an operator does not recreate what was removed.
-- **A terminating object is still there**, until the API server stops returning it, as for `absent` and `kubectl get`. For live objects only, use a positive count with `deletionTimestamp: {$jig/absent: true}`.
-- **Nothing besides the labels.** The document declares only `apiVersion`, `kind` and `metadata.labels`, and `metadata.namespace` if it has to; anything else is an error by `jig lint` and before the file is applied, since no object is left to check it against. A templated count that renders to `"0"` on a document with more is refused when the run parses it.
+- **Polled until it holds**, as a named `absent` is, since deletion takes time.
+  Under [`remains:`](#remains-the-claim-has-to-keep-being-true) the selection has to stay empty for the window, which is the claim that an operator does not recreate what was removed.
+- **A terminating object is still there**, until the API server stops returning it, as for `absent` and `kubectl get`.
+  For live objects only, use a positive count with `deletionTimestamp: {$jig/absent: true}`.
+- **Nothing besides the labels.** The document declares only `apiVersion`, `kind` and `metadata.labels`, and `metadata.namespace` if it has to.
+  Anything else is an error by `jig lint` and before the file is applied, since no object is left to check it against.
+  A templated count that renders to `"0"` on a document with more is refused when the run parses it.
 - **Over-matching fails, never passes.** The selector also picks objects someone else made with those labels, so a stray one fails the test rather than hiding a leftover.
-- **Under-matching passes.** A mistyped label selects nothing and passes whether or not the objects are left, so assert them under the same labels before they are removed: an `all` with the same labels or more, or a `match` declaring them, earlier in the task or in a task it `needs:`. `jig lint` warns about a count of 0 with labels and no such assertion. Without labels there is nothing to mistype, and a wrong `apiVersion` or `kind`, or one the cluster does not serve, fails the poll rather than listing nothing.
+- **Under-matching passes.** A mistyped label selects nothing and passes whether or not the objects are left, so assert them under the same labels before they are removed: an `all` with the same labels or more, or a `match` declaring them, earlier in the task or in a task it `needs:`.
+  `jig lint` warns about a count of 0 with labels and no such assertion.
+  Without labels there is nothing to mistype, and a wrong `apiVersion` or `kind`, or one the cluster does not serve, fails the poll rather than listing nothing.
 - **The failure** lists what is left, one object per line, each terminating one with its `deletionTimestamp`:
 
   ```text
@@ -1492,16 +1567,24 @@ type: Warning
 message: {$jig/contains: no-such-s3-connection}
 ```
 
-With `jig.stackable.tech/count: "0"` it polls until no Event matches, which under [`remains:`](#remains--the-claim-has-to-keep-being-true) is the claim that none appears for the window.
+With `jig.stackable.tech/count: "0"` it polls until no Event matches, which under [`remains:`](#remains-the-claim-has-to-keep-being-true) is the claim that none appears for the window.
 
-- **Either view.** The API server serves every Event as core `v1`, with `involvedObject`, `message`, `count` and `lastTimestamp`, and as `events.k8s.io/v1`, with `regarding`, `note`, `series` and `eventTime`. The assertion reads the view its `apiVersion` names, so its fields are that view's. A recorder writing either API shows up in both.
+- **Either view.** The API server serves every Event as core `v1`, with `involvedObject`, `message`, `count` and `lastTimestamp`, and as `events.k8s.io/v1`, with `regarding`, `note`, `series` and `eventTime`.
+  The assertion reads the view its `apiVersion` names, so its fields are that view's.
+  A recorder writing either API shows up in both.
 - **Only fields an Event has.** A top-level field the view does not have, the other view's name for one included, and a field of `involvedObject`, `regarding` or `related` that an object reference does not have are parse errors, since no Event would match them and a count of `"0"` would pass.
-- **The fields are subset-matched** like any assertion's, with the matchers. Say what makes the Event the one meant: the object, the `type`, the `reason`, and a `message` with `$jig/contains` or `$jig/regex`.
+- **The fields are subset-matched** like any assertion's, with the matchers.
+  Say what makes the Event the one meant: the object, the `type`, the `reason`, and a `message` with `$jig/contains` or `$jig/regex`.
 - **Not `metadata.name` and no labels**, which are errors, and nothing beside `metadata` is an error too.
-- **A repeated Event is one object.** A recorder folds the same Event into the one it wrote before, counting up `count` or `series.count`, and client-go's, after ten similar Events within ten minutes, writes one whose message starts `(combined from similar events): `. So a count other than `"0"` would count objects and not occurrences, and is an error; assert `count` itself for how often.
-- **Events expire.** The API server deletes each about an hour after it was last seen, by its `--event-ttl`. An Event the test means was usually written during the run, but one older than the TTL is gone and a count of 0 then passes.
-- **No time window.** Every Event in the namespace counts, whenever it was written, so a presence claim can be met by one from an earlier step. Make the message specific to what the step caused.
-- **The run's namespace**, or the one `metadata.namespace` names. An Event about a cluster-scoped object is written to `default`, which the assertion cannot read.
+- **A repeated Event is one object.** A recorder folds the same Event into the one it wrote before, counting up `count` or `series.count`, and client-go's, after ten similar Events within ten minutes, writes one whose message starts `(combined from similar events): `.
+  So a count other than `"0"` would count objects and not occurrences, and is an error.
+  Assert `count` itself for how often.
+- **Events expire.** The API server deletes each about an hour after it was last seen, by its `--event-ttl`.
+  An Event the test means was usually written during the run, but one older than the TTL is gone and a count of 0 then passes.
+- **No time window.** Every Event in the namespace counts, whenever it was written, so a presence claim can be met by one from an earlier step.
+  Make the message specific to what the step caused.
+- **The run's namespace**, or the one `metadata.namespace` names.
+  An Event about a cluster-scoped object is written to `default`, which the assertion cannot read.
 
 A failure lists the Events about the object, or every Event in the namespace when the fields name none, newest last, with how often each repeated:
 
@@ -1516,20 +1599,20 @@ A count of 0 lists the Events that match.
 
 ### Subset matching
 
-Fields the live resource carries but the assertion does not declare are ignored. Declare a field
-when being wrong about it would otherwise go unnoticed, not because it happens to be there.
+Fields the live resource carries but the assertion does not declare are ignored.
+Declare a field when being wrong about it would otherwise go unnoticed, not because it happens to be there.
 
-Lists are matched by identity where Kubernetes declares one.
-jig reads `x-kubernetes-list-map-keys` from the API schema, so `env` matches by `name`, and `ports` by `containerPort` and `protocol` together.
+Lists are matched by identity where Kubernetes declares one. jig reads `x-kubernetes-list-map-keys` from the API schema, so `env` matches by `name`, and `ports` by `containerPort` and `protocol` together.
 Declare one entry and its position doesn't matter, and entries the assertion does not declare are ignored.
 
 Every other list is matched by position and whole: it has to hold exactly the declared elements, in order, and an element more or less is a mismatch.
-That covers lists the schema calls atomic (`command`, `args`, RBAC `verbs`), lists in a Stackable custom resource, which carry no keys, and lists inside a [parsed document](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document).
+That covers lists the schema calls atomic (`command`, `args`, RBAC `verbs`), lists in a Stackable custom resource, which carry no keys, and lists inside a [parsed document](#jigxml-jigyaml-jigjson-assert-inside-an-embedded-document).
 `command: [sh, -c]` fails against `[sh, -c, echo hi]`.
 
 An empty list, keyed or not, asserts that the live list is there and empty, such as `objectOverrides: []` in a Stackable custom resource.
 The API server leaves an empty list out of a built-in kind and out of any object's `metadata`, so there `env: []` or `finalizers: []` meets a missing field and fails.
-Say there are none with `{$jig/absent: true}`; `jig lint` warns about an empty list in either place.
+Say there are none with `{$jig/absent: true}`.
+`jig lint` warns about an empty list in either place.
 
 A keyed list is matched by key only when every declared element carries all of its key fields.
 Otherwise it is matched by position, and so whole: `ownerReferences` is keyed by `uid`, which an assertion leaves out because it is random per install, so declaring one owner asserts that there is exactly one.
@@ -1553,7 +1636,7 @@ status:
     status: "True"
 ```
 
-It is the syntax `$jig/xml` uses for [selecting an element](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document), and it works on any list of mappings.
+It is the syntax `$jig/xml` uses for [selecting an element](#jigxml-jigyaml-jigjson-assert-inside-an-embedded-document), and it works on any list of mappings.
 Use it for a list whose schema declares no key, which jig would otherwise match whole, by position.
 On a list the schema does key, it can select by a field other than the key, such as `containers[image=...]`.
 
@@ -1583,10 +1666,12 @@ Neither says anything about the other elements of the list: `$jig/exact` does no
 
 A key of the live object spelled exactly like the selector wins, since a free-form map such as a config override may hold `a[b=c]` as a key.
 A key containing `[` with a mapping on the right that is not shaped `list[field=value]` is rejected at parse time, so a mistyped selector does not poll to the deadline as a missing field.
-Only the assertion documents are checked; an applied document is sent as written.
+Only the assertion documents are checked.
+An applied document is sent as written.
 
-All assertions in one file are evaluated, even after one has failed. Three typos cost one run, not
-three. The first failure normally spends the deadline, so the ones after it get a single attempt.
+All assertions in one file are evaluated, even after one has failed.
+Three typos cost one run, not three.
+The first failure normally spends the deadline, so the ones after it get a single attempt.
 
 ## Matchers and directives
 
@@ -1603,17 +1688,17 @@ data:
 ```
 
 Only the start of the string counts, so a script or a sentence that mentions `$jig/` further in is left alone.
-A value that really starts with `$jig/` is applied with [`$jig/fromFile`](#jigfromfile--take-the-value-from-a-file) and asserted with `$jig/regex`.
+A value that really starts with `$jig/` is applied with [`$jig/fromFile`](#jigfromfile-take-the-value-from-a-file) and asserted with `$jig/regex`.
 
-Each one belongs in one kind of document. `$jig/exact`, `$jig/regex` and `$jig/lines` say what a
-value must be, so they belong in an assertion; in a document that would be applied they are an
-error, because they would otherwise be sent to the API server. `$jig/fromFile` builds a value, so
-it is the other way round.
+Each one belongs in one kind of document.
+`$jig/exact`, `$jig/regex` and `$jig/lines` say what a value must be, so they belong in an assertion.
+In a document that would be applied they are an error, because they would otherwise be sent to the API server.
+`$jig/fromFile` builds a value, so it is the other way round.
 
-### `$jig/exact` — make a mapping exact
+### `$jig/exact` (make a mapping exact)
 
-A sibling key flagging the mapping it sits in. Keys the resource carries but the assertion does not
-declare become mismatches.
+A sibling key flagging the mapping it sits in.
+Keys the resource carries but the assertion does not declare become mismatches.
 
 ```yaml
 data:
@@ -1622,13 +1707,15 @@ data:
   ZOOKEEPER_CHROOT: "/znode-a1b2c3"
 ```
 
-Not inherited. A nested mapping opts in with its own sentinel. That keeps `metadata` usable, since
-it carries a uid and a resourceVersion nobody wants to declare.
+Not inherited.
+A nested mapping opts in with its own sentinel.
+That keeps `metadata` usable, since it carries a uid and a resourceVersion nobody wants to declare.
 
 Does not apply to lists.
-A list matched by position is whole with or without it, and a keyed list stays partial under it; see [Subset matching](#subset-matching).
+A list matched by position is whole with or without it, and a keyed list stays partial under it.
+See [Subset matching](#subset-matching).
 
-### `$jig/regex` — the value must match a pattern
+### `$jig/regex` (the value must match a pattern)
 
 For a value only knowable at run time, where the shape is the claim:
 
@@ -1637,16 +1724,18 @@ data:
   ZOOKEEPER_CHROOT: {$jig/regex: '^/znode-[0-9a-f-]+$'}
 ```
 
-The pattern must match the whole value. It is compiled as `^(?:<pattern>)$`, so a pattern cannot
-under-constrain by matching a substring. Anchors you write yourself stay harmless.
+The pattern must match the whole value.
+It is compiled as `^(?:<pattern>)$`, so a pattern cannot under-constrain by matching a substring.
+Anchors you write yourself stay harmless.
 
-Single-quote the pattern. `'3\.9\.[0-9]+'` is fine; the double-quoted `"3\.9\.[0-9]+"` is a YAML
-parse error, since `\.` is not a valid escape in a double-quoted scalar.
+Single-quote the pattern.
+`'3\.9\.[0-9]+'` is fine.
+The double-quoted `"3\.9\.[0-9]+"` is a YAML parse error, since `\.` is not a valid escape in a double-quoted scalar.
 
-The braces are plain YAML flow style, not jig syntax. An indented block mapping is the same
-document.
+The braces are plain YAML flow style, not jig syntax.
+An indented block mapping is the same document.
 
-### `$jig/contains` — the value must contain this text
+### `$jig/contains` (the value must contain this text)
 
 For a claim about one piece of a longer value, such as a metric in a scraped body or the reason in a refusal:
 
@@ -1665,7 +1754,8 @@ A mapping, a list or `null` fails.
 An empty text is an error, since every value contains it, and so is a text that is not a string: write `"8080"`, not `8080`.
 
 A failure shows one line of the value, not all of it: the line holding the longest start of the text, cut to about 100 characters around it, and where that line is.
-At least half the text's first line, after any leading line breaks, has to be there to count; when several lines hold it, the shortest is shown, which in a metrics body is the value rather than its `# HELP` line.
+At least half the text's first line, after any leading line breaks, has to be there to count.
+When several lines hold it, the shortest is shown, which in a metrics body is the value rather than its `# HELP` line.
 With no such line, the start of the value is shown.
 
 ```text
@@ -1673,12 +1763,12 @@ With no such line, the start of the value is shown.
 +   metrics: contains "zk_quorum_size 3"
 ```
 
-Not a substitute for `$jig/regex` where the claim is the shape of the whole value, nor for [`$jig/metric`](#jigmetric--a-prometheus-sample-with-these-labels-and-value) where it is a metric's value: `"zk_quorum_size 3"` fails on `zk_quorum_size 3.0`.
+Not a substitute for `$jig/regex` where the claim is the shape of the whole value, nor for [`$jig/metric`](#jigmetric-a-prometheus-sample-with-these-labels-and-value) where it is a metric's value: `"zk_quorum_size 3"` fails on `zk_quorum_size 3.0`.
 
-### `$jig/lines` — the value must contain these lines
+### `$jig/lines` (the value must contain these lines)
 
-Each entry has to appear as a complete line of the value. For a generated config file where a
-handful of lines are the claim and the rest moves with the product:
+Each entry has to appear as a complete line of the value.
+For a generated config file where a handful of lines are the claim and the rest moves with the product:
 
 ```yaml
 data:
@@ -1688,18 +1778,19 @@ data:
       - "-Xmx3276m"
 ```
 
-Order-independent, and the lines need not be adjacent. Neither is part of the claim.
+Order-independent, and the lines need not be adjacent.
+Neither is part of the claim.
 
-Trailing whitespace in the file is ignored. Leading whitespace is not, since indentation is part of
-a line in YAML or XML.
+Trailing whitespace in the file is ignored.
+Leading whitespace is not, since indentation is part of a line in YAML or XML.
 
-A failure names the declared line and the nearest line the file actually has, which is usually the
-same key with a different value.
+A failure names the declared line and the nearest line the file actually has, which is usually the same key with a different value.
 When exactly one line in the file has the same key before the first `=`, it counts as the near miss however short it is, so a declared `=error` names the file's `=warn`.
 
-Not a substitute for `$jig/regex`. A claim about the shape of a value is still a pattern.
+Not a substitute for `$jig/regex`.
+A claim about the shape of a value is still a pattern.
 
-### `$jig/notEmpty` — the value is present and has content
+### `$jig/notEmpty` (the value is present and has content)
 
 For a value nobody can know in advance, where the claim is that it was generated at all:
 
@@ -1710,17 +1801,16 @@ data:
 
 Written in the position the value would occupy, as the mapping's only key.
 
-A secret generated per install has no content to assert, and omitting the key is not available
-under `$jig/exact`, which makes an undeclared key a mismatch. That combination is why this exists.
+A secret generated per install has no content to assert, and omitting the key is not available under `$jig/exact`, which makes an undeclared key a mismatch.
+That combination is why this exists.
 
-Empty means: an empty or whitespace-only string, an empty list, an empty mapping, or `null`. A
-number or a bool is never empty, so `0` and `false` pass — wanting a non-zero port is a different
-claim, `{$jig/gt: 0}`.
+Empty means: an empty or whitespace-only string, an empty list, an empty mapping, or `null`.
+A number or a bool is never empty, so `0` and `false` pass: wanting a non-zero port is a different claim, `{$jig/gt: 0}`.
 
-`true` is the only accepted payload. `$jig/notEmpty: false` is rejected instead of being read as
-"assert this is empty", because that claim is already spelled `key: ""`.
+`true` is the only accepted payload.
+`$jig/notEmpty: false` is rejected instead of being read as "assert this is empty", because that claim is already spelled `key: ""`.
 
-### `$jig/sameAs` — the value equals another field of the same object
+### `$jig/sameAs` (the value equals another field of the same object)
 
 For a claim that holds whatever the numbers are, where a literal would be right on one cluster only:
 
@@ -1760,7 +1850,7 @@ The diff shows the value it was compared with and where that came from: `+   rea
 Only fields of the one object compare.
 There is no comparison across two objects.
 
-### `$jig/absent` — the key is not there
+### `$jig/absent` (the key is not there)
 
 ```yaml
 metadata:
@@ -1780,7 +1870,7 @@ Asserting that no list element matches a selector is not supported.
 
 `true` is the only accepted payload, as for `$jig/notEmpty`.
 
-### `$jig/gt`, `$jig/ge`, `$jig/lt`, `$jig/le`, `$jig/between` — the value is a number in range
+### `$jig/gt`, `$jig/ge`, `$jig/lt`, `$jig/le`, `$jig/between` (the value is a number in range)
 
 For a number whose exact value is not the claim, only that it is above, below or between bounds:
 
@@ -1805,11 +1895,12 @@ Numbers compare as 64-bit floats, so integers above 2^53 lose their last digits.
 A bound that is not a number, and a `between` that is not two numbers with the low one first, are errors at parse time.
 
 Inside `$jig/json`, `$jig/yaml` and `$jig/xml` they compare a value of the parsed document, XML text included.
-They do not reach into a line of `$jig/lines` or `$jig/contains`, which are text; for Prometheus text, use [`$jig/metric`](#jigmetric--a-prometheus-sample-with-these-labels-and-value), and for a number inside another line, `$jig/regex`.
+They do not reach into a line of `$jig/lines` or `$jig/contains`, which are text.
+For Prometheus text, use [`$jig/metric`](#jigmetric-a-prometheus-sample-with-these-labels-and-value), and for a number inside another line, `$jig/regex`.
 
 An `http:` step's `response.status` takes them too: `status: {$jig/lt: 500}`.
 
-### `$jig/metric` — a Prometheus sample with these labels and value
+### `$jig/metric` (a Prometheus sample with these labels and value)
 
 For a `/metrics` body, an `http:` step's `response.body`, where the claim is about one metric:
 
@@ -1833,9 +1924,12 @@ An entry holds when at least one sample has its name and labels, and every sampl
 So `{name: up, value: 1}` fails when one of several targets is down, and an entry that wants one of several samples to have the value names the label that tells it apart.
 One entry may be written without the list.
 
-- `name` is the sample's name as the line spells it, so a histogram's `_bucket`, `_sum` and `_count` are three names. Required.
-- `labels` is a subset, matched as fields are: a label the sample has and the entry does not name is ignored, `$jig/exact: true` makes the set exact, and a label value may be a matcher, `{$jig/absent: true}` included. A number or a bool is read as its text, so `port: 9866` is `port="9866"`.
-- `value` is a number, compared by value so `3` matches `3.0`, or one of the numeric matchers above. Without it, the entry claims only that such a sample is there.
+- `name` is the sample's name as the line spells it, so a histogram's `_bucket`, `_sum` and `_count` are three names.
+  Required.
+- `labels` is a subset, matched as fields are: a label the sample has and the entry does not name is ignored, `$jig/exact: true` makes the set exact, and a label value may be a matcher, `{$jig/absent: true}` included.
+  A number or a bool is read as its text, so `port: 9866` is `port="9866"`.
+- `value` is a number, compared by value so `3` matches `3.0`, or one of the numeric matchers above.
+  Without it, the entry claims only that such a sample is there.
 
 This is what `$jig/contains: "zk_quorum_size 3"` cannot say: that one fails on `zk_quorum_size 3.0`, passes on `zk_quorum_size 30`, and a `$jig/regex` asserting a counter above 0 has to spell the float syntax out.
 
@@ -1855,10 +1949,10 @@ A failure is listed under the metric's name, beside up to three of the samples o
 
 A misspelt key, a name that is not a metric name, `labels` that is not a mapping and a `value` that is neither a number nor a numeric matcher are errors at parse time.
 
-### `$jig/xml`, `$jig/yaml`, `$jig/json` — assert inside an embedded document
+### `$jig/xml`, `$jig/yaml`, `$jig/json` (assert inside an embedded document)
 
-A ConfigMap value is often a whole document in another format. These parse it and match the declared
-structure against the result, so the assertion is written against the document rather than its text:
+A ConfigMap value is often a whole document in another format.
+These parse it and match the declared structure against the result, so the assertion is written against the document rather than its text:
 
 ```yaml
 data:
@@ -1869,15 +1963,13 @@ data:
           value: /stackable/warehouse/override
 ```
 
-Subset matching, `$jig/exact` and the other matchers all work inside the parsed document, and a
-failure is a normal field diff. A value that will not parse is reported as itself — that a generated
-`hive-site.xml` is not valid XML is a finding about the product, not a missing field.
+Subset matching, `$jig/exact` and the other matchers all work inside the parsed document, and a failure is a normal field diff.
+A value that will not parse is reported as itself: that a generated `hive-site.xml` is not valid XML is a finding about the product, not a missing field.
 
-Reach for this when one claim spans more than one line. A properties file puts `connector.name=tpch`
-on one line, so `$jig/lines` already proves the pairing and is the simpler thing to read. XML does
-not: the claim "the property named `common-var` has the value `group-value`" is about a *pairing*,
-and asserting the two lines exist passes when the values are swapped between properties, because
-both lines still occur. That is the mistake the assertion is there to catch.
+Reach for this when one claim spans more than one line.
+A properties file puts `connector.name=tpch` on one line, so `$jig/lines` already proves the pairing and is the simpler thing to read.
+XML does not: the claim "the property named `common-var` has the value `group-value`" is about a *pairing*, and asserting the two lines exist passes when the values are swapped between properties, because both lines still occur.
+That is the mistake the assertion is there to catch.
 
 **XML** becomes mappings, sequences and strings:
 
@@ -1889,13 +1981,11 @@ both lines still occur. That is the mistake the assertion is there to catch.
 | the same element twice | a sequence |
 | comments, whitespace between elements | dropped |
 
-The root element is a key, so its name is asserted too. A namespace prefix stays part of the name:
-`<log4j:configuration>` is the key `log4j:configuration`, and `xmlns:log4j` is an ordinary
-`@xmlns:log4j` attribute. Text is the element's value when it has nothing else and `#text` when it
-also has attributes or children.
+The root element is a key, so its name is asserted too.
+A namespace prefix stays part of the name: `<log4j:configuration>` is the key `log4j:configuration`, and `xmlns:log4j` is an ordinary `@xmlns:log4j` attribute.
+Text is the element's value when it has nothing else and `#text` when it also has attributes or children.
 
-**Selecting an element** — `property[@name=Partitions]` picks the `property` whose `@name` is
-`Partitions`:
+**Selecting an element**, `property[@name=Partitions]` picks the `property` whose `@name` is `Partitions`:
 
 ```yaml
   state-management.xml:
@@ -1907,37 +1997,36 @@ also has attributes or children.
           property[@name=Partitions]: "16"
 ```
 
-The field may be an attribute (`@name`) or a child element (`name`, as in the Hive example above). A
-scalar on the right is a claim about the element's own text; a mapping is a claim about its children
-and attributes. Write the selector rather than the sequence: XML cannot distinguish one element from
-a list of one, so an element occurring once parses to a mapping and twice to a sequence, and a
-selector reads the same either way. All selectors on the same element must use the same fields.
+The field may be an attribute (`@name`) or a child element (`name`, as in the Hive example above).
+A scalar on the right is a claim about the element's own text.
+A mapping is a claim about its children and attributes.
+Write the selector rather than the sequence: XML cannot distinguish one element from a list of one, so an element occurring once parses to a mapping and twice to a sequence, and a selector reads the same either way.
+All selectors on the same element must use the same fields.
 
-There is no positional selection. Every repeated element in every operator's config carries its own
-identity, and `property[2]` would be a claim about generated ordering.
+There is no positional selection.
+Every repeated element in every operator's config carries its own identity, and `property[2]` would be a claim about generated ordering.
 
-**YAML and JSON** parse straight to the same shape the matcher already walks, so none of the above
-applies. There are no attributes, no text-versus-children distinction and no one-or-many coercion.
+**YAML and JSON** parse straight to the same shape the matcher already walks, so none of the above applies.
+There are no attributes, no text-versus-children distinction and no one-or-many coercion.
 JSON keeps scalar types, so a port is `8443` and not `"8443"`.
 The document may be a list or a scalar, as an HTTP body often is: `body: {$jig/json: [{n: 6}]}` matches Druid SQL's `[{"n":6}]`, and a whole list has to have the declared length.
 
 Inside a parsed document, selectors are **XML only**.
-An XML element name cannot contain `[`, so `property[@name=x]` is unambiguous; a YAML or JSON key can contain it literally.
+An XML element name cannot contain `[`, so `property[@name=x]` is unambiguous.
+A YAML or JSON key can contain it literally.
 Sequences in those formats match whole, by position, which suits a list of Vector inputs.
 A selector in a `$jig/yaml` or `$jig/json` assertion is rejected at parse time instead of being read as a key.
 
 ### Where a matcher goes
 
-`$jig/regex`, `$jig/contains`, `$jig/lines`, `$jig/notEmpty`, `$jig/sameAs`, `$jig/absent`, the numeric matchers, `$jig/metric`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in
-the position the value would occupy, as the mapping's only key. Sibling keys are rejected at parse
-time, since there would be nothing for them to mean.
+`$jig/regex`, `$jig/contains`, `$jig/lines`, `$jig/notEmpty`, `$jig/sameAs`, `$jig/absent`, the numeric matchers, `$jig/metric`, `$jig/xml`, `$jig/yaml` and `$jig/json` are written in the position the value would occupy, as the mapping's only key.
+Sibling keys are rejected at parse time, since there would be nothing for them to mean.
 Note the asymmetry with `$jig/exact`, which is a sibling key flagging the mapping around it.
 
-All of them are validated when the file is parsed, so a broken pattern, an empty line list or a
-mistyped selector fails at load rather than polling to the task deadline first. `jig render` catches
-them without a cluster.
+All of them are validated when the file is parsed, so a broken pattern, an empty line list or a mistyped selector fails at load rather than polling to the task deadline first.
+`jig render` catches them without a cluster.
 
-### `$jig/fromFile` — take the value from a file
+### `$jig/fromFile` (take the value from a file)
 
 In a document that will be applied, `$jig/fromFile` stands in for a value, as the mapping's only key.
 The path is relative to the case directory, like `manifests:` and a helm values file:
@@ -1965,8 +2054,7 @@ Absolute paths and `..` are rejected: the first makes the case unrunnable on any
 
 ## What jig puts on the objects it touches
 
-Every object jig creates or applies is labelled with where it came from, so it can be found again —
-which matters most for a cluster-scoped object, whose namespace cannot answer the question.
+Every object jig creates or applies is labelled with where it came from, so it can be found again, which matters most for a cluster-scoped object, whose namespace cannot answer the question.
 
 | Label | |
 | --- | --- |
@@ -1977,7 +2065,8 @@ which matters most for a cluster-scoped object, whose namespace cannot answer th
 | `jig.stackable.tech/dim-<name>` | one per dimension value |
 | `jig.stackable.tech/task` | the task that applied it; absent on the namespace itself |
 
-An operator Deployment an [`operator:`](#operator--stop-an-operator-for-part-of-a-task) step stopped carries `jig.stackable.tech/stopped-by` with the run id and the annotation `jig.stackable.tech/replicas` until it is started again; it gets none of the labels above, since jig did not create it.
+An operator Deployment an [`operator:`](#operator-stop-an-operator-for-part-of-a-task) step stopped carries `jig.stackable.tech/stopped-by` with the run id and the annotation `jig.stackable.tech/replicas` until it is started again.
+It gets none of the labels above, since jig did not create it.
 
 ```bash
 kubectl get all -A -l jig.stackable.tech/run=4a4abc57      # one whole invocation
@@ -1985,23 +2074,16 @@ kubectl get all -A -l jig.stackable.tech/case=smoke        # every combination o
 kubectl get cm -A -l jig.stackable.tech/dim-use_tls=true   # one side of a dimension
 ```
 
-Annotations carry what a label cannot. A label value is capped at 63 characters and admits only
-alphanumerics with `-`, `_` and `.`, so a value that does not fit is **left off rather than trimmed**
-— a label that silently became a different string still answers a selector. The exact value is in
-`jig.stackable.tech/dimensions`, alongside `jig.stackable.tech/reproduce` with the `--set` flags for
-that combination, plus any `--add`, `--image` and `--fact` it needs, and `jig.stackable.tech/manifest` with the file the object came from.
+Annotations carry what a label cannot.
+A label value is capped at 63 characters and admits only alphanumerics with `-`, `_` and `.`, so a value that does not fit is **left off rather than trimmed**: a label that silently became a different string still answers a selector.
+The exact value is in `jig.stackable.tech/dimensions`, alongside `jig.stackable.tech/reproduce` with the `--set` flags for that combination, plus any `--add`, `--image` and `--fact` it needs, and `jig.stackable.tech/manifest` with the file the object came from.
 
-That is also why an `image` dimension contributes its *version*: the custom image is a registry
-reference with `/` and `:` in it, which no label value may contain.
+That is also why an `image` dimension contributes its *version*: the custom image is a registry reference with `/` and `:` in it, which no label value may contain.
 
-**A declared label wins.** A test that sets `app.kubernetes.io/managed-by` itself keeps its own value
-— the document is the specification and jig is only adding provenance.
+**A declared label wins.** A test that sets `app.kubernetes.io/managed-by` itself keeps its own value: the document is the specification and jig is only adding provenance.
 
-**An assertion does not see jig's bookkeeping unless it asks for it.** `jig.stackable.tech/` labels
-and annotations, and `app.kubernetes.io/managed-by`, are stripped from the live object before
-matching, so `$jig/exact` on `metadata.labels` does not fail on the keys jig added.
-A key the assertion declares is exempt and compared normally, which is what lets a test assert the
-`app.kubernetes.io/managed-by` value its operator sets.
+**An assertion does not see jig's bookkeeping unless it asks for it.** `jig.stackable.tech/` labels and annotations, and `app.kubernetes.io/managed-by`, are stripped from the live object before matching, so `$jig/exact` on `metadata.labels` does not fail on the keys jig added.
+A key the assertion declares is exempt and compared normally, which is what lets a test assert the `app.kubernetes.io/managed-by` value its operator sets.
 
 ## Templating
 
@@ -2025,8 +2107,8 @@ Tera reads `consts.coordinator-heap` as `consts.coordinator` minus `heap`, so a 
 
 A `{% for key, value in ... %}` loop over a map runs in the order the map is written in the template or the YAML file it came from, and over `consts`, `dimensions`, `vars` and `env` themselves in key order, so a rendered manifest is the same on every run.
 
-Scenario files are parsed as YAML **before** templating, the opposite way round from manifests. Each
-step's strings are rendered individually, so a template only works where it sits inside a value:
+Scenario files are parsed as YAML **before** templating, the opposite way round from manifests.
+Each step's strings are rendered individually, so a template only works where it sits inside a value:
 
 ```yaml
 # Fine. The template is a value.
@@ -2046,24 +2128,25 @@ args:
   - "{% if dimensions.use_tls %}https://opa:8443{% else %}http://opa:8081{% endif %}/metrics"
 ```
 
-Control flow cannot produce YAML structure, such as a step or a task. To include a task or not, use its `if:`.
+Control flow cannot produce YAML structure, such as a step or a task.
+To include a task or not, use its `if:`.
 
 ## Cluster facts
 
-A dimension is something a run varies. A fact is something it finds. A run cannot choose to be on
-OpenShift, so that is a fact.
+A dimension is something a run varies.
+A fact is something it finds.
+A run cannot choose to be on OpenShift, so that is a fact.
 
 | Fact | Detected from |
 | --- | --- |
 | `openshift` | an `*.openshift.io` API group |
 
-Read as `{{ facts.cluster.openshift }}`, most often in a task's `if:`. Detected values are printed
-in the startup block.
+Read as `{{ facts.cluster.openshift }}`, most often in a task's `if:`.
+Detected values are printed in the startup block.
 
-`--fact openshift=true` overrides one, which is how the OpenShift path gets exercised without an
-OpenShift cluster. The startup line says which of the two happened. An unknown name is an error, not
-a silently inert flag: `--fact openshfit=true` reports
-`unknown fact 'openshfit' — jig knows: openshift`.
+`--fact openshift=true` overrides one, which is how the OpenShift path gets exercised without an OpenShift cluster.
+The startup line says which of the two happened.
+An unknown name is an error, not a silently inert flag: `--fact openshfit=true` reports `unknown fact 'openshfit' (jig knows: openshift`.)
 
 ## Command line
 
@@ -2079,12 +2162,13 @@ Without `--config`, a test directory with no `jig.yaml` is refused before anythi
 `jig run` and `jig cleanup` read the kubeconfig once, when they start: the files `KUBECONFIG` lists, or `~/.kube/config`, at its current context or the one `--context <name>` names.
 The API client and every command the run starts use that context until jig exits, so `kubectl config use-context` in another terminal, or a `k3d cluster create` that switches the current context, does not move a run that is going.
 
-Every command jig starts, `run:`, `check:`, `helm:` and the stackablectl of [`operators:`](#operators--the-sdp-operators-the-suite-needs), gets `KUBECONFIG` pointing at a copy of the kubeconfig cut down to that one context, its cluster and its user, with the certificate and key files it names read into the copy.
+Every command jig starts, `run:`, `check:`, `helm:` and the stackablectl of [`operators:`](#operators-the-sdp-operators-the-suite-needs), gets `KUBECONFIG` pointing at a copy of the kubeconfig cut down to that one context, its cluster and its user, with the certificate and key files it names read into the copy.
 A `tokenFile` stays a path, and an exec plugin is copied as it is, which needs nothing written back, since kubectl caches its tokens elsewhere.
 The deprecated `auth-provider` is copied too, and a token it refreshes is written to the copy, not to the kubeconfig jig read.
 A step sees only the run's one context: `kubectl --context <other>` fails, `kubectl config get-contexts` lists that one, and anything a step writes into its kubeconfig, such as the context a `k3d cluster create` inside a step adds, goes to the copy and is gone when jig exits.
-The copy is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created readable only by the user, and removed when jig exits; a jig killed with SIGKILL leaves it, with the credential it holds.
-A step with [`as:`](#as--run-a-step-as-a-serviceaccount) gets its own kubeconfig instead.
+The copy is `jig-kubeconfig-<random>` in `$TMPDIR` (`/tmp` when unset), created readable only by the user, and removed when jig exits.
+A jig killed with SIGKILL leaves it, with the credential it holds.
+A step with [`as:`](#as-run-a-step-as-a-serviceaccount) gets its own kubeconfig instead.
 Without a kubeconfig, jig uses the in-cluster configuration and commands inherit the environment.
 
 Creating a k3d or kind cluster switches the kubeconfig's current context, which moves every later command on the machine that does not pin one, a jig run started afterwards included.
@@ -2093,14 +2177,15 @@ On a machine shared with other work, give a cluster its own kubeconfig file, suc
 The [startup block](#the-startup-block) names the context and the API server it points at.
 A context the kubeconfig does not have is refused with exit code 2, naming the contexts it has.
 
-A proxy is taken from the cluster's `proxy-url` in the kubeconfig, else from `HTTPS_PROXY` or `https_proxy`; `http://` and `socks5://` both work.
-jig does not read `NO_PROXY`, so with `HTTPS_PROXY` set a local cluster is reached through the proxy as well.
+A proxy is taken from the cluster's `proxy-url` in the kubeconfig, else from `HTTPS_PROXY` or `https_proxy`.
+`http://` and `socks5://` both work. jig does not read `NO_PROXY`, so with `HTTPS_PROXY` set a local cluster is reached through the proxy as well.
 For a local cluster, unset it for the jig process.
 
 ### `jig run`
 
 A plain `jig run` runs each case once, at its default combination, the one [`jig list cases --expanded`](#jig-list-cases) marks `(default)`.
-`--all` or an explicit `--preset` runs the matrix; see [How a run is put together](#how-a-run-is-put-together).
+`--all` or an explicit `--preset` runs the matrix.
+See [How a run is put together](#how-a-run-is-put-together).
 
 | Flag | Default | |
 | --- | --- | --- |
@@ -2112,7 +2197,7 @@ A plain `jig run` runs each case once, at its default combination, the one [`jig
 | `--image <dim>=[<version>=]<image>` | | give a `type: image` dimension a custom image, for every version or for one; same section |
 | `--context <name>` | the current context | the kubeconfig context to run against; see [One cluster for the whole run](#one-cluster-for-the-whole-run) |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
-| `--operator <name>=<version>` | | install this version of an operator `jig.yaml`'s [`operators:`](#operators--the-sdp-operators-the-suite-needs) lists, rather than the one it names; repeatable |
+| `--operator <name>=<version>` | | install this version of an operator `jig.yaml`'s [`operators:`](#operators-the-sdp-operators-the-suite-needs) lists, rather than the one it names; repeatable |
 | `--skip-operator <name>` | | leave an operator `jig.yaml`'s `operators:` lists to whatever the cluster runs; repeatable |
 | `--skip-release` | off | install none of `jig.yaml`'s `operators:` |
 | `--release <sdp-release>` | | install `jig.yaml`'s `operators:` at the versions this SDP release names, such as `26.11`, rather than those `jig.yaml` gives; `--operator` still replaces one. Templates read it as [`{{ release }}`](#templating), and the reproduce command repeats it |
@@ -2142,15 +2227,15 @@ A plain `jig run` runs each case once, at its default combination, the one [`jig
 The `reproduce` command in the failure report, in `--report-json`, `--report-junit` and `--report-markdown` carries `--test-directory` and `--config` when they were given, so it runs from the directory jig was run in, and every `--fact` the run was given.
 It has `--max-timeout`, in whole seconds, when the run was given one, because a rerun of a deliberately broken assertion would otherwise wait out its full deadline.
 A test directory jig found by searching is left out, because the same search from the same directory finds it again.
-The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add`, `--image`, `--fact` and `--max-timeout` flags; neither the directory nor the config is recorded on the object.
+The `jig.stackable.tech/reproduce` annotation holds only the `--set`, `--add`, `--image`, `--fact` and `--max-timeout` flags.
+Neither the directory nor the config is recorded on the object.
 
-`--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it — which is
-right, since the case knows how long its product takes. `--max-timeout` is the other thing: a
-ceiling over all of them. Use it when you have deliberately broken an assertion and want to know
-that it fails, without waiting out an honest deadline to find out.
+`--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it, which is right, since the case knows how long its product takes.
+`--max-timeout` is the other thing: a ceiling over all of them.
+Use it when you have deliberately broken an assertion and want to know that it fails, without waiting out an honest deadline to find out.
 
-`--parallel` does not cross case boundaries. A run of several cases finishes one before starting the
-next, so it only overlaps combinations within a case.
+`--parallel` does not cross case boundaries.
+A run of several cases finishes one before starting the next, so it only overlaps combinations within a case.
 
 ### Pausing at a failure
 
@@ -2163,15 +2248,19 @@ next, so it only overlaps combinations within a case.
   inspect    kubectl -n jig-smoke-1a2b3c4d0000 get all,events
              kubectl -n jig-smoke-1a2b3c4d0000 describe pods
              kubectl -n jig-smoke-1a2b3c4d0000 logs <pod> --all-containers
-paused: Enter deletes the namespaces and goes on; Ctrl+C keeps them and stops the run
+paused: Enter deletes the namespaces and goes on. Ctrl+C keeps them and stops the run
 ```
 
 The pause comes once every task of the combination has ended, after `--dump-dir` has written its state, so a task that did not depend on the failed one has run too, and no task deadline runs while jig waits.
-Each failed task is listed with the first line of its error; the full failure report follows after teardown as usual.
+Each failed task is listed with the first line of its error.
+The full failure report follows after teardown as usual.
 The case's own [`namespaces:`](#namespaces) are listed after the run's.
 
-- Enter tears down as `--cleanup` says and goes on with the run. Under the default `on-success` that keeps a failed namespace anyway, so Enter only goes on; under `always` it deletes it.
-- Ctrl+C keeps the namespaces, as `--cleanup never` would, and stops the run like any other interrupt: the cases not reached are `skipped` as `interrupted`, the reports are written, and jig exits 130. The failure report names the kept namespaces.
+- Enter tears down as `--cleanup` says and goes on with the run.
+  Under the default `on-success` that keeps a failed namespace anyway, so Enter only goes on.
+  Under `always` it deletes it.
+- Ctrl+C keeps the namespaces, as `--cleanup never` would, and stops the run like any other interrupt: the cases not reached are `skipped` as `interrupted`, the reports are written, and jig exits 130.
+  The failure report names the kept namespaces.
 - The end of the input, Ctrl+D, keeps the namespaces and goes on.
 
 The live view leaves the screen for the prompt and comes back after it.
@@ -2180,7 +2269,9 @@ It needs a terminal on stdin, and is refused at startup without one, so a CI job
 It is refused with `--parallel` above 1 too, since the other combinations would run on, and fill the screen, while one waits.
 A combination with no failed task never pauses.
 
-- An operator an [`operator:`](#operator--stop-an-operator-for-part-of-a-task) step stopped is running again at the pause, since it is started when its task ends, failed or not. The namespace shows what the failure left, plus whatever that operator reconciled since; a cluster-wide operator left stopped for an inspection of unknown length would break every other user of the cluster.
+- An operator an [`operator:`](#operator-stop-an-operator-for-part-of-a-task) step stopped is running again at the pause, since it is started when its task ends, failed or not.
+  The namespace shows what the failure left, plus whatever that operator reconciled since.
+  A cluster-wide operator left stopped for an inspection of unknown length would break every other user of the cluster.
 - An [exclusive case](operations.md#an-exclusive-case)'s Lease keeps being renewed while jig waits, so a long pause does not hand the cluster to another run.
 - Under `--fail-fast` no task starts after the first failure, so the pause comes right after it, and after Enter the rest of the run is skipped as `--fail-fast` says.
 
@@ -2271,7 +2362,8 @@ These say which values came from the command line, so a green run is not read as
 - the failure report's header, the per-combination summary lines and the Markdown table mark a dimension given an `--image`, as in `zookeeper_version=3.9.5 (custom image)`;
 - a JUnit test case names the image in its `<system-out>` and keeps its name unmarked, because CI systems key a test's history on the name.
 
-Which build actually ran is a separate question, because a tag can move: `--report-json` has `pod_images`, the `imageID`s the namespace's containers ran; [The images a combination ran](operations.md#the-images-a-combination-ran) says what it misses.
+Which build actually ran is a separate question, because a tag can move: `--report-json` has `pod_images`, the `imageID`s the namespace's containers ran.
+[The images a combination ran](operations.md#the-images-a-combination-ran) says what it misses.
 
 `--otlp` spans carry the dimension values without saying where they came from.
 
@@ -2319,7 +2411,7 @@ jig cleanup --all --yes                # remove it
 One of `--run` and `--all` is required.
 `--all` also removes the namespaces of a run still going, on a shared cluster someone else's, so without `--dry-run` it is refused unless `--yes` is given.
 
-First it starts every operator an [`operator:`](#operator--stop-an-operator-for-part-of-a-task) step of those runs left stopped, as [An operator a killed run left stopped](operations.md#an-operator-a-killed-run-left-stopped) describes.
+First it starts every operator an [`operator:`](#operator-stop-an-operator-for-part-of-a-task) step of those runs left stopped, as [An operator a killed run left stopped](operations.md#an-operator-a-killed-run-left-stopped) describes.
 The namespaces are torn down at the same time, each the way a run's teardown removes it, waiting up to `--cleanup-timeout` for them to go and naming what holds one that does not.
 The cluster-scoped objects are deleted after the namespaces and not waited for.
 They carry an ownerReference to their run's namespace and are mostly gone by then.
@@ -2335,13 +2427,13 @@ It exits `1` when anything could not be removed, or when a cluster-scoped kind c
 jig render --case zk-smoke --test-directory tests/zookeeper
 ```
 
-The cluster-free check on a case. It renders the templates, then puts every manifest through the
-same parser `run` uses. That catches a malformed assertion label, an `absent` assertion declaring
-fields, an unknown or broken `$jig/` directive, a manifest or helm values file that cannot be read,
-and a `program:` that does not exist. It stops at
-the first bad file rather than collecting every error, since each rerun is instant.
+The cluster-free check on a case.
+It renders the templates, then puts every manifest through the same parser `run` uses.
+That catches a malformed assertion label, an `absent` assertion declaring fields, an unknown or broken `$jig/` directive, a manifest or helm values file that cannot be read, and a `program:` that does not exist.
+It stops at the first bad file rather than collecting every error, since each rerun is instant.
 
-It cannot tell you whether the fields you declared match a live object. That needs a cluster.
+It cannot tell you whether the fields you declared match a live object.
+That needs a cluster.
 
 Takes `--case` (required), `--set`, `--add`, `--image`, `--config`, `--test-directory`.
 
@@ -2364,16 +2456,16 @@ jig.yaml
   warning  dimension 'never_used' is declared and used by no case
 lazy-pattern
   warning  config.yaml, ConfigMap/demo: pattern '.*' matches any value, so the assertion only
-           claims the field exists — declare nothing, or say what it must be
+           claims the field exists: declare nothing, or say what it must be
 
 3 errors, 2 warnings across 4 cases
 ```
 
 `render` stops at the first problem, which is right for a command whose output you are about to read.
-This collects, because the question is whether the *suite* is sound before anyone spends a cluster
-run. Errors come before warnings.
+This collects, because the question is whether the *suite* is sound before anyone spends a cluster run.
+Errors come before warnings.
 
-**Errors** — the suite cannot work:
+**Errors**, the suite cannot work:
 
 | |
 | --- |
@@ -2391,42 +2483,42 @@ run. Errors come before warnings.
 | a case name longer than 46 characters, which makes its namespace longer than Kubernetes allows |
 | a [`namespaces:`](#namespaces) entry that makes its namespace longer than 63 characters with this case name, `jig-<case>-<12 characters>-<name>` |
 
-**Warnings** — it works and says less than it looks like:
+**Warnings**, it works and says less than it looks like:
 
 | |
 | --- |
 | a dimension declared in `jig.yaml` and used by no case |
 | a `$jig/regex` matching any value, which claims only that the field exists |
 | a `$jig/regex` of `.+`, which `$jig/notEmpty` says directly |
-| a [`log:`](#log--lines-in-a-containers-log) entry pattern of `.*` or `.+`, which matches any line |
+| a [`log:`](#log-lines-in-a-containers-log) entry pattern of `.*` or `.+`, which matches any line |
 | a `match` assertion declaring `metadata.generation`, `metadata.resourceVersion`, or an `observedGeneration` anywhere under `status` |
 | an applied document declaring `status:`, which is [an assertion missing its label](#assertions) |
 | a [count of 0](#none-left) under labels no earlier assertion found objects under, in the same task or a task it needs |
-| a `rejected:` without `control:`, on an [`http:` request](#control--the-same-request-has-to-get-through-first) or [a command](#control-on-a-command--the-same-command-has-to-succeed-first), other than `rejected: forbidden` under `as:` |
+| a `rejected:` without `control:`, on an [`http:` request](#control-the-same-request-has-to-get-through-first) or [a command](#control-on-a-command-the-same-command-has-to-succeed-first), other than `rejected: forbidden` under `as:` |
 
-Warnings do not fail: a suite that works is not broken because one pattern is lazy. `--deny-warnings`
-disagrees, which is usually what CI wants.
+Warnings do not fail: a suite that works is not broken because one pattern is lazy.
+`--deny-warnings` disagrees, which is usually what CI wants.
 
 The cluster advances those counters on its own schedule: `generation` goes up whenever anything rewrites the spec, including a controller that restarts pods by annotating their template once a mounted ConfigMap or Secret settles.
 A pinned value then passes or fails by timing.
 Assert what the rewrite produced instead.
-A value from the task's [`vars:`](#vars--read-a-value-from-the-live-cluster) is not reported: it is the counter as it was when the task started, so it claims that nothing has written the object since.
+A value from the task's [`vars:`](#vars-read-a-value-from-the-live-cluster) is not reported: it is the counter as it was when the task started, so it claims that nothing has written the object since.
 `uid`, `creationTimestamp` and `selfLink` are not reported, because a pinned value fails on every run, and neither is `managedFields`, which can be a deliberate claim about who wrote a field.
 
-What it deliberately does **not** do is judge whether an assertion is *meaningful*. The cases worth
-catching are not statically visible — a shell script that greps for a string, an assertion on a field
-that is always present — and proving an assertion can fail wants a mutation against a real cluster,
-which is not lint. The visible slices are the pattern and counter checks above.
+What it deliberately does **not** do is judge whether an assertion is *meaningful*.
+The cases worth catching are not statically visible (a shell script that greps for a string, an assertion on a field that is always present) and proving an assertion can fail wants a mutation against a real cluster, which is not lint.
+The visible slices are the pattern and counter checks above.
 
-One limit worth knowing: with no cluster there are no [cluster facts](#cluster-facts), so a task or a
-namespace label conditioned on one takes its false branch. That bounds what lint can see; it is not a
-claim the branch is dead.
+One limit worth knowing: with no cluster there are no [cluster facts](#cluster-facts), so a task or a namespace label conditioned on one takes its false branch.
+That bounds what lint can see.
+It is not a claim the branch is dead.
 
 Each case is rendered under its dimensions' default values only, without `default_preset`, so a manifest or path that only another value reaches is not checked.
 
 A `program:`, helm `values:` or `$jig/fromFile` path is rendered before it is checked, as the run renders it.
 A task's `vars:` render as a placeholder naming the binding, as in `jig render`.
-A path is not checked when it renders differently depending on the cluster facts, the namespace or a task's `vars:`, or does not render at all, as with an environment variable lint's process does not have; the run reports what it resolves to.
+A path is not checked when it renders differently depending on the cluster facts, the namespace or a task's `vars:`, or does not render at all, as with an environment variable lint's process does not have.
+The run reports what it resolves to.
 
 Takes `--deny-warnings`, `--color`, `--config`, `--test-directory`.
 
@@ -2451,14 +2543,12 @@ tls (6 combinations)
 7 cases, 19 combinations
 ```
 
-`--expanded` is how you find out what a case costs before paying for it, and whether a case's `last` or
-a preset narrowed anything. `(default)` marks the combination a plain `jig run` picks.
+`--expanded` is how you find out what a case costs before paying for it, and whether a case's `last` or a preset narrowed anything.
+`(default)` marks the combination a plain `jig run` picks.
 
-Each combination is printed as **exactly one `--set` value**: comma-separated `name=value` pairs, no
-spaces, so a line pastes after `--set` with nothing to transform and no shell quoting. The example in
-the hint is the *default* combination, which is the only place the defaults appear as flags rather
-than as a marker in a list. Without `--expanded` the listing is case names and the same hint, one
-level simpler.
+Each combination is printed as **exactly one `--set` value**: comma-separated `name=value` pairs, no spaces, so a line pastes after `--set` with nothing to transform and no shell quoting.
+The example in the hint is the *default* combination, which is the only place the defaults appear as flags rather than as a marker in a list.
+Without `--expanded` the listing is case names and the same hint, one level simpler.
 
 Takes `--case`, `--expanded`, `--preset`, `--config`, `--test-directory`.
 
@@ -2487,9 +2577,8 @@ zookeeper_version
 3 dimensions
 ```
 
-`used by` is read from each case's own `dimensions:` list, so a dimension declared in `jig.yaml` and
-used by **no case** says so — which is the only way to notice one that has gone stale. An `image`
-dimension shows its custom image beside the version when it has one.
+`used by` is read from each case's own `dimensions:` list, so a dimension declared in `jig.yaml` and used by **no case** says so, which is the only way to notice one that has gone stale.
+An `image` dimension shows its custom image beside the version when it has one.
 
 Takes `--config`, `--test-directory`.
 
@@ -2512,7 +2601,8 @@ A link's text names the heading it points to, so `jig docs <words from the link 
 
 ### Exit codes
 
-`0` is a pass, `1` a red result, `2` a run that refused to start, `3` a run the environment stopped and `130` an interrupt; what each covers is in [Exit codes](operations.md#exit-codes).
+`0` is a pass, `1` a red result, `2` a run that refused to start, `3` a run the environment stopped and `130` an interrupt.
+What each covers is in [Exit codes](operations.md#exit-codes).
 
 ## Reading the output
 
@@ -2537,17 +2627,15 @@ How operators are found, and what is recorded in `--report-json`, is in [The ope
 
 `run` is the label selector for everything the run creates, which is how to [delete what it left behind](operations.md#teardown-and-kept-namespaces).
 
-`plan` is what the run is about to do, after `--case`, `--set`, `--preset` and each case's own
-`last` have been applied. It appears even when it says `1 case, 1 combination`, because the
-question it answers is whether your narrowing did what you meant.
+`plan` is what the run is about to do, after `--case`, `--set`, `--preset` and each case's own `last` have been applied.
+It appears even when it says `1 case, 1 combination`, because the question it answers is whether your narrowing did what you meant.
 Under `--shard` it counts this shard's part, and a `shard` line says which part of how much: `shard          2/4 of 7 cases, 43 combinations`.
 
 An `added` line appears for each `--add` and a `custom image` line for each `--image`, since a value the suite does not declare is a run of something the suite does not cover.
 A `const` line appears for each const a `--set` replaced, for the same reason.
 
-`preset`, `assertions` and `cleanup` lines appear only when they are not the default, since those
-three change what a green run means. Cluster identity is unconditional and first, being the one that
-makes a run destructive in the wrong place.
+`preset`, `assertions` and `cleanup` lines appear only when they are not the default, since those three change what a green run means.
+Cluster identity is unconditional and first, being the one that makes a run destructive in the wrong place.
 
 After the startup block the run is refused if it applies a kind the cluster does not serve, as described in [A kind the cluster does not serve](operations.md#a-kind-the-cluster-does-not-serve).
 A `warning:` line follows for each applied document that declares `status:`, once per document whatever the number of combinations, as [Assertions](#assertions) describes.
@@ -2562,16 +2650,13 @@ While it waits, jig prints what is wrong rather than only what it is waiting for
 [   0.0s] [never-ready]   not yet: StatefulSet/doomed: status.readyReplicas is <missing>, expected 1
 ```
 
-Nothing has failed at that point — the assertion may still come true. The line is repeated only
-when the reason *changes*, so a value converging shows as progress (`<missing>`, then
-`1, expected 2`) and a stuck one says itself once.
+Nothing has failed at that point: the assertion may still come true.
+The line is repeated only when the reason *changes*, so a value converging shows as progress (`<missing>`, then `1, expected 2`) and a stuck one says itself once.
 
-In the live view the same text replaces `waiting for StatefulSet/…` on the step, since the resource
-being waited on is already the step's label.
+In the live view the same text replaces `waiting for StatefulSet/…` on the step, since the resource being waited on is already the step's label.
 
-This does not shorten the wait. An assertion that can never pass still runs to its task deadline —
-jig cannot know a mismatch is final, because an object often sits unchanged for minutes while
-something converges behind it, a pod pulling an image being the common case.
+This does not shorten the wait.
+An assertion that can never pass still runs to its task deadline (jig cannot know a mismatch is final, because an object often sits unchanged for minutes while something converges behind it, a pod pulling an image being the common case.)
 
 ### When an assertion stops before its deadline
 
@@ -2628,8 +2713,10 @@ status:
   phase: Failed
 ```
 
-The order of the two does not matter. An assertion naming the Job that does not match it failed, such as one expecting `succeeded: 1`, leaves the early stop as it is, and so does an `all` assertion on Jobs, which names none.
-A `check:` attempt running when the Job fails is not cut short, since it may be waiting for exactly that; the check stops after the next attempt that fails, with that attempt's error and output.
+The order of the two does not matter.
+An assertion naming the Job that does not match it failed, such as one expecting `succeeded: 1`, leaves the early stop as it is, and so does an `all` assertion on Jobs, which names none.
+A `check:` attempt running when the Job fails is not cut short, since it may be waiting for exactly that.
+The check stops after the next attempt that fails, with that attempt's error and output.
 
 ### What a failure says about the cluster
 
@@ -2639,14 +2726,15 @@ A manifest that fails to apply, a failed `patch:` and a `delete:` that fails bef
 So does a `helm:` that could not reach its chart repository, which [stops the run](operations.md#a-failure-that-is-not-the-tests) instead.
 Each of the two reads below waits at most 10 seconds, so an API server that stopped answering says so in the section rather than holding up the failure.
 
-- **`pods that are not ready`**, read off each pod's `containerStatuses`. Current state, so it
-  cannot go stale. That matters because the kubelet backs an image pull off to five minutes, and a
-  pod stuck for ten has no recent events at all.
+- **`pods that are not ready`**, read off each pod's `containerStatuses`.
+  Current state, so it cannot go stale.
+  That matters because the kubelet backs an image pull off to five minutes, and a pod stuck for ten has no recent events at all.
   A pod the scheduler could not place has no container statuses, so its line carries the scheduler's verdict instead, such as `Unschedulable: 0/4 nodes are available: 3 Insufficient cpu…`, cut to 200 characters.
   A container that is running again after a crash and is not ready is listed as well, as `Running: not ready, restarted 4 times (last: Error, exit code 1)`, because a crash loop spends part of every round running and a deadline can fall there.
   One that is ready again is left out, however often it restarted.
   A container that exited 0 shows as `Completed` and is left out, unless it is started again, which makes the exit a crash: a main container of a pod with `restartPolicy: Always`, or a native sidecar (an init container with `restartPolicy: Always`) in any pod.
-  An exit 0 after the pod's delete request is the exception, because deleting a pod stops every container and that exit is the shutdown; one from before the request is still listed.
+  An exit 0 after the pod's delete request is the exception, because deleting a pod stops every container and that exit is the shutdown.
+  One from before the request is still listed.
   A container that has stopped gets the last 10 lines of the log that says why under its line: the previous instance's while it waits in `CrashLoopBackOff` or runs again, its own once it has exited.
   Lines of `bash -x` trace, those starting with `+ `, are left out of the 10 unless the log has nothing else, because a wrapper script traces its own exit after the product has said why it stopped.
   Init containers included, for at most three containers per failure, crash loops first, each line sanitized and cut to 160 characters.
@@ -2663,8 +2751,8 @@ An assertion fails at its deadline, [missing images](#when-an-assertion-stops-be
 A `run:` command fails the moment it exits, so its last 60 seconds can reach back into the install before it, whose readiness warnings are not its cause once every pod is ready.
 A converged namespace with a wrong value in it adds nothing here: the diff is the whole story.
 
-Diagnostics are attached to the first failure in a file only. They describe the namespace, not an
-assertion.
+Diagnostics are attached to the first failure in a file only.
+They describe the namespace, not an assertion.
 
 ```text
 pods that are not ready:
@@ -2708,19 +2796,24 @@ A row's duration is the test's, the same as on the combination's `Scenario FAILE
 The live view lists only the failed rows, since the record it leaves of each case already shows every combination with its outcome and duration.
 The counts are of combinations, across every case of the run.
 A run of one combination has no list, and its count line carries the test's duration and, when teardown ran, how long it took: `0 passed, 1 failed, 0 skipped of 1 combination (15.1s, cleanup 11.5s)`.
-An interrupted run prints both after its teardown, with every combination it abandoned or did not start as skipped, and the live view lists every row; see [Interrupting a run](operations.md#interrupting-a-run).
+An interrupted run prints both after its teardown, with every combination it abandoned or did not start as skipped, and the live view lists every row.
+See [Interrupting a run](operations.md#interrupting-a-run).
 
 ### In CI
 
 - A run stops on [a failure that is not the test's](operations.md#a-failure-that-is-not-the-tests), such as a cluster that does not answer, rather than failing every combination still to run.
-- `--dump-dir` saves a failed namespace's objects, events and logs for CI to upload, and with `--dump-on always` a passed one's too; see [Saving a failed namespace](operations.md#saving-a-failed-namespace).
-- `--report-junit` writes the run as JUnit XML; see [JUnit XML](operations.md#junit-xml).
-- `--report-markdown` writes the run as a comment for a pull request; see [Markdown for a pull request](operations.md#markdown-for-a-pull-request).
-- `--otlp` exports the run as OpenTelemetry spans; see [Traces / OpenTelemetry](operations.md#traces--opentelemetry).
+- `--dump-dir` saves a failed namespace's objects, events and logs for CI to upload, and with `--dump-on always` a passed one's too.
+  See [Saving a failed namespace](operations.md#saving-a-failed-namespace).
+- `--report-junit` writes the run as JUnit XML.
+  See [JUnit XML](operations.md#junit-xml).
+- `--report-markdown` writes the run as a comment for a pull request.
+  See [Markdown for a pull request](operations.md#markdown-for-a-pull-request).
+- `--otlp` exports the run as OpenTelemetry spans.
+  See [Traces / OpenTelemetry](operations.md#traces--opentelemetry).
 
 ### Seeing the failure output without breaking something
 
-These cases fail on purpose, in 15-45s, `missing-image` in about 50s — except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
+These cases fail on purpose, in 15-45s, `missing-image` in about 50s: except `shared-name` and `missing-crd`, which are refused at startup before anything runs.
 They need a cluster but no CRDs, and they live outside `tests/` so a normal run never picks them up.
 `unreachable-repo` and `failing-hook` also need `helm`.
 
@@ -2773,26 +2866,20 @@ jig run --case unreachable-repo --test-directory examples/failing/tests --all  #
 
 A case is finished when each of these has an answer.
 
-- **What still passes if the product is broken?**
-  An assertion on fields the test applied itself, or on a field the operator always writes, passes against an operator that does nothing useful.
-  Claim what the product does: a value the operator derived, an answer the product gives over [`http:`](#http--a-request-from-a-pod), a line it [logs](#log--lines-in-a-containers-log), a request it refuses.
+- **What still passes if the product is broken?** An assertion on fields the test applied itself, or on a field the operator always writes, passes against an operator that does nothing useful.
+  Claim what the product does: a value the operator derived, an answer the product gives over [`http:`](#http-a-request-from-a-pod), a line it [logs](#log-lines-in-a-containers-log), a request it refuses.
   A test that checks only object shape tests the API server.
-- **Which assertion tells each dimension's values apart?**
-  For every dimension a case uses, name the assertion that fails when the value is ignored, such as a [`$jig/xml`](#jigxml-jigyaml-jigjson--assert-inside-an-embedded-document) claim on the rendered configuration for a TLS flag.
+- **Which assertion tells each dimension's values apart?** For every dimension a case uses, name the assertion that fails when the value is ignored, such as a [`$jig/xml`](#jigxml-jigyaml-jigjson-assert-inside-an-embedded-document) claim on the rendered configuration for a TLS flag.
   A dimension no assertion distinguishes multiplies the run and tests nothing more.
-- **Can the claim pass before the product acts?**
-  An assertion that already holds passes on its first poll, before the operator has done anything.
-  When the claim is that nothing changes, hold it with [`remains:`](#remains--the-claim-has-to-keep-being-true).
+- **Can the claim pass before the product acts?** An assertion that already holds passes on its first poll, before the operator has done anything.
+  When the claim is that nothing changes, hold it with [`remains:`](#remains-the-claim-has-to-keep-being-true).
   Otherwise assert a value only the operator's reaction produces.
-- **Does every refusal have a control?**
-  A [`rejected:`](#rejected--the-request-has-to-be-refused-for-this-reason) shows that the request failed with that text, not that the product refused it: `rejected: connection refused` passes against any closed port.
-  Give it a [`control:`](#control-on-a-command--the-same-command-has-to-succeed-first), the same request that has to succeed first.
+- **Does every refusal have a control?** A [`rejected:`](#rejected-the-request-has-to-be-refused-for-this-reason) shows that the request failed with that text, not that the product refused it: `rejected: connection refused` passes against any closed port.
+  Give it a [`control:`](#control-on-a-command-the-same-command-has-to-succeed-first), the same request that has to succeed first.
   `jig lint` warns about one without.
-- **Does every absence have a presence check?**
-  An [`absent`](#assertions) assertion or a [count of 0](#none-left) passes when the name or the labels are wrong.
+- **Does every absence have a presence check?** An [`absent`](#assertions) assertion or a [count of 0](#none-left) passes when the name or the labels are wrong.
   Assert the object present under the same name or labels first, earlier in the task or in a task it `needs:`.
-- **Has each new assertion failed once?**
-  Break it, by changing the expected value or the step before it, run the case with [`--max-timeout 30s`](#jig-run) so it does not wait out its deadline, read the failure, and put it back.
+- **Has each new assertion failed once?** Break it, by changing the expected value or the step before it, run the case with [`--max-timeout 30s`](#jig-run) so it does not wait out its deadline, read the failure, and put it back.
   An assertion never seen failing may be unable to.
 
 ### Porting a kuttl test
@@ -2832,22 +2919,32 @@ tasks:
 
 A stack works the same way with `stackablectl stack install` and `stackablectl stack uninstall`.
 
-- **`--namespace {{ namespace }}`** puts the demo into the combination's namespace. A demo whose `supportedNamespaces` in `demos-v2.yaml` lists fixed namespaces, such as `argo-cd-git-ops`, cannot run in it.
+- **`--namespace {{ namespace }}`** puts the demo into the combination's namespace.
+  A demo whose `supportedNamespaces` in `demos-v2.yaml` lists fixed namespaces, such as `argo-cd-git-ops`, cannot run in it.
 - **`--assume-yes`**, so stackablectl never waits for an answer to a prompt.
 - **`--no-cache`**, because stackablectl otherwise reads the demo and stack files from `~/.cache/stackablectl` for up to an hour, so a `dev` run tests an older `main`.
-- **stackablectl 1.5.0 or later**, which the uninstall needs. An older one fails only at the uninstall, after the rest of the case, so `tests/demos/` checks `stackablectl --version` in a first `run:` step.
+- **stackablectl 1.5.0 or later**, which the uninstall needs.
+  An older one fails only at the uninstall, after the rest of the case, so `tests/demos/` checks `stackablectl --version` in a first `run:` step.
 - **The install returns before anything is ready.** It applies the manifests and exits, so readiness is the assertions' job, with deadlines sized for image pulls.
 - **The case cannot name what the demo creates**, or a name it lists goes stale when the demo changes, so it asserts with [`all`](#every-object-of-a-kind): every StatefulSet ready, every stacklet `Available`, and every Job succeeded that carries `stackable.tech/demo`, which stackablectl puts on the plain manifests it applies, but not on what it installs from a Helm chart or on a Job the demo's own workloads start.
-- **A pinned replica count holds only where every object of the kind has it.** jig cannot compare `readyReplicas` with `replicas`, and a Helm chart in a stack may run a workload at 0 or at 2, as JupyterHub's does in `signal-processing`. A Deployment's `Available` condition holds whatever its count; a StatefulSet has no condition, so that case names the one it needs.
+- **A pinned replica count holds only where every object of the kind has it.** jig cannot compare `readyReplicas` with `replicas`, and a Helm chart in a stack may run a workload at 0 or at 2, as JupyterHub's does in `signal-processing`.
+  A Deployment's `Available` condition holds whatever its count.
+  A StatefulSet has no condition, so that case names the one it needs.
 - **An object created after its `all` assertion passed goes unchecked.** A stacklet's `Available` condition covers the workloads its operator creates late, since the operator sets it only once they are ready.
-- **One release picks both the operators and the demo files.** Passed to stackablectl as `--release`, `dev` installs the `0.0.0-dev` operators and reads the demo from `main` of stackabletech/demos, and `26.7` installs the 26.7 operators and reads it from `release-26.7`. The case reads it as [`{{ release }}`](#templating) with `dev` as the default, so `jig run --release 26.7` runs the released demo. A demo suite lists no `operators:` in its `jig.yaml`, so jig installs nothing itself and only checks that stackablectl knows the release. A dimension does not fit, because two releases cannot share a cluster.
-- **The uninstall is a task, not teardown.** Customers run it too, so a failing uninstall fails the case. After a failure it does not run, and the demo and its operators stay on the cluster to be looked at. It took about seven minutes for `airflow-scheduled-job` on k3d, longer than the install, so size its deadline for that.
+- **One release picks both the operators and the demo files.** Passed to stackablectl as `--release`, `dev` installs the `0.0.0-dev` operators and reads the demo from `main` of stackabletech/demos, and `26.7` installs the 26.7 operators and reads it from `release-26.7`.
+  The case reads it as [`{{ release }}`](#templating) with `dev` as the default, so `jig run --release 26.7` runs the released demo.
+  A demo suite lists no `operators:` in its `jig.yaml`, so jig installs nothing itself and only checks that stackablectl knows the release.
+  A dimension does not fit, because two releases cannot share a cluster.
+- **The uninstall is a task, not teardown.** Customers run it too, so a failing uninstall fails the case.
+  After a failure it does not run, and the demo and its operators stay on the cluster to be looked at.
+  It took about seven minutes for `airflow-scheduled-job` on k3d, longer than the install, so size its deadline for that.
 - **No `unserved_kinds:` is needed** for the kinds the operators register: an object applied after the install passes the startup check, because a `run:` step that may run first covers every kind.
 
 To test a branch of stackabletech/demos, `--demo-file` and `--stack-file` take raw GitHub URLs of that branch's `demos/demos-v2.yaml` and `stacks/stacks-v2.yaml`.
 They replace only the index: the manifests it names carry their own URLs, which point at `main` or a release branch until rewritten, as `.scripts/update_refs.sh` in that repository does for release branches.
 
-A demo case needs a cluster of its own, because stackablectl installs the operators cluster-wide and its uninstall removes every Stackable CRD; see [A demo case](operations.md#a-demo-case).
+A demo case needs a cluster of its own, because stackablectl installs the operators cluster-wide and its uninstall removes every Stackable CRD.
+See [A demo case](operations.md#a-demo-case).
 
 ## Writing an upgrade test
 
@@ -2886,18 +2983,28 @@ tasks:
       - manifests: after-upgrade.yaml
 ```
 
-- **`from_release` is the release before `to_release`**, because skipping a release is not supported. `--set from_release=26.3,to_release=26.7` replays an older step for every case; see [Replacing a const for one run](#replacing-a-const-for-one-run).
+- **`from_release` is the release before `to_release`**, because skipping a release is not supported.
+  `--set from_release=26.3,to_release=26.7` replays an older step for every case.
+  See [Replacing a const for one run](#replacing-a-const-for-one-run).
 - **`dev` is not a published release.** `tests/upgrade/releases.yaml` defines it with the `0.0.0-dev` operators, and `release_file:` passes it to every stackablectl call, so `to_release: dev` and a published release take the same commands.
-- **`stackablectl release upgrade` replaces every operator it finds installed**: it uninstalls them with Helm, replaces the CRDs from the release branch's `crds.yaml` where an operator still ships one, and installs the new versions. An operator that maintains its own CRDs replaces them when it starts. `install:` is therefore the only place a case names its operators.
+- **`stackablectl release upgrade` replaces every operator it finds installed**: it uninstalls them with Helm, replaces the CRDs from the release branch's `crds.yaml` where an operator still ships one, and installs the new versions.
+  An operator that maintains its own CRDs replaces them when it starts.
+  `install:` is therefore the only place a case names its operators.
 - **The [`operators:` step](#operators-1) waits for the new operators**, and after it a Warning Event about a Stackable object fails the step's task and those that need it.
-- **Assert what only the new operator writes.** No stacklet status says which operator build wrote it, and an upgrade changes no spec, so a condition the old operator set passes. The image suffix of the stacklet's pods is written by the operator on each reconcile: `image: {$jig/regex: '.*/zookeeper:[0-9.]+-stackable{{ operators.version }}'}`.
-- **A step the release notes require by hand is a task with an `if:`**, such as `if: consts.to_release == "26.7"` for deleting the cluster-scoped `sparkapptemplates` CRD before that upgrade. A task skipped by its condition does not skip its dependents, so the upgrade runs either way.
-- **The product version is one both releases ship**, because the guide moves every stacklet to one before replacing the operators. A case keeps a table keyed by `from_release`, such as `{{ consts.zookeeper_versions[consts.from_release] }}`, and needs a row for each new release.
+- **Assert what only the new operator writes.** No stacklet status says which operator build wrote it, and an upgrade changes no spec, so a condition the old operator set passes.
+  The image suffix of the stacklet's pods is written by the operator on each reconcile: `image: {$jig/regex: '.*/zookeeper:[0-9.]+-stackable{{ operators.version }}'}`.
+- **A step the release notes require by hand is a task with an `if:`**, such as `if: consts.to_release == "26.7"` for deleting the cluster-scoped `sparkapptemplates` CRD before that upgrade.
+  A task skipped by its condition does not skip its dependents, so the upgrade runs either way.
+- **The product version is one both releases ship**, because the guide moves every stacklet to one before replacing the operators.
+  A case keeps a table keyed by `from_release`, such as `{{ consts.zookeeper_versions[consts.from_release] }}`, and needs a row for each new release.
 - **Pause reconciliation around the upgrade** where the stacklet has `clusterOperation`, as the guide does, and assert it resumed: the upgraded operator restarts the stacklet only once it is resumed.
-- **A limit the new release tightens shows only on a new object.** The operator validates the object after the API server has accepted it, so a rejected one exists without a status, and a running one is often left alone. Create the same objects again after the upgrade.
+- **A limit the new release tightens shows only on a new object.** The operator validates the object after the API server has accepted it, so a rejected one exists without a status, and a running one is often left alone.
+  Create the same objects again after the upgrade.
 - **A claim the old release may already fail stays out of the upgrade's `needs:`**, so a failing task before the upgrade does not skip the checks after it.
 - **The cluster runs a Kubernetes version both releases support.** 26.3 supports up to 1.35.
-- **Teardown uninstalls the operators** after the namespace has gone, and deletes their CRDs, so the next case starts on an empty cluster. A failed case keeps them, and its run's Lease keeps every other run off the cluster until `jig cleanup --run <id>`; see [A failed case that installed operators](operations.md#a-failed-case-that-installed-operators).
+- **Teardown uninstalls the operators** after the namespace has gone, and deletes their CRDs, so the next case starts on an empty cluster.
+  A failed case keeps them, and its run's Lease keeps every other run off the cluster until `jig cleanup --run <id>`.
+  See [A failed case that installed operators](operations.md#a-failed-case-that-installed-operators).
 
 An upgrade case needs a cluster without SDP operators, which its install checks, and being exclusive it has the cluster to itself while it runs.
 
