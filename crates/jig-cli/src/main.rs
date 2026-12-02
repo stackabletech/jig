@@ -104,6 +104,7 @@ enum Commands {
     },
 
     /// Check every case for problems that need no cluster
+    #[command(after_help = REFERENCE)]
     Lint {
         /// Directory holding jig.yaml and one directory per case (default: the first of ., tests
         /// and tests/jig that has a jig.yaml)
@@ -131,6 +132,7 @@ enum Commands {
     },
 
     /// Render templates for a test case (dry-run, no cluster needed)
+    #[command(after_help = REFERENCE)]
     Render {
         /// Test case to render
         #[arg(long)]
