@@ -150,8 +150,18 @@ impl TemplateRenderer {
     }
 
     /// Fails on a read of a dimension, const or cluster fact that does not exist, in any `{{ }}` or
-    /// `{% %}` tag of `template`. Text outside the tags is not evaluated, so it is not checked.
+    /// `{% %}` tag of `template`. Text outside the tags and inside `{% raw %}` is not evaluated, so
+    /// it is not checked, and neither is a read guarded by `| default(` or `is defined`, which
+    /// says the name may be missing.
     fn check_declared_reads(&self, template: &str) -> Result<()> {
+        static RAW: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?s)\{%-?\s*raw\s*-?%\}.*?\{%-?\s*endraw\s*-?%\}")
+                .expect("the raw pattern is valid")
+        });
+        static GUARD: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^\s*(?:\|\s*default\s*\(|is\s+(?:not\s+)?defined\b)")
+                .expect("the guard pattern is valid")
+        });
         static TAG: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?s)\{\{.*?\}\}|\{%.*?%\}").expect("the tag pattern is valid")
         });
@@ -164,8 +174,12 @@ impl TemplateRenderer {
             )
             .expect("the read pattern is valid")
         });
-        for tag in TAG.find_iter(template) {
+        let template = RAW.replace_all(template, "");
+        for tag in TAG.find_iter(&template) {
             for read in READ.captures_iter(tag.as_str()) {
+                if GUARD.is_match(&tag.as_str()[read.get(0).map_or(0, |m| m.end())..]) {
+                    continue;
+                }
                 let name = read
                     .get(2)
                     .or_else(|| read.get(3))

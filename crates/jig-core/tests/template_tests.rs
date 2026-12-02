@@ -473,8 +473,12 @@ fn renderer_with_version_dimension() -> TemplateRenderer {
     "'facts.openshift' reads nothing, because facts are under 'facts.cluster', such as 'facts.cluster.openshift'"
 )]
 #[case::const_none_declared(
-    "{{ consts.heap | default(value='1g') }}",
+    "{{ consts.heap }}",
     "'consts.heap' is not a const of jig.yaml or the case (it has none)"
+)]
+#[case::default_elsewhere_in_the_tag(
+    "{{ consts.heap ~ consts.size | default(value='1') }}",
+    "'consts.heap' is not a const"
 )]
 fn a_read_of_an_undeclared_name_is_an_error(#[case] template: &str, #[case] expected: &str) {
     let message = format!(
@@ -494,6 +498,11 @@ fn a_read_of_an_undeclared_name_is_an_error(#[case] template: &str, #[case] expe
 #[case::longer_path("{{ namespaces.consts | default(value='x') }}")]
 #[case::suite_dimension("{% if dimensions.shared_only %}x{% endif %}")]
 #[case::field_of_a_dimension("{{ dimensions.version | length }}")]
+#[case::with_a_default("{{ consts.heap | default(value='1g') }}")]
+#[case::tested_defined("{% if dimensions.nosuch is defined %}x{% endif %}")]
+#[case::tested_not_defined("{% if facts.cluster.nosuch is not defined %}x{% endif %}")]
+#[case::raw_block("{% raw %}{{ dimensions.nosuch }}{% endraw %}")]
+#[case::raw_block_trimmed("{%- raw -%}{% if consts.nosuch %}{%- endraw -%}")]
 fn reads_that_are_not_undeclared_names_render(#[case] template: &str) {
     let renderer =
         renderer_with_version_dimension().with_suite_dimensions(&["shared_only".to_string()]);

@@ -2118,6 +2118,7 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | `{{ env.<VAR> }}` | the environment jig runs in. An unset variable is a render error, falsy in an `{% if %}`, and `{{ env.VAR \| default(value='x') }}` supplies a fallback |
 
 Reading a dimension, const or cluster fact that does not exist is a render error, in an `if:` and in any `{{ }}` or `{% %}` tag, and the error names the closest declared name.
+A read followed by `| default(...)` or tested with `is defined` or `is not defined` says the name may be missing, so it is not an error, and neither is anything inside `{% raw %}`.
 A dimension `jig.yaml` declares counts in every case, even one that does not list it, so a file several cases share can test `{% if dimensions.use_tls %}` or read `dimensions.realm | default(value="CLUSTER.LOCAL")` and get false or the default where the case leaves it out.
 A const that only some cases declare cannot be read that way.
 
