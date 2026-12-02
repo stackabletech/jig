@@ -8,7 +8,7 @@ It replaces [kuttl](https://kuttl.dev) for testing the Stackable Data Platform (
 
 ## Installing
 
-There are no releases yet, so build it.
+On 2026-12-02 there is no jig release, so build it from source.
 This needs a Rust toolchain and read access to this repository.
 
 ```bash

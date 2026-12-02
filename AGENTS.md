@@ -182,10 +182,12 @@ Hard-wrapped prose in the older documents predates the rule.
 ### Comments
 
 Default to none, and match the density around you.
-A comment earns its place for one of four things: a constraint the code cannot express (an invariant, an ordering requirement, a unit, ownership).
-A workaround with its cause named.
-A deliberate omission, so the next reader does not "fix" it.
-A toolchain annotation.
+A comment earns its place for one of four things:
+
+- a constraint the code cannot express (an invariant, an ordering requirement, a unit, ownership)
+- a workaround, with its cause named
+- a deliberate omission, so the next reader does not "fix" it
+- a toolchain annotation
 
 Never restate the next line or the function name.
 Never explain why the change is correct: that is addressed to a reviewer and becomes noise on merge.
@@ -196,7 +198,8 @@ Keep inline comments short.
 Past two or three lines, the argument for the change has usually leaked in.
 It belongs in the commit.
 
-A doc comment is a **contract**, not a description: write one where the signature leaves a question the caller must answer: units, failure modes, what panics, what it takes ownership of.
+A doc comment is a **contract**, not a description.
+Write one where the signature leaves a question the caller must answer: units, failure modes, what panics, what it takes ownership of.
 A doc comment restating the function name is worse than none, because it looks maintained.
 
 **The argument for a design lives in the commit that made it, not in the code.**
@@ -213,7 +216,7 @@ One concept per section, and link rather than repeat.
 Use the full name Stackable Data Platform (SDP) once in anything external, then SDP.
 Bundled Apache components get their Apache names in formal prose: check first, because Trino is not one.
 Never invent a version number, a roadmap item or a behaviour.
-Say the question is open.
+If the answer is not known, say the question is open.
 
 ### Commit messages
 
@@ -229,9 +232,12 @@ Never a private tracker ID.
 
 load-bearing, belt and braces, wired up, in flight, orbit, land and surface as verbs, non-trivial, meaningfully, fundamentally, robust, seamless, leverage, delve.
 
-Also: "not X, but Y" where Y alone was the point.
-Stacked hedges ("may potentially").
-And a three-item list where one item carries the meaning.
+Also avoid:
+
+- "not X, but Y" where Y alone was the point
+- stacked hedges ("may potentially")
+- a three-item list where one item carries the meaning
+
 Keep connective tissue: "because", "so", "unless", "which means" carry cause and condition, and cutting them makes the text worse.
 
 ### The test

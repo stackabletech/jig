@@ -146,7 +146,7 @@ Whatever a `run:` step or a chart created counts, and a namespace that cannot be
 `--cleanup never` keeps every namespace, empty or not, and `--cleanup always` deletes every one whose teardown succeeds.
 A passed combination whose namespace is still there, under `--cleanup never` or because its teardown failed before deleting it under [`teardown: best_effort`](reference.md#teardown), is named too, after the failure report, as `namespace  <name>  (kept: kubectl delete ns <name>)` for a run of one combination and as a list of combinations and namespaces for several.
 `--report-json` marks it `namespace_kept`.
-When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed, once debugged: jig cleanup --run <id>)`.
+When a case kept more than one namespace, its failure footers say `(kept)` without a command, and when the whole run kept more than one, its last line gives one for all of them: `run  <id>  (3 namespaces kept, 2 of them failed. Once debugged: jig cleanup --run <id>)`.
 It removes the failed combinations' namespaces too, which is why the line counts them.
 When every kept namespace passed it says only `(2 namespaces kept: jig cleanup --run <id>)`.
 A teardown that failed before it deleted the namespace, such as on a Pod that will not go, leaves the namespace `kept`, under `--cleanup always` and for a failed combination too, and `--report-json` marks it `namespace_kept`.
@@ -666,7 +666,7 @@ The tasks are in the failure text instead, and neither tasks nor steps have a du
 | `passed` | no child element |
 | `failed` | `<failure>`, its `message` the first failed task and the first line of its error |
 | `errored` | `<error>`, its `message` the first line of the error |
-| `skipped` | `<skipped>`, its `message` the reason: `fail-fast`, `interrupted`, or `run stopped:` and why; its text is the task timeline when the combination had started, so an interrupted one shows what its cancelled task was waiting for |
+| `skipped` | `<skipped>`, its `message` the reason: `fail-fast`, `interrupted`, or `run stopped:` and why. Its text is the task timeline when the combination had started, so an interrupted one shows what its cancelled task was waiting for |
 | no outcome | `<error>` with the `message` `no outcome recorded`, so it never reads as a pass |
 
 The text of a `<failure>` or `<error>` is the combination's section of the failure report without colour: the task timeline, every failed task's error and output, the namespace and whether it was kept, `state` under `--dump-dir`, and the `reproduce` command.
@@ -846,13 +846,13 @@ Failures set the span status to error and propagate outward, so filtering a trac
 
 | Span | When |
 | --- | --- |
-| `case <name>` | the run; the root |
+| `case <name>` | the run, the root |
 | `combination <dims>` | one set of dimension values |
 | `task <id>` | a DAG node |
 | `step <label>` | one action in a task |
 | `assert <Kind>/<name>` | one asserted object, for as long as it is polled |
-| `state_dump` | saving a failed namespace under `--dump-dir`; each thing it could not save is a `state_dump.not_saved` event on it |
-| `cleanup` | the ordered teardown, which is usually the surprise; each delete it could not do is a `cleanup.warning` event on it |
+| `state_dump` | saving a failed namespace under `--dump-dir`. Each thing it could not save is a `state_dump.not_saved` event on it |
+| `cleanup` | the ordered teardown, which is usually the surprise. Each delete it could not do is a `cleanup.warning` event on it |
 
 Attributes use OpenTelemetry conventions where they exist: `test.suite.name`, `test.case.name`, `test.case.result.status`, `k8s.namespace.name`, `process.command_line`, `process.exit.code`, `http.request.method`, `url.full`, `server.address`, `server.port`, `http.response.status_code`, `k8s.pod.name`, `k8s.container.name`, `file.path`, `file.directory`, `error.type`, and `jig.*` for the rest: `jig.case`, `jig.combination.index`, `jig.dimension.<name>` per dimension, `jig.task.id`, `jig.step.index`, `jig.step.label`, `jig.step.items`, `jig.resource.kind`/`jig.resource.name`/`jig.resource.api_version`, `jig.helm.release`, `jig.helm.chart`, `jig.operators.release` and `jig.operators.versions` (`<operator>=<version>`, comma-separated), `jig.operator`, `jig.operator.replicas` and `jig.operator.restored_after` (`passed`, `failed` or `cancelled`), `jig.namespace`, `jig.var.name`, `jig.var.value`, `jig.var.from_task`, `jig.condition`, `jig.skip.reason`, `jig.cancel.reason`, `jig.remains.window_ms`, `jig.wait.limit_ms`, `jig.elapsed_ms`, `jig.detail`, `jig.diff`, `jig.log.lines`, `jig.log.cut`, `jig.rejected`, the text a [`rejected:`](reference.md#rejected-the-request-has-to-be-refused-for-this-reason) step expects, on its step span, and `jig.service_account`, a step's [`as:`](reference.md#as-run-a-step-as-a-serviceaccount) as written, on its step span.
 
@@ -894,7 +894,7 @@ Export problems are reported through `tracing`, so `RUST_LOG=warn` reports a col
 
 ## Running jig in CI
 
-A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release.
+A GitHub Actions job that runs an operator repository's jig suite against a throwaway cluster, with jig pinned to a release or, while there is none, to a commit.
 jig installs the operators the suite's `jig.yaml` lists, at the versions of the SDP release the job names.
 It uses the container image, which carries jig with pinned kubectl, helm and stackablectl, so nothing but Docker is needed on the runner:
 

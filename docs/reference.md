@@ -171,9 +171,9 @@ What the run varies.
 
 | Form | For | Values |
 | --- | --- | --- |
-| `type: bool` | a flag | `false`, `true`, in that order, so `last` is `true`; default `false`, or whatever `default:` declares |
-| `type: image` | a product version | from `values:`; `default:` required |
-| `values:` alone | anything else | from `values:`; `default:` required |
+| `type: bool` | a flag | `false`, `true`, in that order, so `last` is `true`. Default `false`, or whatever `default:` declares |
+| `type: image` | a product version | from `values:`. `default:` required |
+| `values:` alone | anything else | from `values:`. `default:` required |
 
 A value is a string or `true`/`false`.
 A number is refused, because YAML has already reshaped it by the time jig sees it: unquoted `3.10` is the number `3.1`, and the dimension would test a version nobody wrote.
@@ -228,8 +228,8 @@ namespace:
 | Key | |
 | --- | --- |
 | `name:` | required |
-| `value:` | required; rendered like every other string in a config, so it can read a dimension |
-| `if:` | optional; the same expression as a task's `if:`. Absent means unconditional |
+| `value:` | required: rendered like every other string in a config, so it can read a dimension |
+| `if:` | optional: the same expression as a task's `if:`. Absent means unconditional |
 
 jig applies what is declared and decides nothing, so a case needing `baseline` writes `baseline`.
 
@@ -558,7 +558,7 @@ Its steps get it as `{{ vars.<name> }}`.
 | `apiVersion:` | required, as on an assertion |
 | `kind:` | required |
 | `name:` | required |
-| `field:` | required; a path into the resource |
+| `field:` | required: a path into the resource |
 
 Each of the four is a template, rendered with everything a step sees except `vars`, because a task's bindings are read before any of them is bound.
 `name: "{{ namespace }}-zk"` reads a different object in each namespace, and `jig lint` reports a binding that does not render.
@@ -1012,7 +1012,7 @@ Install a chart into the test namespace.
 | --- | --- |
 | `release:` | required |
 | `chart:` | required |
-| `repo:` | chart repository URL; omit for a chart already on disk |
+| `repo:` | chart repository URL. Omit for a chart already on disk |
 | `version:` | **required when `repo:` is set** |
 | `values:` | a values file, relative to the case directory |
 
@@ -1434,9 +1434,9 @@ data:
 | Value | |
 | --- | --- |
 | `match` | poll until the declared fields match, or the deadline passes |
-| `absent` | poll until the named resource is gone (kuttl's `*-errors.yaml`); for objects it cannot name, see [None left](#none-left) |
-| `all` | poll until every object of the kind carrying the other labels matches, and, with `jig.stackable.tech/count`, until exactly that many do; see [Every object of a kind](#every-object-of-a-kind) |
-| `any` | poll until an Event matches the declared fields, or with `jig.stackable.tech/count: "0"` until none does; see [Events](#events) |
+| `absent` | poll until the named resource is gone (kuttl's `*-errors.yaml`). For objects it cannot name, see [None left](#none-left) |
+| `all` | poll until every object of the kind carrying the other labels matches, and, with `jig.stackable.tech/count`, until exactly that many do, see [Every object of a kind](#every-object-of-a-kind) |
+| `any` | poll until an Event matches the declared fields, or with `jig.stackable.tech/count: "0"` until none does, see [Events](#events) |
 
 `absent` matches on name only.
 Declaring fields is an error: ignoring them silently would be a false pass.
@@ -1995,7 +1995,7 @@ The root element is a key, so its name is asserted too.
 A namespace prefix stays part of the name: `<log4j:configuration>` is the key `log4j:configuration`, and `xmlns:log4j` is an ordinary `@xmlns:log4j` attribute.
 Text is the element's value when it has nothing else and `#text` when it also has attributes or children.
 
-**Selecting an element**, `property[@name=Partitions]` picks the `property` whose `@name` is `Partitions`:
+**Selecting an element.** `property[@name=Partitions]` picks the `property` whose `@name` is `Partitions`:
 
 ```yaml
   state-management.xml:
@@ -2073,7 +2073,7 @@ Every object jig creates or applies is labelled with where it came from, so it c
 | `jig.stackable.tech/run` | one `jig run`, shared by every combination it started |
 | `jig.stackable.tech/combination` | the namespace, which is already unique per combination |
 | `jig.stackable.tech/dim-<name>` | one per dimension value |
-| `jig.stackable.tech/task` | the task that applied it; absent on the namespace itself |
+| `jig.stackable.tech/task` | the task that applied it. Absent on the namespace itself |
 
 An operator Deployment an [`operator:`](#operator-stop-an-operator-for-part-of-a-task) step stopped carries `jig.stackable.tech/stopped-by` with the run id and the annotation `jig.stackable.tech/replicas` until it is started again.
 It gets none of the labels above, since jig did not create it.
@@ -2102,15 +2102,15 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | Variable | |
 | --- | --- |
 | `{{ namespace }}` | this combination's namespace |
-| `{{ namespaces.<name> }}` | the namespace generated for an entry of the case's [`namespaces:`](#namespaces), `<namespace>-<name>`; a name the case does not declare is a render error |
+| `{{ namespaces.<name> }}` | the namespace generated for an entry of the case's [`namespaces:`](#namespaces), `<namespace>-<name>`. A name the case does not declare is a render error |
 | `{{ consts.<key> }}` | from `jig.yaml` and the scenario's own `consts:` |
-| `{{ dimensions.<key> }}` | this combination's value; `.version` and `.custom_image` for an image dimension |
+| `{{ dimensions.<key> }}` | this combination's value. `.version` and `.custom_image` for an image dimension |
 | `{{ facts.cluster.<key> }}` | detected properties of the cluster |
 | `{{ vars.<name> }}` | this task's `vars:` bindings |
-| `{{ operators.version }}` | the operator version the case's [`operators:`](#operators) installed, or its latest [`operators:` step](#operators-1) moved to, such as `0.0.0-dev`; `jig render` and `jig lint` show `<operators.version>` |
-| `{{ release }}` | the SDP release `jig run --release` names, such as `26.11`; without the flag it is not set, so `{{ release }}` alone is a render error and `{{ release \| default(value="dev") }}` gives the value a run without the flag uses. `jig render` and `jig lint` run without it |
+| `{{ operators.version }}` | the operator version the case's [`operators:`](#operators) installed, or its latest [`operators:` step](#operators-1) moved to, such as `0.0.0-dev`. `jig render` and `jig lint` show `<operators.version>` |
+| `{{ release }}` | the SDP release `jig run --release` names, such as `26.11`. Without the flag it is not set, so `{{ release }}` alone is a render error and `{{ release \| default(value="dev") }}` gives the value a run without the flag uses. `jig render` and `jig lint` run without it |
 | `{{ test_dir }}` | absolute path to the test directory, for files shared between cases |
-| `{{ env.<VAR> }}` | the environment jig runs in; an unset variable is a render error, falsy in an `{% if %}`, and `{{ env.VAR \| default(value='x') }}` supplies a fallback |
+| `{{ env.<VAR> }}` | the environment jig runs in. An unset variable is a render error, falsy in an `{% if %}`, and `{{ env.VAR \| default(value='x') }}` supplies a fallback |
 
 A const, dimension or `vars:` name takes letters, digits and underscores, and does not start with a digit, because the templates read it as `consts.<name>`, `dimensions.<name>` or `vars.<name>`.
 Tera reads `consts.coordinator-heap` as `consts.coordinator` minus `heap`, so a hyphenated name is an error when the file is loaded, and the error names the underscore form.
@@ -2156,7 +2156,7 @@ Detected values are printed in the startup block.
 
 `--fact openshift=true` overrides one, which is how the OpenShift path gets exercised without an OpenShift cluster.
 The startup line says which of the two happened.
-An unknown name is an error, not a silently inert flag: `--fact openshfit=true` reports `unknown fact 'openshfit' (jig knows: openshift`.)
+An unknown name is an error, not a silently inert flag: `--fact openshfit=true` reports `unknown fact 'openshfit' (jig knows: openshift)`.
 
 ## Command line
 
@@ -2202,35 +2202,35 @@ See [How a run is put together](#how-a-run-is-put-together).
 | --- | --- | --- |
 | `--case <name>` | all cases | run one case |
 | `--all` | | run every dimension combination |
-| `--preset <name>` | `default_preset` | pin dimensions and narrow cases; given explicitly, implies `--all` for what it does not pin |
-| `--set <pairs>` | | pin dimensions; repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. One value per dimension. `last` is understood. A name that is not a dimension replaces a const; see [Replacing a const for one run](#replacing-a-const-for-one-run) |
-| `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values; see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
-| `--image <dim>=[<version>=]<image>` | | give a `type: image` dimension a custom image, for every version or for one; same section |
-| `--context <name>` | the current context | the kubeconfig context to run against; see [One cluster for the whole run](#one-cluster-for-the-whole-run) |
+| `--preset <name>` | `default_preset` | pin dimensions and narrow cases. Given explicitly, implies `--all` for what it does not pin |
+| `--set <pairs>` | | pin dimensions, repeatable *and* comma-separated, so a whole combination from `list cases --expanded` pastes at once. One value per dimension. `last` is understood. A name that is not a dimension replaces a const, see [Replacing a const for one run](#replacing-a-const-for-one-run) |
+| `--add <dim>=<value>` | | add a value `jig.yaml` does not declare to the dimension's values, see [Testing a value the suite does not declare](#testing-a-value-the-suite-does-not-declare) |
+| `--image <dim>=[<version>=]<image>` | | give a `type: image` dimension a custom image, for every version or for one. Same section |
+| `--context <name>` | the current context | the kubeconfig context to run against, see [One cluster for the whole run](#one-cluster-for-the-whole-run) |
 | `--fact <k>=<v>` | | override a detected cluster fact, repeatable |
-| `--operator <name>=<version>` | | install this version of an operator `jig.yaml`'s [`operators:`](#operators-the-sdp-operators-the-suite-needs) lists, rather than the one it names; repeatable |
-| `--skip-operator <name>` | | leave an operator `jig.yaml`'s `operators:` lists to whatever the cluster runs; repeatable |
+| `--operator <name>=<version>` | | install this version of an operator `jig.yaml`'s [`operators:`](#operators-the-sdp-operators-the-suite-needs) lists, rather than the one it names, repeatable |
+| `--skip-operator <name>` | | leave an operator `jig.yaml`'s `operators:` lists to whatever the cluster runs, repeatable |
 | `--skip-release` | off | install none of `jig.yaml`'s `operators:` |
-| `--release <sdp-release>` | | install `jig.yaml`'s `operators:` at the versions this SDP release names, such as `26.11`, rather than those `jig.yaml` gives; `--operator` still replaces one. Templates read it as [`{{ release }}`](#templating), and the reproduce command repeats it |
-| `--shard <i>/<n>` | | run only the i-th of n parts of the run, to spread it over n clusters; see [Splitting a run over several clusters](operations.md#splitting-a-run-over-several-clusters) |
+| `--release <sdp-release>` | | install `jig.yaml`'s `operators:` at the versions this SDP release names, such as `26.11`, rather than those `jig.yaml` gives. `--operator` still replaces one. Templates read it as [`{{ release }}`](#templating), and the reproduce command repeats it |
+| `--shard <i>/<n>` | | run only the i-th of n parts of the run, to spread it over n clusters, see [Splitting a run over several clusters](operations.md#splitting-a-run-over-several-clusters) |
 | `--parallel <n>` | `1` | combinations of one case to run at once, at least 1 |
-| `--fail-fast` | off | stop at the first failed combination: it runs no further task, and no further combination or case starts; combinations already running under `--parallel` finish. Each combination not started is `skipped` with the reason `fail-fast` in the counts and every report, and in the closing list of a plain run; the live view says `fail-fast: jig did not start <n> cases` instead, since its closing list has only the failed rows |
-| `--pause-on-failure` | off | before a failed combination's teardown, print its namespaces and how to inspect them, and wait for Enter or Ctrl+C; needs a terminal and `--parallel 1`, see [Pausing at a failure](#pausing-at-a-failure) |
-| `--repeat <n>` | `1` | run each selected combination n times, each in its own namespace, from 1 to 100; see [Measuring a flaky failure](#measuring-a-flaky-failure) |
+| `--fail-fast` | off | stop at the first failed combination: it runs no further task, and no further combination or case starts. Combinations already running under `--parallel` finish. Each combination not started is `skipped` with the reason `fail-fast` in the counts and every report, and in the closing list of a plain run. The live view says `fail-fast: jig did not start <n> cases` instead, since its closing list has only the failed rows |
+| `--pause-on-failure` | off | before a failed combination's teardown, print its namespaces and how to inspect them, and wait for Enter or Ctrl+C. Needs a terminal and `--parallel 1`, see [Pausing at a failure](#pausing-at-a-failure) |
+| `--repeat <n>` | `1` | run each selected combination n times, each in its own namespace, from 1 to 100, see [Measuring a flaky failure](#measuring-a-flaky-failure) |
 | `--timeout <dur>` | `5m` | default task deadline |
 | `--poll-interval <dur>` | `5s` | how often an assertion is re-checked |
-| `--max-timeout <dur>` | | cap *every* task deadline, including one a case declares; for checking that something fails at all |
+| `--max-timeout <dur>` | | cap *every* task deadline, including one a case declares. For checking that something fails at all |
 | `--cleanup <when>` | `on-success` | `always`, `on-success`, `never` |
 | `--cleanup-timeout <dur>` | `10m` | for the ordered teardown, including waiting for the namespace |
-| `--progress <mode>` | `auto` | `auto` is a live block when stdout is a terminal and one line per event otherwise; `plain` is always one line per event. Without the block, `--all` and `--preset` head each case with `=== <case> ===` |
-| `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
+| `--progress <mode>` | `auto` | `auto` is a live block when stdout is a terminal and one line per event otherwise. `plain` is always one line per event. Without the block, `--all` and `--preset` head each case with `=== <case> ===` |
+| `--color <when>` | `auto` | `auto` respects `NO_COLOR`. `always`, `never` |
 | `--verbose` | off | keep output from passing tasks in the failure report |
-| `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output; each step's start and duration are in it, see [How long each step took](operations.md#how-long-each-step-took) |
-| `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view; see [JUnit XML](operations.md#junit-xml) |
-| `--report-markdown <path>` | | the results as GitHub-flavoured Markdown, to post on a pull request or an issue; see [Markdown for a pull request](operations.md#markdown-for-a-pull-request) |
-| `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown; see [Saving a failed namespace](operations.md#saving-a-failed-namespace) |
-| `--dump-on <when>` | `failure` | `failure`, `always`: which combinations `--dump-dir` saves; `always` saves passed ones too, and needs `--dump-dir` |
-| `--otlp [url]` | off | export OpenTelemetry spans; no value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| `--report-json <path>` | | machine-readable results, written to a file so it cannot interleave with live output. Each step's start and duration are in it, see [How long each step took](operations.md#how-long-each-step-took) |
+| `--report-junit <path>` | | the results as JUnit XML, for a CI system's test view, see [JUnit XML](operations.md#junit-xml) |
+| `--report-markdown <path>` | | the results as GitHub-flavoured Markdown, to post on a pull request or an issue, see [Markdown for a pull request](operations.md#markdown-for-a-pull-request) |
+| `--dump-dir <path>` | | write a failed combination's objects, events and container logs here before teardown, see [Saving a failed namespace](operations.md#saving-a-failed-namespace) |
+| `--dump-on <when>` | `failure` | `failure`, `always`: which combinations `--dump-dir` saves. `always` saves passed ones too, and needs `--dump-dir` |
+| `--otlp [url]` | off | export OpenTelemetry spans. No value means use `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `--no-assertions` | off | demo mode: apply everything, assert nothing |
 | `--config <path>` | `<test-directory>/jig.yaml` | |
 | `--test-directory <path>` | the first of `.`, `tests` and `tests/jig` with a `jig.yaml` | |
@@ -2411,13 +2411,13 @@ jig cleanup --all --yes                # remove it
 
 | Flag | Default | |
 | --- | --- | --- |
-| `--run <id>` | | the run whose leftovers to remove; the id is in the [startup block](#the-startup-block) and on the last line of the run |
+| `--run <id>` | | the run whose leftovers to remove. The id is in the [startup block](#the-startup-block) and on the last line of the run |
 | `--all` | | everything labelled `app.kubernetes.io/managed-by=jig` |
 | `--yes` | off | confirms `--all` |
 | `--dry-run` | off | lists what would be removed and removes nothing |
 | `--cleanup-timeout <dur>` | `10m` | how long to wait for the namespaces to go |
-| `--context <name>` | the current context | the kubeconfig context to clean up; see [One cluster for the whole run](#one-cluster-for-the-whole-run) |
-| `--color <when>` | `auto` | `auto` respects `NO_COLOR`; `always`, `never` |
+| `--context <name>` | the current context | the kubeconfig context to clean up, see [One cluster for the whole run](#one-cluster-for-the-whole-run) |
+| `--color <when>` | `auto` | `auto` respects `NO_COLOR`. `always`, `never` |
 
 One of `--run` and `--all` is required.
 `--all` also removes the namespaces of a run still going, on a shared cluster someone else's, so without `--dry-run` it is refused unless `--yes` is given.
@@ -2476,7 +2476,7 @@ lazy-pattern
 This collects, because the question is whether the *suite* is sound before anyone spends a cluster run.
 Errors come before warnings.
 
-**Errors**, the suite cannot work:
+**Errors** mean the suite cannot work:
 
 | |
 | --- |
@@ -2494,7 +2494,7 @@ Errors come before warnings.
 | a case name longer than 46 characters, which makes its namespace longer than Kubernetes allows |
 | a [`namespaces:`](#namespaces) entry that makes its namespace longer than 63 characters with this case name, `jig-<case>-<12 characters>-<name>` |
 
-**Warnings**, it works and says less than it looks like:
+**Warnings** mean it works and says less than it looks like:
 
 | |
 | --- |
