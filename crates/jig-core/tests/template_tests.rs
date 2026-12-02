@@ -318,7 +318,7 @@ fn an_unset_env_var_is_named_without_listing_the_environment() {
     assert!(!message.contains("JIG_TEST_SET_ELSEWHERE"), "{message}");
 }
 
-/// Another map's fields are the template's own names, so listing them helps and is left to Tera.
+/// Another map's fields are the template's own names, so listing them helps.
 #[test]
 fn an_undefined_const_still_lists_the_consts() {
     let consts = HashMap::from([("heap".to_string(), yaml_serde::Value::from("1g"))]);
@@ -333,7 +333,10 @@ fn an_undefined_const_still_lists_the_consts() {
         "{:#}",
         renderer.render_string("{{ consts.hepa }}").unwrap_err()
     );
-    assert!(message.contains("Available fields: heap"), "{message}");
+    assert!(
+        message.contains("'consts.hepa' is not a const of jig.yaml or the case. Did you mean 'heap'? (it has heap)"),
+        "{message}"
+    );
 }
 
 /// An upgrade case picks one of two patch tasks with these conditions, so exactly one must hold.
@@ -437,4 +440,64 @@ fn release_without_the_flag_fails_unless_the_template_gives_a_default() {
     );
     let error = renderer.render_string("{{ release }}").unwrap_err();
     assert!(format!("{error:#}").contains("release"), "{error:#}");
+}
+
+fn renderer_with_version_dimension() -> TemplateRenderer {
+    let dimensions = HashMap::from([("version".to_string(), yaml_serde::Value::from("1.0"))]);
+    TemplateRenderer::new(
+        "ns",
+        &HashMap::new(),
+        &dimensions,
+        &jig_core::facts::ClusterFacts::detect(&[]),
+        std::path::Path::new("tests/fixtures/simple/tests/smoke"),
+    )
+}
+
+/// Tera reads a missing last segment as undefined, which is false, so a misspelt name in a
+/// condition or a `{% if %}` would drop what it guards without a word.
+#[rstest::rstest]
+#[case::condition_dimension(
+    "{% if dimensions.verison == '1.0' %}x{% endif %}",
+    "'dimensions.verison' is not a declared dimension. Did you mean 'version'?"
+)]
+#[case::quoted_bracket(
+    "{{ dimensions['verison'] }}",
+    "'dimensions.verison' is not a declared dimension"
+)]
+#[case::fact(
+    "{% if facts.cluster.opneshift %}x{% endif %}",
+    "'facts.cluster.opneshift' is not a cluster fact jig knows. Did you mean 'openshift'?"
+)]
+#[case::facts_without_cluster(
+    "{% if facts.openshift %}x{% endif %}",
+    "'facts.openshift' reads nothing, because facts are under 'facts.cluster', such as 'facts.cluster.openshift'"
+)]
+#[case::const_none_declared(
+    "{{ consts.heap | default(value='1g') }}",
+    "'consts.heap' is not a const of jig.yaml or the case (it has none)"
+)]
+fn a_read_of_an_undeclared_name_is_an_error(#[case] template: &str, #[case] expected: &str) {
+    let message = format!(
+        "{:#}",
+        renderer_with_version_dimension()
+            .render_string(template)
+            .unwrap_err()
+    );
+    assert!(message.contains(expected), "{message}");
+}
+
+/// Text outside a tag is not evaluated, a longer path ending in a scope's name is not a read of
+/// it, and a dimension the suite declares is readable in a case that does not list it, as a file
+/// several cases share does.
+#[rstest::rstest]
+#[case::outside_a_tag("# dimensions.verison is mentioned here\n")]
+#[case::longer_path("{{ namespaces.consts | default(value='x') }}")]
+#[case::suite_dimension("{% if dimensions.shared_only %}x{% endif %}")]
+#[case::field_of_a_dimension("{{ dimensions.version | length }}")]
+fn reads_that_are_not_undeclared_names_render(#[case] template: &str) {
+    let renderer =
+        renderer_with_version_dimension().with_suite_dimensions(&["shared_only".to_string()]);
+    renderer
+        .render_string(template)
+        .unwrap_or_else(|error| panic!("{template}: {error:#}"));
 }

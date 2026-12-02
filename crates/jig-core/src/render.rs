@@ -22,11 +22,14 @@ const PREVIEW_NAMESPACE: &str = "jig-preview-ns";
 ///
 /// No cluster is asked anything: facts take their undetected values, so a fact-dependent `if:`
 /// takes its false branch, and each of a task's `vars:` renders as the binding it would read.
+/// `suite_dimensions` are the dimensions jig.yaml declares, which a template may read whether or
+/// not the case lists them.
 pub fn render(
     case: &TestCase,
     scenario: &Scenario,
     consts: &HashMap<String, yaml_serde::Value>,
     dimensions: &HashMap<String, yaml_serde::Value>,
+    suite_dimensions: &HashMap<String, crate::config::DimensionDef>,
     command_line: &CommandLineValues,
     out: &mut String,
 ) -> Result<()> {
@@ -38,6 +41,7 @@ pub fn render(
         &crate::facts::ClusterFacts::detect(&[]),
         &case.dir,
     )
+    .with_suite_dimensions(suite_dimensions.keys())
     .with_namespaces(&extra_namespaces)
     .with_operators_placeholder(scenario)
     .with_release(command_line.release.as_deref());

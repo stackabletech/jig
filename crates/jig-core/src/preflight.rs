@@ -101,6 +101,7 @@ pub async fn check_cluster_scoped_names(
 
         for dimensions in &combinations {
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)
+                .with_suite_dimensions(config.dimensions.keys())
                 .with_namespaces(&scenario.extra_namespaces(SENTINEL))
                 .with_operators_placeholder(&scenario)
                 .with_release(config.command_line.release.as_deref());
@@ -371,6 +372,7 @@ pub async fn check_kinds_served(
 
         for dimensions in &combinations {
             let renderer = TemplateRenderer::new(SENTINEL, &consts, dimensions, facts, &case.dir)
+                .with_suite_dimensions(config.dimensions.keys())
                 .with_namespaces(&scenario.extra_namespaces(SENTINEL))
                 .with_operators_placeholder(&scenario)
                 .with_release(config.command_line.release.as_deref());

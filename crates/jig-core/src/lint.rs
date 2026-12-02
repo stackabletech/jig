@@ -263,6 +263,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         &crate::facts::ClusterFacts::detect(&[]),
         &case.dir,
     )
+    .with_suite_dimensions(config.dimensions.keys())
     .with_namespaces(&extra_namespaces)
     .with_operators_placeholder(&scenario);
     let namespaces: Vec<&str> = std::iter::once(LINT_NAMESPACE)
@@ -270,6 +271,7 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         .collect();
     let other_cluster = match other_cluster_renderer(&consts, &dimensions, &case.dir) {
         Ok(renderer) => renderer
+            .with_suite_dimensions(config.dimensions.keys())
             .with_namespaces(&scenario.extra_namespaces(OTHER_CLUSTER_NAMESPACE))
             .with_operators_placeholder(&scenario),
         Err(error) => {
@@ -299,6 +301,14 @@ fn check_case(config: &Config, case: &TestCase) -> Vec<Finding> {
         let mut values = bind_placeholders(&scenario, task, "");
         values.extend(bound.clone());
         let renderer = renderer.with_vars(&values);
+        if let Some(condition) = &task.if_condition
+            && let Err(error) = renderer.evaluate_condition(condition)
+        {
+            findings.push(Finding::error(
+                at,
+                format!("task '{}', 'if: {condition}': {error:#}", task.id),
+            ));
+        }
         let mut other_values = bind_placeholders(&scenario, task, "other ");
         other_values.extend(var_placeholders(task, "other "));
         let other_cluster = other_cluster.with_vars(&other_values);

@@ -1075,6 +1075,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "strsim",
  "tera",
  "terminal_size",
  "tokio",

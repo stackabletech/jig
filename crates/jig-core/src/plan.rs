@@ -356,7 +356,7 @@ fn refuse_unread_images(config: &RunConfig, image_checks: Vec<ImageCheck<'_>>) -
     // Every combination, because another dimension can decide whether the image is read.
     for (name, case, scenario, consts, combinations) in image_checks {
         for combination in combinations {
-            if renders_custom_image(case, &scenario, &consts, &combination, name)? {
+            if renders_custom_image(config, case, &scenario, &consts, &combination, name)? {
                 continue;
             }
             let dimensions: Vec<String> = dimension_pairs(&combination)
@@ -438,6 +438,7 @@ fn selected<'a>(versions: impl Iterator<Item = (&'a String, &'a Vec<String>)>) -
 /// Rendered as `jig render` does, so with undetected cluster facts: a template that reads the image
 /// only under a fact that is true on the cluster counts as not reading it.
 fn renders_custom_image(
+    config: &RunConfig,
     case: &TestCase,
     scenario: &Scenario,
     consts: &HashMap<String, yaml_serde::Value>,
@@ -451,6 +452,7 @@ fn renders_custom_image(
             scenario,
             consts,
             dimensions,
+            &config.dimensions,
             &CommandLineValues::default(),
             &mut out,
         )

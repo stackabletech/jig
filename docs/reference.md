@@ -531,7 +531,7 @@ Most often a fact: `if: facts.cluster.openshift`.
 A task skipped by its condition does **not** skip its dependents.
 A task that fails does.
 A condition that cannot be evaluated, such as `dimensions.nosuch | length > 0`, fails its task, and teardown follows `--cleanup` as for any other failure.
-Comparing an undefined name is not an error: `dimensions.nosuch == "x"` is false, and the task is skipped.
+A dimension, const or fact that does not exist fails its task, and `jig lint` reports it, so a misspelt name cannot skip a task: `if: dimensions.use_tsl` names the closest declared name, `use_tls`.
 
 The output says which way the condition went, both ways: `Skipped: condition '...' is false`, or `running: condition '...' is true`.
 
@@ -2111,6 +2111,10 @@ Manifest files are rendered with [Tera](https://keats.github.io/tera/docs/), the
 | `{{ release }}` | the SDP release `jig run --release` names, such as `26.11`. Without the flag it is not set, so `{{ release }}` alone is a render error and `{{ release \| default(value="dev") }}` gives the value a run without the flag uses. `jig render` and `jig lint` run without it |
 | `{{ test_dir }}` | absolute path to the test directory, for files shared between cases |
 | `{{ env.<VAR> }}` | the environment jig runs in. An unset variable is a render error, falsy in an `{% if %}`, and `{{ env.VAR \| default(value='x') }}` supplies a fallback |
+
+Reading a dimension, const or cluster fact that does not exist is a render error, in an `if:` and in any `{{ }}` or `{% %}` tag, and the error names the closest declared name.
+A dimension `jig.yaml` declares counts in every case, even one that does not list it, so a file several cases share can test `{% if dimensions.use_tls %}` or read `dimensions.realm | default(value="CLUSTER.LOCAL")` and get false or the default where the case leaves it out.
+A const that only some cases declare cannot be read that way.
 
 A const, dimension or `vars:` name takes letters, digits and underscores, and does not start with a digit, because the templates read it as `consts.<name>`, `dimensions.<name>` or `vars.<name>`.
 Tera reads `consts.coordinator-heap` as `consts.coordinator` minus `heap`, so a hyphenated name is an error when the file is loaded, and the error names the underscore form.

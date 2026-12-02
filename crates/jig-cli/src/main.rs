@@ -1850,6 +1850,7 @@ fn render(
         &scenario,
         &consts,
         &dims,
+        &run.dimensions,
         &run.command_line_for(&scenario),
         &mut out,
     );

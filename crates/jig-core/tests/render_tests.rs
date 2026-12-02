@@ -28,6 +28,7 @@ fn render(case: &TestCase) -> (String, anyhow::Result<()>) {
         &scenario,
         &HashMap::new(),
         &HashMap::new(),
+        &HashMap::new(),
         &CommandLineValues::default(),
         &mut out,
     );

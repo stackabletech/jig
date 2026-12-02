@@ -288,6 +288,89 @@ tasks:
     assert_eq!(result.tasks_passed, 1);
 }
 
+/// A misspelt name would read as undefined, which is false, and skip the task while the case
+/// passes. A dimension jig.yaml declares and the case does not list reads as undefined on purpose.
+#[tokio::test]
+async fn a_condition_naming_an_undeclared_dimension_fails_its_task() {
+    let config: Config = yaml_serde::from_str(
+        r"
+consts: {}
+dimensions:
+  use_tls:
+    type: bool
+  shared_only:
+    type: bool
+",
+    )
+    .unwrap();
+
+    let scenario: Scenario = yaml_serde::from_str(
+        r"
+dimensions:
+  - use_tls
+tasks:
+  - id: misspelt
+    if: dimensions.use_tsl
+    steps: []
+  - id: declared-elsewhere
+    if: dimensions.shared_only
+    steps: []
+",
+    )
+    .unwrap();
+
+    let runner = Runner::new(Arc::new(MockReactor::new()));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let dims =
+        resolve_dimensions(&config.dimensions, &scenario.dimensions, &HashMap::new()).unwrap();
+    let opts = RunOptions {
+        pause_on_failure: None,
+        run_id: "testrun".to_string(),
+        assertions_enabled: true,
+        cleanup: CleanupMode::Always,
+        fail_fast: false,
+        timeout: Duration::from_secs(2),
+        poll_interval: Duration::from_millis(50),
+        max_timeout: None,
+        cleanup_timeout: Duration::from_mins(1),
+        dump: None,
+    };
+
+    let result = runner
+        .run_scenario(
+            "test",
+            &scenario,
+            &RunConfig::from(config.clone()),
+            Path::new("tests/fixtures/simple/tests/smoke"),
+            &opts,
+            &dims,
+            &jig_core::facts::ClusterFacts::detect(&[]),
+            tx,
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.passed);
+    assert_eq!(result.tasks_skipped, 1);
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    let failure = events.iter().find_map(|event| match event {
+        Event::TaskFailed { task_id, error, .. } if task_id == "misspelt" => Some(error.clone()),
+        _ => None,
+    });
+    let failure = failure.expect("the misspelt condition fails its task");
+    assert!(
+        failure
+            .contains("'dimensions.use_tsl' is not a declared dimension. Did you mean 'use_tls'?"),
+        "{failure}"
+    );
+    assert!(events.iter().any(
+        |e| matches!(e, Event::TaskSkipped { task_id, .. } if task_id == "declared-elsewhere")
+    ));
+}
+
 #[tokio::test]
 async fn conditional_task_skipped_when_false() {
     let config: Config = yaml_serde::from_str(

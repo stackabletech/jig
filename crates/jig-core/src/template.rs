@@ -3,11 +3,13 @@
 //! A template can read the namespace, the case's consts, its dimension values, the cluster facts,
 //! `test_dir` and the process environment. Nothing else.
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
+    sync::LazyLock,
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use regex::Regex;
 use tera::{Context as TeraContext, Tera};
 
 #[derive(Clone)]
@@ -19,6 +21,15 @@ pub struct TemplateRenderer {
     /// Tera's `Context` does not expose its keys, so every binding must go through [`Self::bind`]
     /// or [`Self::variable_names`] falls behind what is bound.
     names: Vec<String>,
+
+    /// The dimensions and consts a template may read. Tera reads a missing last segment of a path
+    /// as undefined without an error, and an undefined name is false in an `if:`, so a misspelt
+    /// name would skip what it guards. [`Self::render_string`] refuses a read of any other name.
+    ///
+    /// A dimension the suite declares and this case does not list is undefined here too, and a
+    /// file several cases share reads it on purpose, so it counts as declared.
+    dimension_names: BTreeSet<String>,
+    const_names: BTreeSet<String>,
 }
 
 impl TemplateRenderer {
@@ -33,6 +44,8 @@ impl TemplateRenderer {
         let mut renderer = Self {
             context: TeraContext::new(),
             names: Vec::new(),
+            dimension_names: dimensions.keys().cloned().collect(),
+            const_names: consts.keys().cloned().collect(),
         };
         renderer.bind("namespace", namespace);
         renderer.bind("namespaces", &BTreeMap::<String, String>::new());
@@ -63,6 +76,14 @@ impl TemplateRenderer {
         if !self.names.iter().any(|bound| bound == name) {
             self.names.push(name.to_string());
         }
+    }
+
+    /// A copy of this renderer that also accepts a read of each of `names`, the dimensions the
+    /// suite declares.
+    pub fn with_suite_dimensions<'a>(&self, names: impl IntoIterator<Item = &'a String>) -> Self {
+        let mut next = self.clone();
+        next.dimension_names.extend(names.into_iter().cloned());
+        next
     }
 
     /// A copy of this renderer with `vars` added, for one task.
@@ -121,15 +142,95 @@ impl TemplateRenderer {
     }
 
     pub fn render_string(&self, template: &str) -> Result<String> {
+        self.check_declared_reads(template)
+            .context("failed to render template")?;
         Tera::one_off(template, &self.context, false)
             .map_err(|error| unset_env_error(template, error))
             .context("failed to render template")
+    }
+
+    /// Fails on a read of a dimension, const or cluster fact that does not exist, in any `{{ }}` or
+    /// `{% %}` tag of `template`. Text outside the tags is not evaluated, so it is not checked.
+    fn check_declared_reads(&self, template: &str) -> Result<()> {
+        static TAG: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?s)\{\{.*?\}\}|\{%.*?%\}").expect("the tag pattern is valid")
+        });
+        // A name after a dot or in quoted brackets, then optionally one more segment, which is
+        // where a fact's name is. A word character or a dot before the scope means a longer path,
+        // such as `vars.consts`, which is not this read.
+        static READ: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+                r"(?:^|[^\w.])(dimensions|consts|facts)(?:\.(\w+)|\[\s*[\x22']([^\x22']+)[\x22']\s*\])(?:\.(\w+))?",
+            )
+            .expect("the read pattern is valid")
+        });
+        for tag in TAG.find_iter(template) {
+            for read in READ.captures_iter(tag.as_str()) {
+                let name = read
+                    .get(2)
+                    .or_else(|| read.get(3))
+                    .map_or("", |m| m.as_str());
+                let (written, last, known): (String, &str, Vec<&str>) = match &read[1] {
+                    "dimensions" => (
+                        format!("dimensions.{name}"),
+                        name,
+                        self.dimension_names.iter().map(String::as_str).collect(),
+                    ),
+                    "consts" => (
+                        format!("consts.{name}"),
+                        name,
+                        self.const_names.iter().map(String::as_str).collect(),
+                    ),
+                    _ if name != "cluster" => bail!(
+                        "'facts.{name}' reads nothing, because facts are under 'facts.cluster', \
+                         such as 'facts.cluster.{name}'"
+                    ),
+                    _ => match read.get(4) {
+                        Some(fact) => (
+                            format!("facts.cluster.{}", fact.as_str()),
+                            fact.as_str(),
+                            crate::facts::KNOWN_FACTS.to_vec(),
+                        ),
+                        None => continue,
+                    },
+                };
+                if !known.contains(&last) {
+                    bail!("{}", undeclared_read(&read[1], &written, last, &known));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether an `if:` expression holds, with the same variables a template sees.
     pub fn evaluate_condition(&self, condition: &str) -> Result<bool> {
         let verdict = self.render_string(&format!("{{% if {condition} %}}true{{% endif %}}"))?;
         Ok(verdict.trim() == "true")
+    }
+}
+
+/// Why `written` reads nothing, with the declared name closest to `name` when one is close.
+fn undeclared_read(scope: &str, written: &str, name: &str, known: &[&str]) -> String {
+    let what = match scope {
+        "dimensions" => "is not a declared dimension",
+        "consts" => "is not a const of jig.yaml or the case",
+        _ => "is not a cluster fact jig knows",
+    };
+    let nearest = known
+        .iter()
+        .map(|candidate| (strsim::damerau_levenshtein(name, candidate), *candidate))
+        .filter(|(distance, candidate)| *distance <= 2.max(candidate.len() / 3))
+        .min();
+    let listed = if known.is_empty() {
+        "it has none".to_string()
+    } else {
+        format!("it has {}", known.join(", "))
+    };
+    match nearest {
+        Some((_, candidate)) => {
+            format!("'{written}' {what}. Did you mean '{candidate}'? ({listed})")
+        }
+        None => format!("'{written}' {what} ({listed})"),
     }
 }
 

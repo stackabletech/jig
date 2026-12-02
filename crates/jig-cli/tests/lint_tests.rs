@@ -419,6 +419,22 @@ fn a_refusal_as_an_account_never_shown_to_work_is_a_warning() {
     );
 }
 
+/// An undefined name is false in an `if:`, so a misspelt one would skip its task. A dimension
+/// jig.yaml declares and the case does not list is a deliberate read, so it is no finding.
+#[test]
+fn an_if_reading_an_undeclared_name_is_an_error() {
+    let (out, _) = lint(BROKEN, &[]);
+    for expected in [
+        "error  task 'wrong-dimension', 'if: dimensions.verison == \"1.0\"': failed to render \
+         template: 'dimensions.verison' is not a declared dimension. Did you mean 'version'?",
+        "error  task 'wrong-fact', 'if: facts.cluster.opneshift': failed to render template: \
+         'facts.cluster.opneshift' is not a cluster fact jig knows. Did you mean 'openshift'?",
+    ] {
+        assert!(out.contains(expected), "{expected}: {out}");
+    }
+    assert!(!out.contains("task 'suite-dimension'"), "{out}");
+}
+
 /// `{{ consts.coordinator-heap }}` is a subtraction to Tera.
 #[test]
 fn a_hyphenated_name_is_an_error() {

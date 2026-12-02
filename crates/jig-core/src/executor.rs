@@ -595,6 +595,7 @@ impl Runner {
         let consts = crate::config::merge_consts(config, scenario)?;
         let extra_namespaces = scenario.extra_namespaces(&namespace);
         let renderer = TemplateRenderer::new(&namespace, &consts, dimensions, facts, case_dir)
+            .with_suite_dimensions(config.dimensions.keys())
             .with_namespaces(&extra_namespaces)
             .with_release(config.command_line.release.as_deref());
 

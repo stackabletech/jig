@@ -1,0 +1,16 @@
+dimensions:
+  - version
+
+tasks:
+  - id: wrong-dimension
+    if: dimensions.verison == "1.0"
+    steps:
+      - run: "false"
+  - id: wrong-fact
+    if: facts.cluster.opneshift
+    steps:
+      - run: "false"
+  - id: suite-dimension
+    if: dimensions.never_used == "a"
+    steps:
+      - run: "true"
