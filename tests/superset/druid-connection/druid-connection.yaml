@@ -21,8 +21,8 @@
 # Left out: upstream's Vector aggregator discovery ConfigMap, which exists only when
 # `VECTOR_AGGREGATOR` is set and nothing in the case reads.
 dimensions:
-  # Every version, as upstream: the import runs `superset import_datasources` from each image, and
-  # the query needs the image's Druid driver.
+  # Every version: the import runs `superset import_datasources` from each image, and the query
+  # needs the image's Druid driver.
   - superset_version
 
 tasks:

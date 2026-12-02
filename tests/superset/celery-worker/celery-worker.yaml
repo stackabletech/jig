@@ -25,7 +25,7 @@
 #   argument, which the runtime cannot start, so kubelet reports them errored ("unknown state") on
 #   every run and never restarts a pod.
 dimensions:
-  # Every version, as upstream: the Celery app and the SQL Lab tasks ship inside each Superset image.
+  # Every version: the Celery app and the SQL Lab tasks ship inside each Superset image.
   - superset_version
 
 tasks:

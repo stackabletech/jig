@@ -1,10 +1,8 @@
-# Migrated from 30-assert.yaml, 31-assert.yaml, 33-assert.yaml.j2 and 34-assert.yaml.j2.
 #
 # The Vector agent is off in this case, so upstream's `VECTOR_AGGREGATOR` branches (the `vector`
 # container's env and the ConfigMap's `vector.yaml`) are not ported here. Upstream's `logging`
 # asserts neither, so they belong to a port of it as an addition, as Kafka `logging` did.
 ---
-# Upstream's `kubectl wait --for=condition=available`.
 apiVersion: superset.stackable.tech/v1alpha1
 kind: SupersetCluster
 metadata:

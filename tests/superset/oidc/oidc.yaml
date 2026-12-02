@@ -26,7 +26,7 @@ consts:
        client_id: superset2, client_secret: scWzh0D4v0GN8NrN}
 
 dimensions:
-  # Every version, as upstream: the OAuth login is Flask-AppBuilder code shipped with each.
+  # Every version: the OAuth login is Flask-AppBuilder code shipped with each.
   - superset_version
 
 tasks:

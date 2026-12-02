@@ -15,8 +15,8 @@ consts:
     - {name: resources-from-pod-overrides, cpu_min: 290m, cpu_max: 990m, memory: 1Gi}
 
 dimensions:
-  # Newest only, as upstream's `superset-latest` does for this case: it tests how the operator
-  # computes resources, and no assertion here could tell one Superset version from another.
+  # Newest only: it tests how the operator computes resources, and no assertion here could tell one
+  # Superset version from another.
   - superset_version: last
 
 tasks:

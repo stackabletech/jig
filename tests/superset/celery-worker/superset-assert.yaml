@@ -1,8 +1,7 @@
-# Migrated from 40-assert.yaml and 40-errors.yaml.
 #
 # Upstream's `generation: 1` on the StatefulSet and both Deployments is not ported: the restarter
-# rewrites a pod template once a mounted Secret or ConfigMap settles, so the pinned counter passes or
-# fails by timing, and `jig lint` warns about it.
+# rewrites a pod template once a mounted Secret or ConfigMap settles, so the pinned counter passes
+# or fails by timing, and `jig lint` warns about it.
 ---
 apiVersion: superset.stackable.tech/v1alpha1
 kind: SupersetCluster

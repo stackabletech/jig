@@ -23,7 +23,7 @@
 # - Upstream's Vector aggregator discovery ConfigMap, which exists only when `VECTOR_AGGREGATOR` is set
 #   and nothing in the case reads.
 dimensions:
-  # Every version, as upstream: the OPA role mapping ships inside each Superset image.
+  # Every version: the OPA role mapping ships inside each Superset image.
   - superset_version
 
 tasks:

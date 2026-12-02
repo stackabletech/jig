@@ -26,7 +26,6 @@ spec:
       default:
         replicas: 2
 ---
-# Upstream's `kubectl wait --for=condition=available`.
 apiVersion: superset.stackable.tech/v1alpha1
 kind: SupersetCluster
 metadata:
