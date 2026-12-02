@@ -34,7 +34,7 @@ consts:
        client_id: airflow2, client_secret: scWzh0D4v0GN8NrN}
 
 dimensions:
-  # Newest only, as upstream: the OAuth login is Flask-AppBuilder code shipped with each version.
+  # Newest only: the OAuth login is Flask-AppBuilder code shipped with each version.
   - airflow_version: last
 
 tasks:

@@ -1,4 +1,3 @@
-# Migrated from 10-install-airflow.yaml.j2 and 20-install-airflow2.yaml.j2.
 #
 # Upstream runs two clusters, `airflow-celery` and `airflow-kubernetes`, in one namespace on one
 # metadata database, and installs Redis for neither, because its Redis step reads an `executor`

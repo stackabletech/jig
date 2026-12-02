@@ -1,4 +1,3 @@
-# Migrated from 20-install-airflow-cluster.yaml.j2.
 #
 # `openlineage_test_dag` is mounted into every role from a ConfigMap. Its task declares an inlet and
 # an outlet, which upstream's does not, so its events carry datasets `check_lineage.py` can match.

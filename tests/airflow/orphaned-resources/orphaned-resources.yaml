@@ -5,8 +5,8 @@
 #
 # With the 26.7.0 operators, run `--set airflow_version=3.0.6`: Airflow 3.3.2 has no 26.7.0 image.
 dimensions:
-  # Newest only, as upstream's `airflow-latest` does for this case: it tests role and rolegroup
-  # lifecycle in the operator, and no assertion here could tell one Airflow version from another.
+  # Newest only: it tests role and rolegroup lifecycle in the operator, and no assertion here could
+  # tell one Airflow version from another.
   - airflow_version: last
 
 tasks:
@@ -52,7 +52,7 @@ tasks:
           spec:
             webservers: null
       - manifests: webserver-gone.yaml
-      # Not upstream: the workers still serve.
+      # Also checked: the workers still serve.
       - check:
           program: celery_workers.sh
           pod: airflow-scheduler-default-0
@@ -75,7 +75,7 @@ tasks:
                 newrolegroup:
                   replicas: 1
       - manifests: default-replaced.yaml
-      # Not upstream: the replaced workers stopped serving, and the new one reached the broker.
+      # Also checked: the replaced workers stopped serving, and the new one reached the broker.
       - check:
           program: celery_workers.sh
           pod: airflow-scheduler-default-0

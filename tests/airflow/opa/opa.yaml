@@ -25,7 +25,7 @@
 #   set and nothing in the case reads, and the executor pod cleanup, which the Vector agent being
 #   off makes unnecessary.
 dimensions:
-  # Every version, as upstream: the OPA auth manager ships inside each Airflow image.
+  # Every version: the OPA auth manager ships inside each Airflow image.
   - airflow_version
 
 tasks:

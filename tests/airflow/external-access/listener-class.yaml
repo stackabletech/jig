@@ -6,7 +6,7 @@ metadata:
   name: test-external-stable-{{ namespace }}
 spec:
   serviceType: NodePort
-  # Not upstream. The stock `external-unstable` class is a NodePort too, so without something only
-  # this class sets, nothing tells it apart from the stock one.
+  # The stock `external-unstable` class is a NodePort too, so without something only this class
+  # sets, nothing tells it apart from the stock one.
   serviceAnnotations:
     example.com/listener-class: test-external-stable

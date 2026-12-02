@@ -6,16 +6,16 @@
 # way that class says, Airflow answers on the address the Listener publishes, and the webserver
 # believes the forwarded scheme because `trustedProxies` says so.
 #
-# Not upstream's: the Listener's class, the annotation only this case's class sets, the login and
-# the version through the published address, and the redirect that shows the forwarded scheme is
-# used. Upstream stops at the Service's type, which the stock `external-unstable` class would give as
+# Also checked: the Listener's class, the annotation only this case's class sets, the login and the
+# version through the published address, and the redirect that shows the forwarded scheme is used.
+# Upstream stops at the Service's type, which the stock `external-unstable` class would give as
 # well, and greps the StatefulSet for the flag and the variable `trustedProxies` becomes, which
 # airflow.yaml keeps as an assertion.
 #
 # Left out: the executor pod cleanup. Nothing here runs a DAG, so there are no task pods.
 dimensions:
-  # Newest only, where upstream runs every version: exposure is the operator's and the listener
-  # operator's doing, and no assertion here could tell one Airflow version from another.
+  # Newest only: exposure is the operator's and the listener operator's doing, and no assertion here
+  # could tell one Airflow version from another.
   - airflow_version: last
   # The Celery workers' StatefulSet, PodDisruptionBudget and log server exist only for `celery`.
   - executor

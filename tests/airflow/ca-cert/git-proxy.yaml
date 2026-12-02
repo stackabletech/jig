@@ -1,12 +1,11 @@
-# Migrated from 20-nginx-proxy.yaml. An HTTPS proxy in front of github.com whose certificate only the
-# CA of `git-ca-{{ namespace }}` verifies, so git-sync can reach the private DAG repository only by
-# trusting that CA.
+# An HTTPS proxy in front of github.com whose certificate only the CA of `git-ca-{{ namespace }}`
+# verifies, so git-sync can reach the private DAG repository only by trusting that CA.
 #
 # Upstream generates the CA and the proxy's certificate with openssl in a Job and hands the CA to
 # Airflow through a `k8sSearch` SecretClass. Here secret-operator's autoTls generates both, which
 # needs no Job and no RBAC for one. The airflow-operator only names the SecretClass in a
-# secret-operator volume and reads `ca.crt` from it, so the backend that fills it is not part of
-# the claim.
+# secret-operator volume and reads `ca.crt` from it, so the backend that fills it is not part of the
+# claim.
 #
 # The SecretClasses are cluster-scoped, so their names carry the namespace.
 ---

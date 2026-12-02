@@ -1,5 +1,5 @@
-# Migrated from 30-install-airflow-cluster.yaml.j2. Written as v1alpha1, with the git credentials in
-# `credentialsSecret`, the field v1alpha2 replaced with `credentials.basicAuthSecretName`.
+# Written as v1alpha1, with the git credentials in `credentialsSecret`, the field v1alpha2 replaced
+# with `credentials.basicAuthSecretName`.
 #
 # `AIRFLOW_CONN_KUBERNETES_IN_CLUSTER` is the connection `sparkapp_dag` submits its SparkApplication
 # through, in upstream's JSON form.

@@ -1,4 +1,3 @@
-# Migrated from 20-install-opa.yaml.j2 and 31-opa-rules.yaml.
 #
 # Named `test-opa` rather than `opa`, as upstream, so a default of `opa` in place of the configured
 # ConfigMap would find nothing.
@@ -23,7 +22,6 @@ spec:
     roleGroups:
       default: {}
 ---
-# Upstream's `kubectl wait --for=condition=available`.
 apiVersion: opa.stackable.tech/v1alpha1
 kind: OpaCluster
 metadata:

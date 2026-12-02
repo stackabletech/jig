@@ -6,19 +6,16 @@
 # scheduler must not migrate the database again. Then deletes every object the operator applied and
 # requires each back, which is how a kind the operator applies but does not watch shows up.
 #
-# **Needs a commons-operator newer than 26.7.0**, which does not install the OpenLineageConnection CRD
-# that `lineage-crd-assert.yaml` requires.
+# **Needs a commons-operator newer than 26.7.0**, which does not install the OpenLineageConnection
+# CRD that `lineage-crd-assert.yaml` requires.
 #
-# Not upstream's: a DAG run has to succeed on a Celery worker after the restart. Upstream stops at
-# `readyReplicas` and the `Available` condition, which an Airflow whose workers cannot reach the
-# broker, or whose scheduler cannot reach the metadata database, satisfies as well.
+# Also checked: a DAG run has to succeed on a Celery worker after the restart.
 #
 # kuttl re-declared the whole AirflowCluster for each transition. Here the cluster is declared once
 # and each transition is a `patch:` step, so what changes between states is the only thing written
 # down.
 dimensions:
-  # Newest only, as upstream's `airflow-latest` does for this case: the transitions are the
-  # operator's.
+  # Newest only: the transitions are the operator's.
   - airflow_version: last
 
 tasks:

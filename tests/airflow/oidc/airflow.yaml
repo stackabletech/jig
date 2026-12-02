@@ -26,8 +26,8 @@ spec:
   webservers:
     roleConfig:
       listenerClass: external-unstable
-      # Upstream's comment: the cluster's Pod CIDR would be the tighter value, and differs per
-      # cluster and CNI with no portable way to look it up from a test.
+      # The cluster's Pod CIDR would be the tighter value, and differs per cluster and CNI with no
+      # portable way to look it up from a test.
       trustedProxies:
         - "*"
     config:

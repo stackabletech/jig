@@ -18,8 +18,8 @@ consts:
     - {name: resources-from-pod-overrides, cpu_min: 300m, cpu_max: 900m, memory: 3001Mi}
 
 dimensions:
-  # Newest only, as upstream's `airflow-latest` does for this case: it tests how the operator
-  # computes resources, and no assertion here could tell one Airflow version from another.
+  # Newest only: it tests how the operator computes resources, and no assertion here could tell one
+  # Airflow version from another.
   - airflow_version: last
 
 tasks:

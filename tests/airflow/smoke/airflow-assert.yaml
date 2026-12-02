@@ -1,9 +1,7 @@
-# Migrated from 40-assert.yaml.j2 and 41-assert.yaml.
 #
 # The Vector agent is off in this case, so upstream's `VECTOR_AGGREGATOR` branch (the `vector`
 # container's env) is not ported here; it belongs to a port of `logging`.
 ---
-# Upstream's `kubectl wait --for=condition=available`.
 apiVersion: airflow.stackable.tech/v1alpha1
 kind: AirflowCluster
 metadata:

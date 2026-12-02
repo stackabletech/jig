@@ -21,7 +21,6 @@ spec:
     roleGroups:
       default: {}
 ---
-# Upstream's `kubectl wait --for=condition=available`.
 apiVersion: opa.stackable.tech/v1alpha1
 kind: OpaCluster
 metadata:

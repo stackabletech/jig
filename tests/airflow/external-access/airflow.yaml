@@ -31,8 +31,8 @@ spec:
   webservers:
     roleConfig:
       listenerClass: test-external-stable-{{ namespace }}
-      # Upstream's comment: the cluster's Pod CIDR would be the tighter value, and differs per
-      # cluster and CNI with no portable way to look it up from a test.
+      # The cluster's Pod CIDR would be the tighter value, and differs per cluster and CNI with no
+      # portable way to look it up from a test.
       trustedProxies:
         - "*"
     config:
@@ -72,7 +72,6 @@ spec:
       default:
         replicas: 1
 ---
-# Upstream's `kubectl wait --for=condition=available`.
 apiVersion: airflow.stackable.tech/v1alpha1
 kind: AirflowCluster
 metadata:
