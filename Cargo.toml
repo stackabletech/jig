@@ -83,6 +83,9 @@ implicit_hasher = "allow"
 # reintroduces the possibility of a variant going unhandled. Most functions it fires on are not
 # such a match, only long, and this allow hides them too: `-W clippy::too_many_lines` lists them.
 too_many_lines = "allow"
+# `assert_is_empty` wants `assert_eq!(x, [])`, which needs the element type spelled out as
+# `[] as [T; 0]` and reads worse than `assert!(x.is_empty())` with its failure message.
+assert_is_empty = "allow"
 
 # Additional nursery lints we enforce
 use_self = "deny"

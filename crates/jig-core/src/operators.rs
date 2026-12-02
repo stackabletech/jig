@@ -96,13 +96,11 @@ impl RunOperators {
                     .image_id
                     .as_deref()
                     .and_then(short_digest)
-                    .map(|digest| format!(" ({digest})"))
-                    .unwrap_or_default();
+                    .map_or_default(|digest| format!(" ({digest})"));
                 let version = c
                     .version
                     .as_ref()
-                    .map(|version| format!(", version {version}"))
-                    .unwrap_or_default();
+                    .map_or_default(|version| format!(", version {version}"));
                 lines.push(format!("{name}  {}{digest}{version}", c.image));
             }
         }
@@ -345,8 +343,7 @@ async fn containers_selected(
             .get("status")
             .and_then(|s| s.get("containerStatuses"))
             .and_then(Value::as_sequence)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+            .map_or_default(Vec::as_slice);
         for status in statuses {
             let field = |name: &str| status.get(name).and_then(Value::as_str).unwrap_or_default();
             let container = field("name");

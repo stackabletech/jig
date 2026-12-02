@@ -746,8 +746,7 @@ impl EventFormatter {
             } => {
                 let who = account
                     .as_deref()
-                    .map(|account| format!(" as {}", sanitize(account)))
-                    .unwrap_or_default();
+                    .map_or_default(|account| format!(" as {}", sanitize(account)));
                 format!(
                     "{ts} [{task_id}]   control{who}: '{}' exited {exit_code}{}",
                     command_headline(command),

@@ -411,8 +411,7 @@ fn run_hint(plan: &jig_core::plan::Plan, directory_flag: &str) -> String {
         .find(|combination| combination.is_default)
         .or_else(|| case.combinations.first())
         .filter(|combination| !combination.dimensions.is_empty())
-        .map(|combination| format!(" --set {}", combination.label()))
-        .unwrap_or_default();
+        .map_or_default(|combination| format!(" --set {}", combination.label()));
 
     format!(
         "To run one combination, paste its line after --set:\n  jig run{directory_flag} --case \
@@ -2862,8 +2861,7 @@ async fn run_matrix_cases(
         let lapsed = if scenario.exclusive {
             let kept = result
                 .as_ref()
-                .map(|result| result.kept_operators.clone())
-                .unwrap_or_default();
+                .map_or_default(|result| result.kept_operators.clone());
             end_exclusive(lease, &tc.name, &kept, &setup.opts.run_id, style).await
         } else {
             None
@@ -2991,8 +2989,7 @@ async fn run_single_cases(
         let lapsed = if scenario.exclusive {
             let kept = outcome
                 .as_ref()
-                .map(|result| result.kept_operators.clone())
-                .unwrap_or_default();
+                .map_or_default(|result| result.kept_operators.clone());
             end_exclusive(lease, &tc.name, &kept, &setup.opts.run_id, style).await
         } else {
             None

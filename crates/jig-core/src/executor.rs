@@ -3674,8 +3674,7 @@ impl Runner {
                 let (stdout, stderr) = hold_attempt
                     .into_inner()
                     .expect("the lock must not be poisoned")
-                    .map(|output| (output.stdout, output.stderr))
-                    .unwrap_or_default();
+                    .map_or_default(|output| (output.stdout, output.stderr));
                 let error = self
                     .report_check_failed(
                         task_id,
@@ -3755,9 +3754,7 @@ impl Runner {
 
         // An attempt that exited non-zero without the text, if the polling ended on one.
         let refused_otherwise = last_attempt.as_ref().map(exited);
-        let (stdout, stderr) = last_attempt
-            .map(|output| (output.stdout, output.stderr))
-            .unwrap_or_default();
+        let (stdout, stderr) = last_attempt.map_or_default(|output| (output.stdout, output.stderr));
 
         let (e, stdout, stderr) = match outcome {
             Ok(CheckAttempt::JobFailed(job, e)) => {
@@ -4629,9 +4626,7 @@ enum PollOutcome {
 /// `stopped`, why the wait ended early, comes first, because the end-of-run list shows a failure's
 /// first line only.
 fn never_matched(path: &str, failures: &[String], stopped: Option<&str>) -> anyhow::Error {
-    let stopped = stopped
-        .map(|stopped| format!("{stopped}\n"))
-        .unwrap_or_default();
+    let stopped = stopped.map_or_default(|stopped| format!("{stopped}\n"));
     if let [failure] = failures {
         return anyhow::anyhow!("{stopped}{failure}");
     }

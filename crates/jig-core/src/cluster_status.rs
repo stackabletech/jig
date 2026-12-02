@@ -120,8 +120,7 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
             let last_reason = last
                 .reason
                 .as_deref()
-                .map(|reason| format!("{reason}, "))
-                .unwrap_or_default();
+                .map_or_default(|reason| format!("{reason}, "));
             (
                 Some("Running".to_string()),
                 Some(format!(
@@ -170,8 +169,7 @@ pub fn pod_troubles(pod: &Pod) -> Vec<PodTrouble> {
                 .unwrap_or_else(|| "Unknown".to_string()),
             message: unscheduled
                 .and_then(|c| c.message.as_deref())
-                .map(|message| one_line(message, MAX_SCHEDULER_MESSAGE))
-                .unwrap_or_default(),
+                .map_or_default(|message| one_line(message, MAX_SCHEDULER_MESSAGE)),
             exited: None,
         });
     }

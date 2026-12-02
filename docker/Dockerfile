@@ -5,7 +5,7 @@
 #
 #   docker build --file docker/Dockerfile --build-arg VERSION=0.1.0 --tag jig:0.1.0 .
 
-ARG RUST_IMAGE=docker.io/library/rust:1.97.1-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900
+ARG RUST_IMAGE=docker.io/library/rust:1.100.1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
 
 FROM ${RUST_IMAGE} AS builder
 

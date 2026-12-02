@@ -1009,8 +1009,7 @@ impl RunReport {
                 let held_by = combination
                     .terminating()
                     .filter(|conditions| !conditions.is_empty())
-                    .map(|conditions| format!("  {}", held_by(conditions)))
-                    .unwrap_or_default();
+                    .map_or_default(|conditions| format!("  {}", held_by(conditions)));
                 let _ = writeln!(
                     out,
                     "    [{}/{total}] {}{namespace}{held_by}",
@@ -1202,8 +1201,7 @@ pub fn render_combinations(reports: &[RunReport], failures_only: bool, style: St
         .iter()
         .map(|(_, c)| {
             c.elapsed
-                .map(|e| format!("{:.1}s", e.as_secs_f64()))
-                .unwrap_or_default()
+                .map_or_default(|e| format!("{:.1}s", e.as_secs_f64()))
         })
         .collect();
     let width = durations.iter().map(String::len).max().unwrap_or_default();
@@ -1402,9 +1400,7 @@ pub fn render_counts(reports: &[RunReport], cleanup: Option<Duration>) -> String
     if let [combination] = combinations.as_slice()
         && let Some(elapsed) = combination.elapsed
     {
-        let cleanup = cleanup
-            .map(|c| format!(", cleanup {:.1}s", c.as_secs_f64()))
-            .unwrap_or_default();
+        let cleanup = cleanup.map_or_default(|c| format!(", cleanup {:.1}s", c.as_secs_f64()));
         let _ = write!(line, " ({:.1}s{cleanup})", elapsed.as_secs_f64());
     }
     line.push('\n');
@@ -1684,7 +1680,7 @@ impl RunReport {
             namespaces: c.namespaces.iter().cloned().collect(),
             namespace_kept: c.kept(namespace_kept),
             namespace_terminating: c.terminating().is_some(),
-            namespace_conditions: c.terminating().map(<[_]>::to_vec).unwrap_or_default(),
+            namespace_conditions: c.terminating().map_or_default(<[_]>::to_vec),
             namespace_remaining: c.remaining().cloned(),
             state_dump: c.state_dump.clone(),
             cleanup_warnings: c.cleanup_warnings.clone(),
@@ -1884,8 +1880,7 @@ fn detail_line(event: &Event) -> Option<(Detail, String)> {
         } => {
             let who = account
                 .as_deref()
-                .map(|account| format!(" as {}", crate::output::sanitize(account)))
-                .unwrap_or_default();
+                .map_or_default(|account| format!(" as {}", crate::output::sanitize(account)));
             let mut text = format!(
                 "{}\ncontrol exited {exit_code}",
                 whole_command(&format!("control{who}: $ "), command)

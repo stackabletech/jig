@@ -172,15 +172,14 @@ pub fn workload_labels(
     let labels: BTreeMap<String, String> = selector
         .and_then(|selector| selector.get("matchLabels"))
         .and_then(Value::as_mapping)
-        .map(|labels| {
+        .map_or_default(|labels| {
             labels
                 .iter()
                 .filter_map(|(key, value)| {
                     Some((key.as_str()?.to_string(), value.as_str()?.to_string()))
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     if labels.is_empty() {
         return Err(format!(
             "{describe} has no 'spec.selector.matchLabels' to find its pods by"
@@ -197,13 +196,12 @@ pub fn container_of(pod: &Value, wanted: Option<&str>) -> Result<String, String>
         pod.get("spec")
             .and_then(|spec| spec.get(key))
             .and_then(Value::as_sequence)
-            .map(|containers| {
+            .map_or_default(|containers| {
                 containers
                     .iter()
                     .filter_map(|container| container.get("name")?.as_str().map(str::to_string))
                     .collect()
             })
-            .unwrap_or_default()
     };
     let containers = names("containers");
     match wanted {

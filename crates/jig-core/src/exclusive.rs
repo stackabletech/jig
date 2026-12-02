@@ -106,26 +106,21 @@ impl OtherRun {
             run_id,
             exclusive: annotation(EXCLUSIVE_KEY).map(str::to_string),
             renewed: renew_time(lease),
-            kept_operators: annotation(OPERATORS_KEY)
-                .map(|operators| {
-                    operators
-                        .split(',')
-                        .filter(|operator| !operator.is_empty())
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            kept_operators: annotation(OPERATORS_KEY).map_or_default(|operators| {
+                operators
+                    .split(',')
+                    .filter(|operator| !operator.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            }),
             operator_versions: annotation(VERSIONS_KEY)
-                .map(crate::suite_operators::parse_versions)
-                .unwrap_or_default(),
+                .map_or_default(crate::suite_operators::parse_versions),
         })
     }
 
     /// The operators of `lease`, a Lease as listed, when its run kept them.
     pub fn kept_operators_of(lease: &Value) -> Vec<String> {
-        Self::from_lease(lease)
-            .map(|run| run.kept_operators)
-            .unwrap_or_default()
+        Self::from_lease(lease).map_or_default(|run| run.kept_operators)
     }
 }
 

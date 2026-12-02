@@ -119,7 +119,7 @@ impl Runner {
             }
             Ok(HttpOutcome::Done(HttpVerdict::Accepted(how))) => {
                 answered_with(RejectionOutcome::Accepted, Some(how.clone()));
-                let refusal = refusal.map(Refusal::describe).unwrap_or_default();
+                let refusal = refusal.map_or_default(Refusal::describe);
                 anyhow::anyhow!(
                     "{described} got {how}, so the request got through, where a rejection with \
                      {refusal} was expected"

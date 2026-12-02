@@ -266,8 +266,7 @@ impl MockReactor {
     fn acting_as(&self) -> String {
         self.identity
             .as_ref()
-            .map(|identity| format!(" as {identity}"))
-            .unwrap_or_default()
+            .map_or_default(|identity| format!(" as {identity}"))
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, MockState> {
@@ -484,8 +483,7 @@ impl MockReactor {
         self.state()
             .objects
             .get(kind)
-            .map(|objects| objects.iter().map(|o| o.name.clone()).collect())
-            .unwrap_or_default()
+            .map_or_default(|objects| objects.iter().map(|o| o.name.clone()).collect())
     }
 
     /// Ordered record of the teardown operations performed, for asserting sequence.
@@ -964,13 +962,12 @@ fn labels_of(value: &Value) -> HashMap<String, String> {
         .get("metadata")
         .and_then(|metadata| metadata.get("labels"))
         .and_then(Value::as_mapping)
-        .map(|labels| {
+        .map_or_default(|labels| {
             labels
                 .iter()
                 .filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string())))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[async_trait]
@@ -1154,33 +1151,23 @@ impl Reactor for MockReactor {
         kind: &KindRef,
         label_selector: Option<&str>,
     ) -> Result<Vec<String>> {
-        Ok(self
-            .state()
-            .objects
-            .get(kind)
-            .map(|objects| {
-                objects
-                    .iter()
-                    .filter(|o| mock_selector_matches(label_selector, &o.labels))
-                    .map(|o| o.name.clone())
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(self.state().objects.get(kind).map_or_default(|objects| {
+            objects
+                .iter()
+                .filter(|o| mock_selector_matches(label_selector, &o.labels))
+                .map(|o| o.name.clone())
+                .collect()
+        }))
     }
 
     async fn unowned_names(&self, _namespace: &str, kind: &KindRef) -> Result<Vec<String>> {
-        Ok(self
-            .state()
-            .objects
-            .get(kind)
-            .map(|objects| {
-                objects
-                    .iter()
-                    .filter(|o| o.owned_by.is_none())
-                    .map(|o| o.name.clone())
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(self.state().objects.get(kind).map_or_default(|objects| {
+            objects
+                .iter()
+                .filter(|o| o.owned_by.is_none())
+                .map(|o| o.name.clone())
+                .collect()
+        }))
     }
 
     async fn uninstall_release(
