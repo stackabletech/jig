@@ -1,5 +1,4 @@
-# Level with stackabletech/hdfs-operator `tests/` at commit b803bc33c3 (2026-11-24), so a sync with
-# upstream starts from there.
+# Level with stackabletech/hdfs-operator `tests/` at commit b803bc33c3 (2026-11-24).
 #
 # `webhdfs.py` and `test-runner.yaml` sit here rather than in `smoke/` because `cluster-operation`
 # uses them too. `zookeeper.yaml`, the KDC, its SecretClass and the Kerberos client sit here because
@@ -9,7 +8,7 @@
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # The KDC of `kerberos` and `topology-provider`. A released tag, where upstream takes the moving
+  # The KDC of `kerberos` and `topology-provider`. A released tag rather than the moving
   # `-stackable0.0.0-dev` one.
   krb5_image_tag: 1.21.1-stackable26.7.0
   # The keytab of `stackable-secret-operator@<realm>`; kerberos-secretclass.yaml says how to make one.
@@ -18,17 +17,16 @@ consts:
     PROD.MYCORP: BQIAAABbAAEAC1BST0QuTVlDT1JQABlzdGFja2FibGUtc2VjcmV0LW9wZXJhdG9yAAAAAWQZa0EBABQAIC/EnFNejq/K5lX6tX+B3/tkI13TCzkPB7d2ggCIEzE8AAAAAQ==
 
 dimensions:
-  # One dimension, not upstream's `hadoop` plus `hadoop-latest`; a case wanting only the newest says
-  # `- hadoop_version: last`. Keep in version order: `last` is positional, not semver.
+  # A case wanting only the newest says `- hadoop_version: last`. Keep in version order: `last` is
+  # positional, not semver.
   hadoop_version:
     type: image
     values: ["3.4.3", "3.5.0"]
     default: "3.5.0"
 
-  # The ZooKeeper that holds the namenodes' failover lock. One dimension, not upstream's `zookeeper`
-  # plus `zookeeper-latest`. Upstream's `smoke` runs both values, so this does too, though no
+  # The ZooKeeper that holds the namenodes' failover lock. `smoke` runs both values, though no
   # assertion tells them apart: both have to hold the lock, and that is all `smoke` observes. It
-  # doubles `smoke` from 16 combinations to 32; a reduced matrix, every pair of values rather than
+  # doubles `smoke` from 16 combinations to 32. A reduced matrix, every pair of values rather than
   # every combination, is not something jig can express.
   zookeeper_version:
     type: image
@@ -56,23 +54,20 @@ dimensions:
     default: "CLUSTER.LOCAL"
 
 presets:
-  # As upstream's nightly: the newest Hadoop, two datanodes on three PVCs each, and every ZooKeeper
-  # and ListenerClass.
+  # The newest Hadoop, two datanodes on three PVCs each, and every ZooKeeper and ListenerClass.
   nightly:
     set:
       hadoop_version: last
       number_of_datanodes: "2"
       datanode_pvcs: 2hdd-1ssd
-  # Mirrors upstream's smoke-latest: one case, everything pinned to last.
+  # One case, everything pinned to last.
   smoke_latest:
     cases:
       - smoke
     others: last
-  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
-  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
-  # other half is what `nightly` already does.
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce
