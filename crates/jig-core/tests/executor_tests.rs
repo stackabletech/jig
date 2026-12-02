@@ -2665,7 +2665,7 @@ async fn an_undatable_warning_counts_as_stale() {
 async fn a_pod_that_is_still_broken_is_reported_however_old_its_events_are() {
     // The reason unready pods exist alongside events rather than instead of them: the kubelet backs
     // an image pull off to five minutes, so a pod stuck for ten has a stale last event and is very
-    // much still stuck. State cannot go stale; history can.
+    // much still stuck. State cannot go stale. History can.
     let reactor = MockReactor::new();
     reactor.set_warning_events(&[jig_core::reactor::ClusterEvent {
         event_type: "Warning".to_string(),
@@ -2686,7 +2686,7 @@ async fn a_pod_that_is_still_broken_is_reported_however_old_its_events_are() {
     let diff = failure_diagnostics(reactor).await;
     assert!(diff.contains("pods that are not ready"), "{diff}");
     assert!(diff.contains("ImagePullBackOff"), "{diff}");
-    // The event itself is stale and stays out; the pod carries the same news, currently.
+    // The event itself is stale and stays out. The pod carries the same news, currently.
     assert!(!diff.contains("what the cluster reported"), "{diff}");
 }
 
@@ -3140,7 +3140,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
     );
 
     // The one in the middle is correct, and has to be evaluated even though the first assertion
-    // already spent the deadline, otherwise "report everything" would just mean "fail everything".
+    // already spent the deadline, otherwise "report everything" would mean "fail everything".
     assert!(
         has_event(&events, |e| matches!(
             e,

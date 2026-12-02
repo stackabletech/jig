@@ -143,7 +143,7 @@ fn exact_reports_every_undeclared_key_not_just_the_first() {
 
 // `$jig/regex` replaces a value rather than flagging a mapping, so it is written as the value's
 // only key: `ZOOKEEPER_CHROOT: {$jig/regex: '...'}`. It exists because under `$jig/exact` you
-// cannot simply omit a key whose value is only knowable at run time.
+// cannot omit a key whose value is only knowable at run time.
 
 #[test]
 fn regex_matches_a_value_only_knowable_at_run_time() {
@@ -514,7 +514,7 @@ fn a_list_inside_an_embedded_document_is_matched_whole() {
 
 #[test]
 fn keys_are_looked_up_by_path_with_indices_removed() {
-    // The schema says `spec.template.spec.containers.env`; the document path runs through an index.
+    // The schema says `spec.template.spec.containers.env`. The document path runs through an index.
     let expected = yaml(
         "spec:\n  template:\n    spec:\n      containers:\n        - name: zookeeper\n          env:\n            - name: WANTED\n              value: yes-please",
     );
@@ -530,7 +530,7 @@ fn keys_are_looked_up_by_path_with_indices_removed() {
 
 #[test]
 fn a_list_whose_key_the_assertion_omits_stays_positional() {
-    // Real and load-bearing: `metadata.ownerReferences` is keyed by `uid` in the schema, and every
+    // A real case: `metadata.ownerReferences` is keyed by `uid` in the schema, and every
     // assertion in the suite omits the uid on purpose because it is random per install. Keying on a
     // field the assertion never declares means the element can never be found, so the assertion
     // polls to its deadline instead of matching: a ten minute timeout, not a failure.
@@ -737,7 +737,7 @@ fn a_field_path_is_the_one_the_diffs_print() {
 #[test]
 fn an_unquoted_dotted_key_is_not_silently_split_into_something_that_works() {
     use jig_core::assertion::read_field;
-    // `data.zoo.cfg` means data -> zoo -> cfg, and there is no `zoo`. Failing is right; the quoted
+    // `data.zoo.cfg` means data -> zoo -> cfg, and there is no `zoo`. Failing is right. The quoted
     // form above is how you say the other thing.
     assert!(read_field(&resource(), "data.zoo.cfg").is_err());
 }

@@ -154,7 +154,7 @@ enum Commands {
         sets: Vec<(String, String)>,
 
         /// Add a value jig.yaml does not declare to a dimension's values for this run. Repeatable:
-        /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension; add
+        /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension. Add
         /// --set zookeeper_version=3.9.7 to run it alone
         #[arg(long = "add", value_parser = parse_key_value)]
         adds: Vec<(String, String)>,
@@ -201,7 +201,7 @@ struct RunArgs {
     sets: Vec<(String, String)>,
 
     /// Add a value jig.yaml does not declare to a dimension's values for this run. Repeatable:
-    /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension; add
+    /// --add zookeeper_version=3.9.7. It runs wherever the run expands the dimension. Add
     /// --set zookeeper_version=3.9.7 to run it alone
     #[arg(help_heading = WHAT, long = "add", value_parser = parse_key_value)]
     adds: Vec<(String, String)>,
@@ -292,8 +292,8 @@ struct RunArgs {
     #[arg(help_heading = CLEANUP, long, default_value = "10m", value_parser = parse_duration_arg)]
     cleanup_timeout: std::time::Duration,
 
-    /// auto = a live status block when stdout is a terminal; plain = one line per event,
-    /// which is what CI wants
+    /// auto: a live status block when stdout is a terminal. plain: one line per event, which is
+    /// what CI wants
     #[arg(help_heading = OUTPUT, long, value_enum, default_value = "auto")]
     progress: ProgressArg,
 
@@ -326,9 +326,9 @@ struct RunArgs {
     #[arg(help_heading = OUTPUT, long, value_name = "PATH")]
     dump_dir: Option<PathBuf>,
 
-    /// Which combinations --dump-dir saves: failure = only a combination in which a task
-    /// failed; always = every combination, passed ones too, for evidence that a run passed
-    /// for the right reason
+    /// Which combinations --dump-dir saves. failure: only a combination in which a task failed.
+    /// always: every combination, passed ones too, for evidence that a run passed for the right
+    /// reason
     #[arg(help_heading = OUTPUT, long, value_enum, default_value = "failure", requires = "dump_dir")]
     dump_on: DumpOnArg,
 
@@ -423,7 +423,7 @@ fn run_hint(plan: &jig_core::plan::Plan, directory_flag: &str) -> String {
 
 /// A dimension value as a line in a listing.
 ///
-/// An `image` dimension's value is a mapping; its custom image is shown beside the version.
+/// An `image` dimension's value is a mapping. Its custom image is shown beside the version.
 fn describe_dimension_value(value: &yaml_serde::Value) -> String {
     match value {
         yaml_serde::Value::Mapping(map) => {
@@ -756,7 +756,7 @@ async fn wait_for_stop_signal() {
 /// exit before the signal handler exits for it. A telemetry flush is the slowest normal step.
 const RUN_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Once interrupted, exits 130. Call it after the reports have been written; returns at once for a
+/// Once interrupted, exits 130. Call it after the reports have been written. Returns at once for a
 /// run that was not interrupted.
 fn exit_if_interrupted() {
     if !jig_core::interrupt::is_interrupted() {
@@ -1140,7 +1140,7 @@ fn finish_run(
 ) -> anyhow::Result<()> {
     let interrupted = jig_core::interrupt::is_interrupted();
     let code = jig_core::environment::run_exit_code(interrupted, stopped.is_some(), all_passed);
-    // The counts end in a blank line; the stop notice and the report lines do not.
+    // The counts end in a blank line. The stop notice and the report lines do not.
     let gap = paths.any() || (interrupted && stopped.is_some());
     let written = write_reports(paths, reports, opts, stopped, context);
     // Last, so the delete command is where the reader's eye ends. An interrupted run printed no
@@ -1421,7 +1421,7 @@ const EXIT_FAILED: i32 = 1;
 const EXIT_REFUSED: i32 = 2;
 
 /// Set once a command has read its input and passed its startup checks. An error before that is a
-/// refusal and exits [`EXIT_REFUSED`]; after it, the error is the command's result and exits 1.
+/// refusal and exits [`EXIT_REFUSED`]. After it, the error is the command's result and exits 1.
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 #[tokio::main]

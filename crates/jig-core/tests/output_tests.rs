@@ -150,7 +150,7 @@ fn format_scenario_completed_passed() {
 #[test]
 fn cleanup_reports_how_long_it_took() {
     // On zk-smoke this is 15.3s of a 37.6s wall clock, and the scenario line deliberately does not
-    // include it. Without a number here that time is simply missing from the output.
+    // include it. Without a number here that time is missing from the output.
     let event = Event::CleanupCompleted {
         elapsed: Duration::from_secs_f64(15.3),
     };

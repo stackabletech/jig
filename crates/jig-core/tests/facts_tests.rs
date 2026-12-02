@@ -9,7 +9,7 @@ use jig_core::facts::ClusterFacts;
 
 #[test]
 fn openshift_is_detected_from_its_api_groups() {
-    // A real OpenShift cluster serves a dozen of these; the check is that any exist.
+    // A real OpenShift cluster serves a dozen of these. The check is that any exist.
     let facts = ClusterFacts::detect(&[
         "v1".to_string(),
         "apps/v1".to_string(),

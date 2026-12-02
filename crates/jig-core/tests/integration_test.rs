@@ -41,7 +41,7 @@ status:
     reactor.set_resource("apps/v1", "StatefulSet", "zookeeper-server-default", zk_sts);
 
     // Manifests only, no `run:`. A command is rendered with the generated namespace and the mock
-    // matches commands exactly, so this test cannot register a result for one; what it is checking
+    // matches commands exactly, so this test cannot register a result for one. What it is checking
     // is that the DAG applies each task's manifests in dependency order.
     let simple_scenario: Scenario = yaml_serde::from_str(
         r"

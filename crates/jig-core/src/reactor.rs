@@ -588,7 +588,7 @@ pub trait Reactor: Send + Sync {
     ///
     /// A kind that cannot be listed goes into `problems` rather than failing the call, since the
     /// API group a stuck namespace waits for is often one that fails. `total` equals the number of
-    /// objects returned; the caller cuts the list.
+    /// objects returned. The caller cuts the list.
     async fn remaining_objects(&self, namespace: &str) -> Result<Remaining>;
 
     /// Every object of a cluster-scoped kind that matches `label_selector`, namespaces included,

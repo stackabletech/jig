@@ -438,7 +438,7 @@ data:
 #[test]
 fn a_lines_entry_containing_a_newline_is_rejected() {
     // It can never equal a single line, so it would fail forever with a diff that reads as though
-    // the text is simply absent.
+    // the text is absent.
     let yaml = r#"
 apiVersion: v1
 kind: ConfigMap

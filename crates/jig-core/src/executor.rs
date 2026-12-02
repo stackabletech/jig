@@ -288,7 +288,7 @@ fn pod_target<'a>(pod: &'a str, ctx: &RunContext<'_>) -> (String, &'a str) {
 /// program would run on. The closed stream does close the shell's stdin, which jig otherwise holds
 /// open, and the background loop answers that end of file with SIGTERM to the exec's process group,
 /// then SIGKILL five seconds later if the program is still there. `-$$` names that
-/// group because the container runtime makes each exec a group leader; where one does not, only
+/// group because the container runtime makes each exec a group leader. Where one does not, only
 /// the program is signalled.
 ///
 /// The outer shell traps SIGTERM and reaps the program and the loop before it exits, because a
@@ -296,7 +296,7 @@ fn pod_target<'a>(pod: &'a str, ctx: &RunContext<'_>) -> (String, &'a str) {
 /// SIGKILL takes the outer shell down too.
 ///
 /// The loop reads a copy of stdin on fd 3 because a shell without job control gives a background
-/// list `/dev/null` as its stdin. Shell builtins plus `sleep`; without `sleep` the SIGKILL follows
+/// list `/dev/null` as its stdin. Shell builtins plus `sleep`. Without `sleep` the SIGKILL follows
 /// at once. One line per element, joined by newlines.
 pub const IN_POD_WATCHDOG: &[&str] = &[
     "exec 3<&0",
@@ -825,7 +825,7 @@ impl Runner {
     }
 
     /// Runs one task: its `if:`, its `vars:` and its steps. Sends every event up to the verdict
-    /// and none after it; the caller marks the DAG and reports the outcome.
+    /// and none after it. The caller marks the DAG and reports the outcome.
     async fn run_task(
         &self,
         task: &crate::config::Task,
@@ -1291,8 +1291,8 @@ impl Runner {
     /// Never fails: a broken lookup here degrades to a note, so diagnostics cannot mask the failure
     /// they explain.
     ///
-    /// Two sources, because neither covers the other. Unready pods are state and do not go stale;
-    /// warning events cover what has no pod to point at. Events are filtered by age, or a namespace
+    /// Two sources, because neither covers the other. Unready pods are state and do not go stale.
+    /// Warning events cover what has no pod to point at. Events are filtered by age, or a namespace
     /// that converged normally reports its own startup warnings as the cause.
     ///
     /// `step_started` bounds that age as well: a step that fails within seconds has a last minute
@@ -1301,7 +1301,7 @@ impl Runner {
         const MAX_EVENTS: usize = 10;
 
         /// Twelve default poll intervals. A complaint that has not recurred in this long is
-        /// describing a moment the cluster has already moved on from; anything still genuinely
+        /// describing a moment the cluster has already moved on from. Anything still genuinely
         /// broken is either still emitting or is sitting in the unready list above.
         const STILL_CURRENT: Duration = Duration::from_mins(1);
 
@@ -2045,7 +2045,7 @@ impl Runner {
         ctx: &RunContext<'_>,
     ) -> Result<HashMap<String, String>> {
         let mut resolved = HashMap::new();
-        // Sorted so a run is reproducible and the events come out in a stable order; a HashMap
+        // Sorted so a run is reproducible and the events come out in a stable order. A HashMap
         // would otherwise reorder them between runs for no reason.
         let mut names: Vec<&String> = vars.keys().collect();
         names.sort();
@@ -3079,7 +3079,7 @@ impl Runner {
     }
 
     /// Polls until every deleted object is back as [`Self::recreation`] describes, or `until`
-    /// passes. Each that comes back is reported as it does; the error names what is still missing.
+    /// passes. Each that comes back is reported as it does. The error names what is still missing.
     async fn poll_recreation(
         &self,
         task_id: &str,
@@ -3900,7 +3900,7 @@ impl Runner {
     }
 
     /// One run of a `check:` command, kept in `last_attempt` when it ran. Fails for an attempt worth
-    /// repeating; with `rejected:`, one that exits 0 passes here and fails the step afterwards.
+    /// repeating. With `rejected:`, one that exits 0 passes here and fails the step afterwards.
     ///
     /// The control, if there is one, runs first, and an attempt whose control fails is one worth
     /// repeating that leaves no command output behind.
@@ -4321,7 +4321,7 @@ impl AppliedLog {
             name,
         }) = crate::manifest::object_id(resource, "resource")
         else {
-            // apply() would have rejected it; nothing to record.
+            // apply() would have rejected it. Nothing to record.
             return;
         };
 
@@ -5020,7 +5020,7 @@ fn random_suffix() -> String {
 
 /// An assertion that did not match, carrying both registers the report needs.
 ///
-/// The full diff goes under the failure; the one-line summary goes in the task list above it. A
+/// The full diff goes under the failure. The one-line summary goes in the task list above it. A
 /// summary derived from `Kind/name` alone would only repeat the diff's heading.
 #[derive(Debug)]
 pub struct AssertionFailure {

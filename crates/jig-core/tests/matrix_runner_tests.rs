@@ -48,7 +48,7 @@ tasks:
     .unwrap();
 
     let reactor = MockReactor::new();
-    // Ready only after 400ms, so the first combination is still in flight when we assert.
+    // Ready only after 400ms, so the first combination is still running when we assert.
     let ready: yaml_serde::Value = yaml_serde::from_str(
         "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: slow\nstatus:\n  readyReplicas: 1",
     )

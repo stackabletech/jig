@@ -654,7 +654,7 @@ fn validate_contains(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
 /// Checks an embedded-document directive at load time.
 ///
 /// `$jig/lines` must be a non-empty list and the only key in its mapping. `$jig/notEmpty` must be
-/// `true` and the only key; `false` is rejected rather than read as "assert this is empty", which
+/// `true` and the only key. `false` is rejected rather than read as "assert this is empty", which
 /// is already spelled `key: ""`.
 ///
 /// Checked here and not at match time, or a typo becomes a mismatch rediscovered on every poll and

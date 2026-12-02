@@ -133,7 +133,7 @@ pub async fn ordered_teardown(
                 }
             }
             // Unwaited like everything else in this step. A chart's namespaced resources go with
-            // the namespace regardless; what this reaches is anything cluster-scoped the chart
+            // the namespace regardless. What this reaches is anything cluster-scoped the chart
             // created, which nothing else in teardown can see because jig never applied it.
             Applied::Release(release) => {
                 tracing::debug!("teardown: uninstalling release {release}");

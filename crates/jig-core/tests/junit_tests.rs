@@ -14,7 +14,7 @@ struct Testcase {
     name: String,
     classname: String,
     time: f64,
-    /// `failure`, `error` or `skipped`; `None` for a pass.
+    /// `failure`, `error` or `skipped`. `None` for a pass.
     verdict: Option<String>,
     message: String,
     text: String,

@@ -952,7 +952,7 @@ fn program_of(command: &crate::config::Command) -> Option<&str> {
 
 /// The two renderings a templated path is checked under.
 ///
-/// `renderer` sees no cluster facts and a placeholder namespace; `other_cluster` sets every fact and
+/// `renderer` sees no cluster facts and a placeholder namespace. `other_cluster` sets every fact and
 /// a different namespace. A path that renders differently under the two depends on the cluster, so
 /// whether it exists is a question only a run can answer.
 struct PathRenderers<'a> {

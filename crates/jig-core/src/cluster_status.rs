@@ -1,6 +1,6 @@
 //! What a pod's status and an event say, read without a cluster.
 //!
-//! [`crate::kube_reactor::KubeReactor`] lists the objects; everything here only interprets them.
+//! [`crate::kube_reactor::KubeReactor`] lists the objects. Everything here only interprets them.
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     time::Duration,

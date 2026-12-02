@@ -380,7 +380,7 @@ pub async fn check_kinds_served(
             for (task_index, task) in scenario.tasks.iter().enumerate() {
                 let task_renderer = renderer.with_vars(&var_placeholders(task, ""));
                 // An `if:` that fails to evaluate fails its task when the executor reaches it, so its
-                // documents are never applied; its steps still count as installers.
+                // documents are never applied. Its steps still count as installers.
                 let runs = match &task.if_condition {
                     Some(condition) => renderer.evaluate_condition(condition),
                     None => Ok(true),

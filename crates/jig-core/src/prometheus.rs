@@ -11,7 +11,7 @@ use anyhow::{Result, bail};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sample {
     pub name: String,
-    /// In the order the line has them. A label written twice is kept twice; the exposition format
+    /// In the order the line has them. A label written twice is kept twice. The exposition format
     /// forbids it and nothing here relies on it not happening.
     pub labels: Vec<(String, String)>,
     pub value: f64,

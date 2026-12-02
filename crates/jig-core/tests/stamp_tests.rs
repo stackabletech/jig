@@ -169,7 +169,7 @@ fn a_dimension_whose_value_cannot_be_a_label_still_reaches_the_annotation() {
     );
 }
 
-/// The document is the specification; jig is only adding provenance to it.
+/// The document is the specification. jig is only adding provenance to it.
 #[test]
 fn a_declared_label_is_not_overwritten() {
     let mut object: Value = yaml_serde::from_str(

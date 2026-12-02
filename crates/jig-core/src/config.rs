@@ -20,7 +20,7 @@ pub struct Config {
     #[serde(default)]
     pub consts: HashMap<String, yaml_serde::Value>,
 
-    /// What the suite varies. A case declares which of these it uses; one it does not name does not
+    /// What the suite varies. A case declares which of these it uses. One it does not name does not
     /// expand it.
     #[serde(default)]
     pub dimensions: HashMap<String, DimensionDef>,
@@ -29,7 +29,7 @@ pub struct Config {
     #[serde(default)]
     pub presets: HashMap<String, Preset>,
 
-    /// The preset to use when `--preset` is absent. Pins dimensions; does not turn a plain run into a
+    /// The preset to use when `--preset` is absent. Pins dimensions. Does not turn a plain run into a
     /// matrix run.
     #[serde(default)]
     pub default_preset: Option<String>,
@@ -112,7 +112,7 @@ pub struct UnservedKindsConfig {
     pub allow: Vec<KindEntry>,
 }
 
-/// `kind` is required; an absent `api_version` matches any group and version.
+/// `kind` is required. An absent `api_version` matches any group and version.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KindEntry {
@@ -143,7 +143,7 @@ pub struct ClusterScopedConfig {
     pub allow: Vec<AllowEntry>,
 }
 
-/// One exemption. `kind` is required; `api_version` and `name` narrow it when present, and an absent
+/// One exemption. `kind` is required. `api_version` and `name` narrow it when present, and an absent
 /// one matches any.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -180,7 +180,7 @@ pub struct NamespaceConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamespaceLabel {
-    /// The label key, used as written. jig does not validate it; a key the API server rejects is the
+    /// The label key, used as written. jig does not validate it. A key the API server rejects is the
     /// API server's error to report.
     pub name: String,
     /// Rendered like every other string in a jig config, so a label can read a dimension. A label
@@ -313,7 +313,7 @@ impl<'de> Deserialize<'de> for DimensionDef {
                     .collect::<std::result::Result<Vec<_>, _>>()
                     .map_err(serde::de::Error::custom)?;
                 let default = parse_image_value(&default).map_err(serde::de::Error::custom)?;
-                // An image default names a version; the declared entry supplies its custom image.
+                // An image default names a version. The declared entry supplies its custom image.
                 // Resolving it here is what makes `default: "3.9.5"` and `--set x=3.9.5` the same
                 // combination rather than two that differ by a null custom_image.
                 let default =
@@ -1043,7 +1043,7 @@ pub(crate) fn parse_dimension_value(
     def: &DimensionDef,
     value_str: &str,
 ) -> Result<yaml_serde::Value> {
-    // Image dimensions are pinned by version alone; the declared entry supplies its custom image.
+    // Image dimensions are pinned by version alone. The declared entry supplies its custom image.
     if def.values.iter().any(yaml_serde::Value::is_mapping) {
         let wanted = value_str.trim();
         let matching: Vec<&yaml_serde::Value> = def
@@ -2296,7 +2296,7 @@ pub const FORBIDDEN: &str = "forbidden";
 
 impl Refusal {
     /// Whether `message` says what this refusal has to say, as a substring or a line. `forbidden`
-    /// is a substring here; [`Self::refused_by`] is what reads it as the authorizer's refusal.
+    /// is a substring here. [`Self::refused_by`] is what reads it as the authorizer's refusal.
     pub fn found_in(&self, message: &str) -> bool {
         match self {
             Self::Text(text) => message.contains(text.as_str()),
@@ -3361,7 +3361,7 @@ impl<'de> Deserialize<'de> for Step {
     }
 }
 
-/// A string is a shell command; a mapping is a program in a pod, with `http:` a request, or with
+/// A string is a shell command. A mapping is a program in a pod, with `http:` a request, or with
 /// `log:` a container's log.
 fn parse_command<E: serde::de::Error>(
     value: yaml_serde::Value,

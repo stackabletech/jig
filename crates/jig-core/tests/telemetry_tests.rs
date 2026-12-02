@@ -972,7 +972,7 @@ fn a_state_dump_is_its_own_span_with_what_it_could_not_save() {
     assert!(dump.events.iter().any(|e| e.name == "state_dump.not_saved"));
 }
 
-/// OpenTelemetry has no name for the text a refusal has to show, so it is `jig.rejected`; how the
+/// OpenTelemetry has no name for the text a refusal has to show, so it is `jig.rejected`. How the
 /// step failed is `error.type`.
 #[test]
 fn a_rejected_step_carries_the_expected_text_and_how_it_failed() {

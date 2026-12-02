@@ -131,7 +131,7 @@ pub(crate) fn closing_bracket(rest: &str) -> Option<usize> {
 ///
 /// A value in double quotes is taken whole, with `\"` and `\\` standing for `"` and `\`. Unquoted, a
 /// comma separates pairs only when every comma-separated part is a pair, which is how a diff
-/// prints an element of a list keyed on two fields; otherwise the comma belongs to the value.
+/// prints an element of a list keyed on two fields. Otherwise the comma belongs to the value.
 pub(crate) fn selector_fields(inside: &str) -> Option<Vec<(String, String)>> {
     split_pairs(inside).or_else(|| {
         let (field, value) = inside.split_once('=')?;
@@ -482,7 +482,7 @@ fn current(stack: &mut [Frame]) -> &mut Frame {
 
 /// Add a finished child to its parent, turning a repeated name into a sequence.
 ///
-/// A name occurring once is the value itself; occurring twice it is a two-element sequence. So the
+/// A name occurring once is the value itself. Occurring twice it is a two-element sequence. So the
 /// parsed shape depends on the number of siblings sharing a name, which is why an assertion selects
 /// an element instead of writing the sequence out.
 fn push_child(parent: &mut Frame, name: String, value: Value) {

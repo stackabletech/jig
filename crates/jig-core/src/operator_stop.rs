@@ -357,7 +357,7 @@ pub async fn find_stopped(reactor: &dyn Reactor, selector: &str) -> Result<Vec<S
 
 /// Restores every Deployment `run_id` left stopped, one patch each and without waiting for it to
 /// be available, for an exit that cannot wait for a rollout. Fails only when the Deployments cannot
-/// be listed; each restore's own result is returned beside its Deployment.
+/// be listed. Each restore's own result is returned beside its Deployment.
 pub async fn restore_run(
     reactor: &dyn Reactor,
     run_id: &str,

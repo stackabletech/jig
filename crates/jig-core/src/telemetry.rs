@@ -216,7 +216,7 @@ struct State {
 fn traces_url(endpoint: &str) -> String {
     let trimmed = endpoint.trim_end_matches('/');
     match endpoint.split_once("://") {
-        // No scheme to reason about; hand it over untouched and let the exporter complain.
+        // No scheme to reason about. Hand it over untouched and let the exporter complain.
         None => endpoint.to_string(),
         Some((_, rest)) => {
             if rest.contains('/') {

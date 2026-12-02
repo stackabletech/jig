@@ -454,7 +454,7 @@ fn a_matrix_run_has_no_single_phase() {
     let line = summary_line("zk-smoke", None, 2, 4, 1, 0, false, Duration::from_secs(12));
     assert!(line.contains("2/4 done"), "{line:?}");
     assert!(line.contains("1 failed"), "{line:?}");
-    // Two spaces is the line's existing separator; three would be the hole the phase left behind.
+    // Two spaces is the line's existing separator. Three would be the hole the phase left behind.
     assert!(
         !line.contains("   "),
         "omitting the phase must not leave a gap: {line:?}"
@@ -783,7 +783,7 @@ fn the_focused_item_is_never_windowed_out() {
 }
 
 /// The live view's step detail is the only place a reader learns *why* a long assertion has not
-/// matched. `waiting for StatefulSet/x` restates the step label; the mismatch does not.
+/// matched. `waiting for StatefulSet/x` restates the step label. The mismatch does not.
 #[test]
 fn a_retrying_assertion_replaces_the_waiting_text_with_the_reason() {
     let mut u = unit("a", UnitStatus::Running, "install-trino");

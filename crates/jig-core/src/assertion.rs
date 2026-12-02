@@ -92,7 +92,7 @@ pub const BETWEEN_KEY: &str = "$jig/between";
 
 /// `$jig/metric: {name: ..., labels: {...}, value: ...}`, written as a mapping's only key, parses
 /// the value as Prometheus text and asserts that some sample has the name and labels and that every
-/// such sample has the value; a list of them asserts each.
+/// such sample has the value. A list of them asserts each.
 ///
 /// `labels` is a subset, matched as fields are, and `value` is a number or a numeric matcher.
 pub const METRIC_KEY: &str = "$jig/metric";
@@ -199,7 +199,7 @@ impl Directive {
 
 /// The matcher this expected value is, and the payload written after its key.
 ///
-/// A matcher is a mapping whose *only* key is the directive; siblings are rejected at parse time.
+/// A matcher is a mapping whose *only* key is the directive. Siblings are rejected at parse time.
 /// The payload is not checked here, since the parse-time guard did that. `$jig/exact` flags the
 /// mapping around it and `$jig/fromFile` builds a value, so neither stands in for one.
 pub fn matcher(expected: &Value) -> Option<(Directive, &Value)> {

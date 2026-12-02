@@ -65,7 +65,7 @@ pub fn held_by_discovery_failure(
 /// Where helm's stderr says it could not reach the chart's source, from that point to the end of
 /// the line, if it says so at all.
 ///
-/// The source is `repo:`, or the registry of an `oci://` chart; a chart on disk has none. Only a
+/// The source is `repo:`, or the registry of an `oci://` chart. A chart on disk has none. Only a
 /// line naming the source's host counts, and only when helm got no further than fetching: an
 /// install or upgrade that failed, or a webhook the API server could not call, is the cluster
 /// answering, and a webhook that is not up yet is usually the operator under test.

@@ -115,7 +115,7 @@ struct MockState {
     /// Existence checks after the delete that still find the namespace.
     namespace_lingering: usize,
     namespace_conditions: Vec<NamespaceCondition>,
-    /// Status checks left that report `namespace_conditions`; `None` reports them on every one.
+    /// Status checks left that report `namespace_conditions`. `None` reports them on every one.
     namespace_conditions_checks: Option<usize>,
     warning_events: Vec<ClusterEvent>,
     /// Warning Events of the namespaces whose name ends in the first field only.

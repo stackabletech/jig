@@ -23,7 +23,7 @@ pub const OPERATOR_NAMESPACE: &str = "stackable-operators";
 pub const STACKABLE_GROUP_SUFFIX: &str = ".stackable.tech";
 
 /// Set on [`OPERATOR_NAMESPACE`] before the install runs, so `jig cleanup` finds the operators of
-/// a jig killed before its teardown. The value is the run; the operators are in
+/// a jig killed before its teardown. The value is the run. The operators are in
 /// [`crate::exclusive::OPERATORS_KEY`]. The namespace is deleted with the operators, and the record
 /// with it.
 pub const INSTALLED_BY_KEY: &str = "jig.stackable.tech/installed-by";

@@ -1,6 +1,6 @@
 //! Facts about the cluster jig is pointed at.
 //!
-//! A *dimension* varies a test across values; a *fact* describes the target. `openshift` is a fact,
+//! A *dimension* varies a test across values. A *fact* describes the target. `openshift` is a fact,
 //! so nothing expands over it.
 //!
 //! Exposed to templates and `if:` conditions as `facts.cluster.<name>`. Detected rather than
@@ -36,7 +36,7 @@ pub struct ClusterFacts {
 }
 
 /// Every fact jig knows how to report, so a typo in an override can be caught and named.
-/// Public so a test can check each one is documented; see `Directive::ALL` for the same idea.
+/// Public so a test can check each one is documented. See `Directive::ALL` for the same idea.
 pub const KNOWN_FACTS: &[&str] = &["openshift"];
 
 impl ClusterFacts {

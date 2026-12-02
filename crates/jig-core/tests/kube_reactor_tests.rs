@@ -76,7 +76,7 @@ async fn a_namespaced_resource_is_still_addressed_through_its_namespace() {
     assert!(url.contains("namespaces/jig-zk-smoke-8cdb0000"), "{url}");
 }
 
-/// The install side quotes every field it interpolates; the uninstall side must match, since both
+/// The install side quotes every field it interpolates. The uninstall side must match, since both
 /// build a line for a shell.
 #[test]
 fn the_uninstall_line_quotes_what_it_interpolates() {

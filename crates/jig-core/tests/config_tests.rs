@@ -467,7 +467,7 @@ fn a_case_const_may_not_shadow_a_dimension() {
 }
 
 /// A step label is one row of a subtree, not the command. `wont-hold`'s `run:` is a 120-character
-/// `setsid bash -c '…'`; printed whole it buried the three steps around it.
+/// `setsid bash -c '…'`. Printed whole it buried the three steps around it.
 #[test]
 fn a_step_label_is_short_enough_to_be_a_row() {
     let scenario: Scenario = yaml_serde::from_str(
@@ -803,7 +803,7 @@ fn cluster_scoped_allow_defaults_to_empty() {
     assert!(config.cluster_scoped.allow.is_empty());
 }
 
-/// `kind` is required; an absent `apiVersion` or `name` matches any, a present one must equal.
+/// `kind` is required. An absent `apiVersion` or `name` matches any, a present one must equal.
 #[test]
 fn allow_entry_matches_on_kind_and_optional_fields() {
     let kind_only = jig_core::config::AllowEntry {

@@ -1152,7 +1152,7 @@ pub fn render_run(
 /// The one line of a failure that belongs in an end-of-run recap.
 ///
 /// `summarise_diff` puts its count on the first line and the fields under it, so that line ends in
-/// a colon. Keeping the first line alone leaves a sentence promising a list that was dropped; the
+/// a colon. Keeping the first line alone leaves a sentence promising a list that was dropped. The
 /// colon goes with the list.
 fn headline(error: &str) -> &str {
     error

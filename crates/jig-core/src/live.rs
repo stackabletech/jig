@@ -252,7 +252,7 @@ pub fn compose_block(
             format_duration(unit.elapsed)
         };
 
-        // A finished unit stops reporting what it was doing; that detail is stale and the row is
+        // A finished unit stops reporting what it was doing. That detail is stale and the row is
         // now only an outcome. A skipped one is the exception: it never did anything, so its detail
         // *is* the outcome, and without it the row cannot say why it was skipped.
         let detail = if unit.status.is_finished() && unit.status != UnitStatus::Skipped {
@@ -928,7 +928,7 @@ impl LiveDisplay {
 
         // An event the plain formatter renders as nothing is not a blank line. Step boundaries are
         // live-view state and say nothing a plain run has not already printed, so they render
-        // empty; printing that put two blank lines after every task start.
+        // empty. Printing that put two blank lines after every task start.
         if line.is_empty() {
             self.refresh();
             return;
@@ -1050,7 +1050,7 @@ impl LiveDisplay {
     /// Erasing and drawing in separate writes hands the terminal a frame with the block missing,
     /// and `Stdout` is a `LineWriter`, so a row-at-a-time draw flushes at every newline and a tall
     /// block becomes twenty chances to present a half-built frame. DEC mode 2026 closes the window
-    /// where the terminal reads a whole frame in pieces; a terminal that does not know the mode
+    /// where the terminal reads a whole frame in pieces. A terminal that does not know the mode
     /// ignores both sequences.
     fn write_frame(body: &str) {
         if body.is_empty() {
@@ -1064,7 +1064,7 @@ impl LiveDisplay {
     /// The rows this frame would have, given the terminal's current size.
     fn compose(&self) -> Vec<String> {
         let (width, height) = Self::size();
-        // Leave the terminal room to scroll; filling it exactly leaves nowhere for the next
+        // Leave the terminal room to scroll. Filling it exactly leaves nowhere for the next
         // log line to appear.
         let budget = height.saturating_sub(2).max(1);
         let summary = self.summary(true, width);

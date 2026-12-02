@@ -231,7 +231,7 @@ async fn a_check_whose_control_never_succeeds_fails_at_the_deadline_with_no_reje
     );
 }
 
-/// The program's pod, container and arguments change; the program and its copy stay its own.
+/// The program's pod, container and arguments change. The program and its copy stay its own.
 #[tokio::test]
 async fn a_program_s_control_runs_in_its_own_pod_with_its_own_args_and_env() {
     let reactor = Arc::new(MockReactor::new());

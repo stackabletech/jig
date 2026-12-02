@@ -215,7 +215,7 @@ impl MatrixPrinter {
                     telemetry.record(Some(*index), event);
                 }
                 // Show what it is doing, and for an assertion what it is waiting for, which is the
-                // most useful thing on screen. Just the task: a combination row is the only place
+                // most useful thing on screen. Only the task: a combination row is the only place
                 // the task level appears at all, since it has no row of its own. Anything finer
                 // belongs to the task rows below.
                 let detail = match event {
