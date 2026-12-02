@@ -166,7 +166,7 @@ pub struct ClusterEvent {
     /// itself.
     pub count: i32,
     /// How long ago this last occurred. `None` when the event carries no usable timestamp at all,
-    /// which is treated as stale — an undatable complaint cannot be shown to be current.
+    /// which is treated as stale: an undatable complaint cannot be shown to be current.
     pub age: Option<Duration>,
 }
 
@@ -372,7 +372,7 @@ pub trait Reactor: Send + Sync {
     async fn apply(&self, namespace: &str, resource: &Value) -> Result<()>;
 
     /// Send `resource` as a JSON merge patch to the object it names. Fails if that object does not
-    /// exist — a patch changes something, and creating it instead would hide a typo in the name.
+    /// exist: a patch changes something, and creating it instead would hide a typo in the name.
     async fn patch(&self, namespace: &str, resource: &Value) -> Result<()>;
     /// `patch` sent to the status subresource, which writes `status` and drops every other field.
     /// Fails as `patch` does, and when the kind has no status subresource.
@@ -405,7 +405,7 @@ pub trait Reactor: Send + Sync {
     /// object. The UID is what a cluster-scoped object's ownerReference points back to, so the
     /// object is collected when the namespace is deleted.
     async fn create_namespace(&self, name: &str, labels: &[(String, String)]) -> Result<String>;
-    /// Delete the namespace. A namespace that is already gone is success, not an error — teardown
+    /// Delete the namespace. A namespace that is already gone is success, not an error: teardown
     /// runs after a failure that may have removed it.
     async fn delete_namespace(&self, name: &str) -> Result<()>;
 
@@ -501,7 +501,7 @@ pub trait Reactor: Send + Sync {
         deadline: Instant,
     ) -> Result<()>;
 
-    /// Delete one object. Absent objects are not an error — teardown races GC by design.
+    /// Delete one object. Absent objects are not an error: teardown races GC by design.
     async fn delete(&self, namespace: &str, resource: &ResourceRef) -> Result<()>;
 
     /// `None` once the namespace is gone, which is how teardown knows it has finished. Otherwise

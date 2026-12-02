@@ -157,7 +157,7 @@ fn render_step(
                 let file = case_dir.join(renderer.render_string(path)?);
                 let raw = std::fs::read_to_string(&file).with_context(|| {
                     format!(
-                        "failed to read helm values {} — the path is relative to the case \
+                        "failed to read helm values {}: the path is relative to the case \
                          directory",
                         file.display()
                     )
@@ -265,7 +265,7 @@ fn render_command(
             let path = case_dir.join(&program);
             if !path.exists() {
                 anyhow::bail!(
-                    "program '{program}' does not exist at {} — the path is relative to the case \
+                    "program '{program}' does not exist at {}: the path is relative to the case \
                      directory",
                     path.display()
                 );

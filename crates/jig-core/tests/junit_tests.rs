@@ -354,7 +354,7 @@ fn a_failure_carries_the_failure_report_without_colour() {
         "✖ check-znode   ← failed here",
         "○ cleanup-check   skipped: dependency 'check-znode' failed",
         "StatefulSet/zk-server-default: readyReplicas 0 != 1",
-        "namespace  jig-znode-1  (kept — kubectl delete ns jig-znode-1)",
+        "namespace  jig-znode-1  (kept: kubectl delete ns jig-znode-1)",
         "reproduce  jig run --case znode --test-directory tests/zookeeper --set \
          zookeeper_version=3.9.5",
     ] {
@@ -437,7 +437,7 @@ fn a_passed_combination_whose_namespace_is_still_there_names_it() {
 
     assert_eq!(
         document.testcases[0].system_out,
-        "namespace  jig-znode-0  (kept — kubectl delete ns jig-znode-0)"
+        "namespace  jig-znode-0  (kept: kubectl delete ns jig-znode-0)"
     );
 }
 

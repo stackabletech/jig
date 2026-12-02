@@ -221,7 +221,7 @@ fn last_on_an_image_dimension_resolves_to_the_final_entry() {
     let config = image_config();
     let raw = HashMap::from([("zookeeper_version".to_string(), "last".to_string())]);
 
-    // A pin is always just the version — there is no packed string form anywhere.
+    // A pin is always just the version: there is no packed string form anywhere.
     let resolved = resolve_overrides(&config.dimensions, &raw).unwrap();
     assert_eq!(resolved["zookeeper_version"], "3.9.5");
 

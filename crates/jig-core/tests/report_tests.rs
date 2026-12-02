@@ -56,7 +56,7 @@ fn a_passing_tasks_output_is_dropped() {
     report.finish(0, false, Duration::from_secs(10));
 
     // Assert on the retained model, not the rendering: render() only prints the failed task's
-    // log, so it would pass whether or not the memory was actually released — and holding every
+    // log, so it would pass whether or not the memory was actually released, and holding every
     // passing task's output is exactly what forces buildx into a global cap.
     let failed = report.failures();
     let setup = failed[0]
@@ -294,7 +294,7 @@ fn a_passing_run_that_was_not_torn_down_names_the_namespace_it_kept() {
 
     assert_eq!(
         report.render(&Style::plain(), true, true),
-        "\n  namespace  jig-znode-1  (kept — kubectl delete ns jig-znode-1)\n"
+        "\n  namespace  jig-znode-1  (kept: kubectl delete ns jig-znode-1)\n"
     );
 }
 
@@ -350,7 +350,7 @@ fn a_passing_run_whose_namespace_is_still_terminating_says_what_holds_it() {
 
     assert_eq!(
         report.render(&Style::plain(), true, true),
-        "\n  namespace  jig-znode-1  (terminating, held by NamespaceDeletionDiscoveryFailure — kubectl get ns jig-znode-1 -o yaml)\n"
+        "\n  namespace  jig-znode-1  (terminating, held by NamespaceDeletionDiscoveryFailure: kubectl get ns jig-znode-1 -o yaml)\n"
     );
 }
 
@@ -368,7 +368,7 @@ fn a_namespace_terminating_with_no_condition_is_still_not_called_kept() {
 
     assert_eq!(
         report.render(&Style::plain(), true, true),
-        "\n  namespace  jig-znode-1  (terminating — kubectl get ns jig-znode-1 -o yaml)\n"
+        "\n  namespace  jig-znode-1  (terminating: kubectl get ns jig-znode-1 -o yaml)\n"
     );
 }
 
@@ -435,7 +435,7 @@ fn a_namespace_still_terminating_lists_what_is_left_in_it() {
         report.render(&Style::plain(), true, true),
         [
             "",
-            "  namespace  jig-znode-1  (terminating, held by NamespaceDeletionDiscoveryFailure — kubectl get ns jig-znode-1 -o yaml)",
+            "  namespace  jig-znode-1  (terminating, held by NamespaceDeletionDiscoveryFailure: kubectl get ns jig-znode-1 -o yaml)",
             "  still in it  KafkaTopic/orders  finalizers: kafka.stackable.tech/topic",
             "               ConfigMap/untouched  not deleted yet",
             "               and 12 more",
@@ -465,7 +465,7 @@ fn a_failed_namespace_teardown_never_deleted_is_kept_under_cleanup_always() {
 
     let rendered = report.render(&Style::plain(), false, true);
     assert!(
-        rendered.contains("jig-c-1  (kept — kubectl delete ns jig-c-1)"),
+        rendered.contains("jig-c-1  (kept: kubectl delete ns jig-c-1)"),
         "{rendered}"
     );
 }
@@ -489,7 +489,7 @@ fn a_failed_namespace_still_terminating_is_not_called_deleted() {
     let rendered = report.render(&Style::plain(), false, true);
     assert!(
         rendered.contains(
-            "jig-c-1  (terminating, held by NamespaceDeletionDiscoveryFailure — kubectl get ns jig-c-1 -o yaml)"
+            "jig-c-1  (terminating, held by NamespaceDeletionDiscoveryFailure: kubectl get ns jig-c-1 -o yaml)"
         ),
         "{rendered}"
     );
@@ -565,7 +565,7 @@ fn several_kept_namespaces_are_named_without_a_delete_each() {
     assert!(!rendered.contains("kubectl delete"), "{rendered}");
     assert_eq!(
         render_run("4a4abc57", &[report], true, Style::plain()),
-        "  run  4a4abc57  (2 namespaces kept, 2 of them failed — once debugged: jig cleanup \
+        "  run  4a4abc57  (2 namespaces kept, 2 of them failed, once debugged: jig cleanup \
          --run 4a4abc57)\n"
     );
 }
@@ -581,7 +581,7 @@ fn namespaces_kept_by_passing_combinations_are_deleted_without_a_warning() {
 
     assert_eq!(
         render_run("4a4abc57", &[report], true, Style::plain()),
-        "  run  4a4abc57  (2 namespaces kept — jig cleanup --run 4a4abc57)\n"
+        "  run  4a4abc57  (2 namespaces kept: jig cleanup --run 4a4abc57)\n"
     );
 }
 
@@ -596,7 +596,7 @@ fn one_kept_namespace_keeps_its_own_delete() {
     let rendered = report.render(&Style::plain(), true, true);
 
     assert!(
-        rendered.contains("  namespace  jig-znode-1  (kept — kubectl delete ns jig-znode-1)\n"),
+        rendered.contains("  namespace  jig-znode-1  (kept: kubectl delete ns jig-znode-1)\n"),
         "{rendered}"
     );
     assert_eq!(
@@ -617,7 +617,7 @@ fn the_run_counts_kept_namespaces_across_cases() {
 
     assert!(
         render_run("4a4abc57", &[first, second], true, Style::plain()).contains(
-            "(2 namespaces kept, 1 of them failed — once debugged: jig cleanup --run 4a4abc57)"
+            "(2 namespaces kept, 1 of them failed, once debugged: jig cleanup --run 4a4abc57)"
         )
     );
 }
@@ -1005,7 +1005,7 @@ fn an_empty_namespace_whose_teardown_failed_is_still_kept() {
 
     let rendered = report.render(&Style::plain(), true, true);
     assert!(
-        rendered.contains("(kept — kubectl delete ns jig-c-1)"),
+        rendered.contains("(kept: kubectl delete ns jig-c-1)"),
         "{rendered}"
     );
 }
@@ -1081,7 +1081,7 @@ fn an_interrupted_run_names_what_became_of_each_namespace() {
 
     assert_eq!(
         report.render_interrupted(Style::plain()),
-        "  [2/3] version=2  jig-smoke-b  (deleted)\n  [3/3] version=3  jig-smoke-c  (kept — \
+        "  [2/3] version=2  jig-smoke-b  (deleted)\n  [3/3] version=3  jig-smoke-c  (kept: \
          kubectl delete ns jig-smoke-c)\n"
     );
 }

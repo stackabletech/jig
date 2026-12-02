@@ -132,7 +132,7 @@ fn a_failed_contains_with_nothing_near_shows_the_start() {
     assert!(actual.len() < 200, "{actual}");
 }
 
-// Kubernetes keys contain dots constantly — zoo.cfg, logback.xml, security.properties — so a
+// Kubernetes keys contain dots constantly (zoo.cfg, logback.xml, security.properties) so a
 // renderer that treats '.' as a path separator turns one key into two levels of nesting.
 
 #[test]
@@ -226,7 +226,7 @@ fn shared_path_prefixes_are_not_repeated() {
 
 /// A matcher standing in for a key the live object does not have.
 ///
-/// The key is missing, so the value is never matched and the whole matcher mapping is reported —
+/// The key is missing, so the value is never matched and the whole matcher mapping is reported,
 /// which rendered as `Mapping {"$jig/notEmpty": Bool(true)}`, the internal representation rather
 /// than the claim. All three matchers went through the same path.
 #[rstest]
@@ -266,7 +266,7 @@ fn a_single_mismatch_is_summarised_in_full() {
     );
 }
 
-/// Past one, the field names are the useful part — every value is directly below in the diff.
+/// Past one, the field names are the useful part: every value is directly below in the diff.
 #[test]
 fn several_mismatches_are_summarised_by_field() {
     let expected = yaml("data:\n  a: 1\n  b: 2");

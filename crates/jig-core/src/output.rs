@@ -79,7 +79,7 @@ pub fn bound_value(value: Option<&str>) -> String {
 ///
 /// A `run:` step can execute anything, including a process inside a container, and whatever it
 /// writes arrives in our stdout. Printed verbatim, a sequence like `\x1b[?1049h` switches the
-/// terminal to its alternate screen — so the shell looks wiped once jig exits, and only a fresh
+/// terminal to its alternate screen, so the shell looks wiped once jig exits, and only a fresh
 /// terminal recovers. Newlines and tabs are kept; everything else in C0 and every CSI/OSC
 /// sequence goes.
 pub fn sanitize(text: &str) -> String {

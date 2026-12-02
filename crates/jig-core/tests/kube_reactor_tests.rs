@@ -15,7 +15,7 @@ use kube::{
 // Needs a tokio runtime present even though no request is ever sent: the client wraps a tower
 // buffer service, which spawns.
 fn offline_client() -> Client {
-    // Never contacted — only the URL it would build is under test.
+    // Never contacted, only the URL it would build is under test.
     let config = Config::new(
         "http://127.0.0.1:1"
             .parse()

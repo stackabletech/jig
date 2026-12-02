@@ -118,7 +118,7 @@ where
         if Instant::now() >= deadline {
             anyhow::bail!(
                 "the task deadline passed {held:.1?} into a {window:.1?} hold, so it never \
-                 got the evidence it asked for — give the task a longer timeout"
+                 got the evidence it asked for: give the task a longer timeout"
             );
         }
 

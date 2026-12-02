@@ -319,8 +319,8 @@ fn ignores_metadata_labels_assertion_label() {
 }
 
 // Matching lists by key rather than position. Which field identifies an element is read from the
-// Kubernetes schema by the caller and passed in — `env` by name, `ports` by containerPort+protocol,
-// `volumeMounts` by mountPath — so there is no per-kind table here and no guessing.
+// Kubernetes schema by the caller and passed in (`env` by name, `ports` by containerPort+protocol,
+// `volumeMounts` by mountPath) so there is no per-kind table here and no guessing.
 
 use jig_core::assertion::{ListKeys, match_fields_with_keys};
 
@@ -533,7 +533,7 @@ fn a_list_whose_key_the_assertion_omits_stays_positional() {
     // Real and load-bearing: `metadata.ownerReferences` is keyed by `uid` in the schema, and every
     // assertion in the suite omits the uid on purpose because it is random per install. Keying on a
     // field the assertion never declares means the element can never be found, so the assertion
-    // polls to its deadline instead of matching — a ten minute timeout, not a failure.
+    // polls to its deadline instead of matching: a ten minute timeout, not a failure.
     let expected = yaml(
         "ownerReferences:\n  - kind: ZookeeperCluster\n    name: test-zk\n    controller: true",
     );
@@ -718,7 +718,7 @@ fn resource() -> yaml_serde::Value {
 #[test]
 fn a_field_path_is_the_one_the_diffs_print() {
     use jig_core::assertion::read_field;
-    // Quoting a segment with a dot, and indexing an array — so a path copied out of a failure can
+    // Quoting a segment with a dot, and indexing an array, so a path copied out of a failure can
     // be pasted into a binding.
     assert_eq!(
         read_field(&resource(), r#"data."zoo.cfg""#)
@@ -864,7 +864,7 @@ fn not_empty_says_nothing_about_a_number_being_zero() {
     );
 }
 
-/// A missing key is still a missing key — the matcher asserts content, not optionality.
+/// A missing key is still a missing key: the matcher asserts content, not optionality.
 #[test]
 fn not_empty_fails_when_the_field_is_absent() {
     let expected: yaml_serde::Value =
@@ -904,7 +904,7 @@ fn the_declared_pairings_match_the_generated_document() {
 }
 
 /// The regression that motivated all of this. Regressing the operator so the *role* override wins
-/// leaves every declared line present — `<value>group-value</value>` survives on `group-var` — so a
+/// leaves every declared line present (`<value>group-value</value>` survives on `group-var`) so a
 /// line-based matcher passes. Selecting the property cannot.
 #[test]
 fn a_value_landing_on_the_wrong_property_is_caught() {
@@ -1002,7 +1002,7 @@ fn undeclared_properties_are_ignored_inside_a_parsed_document() {
     assert!(match_fields(&expected, &state_management()).is_ok());
 }
 
-/// Structurally exact, which is the only honest way to say "these are all the properties" — the
+/// Structurally exact, which is the only honest way to say "these are all the properties": the
 /// byte-exact version is hostage to indentation, and nifi's own files show why.
 #[test]
 fn exact_applies_inside_a_parsed_document() {
@@ -1095,8 +1095,8 @@ fn json_keeps_scalar_types() {
 }
 
 /// The other half of the regression, kept next to it: the same document, the same claim, and
-/// `$jig/lines` passes. Both declared lines are still present — `<value>group-value</value>` moved to
-/// `group-var` — which is exactly the failure a line matcher cannot see.
+/// `$jig/lines` passes. Both declared lines are still present (`<value>group-value</value>` moved to
+/// `group-var`) which is exactly the failure a line matcher cannot see.
 #[test]
 fn lines_pass_on_the_document_that_the_selector_catches() {
     let regressed = hive_site("role-value", "role-value");
@@ -1121,7 +1121,7 @@ fn a_selected_elements_path_reads_as_it_was_written() {
 }
 
 /// The whole point of selecting rather than writing the sequence. XML parses one `<property>` to a
-/// mapping and two to a sequence, so the same assertion has to match both — otherwise it works on
+/// mapping and two to a sequence, so the same assertion has to match both, otherwise it works on
 /// nifi's four properties and breaks on a document that happens to have one.
 #[test]
 fn a_selector_matches_an_element_that_occurs_only_once() {
@@ -1186,7 +1186,7 @@ fn jigs_annotations_are_ignored_the_same_way() {
 }
 
 /// And an object whose *only* labels were jig's must not be left asserting on an empty map, which no
-/// real object has — the same reason the assertion label is stripped this way.
+/// real object has: the same reason the assertion label is stripped this way.
 #[test]
 fn an_object_labelled_only_by_jig_still_matches_exactly() {
     let expected = yaml("metadata:\n  name: demo\n  $jig/exact: true");
@@ -1219,7 +1219,7 @@ fn a_genuinely_undeclared_label_is_still_reported() {
 /// able to assert that value.
 ///
 /// jig stamps the same key on what it applies, and stripped it from every live object before
-/// matching — so the assertion read `<missing>` whatever the cluster held, and no value could pass.
+/// matching, so the assertion read `<missing>` whatever the cluster held, and no value could pass.
 /// Ten documents in the ZooKeeper smoke test assert it.
 #[test]
 fn an_assertion_can_read_the_managed_by_label_the_product_set() {

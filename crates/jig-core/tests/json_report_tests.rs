@@ -205,7 +205,7 @@ fn an_errored_combination_carries_its_error() {
     );
 }
 
-/// A skipped combination is not a failure and must not be reported as one — but it is also not a
+/// A skipped combination is not a failure and must not be reported as one, but it is also not a
 /// pass, which is what the case above covers.
 #[test]
 fn a_skipped_combination_says_why() {

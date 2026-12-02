@@ -24,7 +24,7 @@ pub const ASSERTION_LABEL_KEY: &str = "jig.stackable.tech/assertion";
 pub const COUNT_LABEL_KEY: &str = "jig.stackable.tech/count";
 
 /// Reserved prefix. Anything under it that jig does not recognise is an error rather than a
-/// document to apply — see `assertion_mode`.
+/// document to apply: see `assertion_mode`.
 const JIG_LABEL_PREFIX: &str = "jig.stackable.tech/";
 
 /// Reserved prefix for directives written inside a document body rather than in its labels.
@@ -308,7 +308,7 @@ fn assertion_mode(value: &Value) -> Result<Option<AssertionMode>> {
                 && key != ASSERTION_LABEL_KEY
                 && key != COUNT_LABEL_KEY
             {
-                bail!("unknown label '{key}' — did you mean '{ASSERTION_LABEL_KEY}'?");
+                bail!("unknown label '{key}': did you mean '{ASSERTION_LABEL_KEY}'?");
             }
         }
     }
@@ -436,12 +436,12 @@ fn known_directive(key: &str) -> Result<Directive> {
     });
     if let Some(directive) = nearest {
         bail!(
-            "unknown directive '{key}' — did you mean '{}'?",
+            "unknown directive '{key}': did you mean '{}'?",
             directive.key()
         );
     }
     bail!(
-        "unknown directive '{key}' — known directives are {}",
+        "unknown directive '{key}': known directives are {}",
         Directive::ALL
             .iter()
             .map(|d| format!("'{}'", d.key()))
@@ -529,7 +529,7 @@ fn validate_directives(value: &Value, is_assertion: bool) -> Result<()> {
                         }
                         crate::assertion::DirectiveScope::Applied if is_assertion => bail!(
                             "'{full}' builds a value to apply, so it has no meaning in an \
-                             assertion — an assertion says what a field must be, and reading it \
+                             assertion: an assertion says what a field must be, and reading it \
                              from a file would be asserting the file against itself"
                         ),
                         _ => {}
@@ -646,7 +646,7 @@ fn validate_contains(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
         );
     };
     if text.is_empty() {
-        bail!("'{CONTAINS_KEY}' is empty, so every value contains it — say what the text is");
+        bail!("'{CONTAINS_KEY}' is empty, so every value contains it: say what the text is");
     }
     reject_siblings(map, CONTAINS_KEY)
 }
@@ -700,8 +700,8 @@ fn reject_selectors(value: &Value, directive: &str, format: Format) -> Result<()
                     && crate::embedded::parse_selector(name).is_ok_and(|s| s.is_some())
                 {
                     bail!(
-                        "'{name}' looks like an element selector, but '{directive}' parses {} — \
-                         where a key may contain '[' — so selectors are only available for XML. \
+                        "'{name}' looks like an element selector, but '{directive}' parses {}, \
+                         where a key may contain '[', so selectors are only available for XML. \
                          Sequences here match by position",
                         format.as_str()
                     );
@@ -850,7 +850,7 @@ fn validate_absent(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     match val.as_bool() {
         Some(true) => {}
         Some(false) => bail!(
-            "'{ABSENT_KEY}: false' asserts nothing — to require the key, declare its value, or \
+            "'{ABSENT_KEY}: false' asserts nothing: to require the key, declare its value, or \
              write {{{NOT_EMPTY_KEY}: true}}"
         ),
         None => bail!(
@@ -922,7 +922,7 @@ fn validate_not_empty(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     match val.as_bool() {
         Some(true) => {}
         Some(false) => bail!(
-            "'{NOT_EMPTY_KEY}: false' asserts nothing — to require an empty value, declare it \
+            "'{NOT_EMPTY_KEY}: false' asserts nothing: to require an empty value, declare it \
              directly as \"\""
         ),
         None => bail!(
@@ -965,9 +965,7 @@ fn validate_lines(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
     };
 
     if lines.is_empty() {
-        bail!(
-            "'{LINES_KEY}' is empty, so it asserts nothing — list the lines, or drop the matcher"
-        );
+        bail!("'{LINES_KEY}' is empty, so it asserts nothing: list the lines, or drop the matcher");
     }
 
     for line in lines {
@@ -979,7 +977,7 @@ fn validate_lines(map: &yaml_serde::Mapping, val: &Value) -> Result<()> {
         if text.contains('\n') {
             bail!(
                 "'{LINES_KEY}' entry {text:?} contains a newline, so it can never match a single \
-                 line — list each line separately"
+                 line: list each line separately"
             );
         }
     }
@@ -1316,7 +1314,7 @@ pub fn resolve_from_file(value: &mut Value, case_dir: &std::path::Path) -> Resul
             let file = case_dir.join(path);
             let contents = std::fs::read_to_string(&file).with_context(|| {
                 format!(
-                    "failed to read {} for '{FROM_FILE_KEY}' — the path is relative to the case \
+                    "failed to read {} for '{FROM_FILE_KEY}': the path is relative to the case \
                      directory",
                     file.display()
                 )

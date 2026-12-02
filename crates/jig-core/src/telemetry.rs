@@ -184,7 +184,7 @@ struct Open {
     /// the right place.
     current_task: Option<String>,
     /// Known from `ScenarioStarted`, which arrives before any task span, and repeated onto every
-    /// span below it — see `standing_attributes`.
+    /// span below it: see `standing_attributes`.
     namespace: Option<String>,
     /// The running step has `rejected:`, so a request that got no answer is its claim rather than
     /// its error.
@@ -198,8 +198,8 @@ pub struct Telemetry {
 
 struct State {
     /// The provider's own tracer, not the global one. Every span in a run has to come from the
-    /// provider this `Telemetry` owns, or a caller that never registered a global — a test, or a
-    /// second run in one process — would silently emit into a different pipeline.
+    /// provider this `Telemetry` owns, or a caller that never registered a global (a test, or a
+    /// second run in one process) would silently emit into a different pipeline.
     tracer: SdkTracer,
     /// The root span, parent of every combination.
     case: Context,

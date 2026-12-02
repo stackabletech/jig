@@ -722,7 +722,7 @@ fn interleaved_combinations_keep_their_own_subtrees() {
     assert_eq!(passed.parent_span_id, b.span_context.span_id());
 }
 
-/// A span that names none of these cannot be grouped until the run ends — see
+/// A span that names none of these cannot be grouped until the run ends: see
 /// `standing_attributes` for why the attributes are repeated rather than inherited.
 #[test]
 fn every_span_carries_the_case_the_combination_and_the_namespace() {

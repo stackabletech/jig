@@ -171,7 +171,7 @@ pub enum CombinationOutcome {
     /// failed task to point at and the error is carried here instead.
     Errored(String),
 
-    /// Never ran to completion — abandoned by fail-fast, or by an interrupt. Distinct from
+    /// Never ran to completion: abandoned by fail-fast, or by an interrupt. Distinct from
     /// `Failed` because nothing was tested, and from `Running` because nothing more will happen.
     Skipped(String),
 }
@@ -1140,9 +1140,9 @@ pub fn render_run(
         .count();
     let hint = match (kept.len(), failed) {
         (0 | 1, _) => String::new(),
-        (all, 0) => format!("  ({all} namespaces kept — jig cleanup --run {run_id})"),
+        (all, 0) => format!("  ({all} namespaces kept: jig cleanup --run {run_id})"),
         (all, failed) => format!(
-            "  ({all} namespaces kept, {failed} of them failed — once debugged: jig cleanup --run \
+            "  ({all} namespaces kept, {failed} of them failed, once debugged: jig cleanup --run \
              {run_id})"
         ),
     };
@@ -1430,10 +1430,10 @@ fn extra_namespace_lines(combination: &CombinationReport) -> String {
 
 pub fn left_behind(namespace: &str, terminating: Option<&[NamespaceCondition]>) -> String {
     match terminating {
-        None => format!("(kept — kubectl delete ns {namespace})"),
-        Some([]) => format!("(terminating — kubectl get ns {namespace} -o yaml)"),
+        None => format!("(kept: kubectl delete ns {namespace})"),
+        Some([]) => format!("(terminating: kubectl get ns {namespace} -o yaml)"),
         Some(conditions) => format!(
-            "(terminating, {} — kubectl get ns {namespace} -o yaml)",
+            "(terminating, {}: kubectl get ns {namespace} -o yaml)",
             held_by(conditions)
         ),
     }
@@ -1824,8 +1824,8 @@ fn find_task<'a>(entry: &'a mut CombinationReport, task_id: &str) -> Option<&'a 
 /// the shell wiped once jig exits.
 fn detail_line(event: &Event) -> Option<(Detail, String)> {
     match event {
-        // The rendered diff already names the resource. It is plain text — the report colours it by
-        // leading `-`/`+` at print time — so there is no styling of jig's own here to protect.
+        // The rendered diff already names the resource. It is plain text (the report colours it by
+        // leading `-`/`+` at print time) so there is no styling of jig's own here to protect.
         Event::AssertionFailed { diff, .. } => {
             Some((Detail::Diff, crate::output::sanitize(diff.trim_end())))
         }

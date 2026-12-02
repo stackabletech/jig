@@ -32,7 +32,7 @@ fn a_plain_cluster_is_not_openshift() {
 
 #[test]
 fn a_group_merely_containing_the_word_does_not_count() {
-    // `openshift` has to be the API group's domain, not a substring of somebody's CRD group —
+    // `openshift` has to be the API group's domain, not a substring of somebody's CRD group:
     // `openshift.example.com` is not OpenShift, and neither is a product called `openshiftly`.
     let facts = ClusterFacts::detect(&[
         "openshift.example.com/v1".to_string(),

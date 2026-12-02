@@ -1,7 +1,7 @@
 //! What a run reports once Ctrl+C has arrived.
 //!
-//! Its own test binary, and deliberately one test in it. The interrupt flag is process-global —
-//! that is the point of it, a signal handler has nowhere else to put the news — so a test that
+//! Its own test binary, and deliberately one test in it. The interrupt flag is process-global
+//! (that is the point of it, a signal handler has nowhere else to put the news) so a test that
 //! sets it poisons every other test sharing the process. Cargo gives each `tests/*.rs` file its
 //! own binary, which is the isolation this needs.
 

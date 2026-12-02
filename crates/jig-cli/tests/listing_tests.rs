@@ -82,7 +82,7 @@ fn the_expanded_listing_opens_with_a_command_you_can_run() {
     assert!(!command.contains('<'), "no placeholders: {command}");
 }
 
-/// The example is the *default* combination, which is the anchor a reader already has — and the only
+/// The example is the *default* combination, which is the anchor a reader already has, and the only
 /// place the default values are spelled out as flags rather than as a marker in a list.
 #[test]
 fn the_example_is_the_default_combination() {

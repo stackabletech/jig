@@ -93,7 +93,7 @@ tasks:
     // arrive while it is still running, not once it has finished: the old renderer drained the
     // channel only after run_scenario returned.
     //
-    // Timing is the only thing that separates the two — the event *order* is identical either
+    // Timing is the only thing that separates the two: the event *order* is identical either
     // way, so asserting on ordering would pass against the buffered version.
     let started = std::time::Instant::now();
     let mut first_scenario_event = None;

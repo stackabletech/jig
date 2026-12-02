@@ -128,7 +128,7 @@ impl TaskDag {
 
     pub fn mark_skipped_conditional(&mut self, id: &str) {
         self.states.insert(id.to_string(), TaskState::Skipped);
-        // Do NOT skip dependents — conditional skip is not failure
+        // Do NOT skip dependents: conditional skip is not failure
     }
 
     pub fn is_skipped(&self, id: &str) -> bool {

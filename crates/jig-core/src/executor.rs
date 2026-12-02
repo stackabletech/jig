@@ -125,11 +125,11 @@ fn resolve_command(
     let program = ctx.renderer.render_string(&spec.program)?;
     let host_path = ctx.case_dir.join(&program);
     // Checked because it is the one mistake `jig render` can catch for free, and because a
-    // typo'd filename otherwise costs a whole cluster run to discover. Existence only — nothing
+    // typo'd filename otherwise costs a whole cluster run to discover. Existence only: nothing
     // reads the file, so a compiled binary is as valid as a shell script.
     if !host_path.exists() {
         anyhow::bail!(
-            "program '{program}' does not exist at {} — the path is relative to the case \
+            "program '{program}' does not exist at {}: the path is relative to the case \
              directory",
             host_path.display()
         );
@@ -1078,7 +1078,7 @@ impl Runner {
         )
     }
 
-    /// Ordered teardown, not a bare namespace delete — see teardown.rs.
+    /// Ordered teardown, not a bare namespace delete: see teardown.rs.
     ///
     /// A failure is reported rather than returned, because a wedged namespace is otherwise
     /// invisible, and whether it costs the combination is the caller's decision. Returns the time
@@ -1369,7 +1369,7 @@ impl Runner {
 
         // An event with no usable timestamp is treated as stale: it cannot be shown to be current,
         // and the alternative is letting undatable events back in as noise. An event about a pod
-        // already listed above is dropped for a different reason — it is the same news twice, and
+        // already listed above is dropped for a different reason: it is the same news twice, and
         // the shorter, current telling is already on screen.
         let current: Vec<_> = events
             .iter()
@@ -2563,7 +2563,7 @@ impl Runner {
         }
 
         // Every assertion in the file is now true. If the step asked for it, keep all of them under
-        // observation together — one window covering the file, not one window each.
+        // observation together: one window covering the file, not one window each.
         if let Some(window) = remains.filter(|_| !held.is_empty()) {
             self.hold_assertions(task_id, path, &held, window, deadline, started, ctx)
                 .await?;
@@ -2762,7 +2762,7 @@ impl Runner {
                     String::new()
                 };
                 // An `Absent` assertion and a failure reaching the cluster produce ordinary errors,
-                // which have nothing structured to summarise — their message is already the whole
+                // which have nothing structured to summarise: their message is already the whole
                 // story.
                 let failure = e.downcast_ref::<AssertionFailure>();
                 let diff = match failure {
@@ -2857,9 +2857,9 @@ impl Runner {
                         self.cluster_complaints(ctx.namespace, step_started).await
                     ),
                 });
-                // `{e}` rather than `{e:#}`: the top of the chain says which of the two happened —
-                // the claim gave way, or the task ran out of deadline before the window could prove
-                // anything — and the diff underneath it is already on the event above, so the
+                // `{e}` rather than `{e:#}`: the top of the chain says which of the two happened
+                // (the claim gave way, or the task ran out of deadline before the window could prove
+                // anything) and the diff underneath it is already on the event above, so the
                 // whole chain would print it twice.
                 anyhow::bail!("{kind}/{name}: {e}");
             }
@@ -2878,7 +2878,7 @@ impl Runner {
         ctx: &RunContext<'_>,
     ) -> Result<()> {
         // Round-tripped through YAML to template it. The scenario file was parsed before anything
-        // was rendered, so the body still holds `{{ namespace }}` as a literal — the same order a
+        // was rendered, so the body still holds `{{ namespace }}` as a literal: the same order a
         // manifest goes through, in the same direction.
         let raw = yaml_serde::to_string(&step.body).context("failed to serialise patch body")?;
         let rendered = ctx
@@ -3028,7 +3028,7 @@ impl Runner {
             )),
             Err(e) if deadline < window_ends => anyhow::bail!(
                 "the task deadline passed {:.1?} into the {window:.0?} the deleted {kind} had to \
-                 come back in, so the claim was never tested in full — give the task a longer \
+                 come back in, so the claim was never tested in full: give the task a longer \
                  timeout\n{}{}",
                 deleted_at.elapsed(),
                 indent(&format!("{e:#}")),
@@ -3183,23 +3183,22 @@ impl Runner {
 
         // Rendered like a manifest, then piped in, so a values file can read `{{ namespace }}` and
         // the rest of the context without anything reaching disk.
-        let values = match &step.values {
-            Some(path) => {
-                let file = ctx.case_dir.join(ctx.renderer.render_string(path)?);
-                let raw = std::fs::read_to_string(&file).with_context(|| {
+        let values =
+            match &step.values {
+                Some(path) => {
+                    let file = ctx.case_dir.join(ctx.renderer.render_string(path)?);
+                    let raw = std::fs::read_to_string(&file).with_context(|| {
                     format!(
-                        "failed to read helm values {} — the path is relative to the case directory",
+                        "failed to read helm values {}: the path is relative to the case directory",
                         file.display()
                     )
                 })?;
-                Some(
-                    ctx.renderer.render_string(&raw).with_context(|| {
+                    Some(ctx.renderer.render_string(&raw).with_context(|| {
                         format!("failed to render helm values {}", file.display())
-                    })?,
-                )
-            }
-            None => None,
-        };
+                    })?)
+                }
+                None => None,
+            };
 
         let _ = ctx.event_tx.send(Event::HelmInstalling {
             task_id: task_id.to_string(),
@@ -3543,7 +3542,7 @@ impl Runner {
             // The signal handler terminated it, which is why it exited non-zero.
             Err(Interrupted(format!("interrupted while running '{described}'")).into())
         } else {
-            // A `run:` step is imperative, so its own stderr is usually the answer — but when it is a
+            // A `run:` step is imperative, so its own stderr is usually the answer, but when it is a
             // kubectl that failed because the cluster is unhappy, the cluster's version is better.
             let error = format!(
                 "command {}{}",
@@ -4634,7 +4633,7 @@ fn never_matched(path: &str, failures: &[String], stopped: Option<&str>) -> anyh
         return anyhow::anyhow!("{stopped}{failure}");
     }
     // Each failure may itself be several lines, so every line is indented rather than only the
-    // first — otherwise a nested field list sits at the same level as the assertion it belongs to.
+    // first, otherwise a nested field list sits at the same level as the assertion it belongs to.
     let indented: Vec<String> = failures
         .iter()
         .map(|failure| {
@@ -4954,7 +4953,7 @@ fn declared_namespace_labels(
 /// Append an ownerReference to the run's namespace under `metadata.ownerReferences`.
 ///
 /// Appended, not set: an object that declares its own owner keeps it. `controller` and
-/// `blockOwnerDeletion` are false — a true `blockOwnerDeletion` would need permission on the
+/// `blockOwnerDeletion` are false: a true `blockOwnerDeletion` would need permission on the
 /// namespace's finalizers, which a test's own RBAC has no reason to hold. A Namespace is itself
 /// cluster-scoped, so it is a valid owner for a cluster-scoped object.
 /// The namespace `object` declares in `metadata.namespace`, which has to be one of the case's, or
@@ -5086,7 +5085,7 @@ mod tests {
     use super::*;
 
     /// Matrix combinations start concurrently, so suffixes must be unique when many are generated
-    /// at the same instant — not merely when generated one after another.
+    /// at the same instant, not merely when generated one after another.
     #[test]
     fn namespace_suffixes_do_not_collide_when_generated_simultaneously() {
         use std::sync::{Arc, Barrier};

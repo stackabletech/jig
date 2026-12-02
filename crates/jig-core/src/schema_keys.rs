@@ -68,8 +68,8 @@ fn resolve<'a>(
     }
 }
 
-/// Depth and a seen-set on the schema name, because `$ref` cycles exist — JSONSchemaProps refers to
-/// itself — and would otherwise recurse forever.
+/// Depth and a seen-set on the schema name, because `$ref` cycles exist (JSONSchemaProps refers to
+/// itself) and would otherwise recurse forever.
 fn collect_keys(
     node: &serde_json::Value,
     schemas: &serde_json::Value,

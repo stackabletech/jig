@@ -260,7 +260,7 @@ impl Combination {
 
         let outcome = match result {
             // Abandoned partway through. Without a terminal event every start/finish-keyed
-            // consumer — the live row, the report entry, the telemetry span — sees this
+            // consumer (the live row, the report entry, the telemetry span) sees this
             // combination running for the rest of the process.
             Ok(result) if result.cancelled => {
                 let _ = event_tx.send(MatrixEvent::CombinationSkipped {
@@ -325,7 +325,7 @@ pub fn dimension_pairs(dims: &HashMap<String, yaml_serde::Value>) -> Vec<(String
         .iter()
         .map(|(name, value)| {
             // These pairs become the combination label, which the reproduce command pastes back
-            // after `--set` — so a value that cannot be named there must not be rendered as if it
+            // after `--set`, so a value that cannot be named there must not be rendered as if it
             // could. The parser rejects every such value, leaving this unreachable in practice.
             let pinned =
                 crate::config::pin_string(value).unwrap_or_else(|| "<unpinnable>".to_string());

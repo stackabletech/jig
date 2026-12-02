@@ -30,7 +30,7 @@ const INTERVAL: Duration = Duration::from_millis(5);
 
 const GRACE: Duration = jig_core::teardown::DISCOVERY_FAILURE_GRACE;
 
-/// A ZookeeperCluster owning a StatefulSet owning a Pod — the ownership chain teardown relies on,
+/// A ZookeeperCluster owning a StatefulSet owning a Pod: the ownership chain teardown relies on,
 /// since deleting the CR is what removes the operator-managed workload.
 fn populated_reactor() -> MockReactor {
     let reactor = MockReactor::new();
@@ -512,7 +512,7 @@ async fn a_helm_release_is_uninstalled_at_its_reverse_position() {
 
     assert!(
         cr < release && release < secret,
-        "reverse apply order is CR, then release, then Secret — got {log:?}"
+        "reverse apply order is CR, then release, then Secret, got {log:?}"
     );
 }
 

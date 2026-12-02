@@ -5,7 +5,7 @@
 //! is read from the thing that defines it rather than restated here, so a new directive, fact, or
 //! CLI flag joins the check automatically and fails until it is documented.
 //!
-//! What it cannot check is whether the prose is *correct* — writing the reference turned up four
+//! What it cannot check is whether the prose is *correct*: writing the reference turned up four
 //! behaviours the old docs described wrongly, and no test would have caught any of them. This
 //! guards against omission only.
 
@@ -31,7 +31,7 @@ fn every_directive_is_documented() {
     for directive in jig_core::assertion::Directive::ALL.map(jig_core::assertion::Directive::key) {
         assert!(
             reference.contains(directive),
-            "`{directive}` is not in docs/reference.md — add it under Matchers and directives"
+            "`{directive}` is not in docs/reference.md: add it under Matchers and directives"
         );
     }
 }
@@ -42,7 +42,7 @@ fn every_cluster_fact_is_documented() {
     for fact in jig_core::facts::KNOWN_FACTS {
         assert!(
             reference.contains(&format!("`{fact}`")),
-            "cluster fact `{fact}` is not in docs/reference.md — add a row to the fact table"
+            "cluster fact `{fact}` is not in docs/reference.md: add a row to the fact table"
         );
     }
 }
@@ -70,7 +70,7 @@ fn every_telemetry_attribute_is_documented() {
     for name in jig_core::telemetry::ATTRIBUTES {
         assert!(
             section.contains(&format!("`{name}`")) || section.contains(&format!("`{name}.<")),
-            "attribute `{name}` is not in the Traces / OpenTelemetry section of docs/operations.md — add \
+            "attribute `{name}` is not in the Traces / OpenTelemetry section of docs/operations.md: add \
              it to the attribute list"
         );
     }
@@ -82,7 +82,7 @@ fn every_telemetry_span_is_documented() {
     for name in jig_core::telemetry::SPANS {
         assert!(
             section.contains(&format!("| `{name} ")) || section.contains(&format!("| `{name}`")),
-            "span `{name}` is not in the Traces / OpenTelemetry section of docs/operations.md — add a \
+            "span `{name}` is not in the Traces / OpenTelemetry section of docs/operations.md: add a \
              row to the span table"
         );
     }
@@ -118,7 +118,7 @@ fn every_template_variable_is_documented() {
     for name in renderer.variable_names() {
         assert!(
             reference.contains(&format!("{{{{ {name}")),
-            "template variable `{{{{ {name} }}}}` is not in docs/reference.md — add a row to the \
+            "template variable `{{{{ {name} }}}}` is not in docs/reference.md: add a row to the \
              templating table"
         );
     }
@@ -213,7 +213,7 @@ fn long_flags(help: &str) -> Vec<String> {
 
 /// The one list here that is written out rather than derived, because `Step` has a hand-written
 /// `Deserialize` and Rust cannot enumerate a struct's fields. So this test does *not* catch a step
-/// key added without documentation — it catches one being renamed or removed, and it is the reason
+/// key added without documentation: it catches one being renamed or removed, and it is the reason
 /// the checklist in AGENTS.md names the reference explicitly.
 #[test]
 fn every_step_key_is_documented() {
@@ -231,7 +231,7 @@ fn every_step_key_is_documented() {
     ] {
         assert!(
             reference.contains(&format!("`{key}:`")),
-            "step key `{key}:` is not in docs/reference.md — add it under Steps"
+            "step key `{key}:` is not in docs/reference.md: add it under Steps"
         );
     }
 }
@@ -321,7 +321,7 @@ fn no_string_literal_has_a_dropped_line_continuation() {
 
 /// A `\n` typed as an actual line break leaves the literal spanning two source lines.
 ///
-/// It compiles, and it prints the same bytes, so nothing complains — but the newline is invisible
+/// It compiles, and it prints the same bytes, so nothing complains, but the newline is invisible
 /// at the point it happens, and every whitespace-trimming hook in the repo is one edit away from
 /// eating it. Quote counting carries across lines, because a trailing `\` continuation is the one
 /// legitimate way a literal spans a line break here.

@@ -540,7 +540,7 @@ enum CleanupArg {
 }
 
 /// Only reached for the non-default modes, which is why `on-success` says nothing about keeping a
-/// failed namespace — that is what the startup block is not printing.
+/// failed namespace: that is what the startup block is not printing.
 /// Why `--pause-on-failure` cannot run, if it cannot. A run without a terminal on stdin would wait
 /// for an Enter nobody can press, which in CI is a job that hangs until its own timeout.
 fn pause_refusal(stdin_is_terminal: bool, parallel: usize) -> Option<String> {
@@ -574,9 +574,9 @@ fn pause_prompt(mode: CleanupMode) -> String {
 
 fn cleanup_description(mode: CleanupMode) -> &'static str {
     match mode {
-        CleanupMode::Always => "always (--cleanup always) — failed namespaces are deleted too",
+        CleanupMode::Always => "always (--cleanup always): failed namespaces are deleted too",
         CleanupMode::OnSuccess => "on-success",
-        CleanupMode::Never => "never (--cleanup never) — namespaces are left behind",
+        CleanupMode::Never => "never (--cleanup never): namespaces are left behind",
     }
 }
 
@@ -796,14 +796,14 @@ async fn handle_interrupt(
     });
 
     // The live block repaints on a ticker from the printer task. It stands down as soon as it sees
-    // the interrupt flag set above, but that is one tick away — printing before it does means the
+    // the interrupt flag set above, but that is one tick away: printing before it does means the
     // repaint erases whatever we said.
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     if paused || matches!(opts.cleanup, CleanupMode::Never) {
         outln!("\n{}", style.yellow("interrupted"));
     } else {
         outln!(
-            "\n{} tearing down — press Ctrl+C again to leave the namespaces behind",
+            "\n{} tearing down: press Ctrl+C again to leave the namespaces behind",
             style.yellow("interrupted,")
         );
     }
@@ -835,7 +835,7 @@ async fn leave(run_id: &str, reactor: &dyn jig_core::reactor::Reactor, style: St
                         style.green("started")
                     ),
                     Err(error) => outln!(
-                        "{} Deployment {deployment} stopped: {} — jig cleanup --run {run_id}",
+                        "{} Deployment {deployment} stopped: {} (jig cleanup --run {run_id})",
                         style.red("left"),
                         jig_core::output::sanitize(&format!("{error:#}"))
                     ),
@@ -843,17 +843,17 @@ async fn leave(run_id: &str, reactor: &dyn jig_core::reactor::Reactor, style: St
             }
         }
         Ok(Err(error)) => outln!(
-            "{} whether this run left an operator stopped: {} — jig cleanup --run {run_id} --dry-run",
+            "{} whether this run left an operator stopped: {} (jig cleanup --run {run_id} --dry-run)",
             style.red("could not check"),
             jig_core::output::sanitize(&format!("{error:#}"))
         ),
         Err(_) => outln!(
-            "{} the operators this run stopped within {}s — jig cleanup --run {run_id}",
+            "{} the operators this run stopped within {}s (jig cleanup --run {run_id})",
             style.red("could not start"),
             RESTORE_ON_EXIT_LIMIT.as_secs()
         ),
     }
-    outln!("leaving namespaces behind — jig cleanup --run {run_id}");
+    outln!("leaving namespaces behind: jig cleanup --run {run_id}");
     exit(130);
 }
 
@@ -3157,7 +3157,7 @@ mod tests {
     #[test]
     fn a_default_preset_alone_is_not_a_matrix_run() {
         // A plain local `jig run` should be one run with readable streaming output, even though
-        // jig.yaml sets default_preset — not N buffered combinations.
+        // jig.yaml sets default_preset, not N buffered combinations.
         assert!(!is_matrix_run(false, None));
     }
 

@@ -99,7 +99,7 @@ struct MockState {
     /// to the case directory.
     command_dirs: Vec<std::path::PathBuf>,
     delayed_resources: HashMap<String, (Instant, Value)>,
-    /// Resources that *change* at a point in time — the opposite of `delayed_resources`, which
+    /// Resources that *change* at a point in time: the opposite of `delayed_resources`, which
     /// models something appearing. This models something that was true going wrong, which is the
     /// only way to test a `remains:` window without a cluster.
     changing_resources: HashMap<String, (Instant, Value)>,
@@ -510,7 +510,7 @@ impl MockReactor {
     }
 
     /// Serve the resource as set until `delay` has passed, then serve `value` instead. Models an
-    /// operator acting when it should not have — the failure a `remains:` window exists to catch.
+    /// operator acting when it should not have: the failure a `remains:` window exists to catch.
     pub fn change_resource_after(
         &self,
         api_version: &str,

@@ -369,7 +369,7 @@ pub fn compile_pattern(pattern: &str) -> Result<regex::Regex, regex::Error> {
 
 #[derive(Debug, Clone)]
 pub struct FieldDiff {
-    /// Every field that disagreed, in the order the assertion declared them — so a file with three
+    /// Every field that disagreed, in the order the assertion declared them, so a file with three
     /// wrong values reports all three rather than costing three cluster round-trips.
     pub mismatches: Vec<Mismatch>,
 }
@@ -379,7 +379,7 @@ pub struct Mismatch {
     /// Path segments, not a joined string: Kubernetes keys contain dots (`zoo.cfg`,
     /// `logback.xml`), so a joined path cannot be split back apart.
     pub segments: Vec<String>,
-    /// What the assertion declared, rendered for display — a matcher shows its claim rather than a
+    /// What the assertion declared, rendered for display: a matcher shows its claim rather than a
     /// value, so this is not always something the live object could have held.
     pub expected: String,
 
@@ -405,7 +405,7 @@ impl Mismatch {
 }
 
 /// Brackets already delimit, so a `[key=value]` segment is never quoted however many dots the value
-/// has — `property[name=hive.metastore.warehouse.dir]` cannot be misread.
+/// has: `property[name=hive.metastore.warehouse.dir]` cannot be misread.
 fn quote_segment(segment: &str) -> String {
     if segment.contains('.') && !segment.starts_with('[') {
         format!("\"{segment}\"")
@@ -721,7 +721,7 @@ fn strip_jig_metadata(value: &Value, declared: &std::collections::HashSet<String
             .and_then(|m| m.as_mapping())
             .is_some_and(|map| map.keys().filter_map(|k| k.as_str()).any(is_ours))
     });
-    // Cloning a live object is not free and most of them carry nothing of ours — anything asserted
+    // Cloning a live object is not free and most of them carry nothing of ours: anything asserted
     // before a stamping step ran, and anything the product created rather than jig.
     if !has_ours {
         return value.clone();
@@ -1314,8 +1314,8 @@ fn compare_values(
         return;
     }
 
-    // An XML element occurring once parses to a mapping and twice to a sequence, so a selector —
-    // which desugars to a keyed sequence — has to match both. Gated on the path being a keyed list,
+    // An XML element occurring once parses to a mapping and twice to a sequence, so a selector
+    // (which desugars to a keyed sequence) has to match both. Gated on the path being a keyed list,
     // which for a Kubernetes field is never a single mapping, so this only ever fires inside a parsed
     // document. Without it a selector would work on `<property>` four times and fail on one.
     if let (Value::Sequence(_), Value::Mapping(_)) = (expected, actual)
@@ -1332,8 +1332,8 @@ fn compare_values(
         }
         (Value::Sequence(exp_seq), Value::Sequence(act_seq)) => {
             // Keying only applies if every declared element carries the key fields. `ownerReferences`
-            // is keyed by `uid` and every assertion in the suite omits it deliberately — the uid is
-            // random per install — so without this the element can never be found and the assertion
+            // is keyed by `uid` and every assertion in the suite omits it deliberately (the uid is
+            // random per install), so without this the element can never be found and the assertion
             // polls to its deadline instead of matching. Positional is the only thing that can be
             // right when the assertion has not said which element it means. An empty list declares
             // no element to key on, and says there are none, which only the whole list can check.
@@ -1602,7 +1602,7 @@ fn match_lines(wanted: &[String], actual: &Value, path: &[String], mismatches: &
 
     // Trailing whitespace is stripped from the file's lines but not from what was declared: a
     // trailing space in a generated config is invisible and would otherwise produce a failure
-    // nobody can read. Leading whitespace is kept — indentation is part of a line in YAML or XML.
+    // nobody can read. Leading whitespace is kept: indentation is part of a line in YAML or XML.
     let present: Vec<&str> = text.lines().map(str::trim_end).collect();
 
     for line in wanted {
@@ -2290,9 +2290,9 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
                                 .filter_map(|k| k.as_str())
                                 .map(str::to_string)
                                 .collect();
-                            format!("no '{walked}' — this level has: {}", keys.join(", "))
+                            format!("no '{walked}', this level has: {}", keys.join(", "))
                         }
-                        None => format!("no '{walked}' — that level is not a mapping"),
+                        None => format!("no '{walked}': that level is not a mapping"),
                     }
                 })?;
             }
@@ -2300,9 +2300,9 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
                 let _ = write!(walked, "[{index}]");
                 let seq = current
                     .as_sequence()
-                    .ok_or_else(|| format!("no '{walked}' — that level is not a list"))?;
+                    .ok_or_else(|| format!("no '{walked}': that level is not a list"))?;
                 current = seq.get(index).ok_or_else(|| {
-                    format!("no '{walked}' — the list has {} element(s)", seq.len())
+                    format!("no '{walked}': the list has {} element(s)", seq.len())
                 })?;
             }
             PathStep::Select(pairs) => {
@@ -2314,7 +2314,7 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
                 let _ = write!(walked, "[{shown}]");
                 let seq = current
                     .as_sequence()
-                    .ok_or_else(|| format!("no '{walked}' — that level is not a list"))?;
+                    .ok_or_else(|| format!("no '{walked}': that level is not a list"))?;
                 let found: Vec<&Value> = seq
                     .iter()
                     .filter(|element| {
@@ -2327,11 +2327,11 @@ pub fn read_field<'a>(value: &'a Value, path: &str) -> Result<&'a Value, String>
                     [only] => only,
                     [] => {
                         let fields: Vec<String> = pairs.iter().map(|(f, _)| f.clone()).collect();
-                        return Err(format!("no '{walked}' — {}", missing_among(seq, &fields)));
+                        return Err(format!("no '{walked}': {}", missing_among(seq, &fields)));
                     }
                     several => {
                         return Err(format!(
-                            "'{walked}' is ambiguous — {}",
+                            "'{walked}' is ambiguous: {}",
                             several_matching(several)
                         ));
                     }
@@ -2355,7 +2355,7 @@ fn parse_path(path: &str) -> Result<Vec<PathStep>, String> {
     let mut chars = path.chars().peekable();
     let mut segment = String::new();
 
-    // Pushed on `.`, on `[`, and at the end — an empty one is only an error mid-path, since a
+    // Pushed on `.`, on `[`, and at the end: an empty one is only an error mid-path, since a
     // trailing index legitimately leaves nothing behind it.
     macro_rules! flush {
         () => {

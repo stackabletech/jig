@@ -683,7 +683,7 @@ fn recreated_belongs_to_a_delete_and_remains_does_not(#[case] step: &str, #[case
 }
 
 /// `remains:` describes something that has to keep being true. A patch applies once, so a
-/// `remains:` on it would silently do nothing — the vacuous assertion the whole feature exists
+/// `remains:` on it would silently do nothing: the vacuous assertion the whole feature exists
 /// to remove.
 #[test]
 fn remains_on_a_patch_is_an_error() {

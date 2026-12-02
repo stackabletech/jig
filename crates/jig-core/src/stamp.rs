@@ -180,7 +180,7 @@ impl Stamp {
 }
 
 /// A dimension's value as a string. An `image` dimension is a mapping, and the part worth selecting
-/// on is the version — the custom image is a registry reference with `/` and `:` in it, which no
+/// on is the version: the custom image is a registry reference with `/` and `:` in it, which no
 /// label value may contain.
 fn dimension_value(value: &Value) -> String {
     match value {

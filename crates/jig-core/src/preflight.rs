@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// A namespace value no real template would produce, rendered in place of `{{ namespace }}` so a
-/// name that carries the namespace is recognised whatever surrounds it — `{{ namespace }}-auth`, a
+/// name that carries the namespace is recognised whatever surrounds it: `{{ namespace }}-auth`, a
 /// filter, any whitespace. Its absence means the name does not vary per combination.
 const SENTINEL: &str = "jig-ns-sentinel";
 

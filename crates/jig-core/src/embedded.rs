@@ -216,7 +216,7 @@ pub fn desugar(
     match expected {
         Value::Mapping(map) => {
             let mut out = Mapping::new();
-            // Element name, its key fields, and the elements selected from it — in the order the
+            // Element name, its key fields, and the elements selected from it: in the order the
             // assertion declared them, so a diff reads in the order it was written.
             let mut selected: Vec<(String, Vec<String>, Vec<Value>)> = Vec::new();
 
@@ -241,7 +241,7 @@ pub fn desugar(
                             Some((_, fields, elements)) => {
                                 if *fields != selector.field_names() {
                                     bail!(
-                                        "selectors on '{}' use both '{}' and '{}' — every element \
+                                        "selectors on '{}' use both '{}' and '{}': every element \
                                          is identified by the same fields",
                                         selector.element,
                                         fields.join(","),
@@ -263,7 +263,7 @@ pub fn desugar(
             for (element, fields, elements) in selected {
                 if out.contains_key(Value::String(element.clone())) {
                     bail!(
-                        "'{element}' is declared both plainly and with a selector — the selector \
+                        "'{element}' is declared both plainly and with a selector: the selector \
                          already says which one is meant"
                     );
                 }

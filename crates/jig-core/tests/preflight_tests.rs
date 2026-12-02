@@ -146,7 +146,7 @@ dimensions:
         [
             "unlabelled-status.yaml (case nifi, task apply): StatefulSet/db-on-{{ namespace }} \
              declares status: and has no 'jig.stackable.tech/assertion' label, so it is applied \
-             and the API server discards its status — label it to assert it"
+             and the API server discards its status: label it to assert it"
         ]
     );
 }
@@ -217,7 +217,7 @@ async fn a_namespaced_object_declaring_its_namespace_is_not_warned_about() {
 #[tokio::test]
 async fn an_unresolvable_kind_is_a_warning_not_a_silent_pass() {
     // The kind's fixed name would be a violation, but the cluster cannot say whether it is
-    // cluster-scoped — a CRD a task installs later. That must surface, not pass unchecked.
+    // cluster-scoped: a CRD a task installs later. That must surface, not pass unchecked.
     let reactor = MockReactor::new();
     reactor.mark_scope_unresolvable("AuthenticationClass");
 

@@ -481,7 +481,7 @@ fn detail_gets_a_share_of_the_block_before_the_rows_do() {
 
     units[0].status = UnitStatus::Passed;
     units[1].status = UnitStatus::Passed;
-    // Two still running, so they get more each — but the *total* given to detail is unchanged, so
+    // Two still running, so they get more each, but the *total* given to detail is unchanged, so
     // the block does not reflow every time a unit finishes.
     assert_eq!(pane_rows(&units, 20, 1), 3);
 }
@@ -866,7 +866,7 @@ fn an_apply_waiting_for_its_kind_says_so_until_the_kind_is_served() {
 }
 
 /// The block counts the rows it drew so the next redraw can erase exactly that many. A line that
-/// silently occupies two rows makes the count wrong, so the erase leaves debris — and the ticker
+/// silently occupies two rows makes the count wrong, so the erase leaves debris, and the ticker
 /// repeats it several times a second.
 ///
 /// `summarise_diff` is the realistic source: it returns one line per mismatched field, and that

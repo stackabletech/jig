@@ -106,7 +106,7 @@ fn annotations_carry_what_a_label_cannot() {
 }
 
 /// An `image` dimension's value is a mapping, and its custom image is a registry reference with `/`
-/// and `:` in it — illegal in a label value. The version is both legal and the thing anyone selects
+/// and `:` in it: illegal in a label value. The version is both legal and the thing anyone selects
 /// on, so that is what the label carries.
 #[test]
 fn an_image_dimension_contributes_its_version_not_its_reference() {
@@ -191,7 +191,7 @@ fn an_object_without_metadata_gains_it() {
     assert_eq!(labels_of(&object)["jig.stackable.tech/case"], "zk-smoke");
 }
 
-/// The namespace is created before any task runs, so it has no task label — but it carries the rest,
+/// The namespace is created before any task runs, so it has no task label, but it carries the rest,
 /// which is what makes `-l jig.stackable.tech/run=<id>` find a whole invocation's namespaces.
 #[test]
 fn the_namespace_gets_everything_except_a_task() {

@@ -225,7 +225,7 @@ fn an_apply_waiting_for_its_kind_names_the_kind_and_how_long_it_waits() {
 
 #[test]
 fn a_retrying_assertion_says_what_is_wrong_without_calling_it_a_failure() {
-    // Nothing has failed while this prints — the assertion may still come true. So it carries the
+    // Nothing has failed while this prints: the assertion may still come true. So it carries the
     // diagnosis but not the vocabulary of a failure, and it indents under the `assert` line above.
     let event = Event::AssertionRetrying {
         task_id: "install-trino".to_string(),

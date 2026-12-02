@@ -469,7 +469,7 @@ async fn executor_cleanup_on_success_only() {
     assert!(has_event(&events, |e| matches!(e, Event::CleanupStarted)));
 }
 
-// Cleanup is deliberately outside the run's reported duration — that number is "how long the test
+// Cleanup is deliberately outside the run's reported duration: that number is "how long the test
 // took" and has to stay comparable between runs. But it was 15.3s of a 37.6s zk-smoke run, so it is
 // far too large to leave unaccounted, hence its own figure.
 
@@ -2359,7 +2359,7 @@ async fn a_claim_that_stops_being_true_fails_inside_its_remains_window() {
 
     assert!(!result.passed);
     let events = collect_events(rx);
-    // It matched first — otherwise this would be an ordinary assertion failure and would prove
+    // It matched first, otherwise this would be an ordinary assertion failure and would prove
     // nothing about the window.
     assert!(has_event(&events, |e| matches!(
         e,
@@ -2615,7 +2615,7 @@ async fn failure_diagnostics(reactor: MockReactor) -> String {
 async fn warnings_the_cluster_has_moved_on_from_are_not_reported_as_the_cause() {
     // An assertion only ever fails at its deadline, so a namespace that converged normally always
     // has minutes-old scheduling and readiness warnings from its own startup by then. Reporting
-    // those as the cause of a field mismatch on a healthy object is what this filters out — it was
+    // those as the cause of a field mismatch on a healthy object is what this filters out: it was
     // nine lines of recovered history above the one line that mattered.
     let reactor = MockReactor::new();
     reactor.set_warning_events(&[
@@ -3140,7 +3140,7 @@ async fn every_wrong_assertion_in_a_file_is_reported_in_one_run() {
     );
 
     // The one in the middle is correct, and has to be evaluated even though the first assertion
-    // already spent the deadline — otherwise "report everything" would just mean "fail everything".
+    // already spent the deadline, otherwise "report everything" would just mean "fail everything".
     assert!(
         has_event(&events, |e| matches!(
             e,
@@ -3531,7 +3531,7 @@ fn helm_values_are_passed_on_stdin() {
 
 /// A patch reaches the cluster templated, and as a patch rather than an apply.
 ///
-/// The body is round-tripped through YAML to render it — the scenario file was parsed before
+/// The body is round-tripped through YAML to render it: the scenario file was parsed before
 /// anything was templated, so `{{ namespace }}` is still a literal when the step is built. That
 /// round trip is the part that can silently stop working.
 #[tokio::test]
@@ -3675,7 +3675,7 @@ async fn a_patch_reports_its_target_by_the_rendered_name() {
 async fn a_polling_assertion_reports_what_is_wrong_before_the_deadline() {
     let reactor = MockReactor::new();
     // Present from the start but not yet ready, so the assertion polls against a real object and
-    // the mismatch is a field rather than an absence — which is the case worth reporting.
+    // the mismatch is a field rather than an absence, which is the case worth reporting.
     reactor.set_resource(
         "apps/v1",
         "StatefulSet",
@@ -3836,8 +3836,8 @@ async fn a_namespace_label_value_can_read_a_dimension() {
 ///
 /// `hold_for` checks the deadline between attempts, so an attempt that never returns never gets
 /// back to the check: a `kubectl exec` into a wedged pod inside `check: … remains: 30s` held the
-/// whole run open past the task deadline. The command here succeeds once — which is what gets the
-/// hold entered at all — and hangs from the second call on.
+/// whole run open past the task deadline. The command here succeeds once (which is what gets the
+/// hold entered at all) and hangs from the second call on.
 #[tokio::test]
 async fn the_remains_hold_is_bounded_by_the_deadline() {
     let reactor = MockReactor::new();

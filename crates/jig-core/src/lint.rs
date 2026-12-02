@@ -101,7 +101,7 @@ pub fn lint(config: &Config, cases: &[TestCase]) -> Vec<Finding> {
 }
 
 /// Whether these findings should fail a command. Warnings are worth printing and not worth blocking
-/// on — a suite that works is not broken because one pattern is lazy.
+/// on: a suite that works is not broken because one pattern is lazy.
 pub fn has_errors(findings: &[Finding]) -> bool {
     findings.iter().any(|f| f.severity == Severity::Error)
 }
@@ -469,7 +469,7 @@ fn check_catch_all_refusal(at: &str, task: &str, step: &Step) -> Option<Finding>
             at,
             format!(
                 "task '{task}', {}: 'rejected' pattern '{pattern}' matches any refusal, so the \
-                 step passes whatever refused it — say what the refusal must hold",
+                 step passes whatever refused it: say what the refusal must hold",
                 step.label()
             ),
         )
@@ -766,7 +766,7 @@ fn check_step(
                 }
             }
         }
-        // A `program:` is copied into a pod and run, so a missing one fails the task at run time —
+        // A `program:` is copied into a pod and run, so a missing one fails the task at run time:
         // after a cluster, a namespace and whatever the task depended on. It is a stat call to know
         // sooner.
         Step::Run(run) => {
@@ -1033,7 +1033,7 @@ pub(crate) fn applied_status(value: &Value, index: usize) -> Option<String> {
     };
     Some(format!(
         "{document} declares status: and has no '{ASSERTION_LABEL_KEY}' label, so it is applied \
-         and the API server discards its status — label it to assert it"
+         and the API server discards its status: label it to assert it"
     ))
 }
 
@@ -1154,7 +1154,7 @@ fn check_control(
             at,
             format!(
                 "task '{task}', {}: 'rejected' without 'control:' passes against anything that \
-                 fails this way, a closed port included — add a 'control:' that changes what the \
+                 fails this way (a closed port included): add a 'control:' that changes what the \
                  refusal is about and gets through",
                 step.label()
             ),
@@ -1188,7 +1188,7 @@ fn check_log_entries(
                     at,
                     format!(
                         "task '{task}', {}: '{key}' pattern '{pattern}' matches any line, so the \
-                         step only claims the log has {} — say what the line must hold",
+                         step only claims the log has {}: say what the line must hold",
                         step.label(),
                         if key == "contains" { "a line" } else { "none" }
                     ),
@@ -1242,7 +1242,7 @@ fn check_command_refusal(
             format!(
                 "task '{task}', {}: 'rejected' text {text:?} is short or generic enough for a \
                  command failing for any reason to print, a dead port included, so the step can \
-                 pass for the wrong reason — use the text only this refusal prints",
+                 pass for the wrong reason: use the text only this refusal prints",
                 step.label()
             ),
         )
@@ -1260,7 +1260,7 @@ fn check_vacuous_patterns(at: &str, where_: &str, expected: &Value) -> Vec<Findi
             at,
             format!(
                 "{where_}: pattern '{pattern}' matches any value, so the assertion only claims \
-                     the field exists — declare nothing, or say what it must be"
+                     the field exists: declare nothing, or say what it must be"
             ),
         )),
         Vacuity::NonEmpty => findings.push(Finding::warning(
@@ -1438,7 +1438,7 @@ fn check_dropped_empty_lists(
                     at,
                     format!(
                         "{where_}: '{path}: []' cannot match, because the API server leaves an \
-                         empty list out of {}, so the field is missing — \
+                         empty list out of {}, so the field is missing: \
                          '{{$jig/absent: true}}' says there is none",
                         if built_in {
                             "a built-in kind"

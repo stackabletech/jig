@@ -103,7 +103,7 @@ fn diamond_dependency() {
 /// Unblocked tasks run in the order the scenario declares them, not alphabetically.
 ///
 /// Sorting by id put `install-opa` before `install-postgres` for no reason a reader could name,
-/// while the live view listed them the other way round because it shows file order — so the ticks
+/// while the live view listed them the other way round because it shows file order, so the ticks
 /// lit up in an order that did not match the list they were in.
 #[test]
 fn ready_tasks_come_back_in_declaration_order() {

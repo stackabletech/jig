@@ -2,7 +2,7 @@
 //!
 //! Two callers want the same answer: `jig list cases --expanded` lists the combinations, and a run
 //! expands them on its way past. Computed in one place so they cannot disagree, and so the *count*
-//! is printable — without it, the only way to learn what a change costs in CI time is to spend it.
+//! is printable. Without it, the only way to learn what a change costs in CI time is to spend it.
 //!
 //! The combinations come from `run_combinations`, which the run itself uses, so the plan cannot
 //! disagree with what happens next.

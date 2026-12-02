@@ -1331,7 +1331,7 @@ impl KubeReactor {
             Ok(_) => Ok(()),
             // A patch changes something. Naming an object that is not there is a typo in the test,
             // and the short message says that without the Debug of ErrorResponse the raw kube error
-            // carries — see `get`, which has the same problem for the same reason.
+            // carries: see `get`, which has the same problem for the same reason.
             // The API server answers a kind without a status subresource with a 404 too.
             Err(kube::Error::Api(e)) if e.code == 404 && status => anyhow::bail!(
                 "{target} not found, so there is nothing to patch: {kind}/{name} does not exist, \

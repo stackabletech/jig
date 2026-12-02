@@ -61,7 +61,7 @@ impl ClusterFacts {
         for (name, value) in overrides {
             if !KNOWN_FACTS.contains(&name.as_str()) {
                 bail!(
-                    "unknown fact '{name}' — jig knows: {}",
+                    "unknown fact '{name}' (jig knows: {})",
                     KNOWN_FACTS.join(", ")
                 );
             }

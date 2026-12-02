@@ -18,7 +18,7 @@ fn run_completed(stdout: &str, stderr: &str) -> Event {
 #[test]
 fn captured_output_cannot_switch_the_terminal_to_the_alternate_screen() {
     // A command run inside a container can emit anything. Passing it through verbatim lets it
-    // reshape the terminal jig is printing to — the alt-screen sequence leaves the shell looking
+    // reshape the terminal jig is printing to: the alt-screen sequence leaves the shell looking
     // wiped after jig exits.
     let formatter = EventFormatter::with_style(Style::plain());
     let line = formatter.format(&run_completed("\x1b[?1049hhello\x1b[2J", ""));

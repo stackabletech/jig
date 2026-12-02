@@ -1,4 +1,4 @@
-//! `jig lint` finds everything at once, which is the whole difference from `render` — render is
+//! `jig lint` finds everything at once, which is the whole difference from `render`: render is
 //! right to stop at the first problem, because you are about to read its output.
 
 use std::process::Command;

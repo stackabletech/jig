@@ -69,7 +69,7 @@ pub struct UnitState {
 pub struct StepState {
     pub label: String,
     pub status: UnitStatus,
-    /// What the step is doing right now — the assertion it is polling, say.
+    /// What the step is doing right now: the assertion it is polling, say.
     pub detail: String,
     /// Assertions matched so far, and how many there are. Only a `manifests:` step has these.
     pub done: usize,
@@ -122,7 +122,7 @@ impl UnitState {
 pub fn format_duration(d: Duration) -> String {
     let secs = d.as_secs();
     if secs == 0 {
-        // A step that took 0.6s rendered as `0s`, which reads as unmeasured rather than fast — and
+        // A step that took 0.6s rendered as `0s`, which reads as unmeasured rather than fast, and
         // steps are where sub-second durations actually happen: applying a file, installing a chart
         // whose release already exists.
         format!("{:.1}s", d.as_secs_f64())
@@ -163,7 +163,7 @@ pub fn window(len: usize, budget: usize, focus: usize) -> (std::ops::Range<usize
         }
     }
 
-    // Nothing fits alongside its markers — one or two rows. The items win: a marker that displaces
+    // Nothing fits alongside its markers: one or two rows. The items win: a marker that displaces
     // the thing it is describing is worse than no marker, and the row count is still honest.
     let items = budget.min(len);
     let begin = focus.saturating_sub(items / 2).min(len - items);
@@ -216,13 +216,13 @@ pub fn compose_block(
 
     // The rows themselves are windowed, not only the subtrees. Emitting every unit regardless of
     // height and trimming the overrun at the end silently drops the last combinations of a matrix
-    // taller than the terminal — which, on a long run, is where the one you are watching sits.
+    // taller than the terminal: which, on a long run, is where the one you are watching sits.
     let focus = units
         .iter()
         .position(|unit| unit.status == UnitStatus::Running)
         .unwrap_or(0);
     // What the panes did not take. Computed against every running unit rather than the ones that
-    // survive the window, so the estimate can only be generous — it never overruns the erase.
+    // survive the window, so the estimate can only be generous: it never overruns the erase.
     let claimed: usize = units.iter().map(|u| subtree_rows(u, pane, false)).sum();
     let mut rows_for_units = height.saturating_sub(reserved).saturating_sub(claimed);
     // A namespace row displaces a pending row, never a running unit's own row or the two markers.
@@ -244,7 +244,7 @@ pub fn compose_block(
     }
 
     for unit in &units[shown.clone()] {
-        // A skipped unit never ran, so its 0s is not a measurement — and it would sit where the
+        // A skipped unit never ran, so its 0s is not a measurement, and it would sit where the
         // reader is looking for the reason.
         let timing = if matches!(unit.status, UnitStatus::Pending | UnitStatus::Skipped) {
             String::new()
@@ -296,7 +296,7 @@ pub fn compose_block(
         //
         // The steps are shown in declaration order with the same glyphs as the rows above, so the
         // vocabulary is learned once. When there are more steps than rows the window slides to keep
-        // the running one visible — a task with twelve steps still shows the one you are waiting on.
+        // the running one visible: a task with twelve steps still shows the one you are waiting on.
         if subtree_rows(unit, pane, show_namespaces) > 0 {
             if let Some(namespace) = unit.namespace.as_ref().filter(|_| show_namespaces) {
                 lines.push(style.dim(&truncate(&format!("    ns {namespace}"), width)));
@@ -471,7 +471,7 @@ pub fn apply_step_event(unit: &mut UnitState, event: &crate::events::Event) {
         #[expect(clippy::match_same_arms)]
         // The step list belongs to whichever task is running *now*. In a single-case run the unit
         // is the task, so this clears an empty list. In a matrix run the unit is a combination and
-        // every task restarts its step numbering at zero — without this, task two's first step
+        // every task restarts its step numbering at zero. Without this, task two's first step
         // would overwrite task one's, and the subtree would be a mix of both.
         Event::TaskStarted { .. } => unit.steps.clear(),
         // A combination row stays Running through teardown, so without this it keeps showing the
@@ -573,7 +573,7 @@ pub fn apply_task_event(unit: &mut UnitState, event: &crate::events::Event) {
         }
         // A task row has no item count to advance, so it names what came back instead.
         Event::Recreated { kind, name, .. } => row.detail = format!("{kind}/{name} recreated"),
-        // What the task is doing, on the task's own row — the same information a plain run puts on
+        // What the task is doing, on the task's own row: the same information a plain run puts on
         // a step row, at the finest level this view has.
         _ => {
             if let Some(detail) = running_detail(event) {
@@ -822,7 +822,7 @@ impl LiveDisplay {
         }
     }
 
-    /// Left unset by the matrix path — see `Phase`.
+    /// Left unset by the matrix path: see `Phase`.
     pub fn set_phase(&mut self, phase: Phase) {
         self.phase = Some(phase);
     }
@@ -1029,8 +1029,8 @@ impl LiveDisplay {
     ///
     /// Never walks past the top of the viewport. Shrinking the terminal pushes the top of the last
     /// frame into scrollback before we are asked to erase it, and `\x1b[1A` at row 1 does nothing,
-    /// so those rows stay there as a stale fragment. That is unrecoverable — nothing pulls
-    /// scrollback back into the viewport — and clamping only stops us emitting the remainder as
+    /// so those rows stay there as a stale fragment. That is unrecoverable (nothing pulls
+    /// scrollback back into the viewport) and clamping only stops us emitting the remainder as
     /// no-ops.
     fn erase_sequence(&self) -> String {
         if self.last_frame.is_empty() {

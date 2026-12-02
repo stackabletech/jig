@@ -16,7 +16,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Data the templates read. `Value` rather than `String` because a const is as likely to be a
-    /// table as a scalar — see `Scenario::consts`, which shares this namespace.
+    /// table as a scalar: see `Scenario::consts`, which shares this namespace.
     #[serde(default)]
     pub consts: HashMap<String, yaml_serde::Value>,
 
@@ -186,7 +186,7 @@ pub struct NamespaceLabel {
     /// Rendered like every other string in a jig config, so a label can read a dimension. A label
     /// that silently was not templated would be the surprise.
     pub value: String,
-    /// The same expression language as a task's `if:` — cluster facts and dimensions. Absent means
+    /// The same expression language as a task's `if:`: cluster facts and dimensions. Absent means
     /// unconditional.
     #[serde(rename = "if")]
     pub if_condition: Option<String>,
@@ -200,7 +200,7 @@ pub struct Preset {
 
     /// Only these cases run. `None` means every case in the directory.
     pub cases: Option<Vec<String>>,
-    /// Expression applied to every dimension a case uses that `set:` does not name — `last`, or a
+    /// Expression applied to every dimension a case uses that `set:` does not name: `last`, or a
     /// literal value. Without it, unnamed dimensions expand across all their values.
     pub others: Option<String>,
 }
@@ -236,7 +236,7 @@ impl<'de> Deserialize<'de> for Preset {
 
 #[derive(Debug, Clone)]
 pub struct DimensionDef {
-    /// Every value this dimension can take, in the order declared — which is what `last` selects
+    /// Every value this dimension can take, in the order declared, which is what `last` selects
     /// from, positionally rather than by comparing versions.
     pub values: Vec<yaml_serde::Value>,
 
@@ -277,8 +277,8 @@ impl<'de> Deserialize<'de> for DimensionDef {
             Some("bool") => {
                 if raw.values.is_some() {
                     return Err(serde::de::Error::custom(
-                        "a bool dimension's values are true and false, so 'values' cannot be set \
-                         — drop 'type: bool' and declare 'values' and 'default' explicitly",
+                        "a bool dimension's values are true and false, so 'values' cannot be set: \
+                         drop 'type: bool' and declare 'values' and 'default' explicitly",
                     ));
                 }
                 let default = match raw.default {
@@ -362,11 +362,11 @@ fn check_plain_value(value: &yaml_serde::Value) -> std::result::Result<(), Strin
     match value {
         yaml_serde::Value::String(_) | yaml_serde::Value::Bool(_) => Ok(()),
         yaml_serde::Value::Number(number) => Err(format!(
-            "dimension values must be strings or true/false, and {number} is a number — quote it, \
+            "dimension values must be strings or true/false, and {number} is a number: quote it, \
              or YAML reads a version like 3.10 as 3.1"
         )),
         yaml_serde::Value::Mapping(_) => Err(
-            "a dimension whose values are mappings is an image dimension — declare 'type: image'"
+            "a dimension whose values are mappings is an image dimension: declare 'type: image'"
                 .to_string(),
         ),
         yaml_serde::Value::Null => {
@@ -768,7 +768,7 @@ impl Config {
         for name in self.consts.keys() {
             if self.dimensions.contains_key(name) {
                 anyhow::bail!(
-                    "'{name}' is declared as both a const and a dimension — templates reading \
+                    "'{name}' is declared as both a const and a dimension: templates reading \
                      consts.{name} would ignore the dimension and every combination would be \
                      identical. Remove it from one of the two."
                 );
@@ -935,7 +935,7 @@ pub fn apply_preset_others(
     };
 
     // A preset `others:` fills in every dimension the run did not pin, including ones a case
-    // narrowed itself — the preset is the outer scope and says what the whole run is about.
+    // narrowed itself: the preset is the outer scope and says what the whole run is about.
     let unpinned: HashMap<String, String> = scenario_dims
         .iter()
         .map(|dim| &dim.name)
@@ -975,7 +975,7 @@ pub fn resolve_dimensions(
 
 /// Normalise an image dimension value.
 ///
-/// Two accepted forms — a bare version, or a version with a custom image:
+/// Two accepted forms, a bare version or a version with a custom image:
 ///
 /// ```yaml
 /// values:
@@ -991,7 +991,7 @@ fn parse_image_value(value: &yaml_serde::Value) -> Result<yaml_serde::Value> {
             if version.contains(',') {
                 anyhow::bail!(
                     "image value '{version}' looks like the packed 'version,image' syntax. \
-                     jig does not use it — write `version:` and `custom_image:` instead"
+                     jig does not use it: write `version:` and `custom_image:` instead"
                 );
             }
             (version.trim().to_string(), None)
@@ -2089,7 +2089,7 @@ fn validate_delete_target(target: &yaml_serde::Value) -> std::result::Result<(),
         for (key, value) in labels {
             if key.as_str().is_none() || value.as_str().is_none() {
                 return Err(format!(
-                    "'delete' takes labels as strings, and {key:?}: {value:?} is not one — quote it, \
+                    "'delete' takes labels as strings, and {key:?}: {value:?} is not one: quote it, \
                      or YAML reads true or 3 as something else"
                 ));
             }
@@ -2518,7 +2518,7 @@ impl Command {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgramSpec {
-    /// Resolved against the *case* directory, like `manifests:` — not against jig's working
+    /// Resolved against the *case* directory, like `manifests:`, not against jig's working
     /// directory the way a shell command's paths are.
     pub program: String,
     pub pod: String,
@@ -2849,7 +2849,7 @@ impl Step {
     }
 
     /// What the live view calls this step. Derived from the config rather than from an event, so a
-    /// step can be listed before it runs — which is the point of listing them at all.
+    /// step can be listed before it runs, which is the point of listing them at all.
     ///
     /// Ends in `as <account>` for a step with `as:`.
     pub fn label(&self) -> String {
@@ -3173,7 +3173,7 @@ impl<'de> Deserialize<'de> for Step {
         if let Some(target) = raw.delete {
             if remains.is_some() {
                 return Err(serde::de::Error::custom(
-                    "'remains' is not valid on a 'delete' step, which deletes once — 'recreated' \
+                    "'remains' is not valid on a 'delete' step, which deletes once: 'recreated' \
                      says the objects have to come back",
                 ));
             }
@@ -3269,7 +3269,7 @@ impl<'de> Deserialize<'de> for Step {
         if raw.run.is_some() {
             if remains.is_some() {
                 return Err(serde::de::Error::custom(
-                    "'remains' is not valid on a 'run' step, which executes once — use 'check' if \
+                    "'remains' is not valid on a 'run' step, which executes once: use 'check' if \
                      the command should keep passing",
                 ));
             }
@@ -3286,7 +3286,7 @@ impl<'de> Deserialize<'de> for Step {
         if let Some(body) = raw.patch {
             if remains.is_some() {
                 return Err(serde::de::Error::custom(
-                    "'remains' is not valid on a 'patch' step, which applies once — assert what \
+                    "'remains' is not valid on a 'patch' step, which applies once: assert what \
                      the patch produced instead",
                 ));
             }
@@ -3332,7 +3332,7 @@ impl<'de> Deserialize<'de> for Step {
             .expect("exactly one kind must be present, as checked above");
         if remains.is_some() {
             return Err(serde::de::Error::custom(
-                "'remains' is not valid on a 'helm' step, which installs once — assert what the \
+                "'remains' is not valid on a 'helm' step, which installs once: assert what the \
                  chart produced instead",
             ));
         }
@@ -3351,7 +3351,7 @@ impl<'de> Deserialize<'de> for Step {
         // unpinned chart is the kind of mistake whose cost arrives weeks later.
         if step.repo.is_some() && step.version.is_none() {
             return Err(serde::de::Error::custom(format!(
-                "helm release '{}' sets 'repo' but no 'version' — pin the chart, or the test stops \
+                "helm release '{}' sets 'repo' but no 'version': pin the chart, or the test stops \
                  being reproducible the next time the repo publishes",
                 step.release
             )));

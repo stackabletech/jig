@@ -481,7 +481,7 @@ data:
 /// The contents become the value, whatever they contain.
 ///
 /// Resolution happens after parsing precisely so a fixture full of quotes, braces, tabs and
-/// newlines cannot change the document's shape — `awkward-fixture.txt` is what would break a
+/// newlines cannot change the document's shape: `awkward-fixture.txt` is what would break a
 /// templating approach, including a `{{ ... }}` that must survive as literal text.
 #[test]
 fn from_file_takes_the_value_from_disk() {

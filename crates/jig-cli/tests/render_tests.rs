@@ -1,7 +1,7 @@
 //! `jig render` is the only check that costs no cluster, so what it accepts is what people trust.
 //!
 //! Rendering alone is not enough: a manifest that templates cleanly can still be one jig rejects,
-//! and exiting 0 on it would be silent about exactly the files most likely to be wrong — the ones
+//! and exiting 0 on it would be silent about exactly the files most likely to be wrong: the ones
 //! carrying directives. So render parses every document it renders.
 
 use std::process::Command;
