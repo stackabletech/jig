@@ -1,4 +1,4 @@
-# jig: AI Agent Guide
+# Contributing to jig
 
 ## Where things are written down
 
@@ -162,7 +162,7 @@ In priority order, so you know which one yields when two of them conflict.
 - Don't refactor the surroundings while fixing a bug
 - Don't reach for a visitor pattern when a `match` will do
 
-## Writing that outlives the session
+## Comments, docs and commit messages
 
 Comments, docs and commit messages each have a reader holding only that artefact: no conversation, no diff in progress, no memory of why.
 Two rules cover all three.
@@ -221,7 +221,7 @@ Subject imperative and under ~72 characters, naming what changes.
 Body says *why*, since the diff already shows what.
 If the why is in the subject, there is no body.
 Do not enumerate the diff as bullets.
-No session references, "as discussed", "we decided", or a person's name and what they asked: the reader was not there.
+No references to a conversation, such as "as discussed", "we decided", or a person's name and what they asked: the reader was not there.
 Reference issues by number.
 Never a private tracker ID.
 
@@ -249,7 +249,7 @@ Two things are specific to this repository.
 - **Record the jig features a test wanted, beside the test that motivated it.** Judge a test on how good it is to write, and more heavily on how good it is to read, since it is read far more often, usually by someone debugging a failure they did not write.
   Flag a missing feature, do not work around it, and do not talk yourself out of it.
   Two excuses break this rule quietly: "the shell here is honest", and "only one test wants it, so not yet".
-  Both are judgements about priority, and priority is Lars's call.
+  Both are judgements about priority, and priority is the maintainers' call.
 - **What the checklist finds about a ported test usually belongs upstream** in the operator repository, not only here.
 
 ### Rust

@@ -1,4 +1,4 @@
-# jig — Claude Code Instructions
+# jig: Claude Code instructions
 
 Read `AGENTS.md` for project overview and conventions.
 

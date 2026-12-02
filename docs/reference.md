@@ -391,7 +391,7 @@ Neither is resolved silently: the first would make a template's meaning depend o
 **A table is not a dimension.** A dimension multiplies runs: three versions means three namespaces, each passing or failing on its own.
 A table describes what exists inside *one* run: four rolegroups in one cluster, asserted together.
 The test is whether the rows could be run in separate namespaces without losing the claim.
-For `resources` they could not: the whole point is that a role's config, a rolegroup's override and a `podOverride` coexist without leaking into each other, which is unobservable one at a time.
+For `resources` they could not: a role's config, a rolegroup's override and a `podOverride` have to coexist without leaking into each other, which is unobservable one at a time.
 
 The other tell is selectability.
 `--set` picks a dimension value.
@@ -2232,7 +2232,7 @@ Neither the directory nor the config is recorded on the object.
 
 `--timeout` is only the *default*, so a task with `timeout: 20m` in the file ignores it, which is right, since the case knows how long its product takes.
 `--max-timeout` is the other thing: a ceiling over all of them.
-Use it when you have deliberately broken an assertion and want to know that it fails, without waiting out an honest deadline to find out.
+Use it when you have deliberately broken an assertion and want to know that it fails, without waiting out the full deadline to find out.
 
 `--parallel` does not cross case boundaries.
 A run of several cases finishes one before starting the next, so it only overlaps combinations within a case.
