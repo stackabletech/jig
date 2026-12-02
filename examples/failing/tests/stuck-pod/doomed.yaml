@@ -18,7 +18,7 @@ spec:
         - name: main
           image: oci.stackable.tech/sdp/zookeeper:9.9.9-does-not-exist
 ---
-# Asserted: readiness that cannot arrive. Note this says nothing about a Pod — the point of the demo
+# Asserted: readiness that cannot arrive. Note this says nothing about a Pod: the point of the demo
 # is that jig finds the cause anyway, without the test having to know where to look.
 apiVersion: apps/v1
 kind: StatefulSet

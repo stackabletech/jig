@@ -2,7 +2,7 @@
 #
 # The real use is a sidecar config the operator writes: ~174 lines that change every release, so
 # the claim worth making is "it exists and has content in it", not its text. Here a ConfigMap
-# carries an empty value and a whitespace-only one, which is the failure that matters — an empty
+# carries an empty value and a whitespace-only one, which is the failure that matters: an empty
 # file is what a generator produces when it runs and does nothing, and it is indistinguishable
 # from a real one by presence alone.
 #

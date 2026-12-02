@@ -1,5 +1,5 @@
 # Ten assertions against one object, most of them failing, each failing in a different shape. The
-# point is not any one of them — it is what the report looks like when this happens thirty times over.
+# point is not any one of them: it is what the report looks like when this happens thirty times over.
 #
 # Several claims read a dimension, so combinations do not all fail identically: the question "are
 # these thirty failures the same failure?" is a real one here, which is the question that is hard to
@@ -12,7 +12,7 @@ metadata:
     jig.stackable.tech/assertion: match
 data:
   # 1. Six disagreements inside a forty-line file. Only the changed lines are shown, which is what
-  #    makes a whole-file diff readable at all — and the cap at twenty lines per side is visible here.
+  #    makes a whole-file diff readable at all, and the cap at twenty lines per side is visible here.
   node.properties: |
     node.environment=production
     node.id=node-0

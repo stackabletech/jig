@@ -19,7 +19,7 @@ env:
   RUST_LOG: "info"
 
 # Jobs grant `contents: read`: `permissions: {}` alone cannot clone a private repo.
-# Revisit if jig goes public — the shared template omits the grant.
+# Revisit if jig goes public: the shared template omits the grant.
 permissions: {}
 
 jobs:

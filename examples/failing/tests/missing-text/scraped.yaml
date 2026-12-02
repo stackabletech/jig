@@ -135,9 +135,9 @@ data:
 ---
 # Asserted second. Two texts that are not there:
 #
-#   1. `metrics` — a near miss in a 126-line body. The diff shows the line holding `zk_quorum_size `,
+#   1. `metrics`: a near miss in a 126-line body. The diff shows the line holding `zk_quorum_size `,
 #      with `1.0` where `3` was wanted, not the whole body.
-#   2. `mode` — a short value, shown whole.
+#   2. `mode`: a short value, shown whole.
 apiVersion: v1
 kind: ConfigMap
 metadata:

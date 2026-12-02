@@ -3,7 +3,7 @@
 #
 # This is the failure no other assertion in jig can see. `state: quiet` matches on the first poll,
 # so an ordinary assertion passes in milliseconds and never learns that something changed it five
-# seconds later — which is precisely why both operators' pause tests could not fail.
+# seconds later, which is precisely why both operators' pause tests could not fail.
 #
 # Deliberately fails in ~5s. Needs a cluster but pulls no images and needs no CRDs.
 tasks:
@@ -13,7 +13,7 @@ tasks:
       - manifests: quiet.yaml
 
       # Stands in for an operator acting when it should not have. Backgrounded so it lands *inside*
-      # the window below rather than before it, which is the whole point — a check run before and
+      # the window below rather than before it, which is the whole point: a check run before and
       # after would miss a change that reverted.
       - run: >
           setsid bash -c 'sleep 5; kubectl patch cm drifting -n {{ namespace }} --type=merge

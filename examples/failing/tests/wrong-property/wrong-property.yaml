@@ -1,7 +1,7 @@
 # Shows what a failed claim *inside* an embedded document reads like.
 #
 # Two failures with different causes: a value that landed on the wrong property, and a value that is
-# not a document at all. The first is the case the feature exists for — a generated hive-site.xml
+# not a document at all. The first is the case the feature exists for: a generated hive-site.xml
 # where a rolegroup override lost to a role override. Asserting the text passes it, because the
 # lines the claim names are all still in the file, just paired differently. So the interesting part
 # of the output is the path: it names the property, not a line number.

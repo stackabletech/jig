@@ -9,7 +9,7 @@ dimensions:
     values: ["a", "b"]
     default: "a"
 
-  # Below here: only `crowded` uses these, and only to reach 30 combinations — 5 x 2 x 3 — which is
+  # Below here: only `crowded` uses these, and only to reach 30 combinations (5 x 2 x 3) which is
   # the scale at which reading the output becomes the problem rather than the failure itself.
   product_version:
     values: ["1.0.0", "1.1.0", "2.0.0", "2.1.0", "3.0.0"]

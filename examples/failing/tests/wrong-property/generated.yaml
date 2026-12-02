@@ -4,8 +4,8 @@ metadata:
   name: generated
 data:
   # A regressed hive-site.xml: `common-var` has taken the role value instead of the rolegroup one.
-  # Every line the assertion could name is still present — `<value>group-value</value>` is right
-  # there on `group-var` — which is why a line- or text-based matcher passes this document.
+  # Every line the assertion could name is still present: `<value>group-value</value>` is right
+  # there on `group-var`, which is why a line- or text-based matcher passes this document.
   hive-site.xml: |
     <configuration>
       <property>

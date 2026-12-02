@@ -6,7 +6,7 @@
 # that namespace is deleted seconds later and the evidence goes with it.
 #
 # Deliberately fails in ~30s. Needs a cluster. Unlike the other demos here it does *attempt* an image
-# pull — that failing is the point — so it works fine on a cluster with no registry access at all.
+# pull (that failing is the point) so it works fine on a cluster with no registry access at all.
 tasks:
   - id: never-ready
     # The assertion can never pass, so this is how long the demo takes. Long enough for the kubelet

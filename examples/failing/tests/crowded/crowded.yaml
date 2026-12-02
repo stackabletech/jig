@@ -26,7 +26,7 @@ dimensions:
 
 tasks:
   # Two independent tasks rather than one, so the report has to attribute failures to a task as well
-  # as to an object — and so a second failing task is visible at all.
+  # as to an object, and so a second failing task is visible at all.
   - id: check-config
     timeout: 10s
     steps:

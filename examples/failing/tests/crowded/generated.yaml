@@ -5,7 +5,7 @@ kind: ConfigMap
 metadata:
   name: node-config
 data:
-  # A generated properties file. Forty lines, six of which the assertion disagrees with — the shape
+  # A generated properties file. Forty lines, six of which the assertion disagrees with: the shape
   # a real config drift takes, rather than a one-line toy.
   node.properties: |
     node.environment=production

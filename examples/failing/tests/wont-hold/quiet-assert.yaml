@@ -1,4 +1,4 @@
-# Asserted, and it matches on the first poll — which is exactly the shape that makes a pause test
+# Asserted, and it matches on the first poll, which is exactly the shape that makes a pause test
 # vacuous. Without `remains:` this passes in milliseconds and the patch below is never noticed.
 apiVersion: v1
 kind: ConfigMap

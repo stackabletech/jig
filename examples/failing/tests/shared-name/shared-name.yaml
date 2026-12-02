@@ -1,6 +1,6 @@
 # Fails the startup check: the ClusterRole's name does not vary per combination, so every
 # combination would create and delete the same object. Refused before any namespace is created,
-# which is why this is the one failing example with no report — there is no run to report on.
+# which is why this is the one failing example with no report: there is no run to report on.
 tasks:
   - id: apply
     steps:

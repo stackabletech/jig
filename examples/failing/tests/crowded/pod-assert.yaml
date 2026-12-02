@@ -11,7 +11,7 @@ spec:
     - name: main
       image: "busybox:{{ dimensions.product_version }}"
       env:
-        # Found by name, so the operator reordering the array does not break the claim — and the
+        # Found by name, so the operator reordering the array does not break the claim, and the
         # diff names the element rather than an index that means nothing.
         - name: LOG_LEVEL
           value: "DEBUG"
