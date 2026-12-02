@@ -2,7 +2,7 @@
 # Rendered as a Tera template by the `helm:` step that names it, then piped to helm on stdin.
 #
 # One filter per (pod, container) the test expects to hear from. The check asserts every one of
-# these counters moved, so a filter here that never matches fails the test — which is what makes
+# these counters moved, so a filter here that never matches fails the test, which is what makes
 # the sidecar's ROLE_GROUP_NAME assertions in trino.yaml load-bearing rather than decorative.
 role: Aggregator
 service:

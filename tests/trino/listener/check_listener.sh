@@ -3,7 +3,7 @@
 # has.
 #
 # **This is the check upstream's `listener` case does not make.** Its script connects to
-# `test-trino-coordinator` — the Service name — from inside the cluster, so the traffic goes over
+# `test-trino-coordinator` (the Service name) from inside the cluster, so the traffic goes over
 # the ClusterIP like any other in-cluster call and never touches the node port at all. The case is
 # named for the listener and never uses it: swap `external-unstable` for `cluster-internal` and the
 # only thing that fails is the `spec.type: NodePort` shape assertion.
@@ -13,7 +13,7 @@
 # the coordinator so it goes out to the node and back through kube-proxy.
 #
 # Measured 2026-08-15: the same address is reachable from the *host* too, which would be the
-# stronger test — it is what "externally reachable" means. Left in-cluster because it does not
+# stronger test: it is what "externally reachable" means. Left in-cluster because it does not
 # depend on a CI runner being able to route to the cluster's node IPs.
 set -euo pipefail
 
@@ -37,7 +37,7 @@ echo "[..] the Listener publishes $ADDRESS:$PORT"
 # From the worker rather than a purpose-built helper pod: it is already running, it has curl, and a
 # worker reaching the coordinator by its external address is a legible thing for the test to do.
 # `--insecure` because the certificate is issued for the coordinator's in-cluster names and this
-# deliberately connects by node IP — whether the certificate is trusted is `tls`'s business.
+# deliberately connects by node IP, whether the certificate is trusted is `tls`'s business.
 FROM_POD=trino-worker-default-0
 QUERY="SELECT count(*) FROM system.runtime.nodes WHERE coordinator = false AND state = 'active'"
 

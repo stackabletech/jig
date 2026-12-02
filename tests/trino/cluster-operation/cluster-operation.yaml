@@ -1,7 +1,7 @@
 # Migrated from trino-operator tests/templates/kuttl/cluster-operation.
 #
 # Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
-# conditions and what actually happened to the StatefulSets — and, unlike upstream, whether Trino
+# conditions and what actually happened to the StatefulSets: and, unlike upstream, whether Trino
 # still works at the end. Then deletes every object the operator applied and requires each back,
 # which is how a kind the operator applies but does not watch shows up.
 #
@@ -55,7 +55,7 @@ tasks:
               stopped: false
               reconciliationPaused: true
       # `remains:` is the whole reason this task is a test. Zero replicas is *already* true when the
-      # assertion is made — the stop before it saw to that — so an ordinary assertion matches on the
+      # assertion is made (the stop before it saw to that) so an ordinary assertion matches on the
       # first poll and passes before the operator could have reacted to `stopped: false` at all. An
       # operator that ignored `reconciliationPaused` entirely would sail through it. Upstream has
       # exactly that hole, and so did this file until the window existed.
@@ -85,7 +85,7 @@ tasks:
     timeout: 5m
     steps:
       # The point of the whole case. Upstream stops at `readyReplicas: 1`, which a worker that never
-      # rejoined the coordinator satisfies perfectly well — so a restart that left Trino unable to
+      # rejoined the coordinator satisfies perfectly well, so a restart that left Trino unable to
       # plan a query would pass. This runs one.
       #
       # `check:`, not `run:`: worker registration is genuinely something to converge on. The pod

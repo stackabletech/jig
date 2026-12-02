@@ -16,7 +16,7 @@ NAMESPACE="$1"
 # repeated here. That table used to live in three places and nothing kept them in step.
 TARGETS=("${@:2}")
 if [ ${#TARGETS[@]} -eq 0 ]; then
-  echo "[FAIL] no targets given — expected pod:heap_mib pairs after the namespace"
+  echo "[FAIL] no targets given, expected pod:heap_mib pairs after the namespace"
   exit 1
 fi
 

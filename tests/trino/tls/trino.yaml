@@ -121,7 +121,7 @@ status:
   replicas: 1
 ---
 # The port the coordinator publishes is the one thing about TLS visible from outside the pod without
-# connecting to it. It is *not* evidence that plaintext is refused — `check_tls.py` is what tests
+# connecting to it. It is *not* evidence that plaintext is refused: `check_tls.py` is what tests
 # that, because a Service listing 8443 says nothing about whether 8080 also answers.
 apiVersion: v1
 kind: Service

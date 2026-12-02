@@ -7,7 +7,7 @@
 #
 # Upstream's version never tests the first half. Its check connects to the coordinator by *Service
 # name* from inside the cluster, so the traffic goes over the ClusterIP and never touches the node
-# port — swap the listener class for `cluster-internal` and only the `spec.type` shape assertion
+# port: swap the listener class for `cluster-internal` and only the `spec.type` shape assertion
 # notices. Here the client uses the address the Listener published, which is the contract.
 dimensions:
   # Newest only. Upstream runs this across all three Trino versions; nothing in it distinguishes

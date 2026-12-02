@@ -1,4 +1,4 @@
-# The Listener object. Upstream's `listener` case does not assert it — it checks `spec.type:
+# The Listener object. Upstream's `listener` case does not assert it: it checks `spec.type:
 # NodePort` on the Service, which is a *consequence* of the class rather than the listener
 # operator's own answer.
 #
@@ -15,7 +15,7 @@ spec:
   className: external-unstable
 status:
   ingressAddresses:
-    # A node port is allocated at run time, so the number cannot be declared — but that it is
+    # A node port is allocated at run time, so the number cannot be declared, but that it is
     # numeric, and that the port is named `https` rather than `http`, both can be. The name is the
     # claim worth having: the coordinator defaults to TLS here, so an `http` ingress would mean the
     # listener published the wrong one.

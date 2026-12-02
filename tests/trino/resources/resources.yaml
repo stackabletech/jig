@@ -1,12 +1,12 @@
 # Migrated from trino-operator tests/templates/kuttl/resources.
 #
-# The claim: a resource setting can arrive four ways — the operator's default, the role's config, a
-# rolegroup override of it, and a Kubernetes podOverride — and each one lands where it should
+# The claim: a resource setting can arrive four ways, the operator's default, the role's config, a
+# rolegroup override of it, and a Kubernetes podOverride, and each one lands where it should
 # without leaking into the others. Then the operator's heap arithmetic has to follow the memory
 # limit it ended up with.
 # The four rolegroups and what the operator should compute for each. One table, because it was
-# previously written out three times — the StatefulSet assertions, the jvm.config assertions and a
-# bash array in check_heap.sh — with nothing keeping them in step. A number changed in one of those
+# previously written out three times: the StatefulSet assertions, the jvm.config assertions and a
+# bash array in check_heap.sh: with nothing keeping them in step. A number changed in one of those
 # is a test that passes while asserting something else.
 #
 # With the 26.7.0 operators, run `--set trino_version=481`: Trino 483 has no 26.7.0 image.
@@ -43,7 +43,7 @@ tasks:
     steps:
       - manifests: heap-assert.yaml
       # `run:`, not `check:`. install-trino already asserted readyReplicas, so every JVM has
-      # started and there is nothing left to converge on — the heap is what it is. A `check:`
+      # started and there is nothing left to converge on: the heap is what it is. A `check:`
       # would retry that verdict to the task deadline before reporting it.
       # The table is passed in rather than repeated inside the script: `run:` steps are templated,
       # which is what makes one table reach a shell array too.

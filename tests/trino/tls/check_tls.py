@@ -9,7 +9,7 @@ removes a file, a `kubectl cp` and a second place for the dimensions to be spell
 **Plaintext is probed** when TLS is on. Upstream never tries it, so nothing in the suite notices
 that turning on `serverSecretClass` leaves Trino's HTTP connector running: measured on a real
 cluster, `client_security=tls` still answers queries unencrypted on 8080. That is reported rather
-than asserted — see the notes on each mode below.
+than asserted: see the notes on each mode below.
 
 And a failure says which check failed and what it expected, rather than raising the generic
 `Exception("Could connect with wrong certificate")` from inside a try block.
@@ -40,7 +40,7 @@ def secure(host, verify, user="admin", password=None):
 def must_work(what, conn):
     try:
         conn.cursor().execute(QUERY)
-    except Exception as e:  # noqa: BLE001 — the point is to report whatever went wrong
+    except Exception as e:  # noqa: BLE001, the point is to report whatever went wrong
         fail(f"{what}: expected the query to succeed, got {type(e).__name__}: {e}")
     print(f"[OK] {what}")
 
@@ -53,7 +53,7 @@ def observe(what, conn):
     """
     try:
         conn.cursor().execute(QUERY)
-        print(f"[NOTE] {what} SUCCEEDED — the connector is open")
+        print(f"[NOTE] {what} SUCCEEDED: the connector is open")
     except Exception as e:  # noqa: BLE001
         print(f"[NOTE] {what} was refused ({type(e).__name__})")
 
@@ -104,13 +104,13 @@ def main():
         )
         # Measured 2026-08-15: this succeeds. Turning on server TLS does not turn off Trino's HTTP
         # connector, so the coordinator answers unencrypted queries on 8080 to anything that can
-        # reach its pod IP — and neither Service publishes 8080, nor does the pod list it in
+        # reach its pod IP, and neither Service publishes 8080, nor does the pod list it in
         # containerPorts, so nothing in the Kubernetes objects hints at it. Reported, not asserted:
         # whether the operator should set `http-server.http.enabled=false` is a product decision.
         observe("plaintext on 8080", plain(host))
         return
 
-    # With authentication on, Trino refuses to authenticate over HTTP at all — 403 "Authentication
+    # With authentication on, Trino refuses to authenticate over HTTP at all: 403 "Authentication
     # over HTTP is not enabled", even with correct credentials. That is the invariant worth pinning:
     # the plaintext connector being open is only tolerable while it cannot reach data.
     must_fail(

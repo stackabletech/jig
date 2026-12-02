@@ -1,7 +1,7 @@
 # Migrated from trino-operator tests/templates/kuttl/smoke.
 #
 # The big one: six fixtures stand up before Trino does, and the claim is that Trino can plan and
-# execute a query that reaches all the way through them — OPA for authorization, Hive for metadata,
+# execute a query that reaches all the way through them: OPA for authorization, Hive for metadata,
 # HDFS and Garage for storage.
 #
 # Fixture versions are consts rather than dimensions, except Hive, because Hive is in the data path.
@@ -21,8 +21,8 @@ tasks:
       - manifests: ../setup.yaml
 
   # Everything below hangs off `setup`, and the fixtures that do not depend on each other are
-  # independent tasks so the DAG says so. They still run one after another today — jig does not run
-  # tasks in parallel — but the dependencies are the documentation either way.
+  # independent tasks so the DAG says so. They still run one after another today (jig does not run)
+  # tasks in parallel, but the dependencies are the documentation either way.
   - id: install-garage
     needs: [setup]
     timeout: 10m
@@ -182,7 +182,7 @@ tasks:
     timeout: 5m
     steps:
       # Legitimately imperative: it reads a file out of a running container and asks whether it
-      # parses. `run:`, not `check:`, because install-trino already waited for readiness — the file
+      # parses. `run:`, not `check:`, because install-trino already waited for readiness: the file
       # is either valid JSON or it is not, and retrying that verdict to the deadline says nothing.
       - run: >
           kubectl exec -n {{ namespace }} --container trino trino-coordinator-default-0

@@ -2,13 +2,13 @@
 # that snapshotted every ConfigMap's `.data` into heredocs and diffed them as canonical JSON.
 #
 # Upstream's own comment states the intent: "any code change that alters rendered config values will
-# fail these diffs." That is a review gate rather than a correctness check — it goes red on every
+# fail these diffs." That is a review gate rather than a correctness check: it goes red on every
 # *intended* change too, and gets re-blessed by pasting the new version in, which is a habit that
 # eventually blesses a real bug.
 #
 # The port splits by file: byte-exact where a file is deterministic, selective where it is not, and
 # every selective one says why. `$jig/exact: true` on each `data` mapping keeps the other half of
-# the gate — a config file the operator starts emitting is a mismatch rather than a silent addition.
+# the gate: a config file the operator starts emitting is a mismatch rather than a silent addition.
 #
 # Only `jvm.config` ends up selective, so this is closer to upstream's gate than the split suggests.
 ---
@@ -61,7 +61,7 @@ data:
     query.max-memory=50GB
 
   # **Selective, and the only file that is.** Upstream branches this on the Trino version, so
-  # byte-exact would mean carrying the version matrix in the assertion — and most of what varies
+  # byte-exact would mean carrying the version matrix in the assertion, and most of what varies
   # is Trino's own recommended `-XX:` tuning, which moves with the product and is not this operator's
   # claim to make.
   #
@@ -120,7 +120,7 @@ data:
   # `shutdown.grace-period=30s`.
   #
   # That 30s is a hardcoded operator constant, deliberately unrelated to `gracefulShutdownTimeout: 5s`
-  # on the CR — the CR's value feeds the coordinator's `query.max-execution-time` instead. Asserting
+  # on the CR: the CR's value feeds the coordinator's `query.max-execution-time` instead. Asserting
   # it here is what would catch someone "fixing" the apparent inconsistency.
   config.properties: |
     coordinator=false
@@ -176,7 +176,7 @@ data:
 # iceberg catalogs, and the JDBC URL behind both postgresql catalogs.
 #
 # Byte-exact throughout. `${ENV\:...}` is literal placeholder text the operator writes, not a
-# generated value — the credentials themselves live in env vars and never reach this file.
+# generated value: the credentials themselves live in env vars and never reach this file.
 apiVersion: v1
 kind: ConfigMap
 metadata:

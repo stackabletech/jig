@@ -3,7 +3,7 @@
 #
 # `readyReplicas: 1` on the worker StatefulSet says a pod passed its readiness probe. It does not say
 # the worker registered with the coordinator, and it does not say the coordinator can plan and
-# execute anything — which is the whole claim "the cluster is back after a restart" is making. This
+# execute anything, which is the whole claim "the cluster is back after a restart" is making. This
 # is the independent observation: a real query, answered by the cluster's own view of itself.
 #
 # Trino's REST API is unauthenticated in these cases (no `authentication` in clusterConfig), so this
@@ -20,7 +20,7 @@ EXPECTED_WORKERS="$2"
 # How a client reaches this coordinator, matching the `client_security` dimension. Defaults to
 # plaintext, which is every case that does not set TLS. `--insecure` is right here and only here:
 # the call is made from inside the coordinator's own pod to itself, so there is no transport to
-# authenticate — `tls/check_tls.py` is what tests whether the certificate is trusted.
+# authenticate: `tls/check_tls.py` is what tests whether the certificate is trusted.
 MODE="${3:-none}"
 case "$MODE" in
   none)     ENDPOINT="http://localhost:8080"  ; CURL_AUTH=() ;;

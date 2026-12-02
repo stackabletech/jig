@@ -52,7 +52,7 @@ spec:
             memory:
               limit: 4Gi
       # Overrides only cpu, through the Kubernetes-level escape hatch rather than the operator's
-      # `resources`. Memory therefore has to stay at the role's 3Gi — that is the half of this group
+      # `resources`. Memory therefore has to stay at the role's 3Gi: that is the half of this group
       # that is a test rather than a restatement.
       resources-from-pod-overrides:
         podOverrides:

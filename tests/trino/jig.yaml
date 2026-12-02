@@ -1,46 +1,34 @@
-# Level with stackabletech/trino-operator `tests/` at commit 167024d4ac (2026-11-24), so a sync with
-# upstream starts from there.
+# Level with stackabletech/trino-operator `tests/` at commit 167024d4ac (2026-11-24).
 #
-# Two upstream directories are not cases here. `commons` holds scripts the cases copy in; smoke keeps
-# its own copies. `smoke_aws` is not in upstream's test definition and needs an AWS account with a
-# bucket prepared by hand, as its README says.
 #
-# Trino's equivalent of tests/test-definition.yaml, converted as cases are migrated rather than all
-# at once — only what a migrated case actually uses is declared here.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.trino_version`).
 # Fixture versions the tests do not distinguish. Consts rather than dimensions on purpose: a
 # dimension is something the run *varies*, and nothing in any case tells one ZooKeeper patch release
-# from another. Upstream keeps `zookeeper` as a dimension with one value: a second one would double
-# the cost of `smoke`, its most expensive case, for an axis whose only assertion is that the
-# ZooKeeper pod became ready. That is zookeeper-operator's test to run, not Trino's.
+# from another. A second ZooKeeper version would double the cost of `smoke`, its most expensive
+# case, for an axis whose only assertion is that the ZooKeeper pod became ready. That is
+# zookeeper-operator's test to run, not Trino's.
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools/trino:0.3.0-stackable0.0.0-dev
   zookeeper_version: "3.9.6"
   hdfs_version: "3.5.0"
   opa_version: "1.20.2"
-  # Upstream's `authentication` pins Keycloak 23.0.6.
   keycloak_version: "26.8.1"
 
 dimensions:
-  # Upstream carries `trino` (477, 481, 483) *and* `trino-latest` (483) because beku cannot express
-  # "newest only" per case. Here it is one dimension and a case says so itself:
-  # `- trino_version: last`. Keep the list in version order — `last` is positional, not semver.
+  # A case that only needs the newest version says so itself: `- trino_version: last`. Keep the list
+  # in version order: `last` is positional, not semver.
   trino_version:
     type: image
     values: ["477", "481", "483"]
     default: "483"
 
-  # How a client reaches the coordinator. **One dimension, not upstream's `use-tls` x
-  # `use-authentication` pair**, because authentication does nothing without TLS: the CR only gains
-  # its `authentication:` block when both flags are true, and so does the check script's config. So
-  # `use-authentication=true, use-tls=false` is byte-for-byte the same test as both being false, and
-  # two of upstream's eight combinations buy nothing. Three values instead of a pair with an
-  # impossible corner: six combinations for the same coverage.
+  # How a client reaches the coordinator. One dimension rather than a TLS flag and an authentication
+  # flag, because authentication does nothing without TLS: the CR only gains its `authentication:`
+  # block with TLS, and so does the check script's config. Authentication without TLS would be the
+  # same test as neither, so three values give the same coverage as two flags with six combinations
+  # instead of eight.
   #
-  # `exclude:` constraints would be the general answer, and are still wanted for pairs that do not
-  # collapse like this one — but a state that cannot exist is better made unrepresentable than
-  # declared and then filtered.
   client_security:
     values: ["none", "tls", "tls_auth"]
     default: "none"
@@ -79,9 +67,7 @@ dimensions:
 
 presets:
   nightly:
-    # Upstream's nightly pins every TLS and authentication dimension to its last value. That is
-    # `true` for all but `use-authentication`, which upstream lists as true, false, so it runs
-    # `use-tls` without authentication, which is `tls` here.
+    # The nightly run uses TLS without authentication, which is `tls`.
     set:
       trino_version: last
       hive_version: last
@@ -91,15 +77,14 @@ presets:
       s3_use_tls: "true"
       openlineage_use_tls: "true"
       openlineage_use_auth: "true"
-  # Upstream's smoke-latest: one case, everything pinned to last.
+  # One case, everything pinned to last.
   smoke_latest:
     cases:
       - smoke
     others: last
 
-# Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
-# opened every case in this directory with the same `kubectl patch`: jig applies what is declared
-# here and decides nothing, so a case needing `baseline` changes this line.
+# Put on the generated namespace before any task runs. jig applies what is declared here and decides
+# nothing, so a case needing `baseline` changes this line.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce

@@ -1,5 +1,5 @@
 # The metastore Trino reaches its tables through. Its version is the one fixture dimension the test
-# keeps, because Trino speaks a protocol to it — see jig.yaml.
+# keeps, because Trino speaks a protocol to it: see jig.yaml.
 apiVersion: hive.stackable.tech/v1alpha1
 kind: HiveCluster
 metadata:

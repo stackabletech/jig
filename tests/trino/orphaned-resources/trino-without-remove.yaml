@@ -36,7 +36,7 @@ spec:
 # Everything the operator built for the removed rolegroups has to go. Upstream's 2-errors.yaml lists
 # ten objects, and two of them are wrong: it asserts `Service/trino-<role>-remove` is absent, but the
 # operator never creates a Service under that name. The rolegroup Services are `-headless` and
-# `-metrics` — visible on the surviving `default` rolegroup, which has both and no plain-named
+# `-metrics`: visible on the surviving `default` rolegroup, which has both and no plain-named
 # Service. An absent assertion for a name that never exists passes however broken the operator is, so
 # upstream has two checks that cannot fail. Asserted here under the names actually created.
 #
