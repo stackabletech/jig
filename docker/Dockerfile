@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.16.0@sha256:e2dd261f92e4b763d789984f6eab84be66ab4f5f08052316d8eb8f173593acf7
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # check=error=true
 
 # Built natively per architecture, so TARGETARCH is the build machine's own.
@@ -29,17 +29,17 @@ SHELL ["/bin/ash", "-euo", "pipefail", "-c"]
 
 ARG TARGETARCH
 # kubectl is supported against an API server one minor version either side of its own.
-ARG KUBECTL_VERSION=1.36.5
-ARG KUBECTL_SHA256_AMD64=33bc88a24c3b09cf55bfd59e6ca977881b61fc3f25ab65bc80c65b430248648e
-ARG KUBECTL_SHA256_ARM64=88fc1aca8fd0c1b44fe379f67c39bd6858bdfc50241dc55775f84d0f5b31da3a
-ARG HELM_VERSION=4.3.1
-ARG HELM_SHA256_AMD64=0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
-ARG HELM_SHA256_ARM64=8cf8f66ecbc252ac8f7f06cca68aba88508ddfde3a6a34feb1678ad1694b4f88
+ARG KUBECTL_VERSION=1.36.7
+ARG KUBECTL_SHA256_AMD64=b08f96b43904747897fe569b3c51056b00ddfc67847f6db1bf9fe0c9583a2d26
+ARG KUBECTL_SHA256_ARM64=4e83edb4cc75beae9dc7cfb42be71899d5397a7b6a2384fbe1ae163d4f544aaf
+ARG HELM_VERSION=4.3.2
+ARG HELM_SHA256_AMD64=d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
+ARG HELM_SHA256_ARM64=df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0
 # stackablectl is licensed under OSL-3.0, unlike jig, kubectl and helm.
 # A demo case needs 1.5.0 or later for `demo uninstall`, and the binary is linked against glibc 2.39.
-ARG STACKABLECTL_VERSION=1.5.2
-ARG STACKABLECTL_SHA256_AMD64=01dbbba8b28091e299ae2753a3cbb36edaa2391933e192cc867f4d0d2ae48a72
-ARG STACKABLECTL_SHA256_ARM64=3ea44d6018ad40183ac238123eeba1798c45f44848bc03809432389ffb40c27c
+ARG STACKABLECTL_VERSION=1.5.3
+ARG STACKABLECTL_SHA256_AMD64=4a2d8322038b4f9860b1ee9ed5b0b927aec17cfa4785d2ee5edce97d15abb407
+ARG STACKABLECTL_SHA256_ARM64=01d8b57c4c16cd85cc0c5e33b626c50eb9e1e4ea74c3460d428ebbdf2838061b
 
 WORKDIR /tools
 RUN case "$TARGETARCH" in \
@@ -57,7 +57,7 @@ RUN case "$TARGETARCH" in \
     && echo "$stackablectl_sha  stackablectl" | sha256sum -c - \
     && chmod 0755 kubectl helm stackablectl
 
-FROM registry.access.redhat.com/ubi10/ubi-minimal:latest@sha256:c769ab6615ab32d02d5b3d65ff2eae6bc668ba823e77f46b78a4181f54d17a27
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest@sha256:aebb7daff686a9f738ef94f0727a933de3280ecece334b0c235bbeffe8824332
 
 ARG VERSION
 ARG RELEASE="1"
