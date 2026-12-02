@@ -454,7 +454,7 @@ impl Reactor for KubeReactor {
         // which is unreadable in a failure report.
         let obj: DynamicObject = match api.get(name).await {
             Ok(obj) => obj,
-            Err(kube::Error::Api(e)) if e.is_not_found() => {
+            Err(kube::Error::Api(e)) if is_not_found_status(&e) => {
                 anyhow::bail!("{kind}/{name} not found")
             }
             Err(kube::Error::Api(e)) if e.code == 404 => {
@@ -830,7 +830,7 @@ impl Reactor for KubeReactor {
         // Already gone is the expected case: owner-reference GC runs concurrently with teardown.
         match api.delete(&resource.name, &DeleteParams::default()).await {
             Ok(_) => Ok(()),
-            Err(kube::Error::Api(e)) if e.is_not_found() => Ok(()),
+            Err(kube::Error::Api(e)) if is_not_found_status(&e) => Ok(()),
             Err(kube::Error::Api(e)) if e.code == 404 => {
                 self.rediscover(&resource.kind.api_version, &resource.kind.kind)
                     .await
@@ -1382,6 +1382,13 @@ impl KubeReactor {
             .remove(&(api_version.to_string(), kind.to_string()));
         self.discover(api_version, kind).await.map(|_| ())
     }
+}
+
+/// Only a `NotFound` status, which names a missing object. kube's `is_not_found` also accepts any
+/// other 404, such as the plain-text one for a path the API server does not serve, and that one
+/// means the cached discovery is stale.
+fn is_not_found_status(status: &kube::core::Status) -> bool {
+    status.reason == kube::core::response::reason::NOT_FOUND
 }
 
 /// `context` and the API server's own account of the failure, for an error a person reads. kube's
