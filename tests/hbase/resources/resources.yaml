@@ -1,7 +1,7 @@
 # Migrated from hbase-operator tests/templates/kuttl/resources.
 #
-# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
-# it, and a Kubernetes podOverride — and each one arrives where it should without leaking into the
+# The claim: a resource setting can arrive three ways, the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride, and each one arrives where it should without leaking into the
 # others. Then the operator's heap arithmetic has to follow the memory limit it ended up with, and
 # the JVM has to run with that heap.
 #
