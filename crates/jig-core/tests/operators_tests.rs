@@ -182,6 +182,7 @@ fn a_sidecar_that_logs_no_build_is_left_out_of_the_startup_line() {
                     None,
                 ),
             ],
+            service_gone: false,
         }],
         without_webhook: Vec::new(),
     };
@@ -338,5 +339,108 @@ async fn an_operator_whose_crds_are_not_there_yet_is_waited_for_by_name() {
     assert_eq!(
         operators::not_at(&found, &expected(&[("spark-k8s", "26.7.0")])),
         vec!["spark-k8s-operator: serves no CRD yet, waiting for 26.7.0"]
+    );
+}
+
+/// A removed operator leaves behind the CRDs it registered, whose webhook names a Service that is
+/// gone.
+#[tokio::test]
+async fn a_crd_whose_webhook_service_is_gone_is_an_operator_that_is_not_running() {
+    let reactor = MockReactor::new();
+    zookeeper_crd_and_service(&reactor, "{app: zk-op}");
+    operator_pod(&reactor, "zk-op-1", "Running");
+    reactor.set_log("zk-op-1", "zookeeper-operator", START_LINE);
+    reactor.set_resource(
+        "apiextensions.k8s.io/v1",
+        "CustomResourceDefinition",
+        "opensearchclusters.opensearch.stackable.tech",
+        yaml(
+            "metadata: {name: opensearchclusters.opensearch.stackable.tech}
+spec:
+  group: opensearch.stackable.tech
+  names: {kind: OpenSearchCluster}
+  conversion:
+    strategy: Webhook
+    webhook:
+      clientConfig:
+        service: {namespace: stackable-operators, name: opensearch-operator, port: 8443}",
+        ),
+    );
+
+    let found = operators::find_stackable(&reactor)
+        .await
+        .expect("find_stackable should answer without the opensearch-operator Service");
+
+    let opensearch = found
+        .operators
+        .iter()
+        .find(|o| o.service == "stackable-operators/opensearch-operator")
+        .expect("the orphaned CRD should be grouped under its Service");
+    assert!(opensearch.service_gone);
+    assert!(opensearch.containers.is_empty());
+    assert!(
+        found.startup_lines().contains(
+            &"opensearch-operator  not running in the cluster: Service \
+          stackable-operators/opensearch-operator does not exist"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "26.7.0")])),
+        Vec::<String>::new()
+    );
+}
+
+/// A local build removed from `default` leaves CRDs naming `default/zookeeper-operator`, which sorts
+/// before the operator a release installed into `stackable-operators`.
+#[test]
+fn an_operator_is_judged_by_its_running_service_and_not_by_one_that_is_gone() {
+    let found = RunOperators {
+        operators: vec![
+            Operator {
+                service: "default/zookeeper-operator".to_string(),
+                crds: vec!["zookeeperznodes.zookeeper.stackable.tech".to_string()],
+                containers: Vec::new(),
+                service_gone: true,
+            },
+            Operator {
+                service: "stackable-operators/zookeeper-operator".to_string(),
+                crds: vec!["zookeeperclusters.zookeeper.stackable.tech".to_string()],
+                containers: vec![OperatorContainer {
+                    namespace: "stackable-operators".to_string(),
+                    pod: "zookeeper-operator-1".to_string(),
+                    container: "zookeeper-operator".to_string(),
+                    image: "oci.stackable.tech/sdp/zookeeper-operator:26.7.0".to_string(),
+                    image_id: None,
+                    version: Some("26.7.0".to_string()),
+                    package_version: Some("26.7.0".to_string()),
+                }],
+                service_gone: false,
+            },
+        ],
+        without_webhook: Vec::new(),
+    };
+
+    assert_eq!(
+        operators::not_at(&found, &expected(&[("zookeeper", "26.7.0")])),
+        Vec::<String>::new()
+    );
+}
+
+/// A Service jig may not read is not taken for one that is gone.
+#[tokio::test]
+async fn a_webhook_service_that_cannot_be_read_fails_the_search() {
+    let reactor = MockReactor::new();
+    zookeeper_crd_and_service(&reactor, "{app: zk-op}");
+    reactor.forbid_get("Service", "zookeeper-operator");
+
+    let error = operators::find_stackable(&reactor)
+        .await
+        .expect_err("a forbidden Service should fail the search");
+
+    assert_eq!(
+        format!("{error:#}"),
+        "failed to read Service stackable-operators/zookeeper-operator: failed to get \
+         Service/zookeeper-operator: Service zookeeper-operator is forbidden"
     );
 }

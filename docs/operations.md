@@ -630,6 +630,8 @@ That needs no knowledge of how an operator is named or installed.
   `containers` keeps them.
 - `containers` is empty when no running pod is behind the Service, such as for an operator run from a local build with the Service routed to it.
   The startup line says `not running in the cluster`, and nothing records which build ran instead.
+- `service_gone` is `true` when the Service itself does not exist, as for the CRDs a removed operator left behind, and absent otherwise.
+  `containers` is then empty, the startup line says the Service does not exist, and the entry never counts as the operator when jig waits for `operators:` to start.
 - A CRD whose conversion strategy names no Service is listed under `without_webhook`, and the startup block names it as unknown.
 - A kind the run applies only through `helm:` or `run:` is not seen, since jig does not know what those install.
 - It reads the CRD of each kind the run applies by name, then per operator its Service, one pod list and the start of each container's log.

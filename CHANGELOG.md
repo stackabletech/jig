@@ -7,8 +7,10 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - `jig run` no longer fails on `jig.yaml`'s `operators:`, `--release`, a case's `operators:` or an `operators:` step when an out-of-date stackablectl prints its update notice after the JSON ([#33]).
+- `jig run` no longer fails with `failed to read Service <namespace>/<name>` when a `*.stackable.tech` CRD left behind by a removed operator names a conversion webhook Service that is gone, and no longer refuses to install that operator as if it ran in another namespace ([#34]).
 
 [#33]: https://github.com/stackabletech/jig/pull/33
+[#34]: https://github.com/stackabletech/jig/pull/34
 
 ## [0.1.0] - 2026-12-02
 

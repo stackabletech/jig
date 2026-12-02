@@ -413,6 +413,7 @@ fn the_setup_names_the_operators_the_run_used() {
                 service: "stackable-operators/zookeeper-operator".to_string(),
                 crds: vec!["zookeeperclusters.zookeeper.stackable.tech".to_string()],
                 containers: Vec::new(),
+                service_gone: false,
             }],
             without_webhook: Vec::new(),
         }),
