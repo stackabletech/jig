@@ -1,7 +1,7 @@
 # Migrated from hive-operator tests/templates/kuttl/resources.
 #
-# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
-# it, and a Kubernetes podOverride — and each one lands where it should without leaking into the
+# The claim: a resource setting can arrive three ways, the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride, and each one lands where it should without leaking into the
 # others. Then the operator's heap arithmetic has to follow the memory limit it ended up with.
 #
 # With the 26.7.0 operators, run `--set hive_version=4.0.0`: Hive 4.2.1 has no 26.7.0 image.

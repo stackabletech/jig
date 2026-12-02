@@ -14,7 +14,7 @@
 # Hive 4.2.1 and OPA 1.20.2 have no 26.7.0 images at all.
 #
 # The metastore is the thing under test; MinIO, PostgreSQL and OPA are fixtures. Nothing reads or
-# writes S3 data here — MinIO exists because HMS validates that a table's bucket exists before it
+# writes S3 data here: MinIO exists because HMS validates that a table's bucket exists before it
 # will create the table, which is what makes the s3a:// and s3:// tables in `test_metastore.py` a
 # test of that path rather than of local storage.
 dimensions:
@@ -102,7 +102,7 @@ tasks:
   # Its own task, not a third step above, because a failing step aborts its task and the two claims
   # are independent: whether the metastore serves schemas and whether OPA denies an unpermitted
   # database have no bearing on each other. As one task, a connectivity failure would hide the
-  # authorization result entirely — which is exactly what happened on the first run here.
+  # authorization result entirely, which is exactly what happened on the first run here.
   - id: check-authorization
     needs: [test-metastore]
     timeout: 10m

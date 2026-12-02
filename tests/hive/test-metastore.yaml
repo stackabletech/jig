@@ -1,5 +1,5 @@
 # Migrated from 70-install-test-metastore.yaml. A pod with a Hive metastore thrift client in it,
-# kept alive by stdin/tty, so the checks run from inside the cluster — the metastore is only
+# kept alive by stdin/tty, so the checks run from inside the cluster: the metastore is only
 # reachable on a Service.
 apiVersion: apps/v1
 kind: StatefulSet

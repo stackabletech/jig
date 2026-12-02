@@ -1,23 +1,18 @@
-# Level with stackabletech/hive-operator `tests/` at commit 41201038aa (2026-11-24), so a sync with
-# upstream starts from there.
+# Level with stackabletech/hive-operator `tests/` at commit 41201038aa (2026-11-24).
 #
 # `test_metastore.py`, `test-metastore.yaml`, the PostgreSQL and MinIO fixtures and the KDC sit here
-# rather than in a case directory, where upstream keeps them, because more than one case uses each.
+# rather than in a case directory, because more than one case uses each.
 #
-# Hive's equivalent of tests/test-definition.yaml. Third operator ported, after ZooKeeper and Trino.
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.hive_version`).
 
-# Fixture versions nothing distinguishes. Upstream declares `postgres` and `opa-latest` as
-# dimensions with one value each, which costs nothing today and reads as though the tests vary over
-# them. They do not.
+# Fixture versions nothing distinguishes. They are consts, since no case varies over them.
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools/hive:0.3.0-stackable0.0.0-dev
   postgres_chart_version: "12.5.6"
   opa_version: "1.20.2"
-  # The KDC of `kerberos-hdfs` and `kerberos-s3`. Upstream's `krb5`, `kerberos-realm` and
-  # `kerberos-backend` dimensions have one value each. A released tag, where upstream takes the
-  # moving `-stackable0.0.0-dev` one.
+  # The KDC of `kerberos-hdfs` and `kerberos-s3`. Nothing varies the KDC, its realm or its backend.
+  # A released tag rather than the moving `-stackable0.0.0-dev` one.
   krb5_image_tag: 1.21.1-stackable26.7.0
   # A realm other than the cluster domain.
   kerberos_realm: PROD.MYCORP
@@ -26,11 +21,9 @@ consts:
   secret_operator_keytab: BQIAAABbAAEAC1BST0QuTVlDT1JQABlzdGFja2FibGUtc2VjcmV0LW9wZXJhdG9yAAAAAWQZa0EBABQAIC/EnFNejq/K5lX6tX+B3/tkI13TCzkPB7d2ggCIEzE8AAAAAQ==
 
 dimensions:
-  # Upstream carries `hive` (four versions), `hive-latest`, `hive-old` and `hive-new` because beku
-  # cannot express "newest only" per case. Here it is one dimension and a case selects: `smoke` and
-  # `resources` take all four, `cluster-operation` and `orphaned-resources` say
-  # `- hive_version: last`, and `upgrade` takes `last` and keeps the version it starts on in a const.
-  # Keep in version order — `last` is positional, not semver.
+  # A case selects its versions: `smoke` and `resources` take all four, `cluster-operation` and
+  # `orphaned-resources` say `- hive_version: last`, and `upgrade` takes `last` and keeps the
+  # version it starts on in a const. Keep in version order: `last` is positional, not semver.
   hive_version:
     type: image
     values: ["3.1.3", "4.0.0", "4.2.0", "4.2.1"]
@@ -48,10 +41,10 @@ presets:
     set:
       hive_version: last
       s3_use_tls: "true"
-      # Upstream's nightly takes `last` of `opa-use-tls`, which it lists as true, false.
+      # The nightly run is without OPA TLS, and a bool's `last` is true, hence the `set:`.
       opa_use_tls: "false"
-  # Upstream's smoke-latest: one case, everything pinned to last. Upstream lists both TLS
-  # dimensions as true, false, so its `last` is without TLS; a bool's `last` here is true.
+  # One case, everything at its last value except TLS: the smoke run is without TLS, and a bool's
+  # `last` is true.
   smoke_latest:
     cases:
       - smoke
@@ -59,13 +52,10 @@ presets:
       s3_use_tls: "false"
       opa_use_tls: "false"
     others: last
-  # Upstream's `openshift` suite is not translated, for the same reason as in the other two repos:
-  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
-  # other half is what `nightly` already does.
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
 
-# Put on the generated namespace before any task runs. Replaces the `patch-namespace` task that
-# opened every case in this directory with the same `kubectl patch`: jig applies what is declared
-# here and decides nothing, so a case needing `baseline` changes this line.
+# Put on the generated namespace before any task runs. jig applies what is declared here and decides
+# nothing, so a case needing `baseline` changes this line.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce

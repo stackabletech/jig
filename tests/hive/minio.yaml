@@ -1,7 +1,7 @@
 # MinIO's credentials, its `hive` user, and with `s3_use_tls` its certificate, for `smoke` and
 # `kerberos-s3`. Migrated from smoke's and kerberos-s3's 10-secrets.yaml.j2, which are the same file.
 #
-# The MinIO TLS certificate is **byte-identical to tests/trino/smoke/setup.yaml** — same material,
+# The MinIO TLS certificate is **byte-identical to tests/trino/smoke/setup.yaml**: same material,
 # valid to 2123, carried verbatim in two operator repos. The credentials around it differ
 # (hive/hivehive rather than trino/trinotrino), which is why this is a copy rather than a shared
 # file: what repeats is a 4KB fixture, not the objects holding it. Recorded as evidence for a
@@ -18,7 +18,7 @@ metadata:
 stringData:
   accessKey: minioAccessKey
   secretKey: minioSecretKey
-  # Read by the Bitnami chart to set up the tenant's root credentials, by name — `auth.existingSecret`.
+  # Read by the Bitnami chart to set up the tenant's root credentials, by name: `auth.existingSecret`.
   # Upstream also labels this secret for an `s3-credentials-class` SecretClass and declares that
   # class, and nothing in the case references either: the metastore authenticates as the `hive` user
   # through `test-hive-s3-secret-class` instead. Both are dropped here, and reported upstream.
@@ -40,7 +40,7 @@ stringData:
 {%- if dimensions.s3_use_tls %}
 ---
 # Only when the metastore talks TLS to MinIO. Declared conditionally rather than always, unlike the
-# Trino port which ships the cert unconditionally — there it is 2KB and one fewer branch, here the
+# Trino port which ships the cert unconditionally: there it is 2KB and one fewer branch, here the
 # SecretClass changes the MinIO chart's own configuration too.
 apiVersion: secrets.stackable.tech/v1alpha1
 kind: SecretClass

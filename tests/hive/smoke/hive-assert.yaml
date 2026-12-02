@@ -1,6 +1,6 @@
 # Migrated from 60-assert.yaml.j2 (576 lines), 61-assert.yaml (six yq one-liners) and 62-assert.yaml.
 #
-# Upstream's version is a near-complete StatefulSet spec — 340 lines of it — pasted from a live
+# Upstream's version is a near-complete StatefulSet spec (340 lines of it) pasted from a live
 # cluster. Same characterisation-test problem as Trino's 14-assert, and the same answer: assert the
 # claims, not the shape. What is here is what the operator *decided*, and every line distinguishes
 # a value from a value it could have had.
@@ -80,14 +80,14 @@ metadata:
 ---
 # `configOverrides`, upstream's four `yq -p=xml | select(.name == X) | .value | grep -qx` pipelines.
 #
-# The claim is a *pairing* — the property named `common-var` has the value `group-value` — so the
+# The claim is a *pairing* (the property named `common-var` has the value `group-value`) so the
 # assertion selects each property and states its value. One document for all four, because they are
 # fields of one parsed tree rather than four whole-value matchers.
 #
 # `hive.metastore.warehouse.dir` is the interesting one: the operator sets it too, so this proves a
 # user override beats the operator's own value rather than merely arriving. `common-var` is the one
 # that distinguishes a rolegroup override winning from a role override winning, and the reason a
-# text-based matcher is not enough here — `<value>group-value</value>` also occurs under `group-var`,
+# text-based matcher is not enough here: `<value>group-value</value>` also occurs under `group-var`,
 # so asserting the lines exist passes with the two values swapped.
 apiVersion: v1
 kind: ConfigMap
