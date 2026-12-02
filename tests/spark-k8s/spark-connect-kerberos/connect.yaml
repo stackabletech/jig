@@ -1,8 +1,7 @@
-# Migrated from 10_spark-connect.yaml.j2.
 #
 # The Connect server reaches the kerberized metastore through Spark's built-in Hive catalog and
-# through an Iceberg catalog `iceberg` backed by the same metastore. Spark logs in from a keytab only
-# in YARN or Kubernetes cluster mode, and the Connect server runs in client mode, so upstream's
+# through an Iceberg catalog `iceberg` backed by the same metastore. Spark logs in from a keytab
+# only in YARN or Kubernetes cluster mode, and the Connect server runs in client mode, so upstream's
 # `kinit` init container fills a credential cache that Hadoop's UserGroupInformation reads through
 # `KRB5CCNAME`. That init container runs the KDC's image here, where upstream takes the
 # `-stackable0.0.0-dev` Spark image: it needs `kinit` and nothing else.
@@ -11,8 +10,8 @@
 # `useSubjectCredsOnly=false` lets JGSS fall back to the credential cache, because the thread
 # executing a Connect request does not carry the login user's ticket in its Subject.
 #
-# The server loads the Iceberg runtime for its Spark minor version from Maven at startup; every value
-# of `spark_connect_version` is a Spark 4, so only upstream's Scala 2.13 branch is kept.
+# The server loads the Iceberg runtime for its Spark minor version from Maven at startup; every
+# value of `spark_connect_version` is a Spark 4, so only upstream's Scala 2.13 branch is kept.
 #
 # The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`.
 apiVersion: v1

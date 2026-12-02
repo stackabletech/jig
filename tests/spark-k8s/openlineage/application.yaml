@@ -1,7 +1,6 @@
-# Migrated from 20_spark-app.yaml.j2.
 #
-# The job reads a CSV file, so the listener has an input dataset to report, and its SQL execution
-# is what makes the listener emit a job event besides the application's own. The file is in the
+# The job reads a CSV file, so the listener has an input dataset to report, and its SQL execution is
+# what makes the listener emit a job event besides the application's own. The file is in the
 # ConfigMap the driver and the executor both mount, so the executor that reads it finds it. Nothing
 # is written: the driver and the executor have separate filesystems, so a local write would not
 # commit.

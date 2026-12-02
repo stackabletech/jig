@@ -45,9 +45,9 @@ tasks:
           values: minio-values.yaml
       - manifests: minio-assert.yaml
 
-  # Migrated from 03-prepare-bucket.yaml.j2. The history server refuses to start when its log
-  # directory does not exist, and an S3 prefix exists only once something is under it. A check rather
-  # than upstream's `sleep 10`, so it retries until MinIO answers.
+  # The history server refuses to start when its log directory does not exist, and an S3 prefix
+  # exists only once something is under it. A check rather than upstream's `sleep 10`, so it retries
+  # until MinIO answers.
   - id: prepare-bucket
     needs: [install-minio]
     timeout: 3m

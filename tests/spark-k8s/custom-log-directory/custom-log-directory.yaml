@@ -44,9 +44,9 @@ tasks:
     steps:
       - manifests: test-runner.yaml
 
-  # Migrated from 20-test-logs.yaml. Upstream counts the applications; here the one listed has to be
-  # SparkPi's, and finished, which an event log cut off mid-write would not be. Polled, because the
-  # history server scans the directory on an interval.
+  # Upstream counts the applications; here the one listed has to be SparkPi's, and finished, which
+  # an event log cut off mid-write would not be. Polled, because the history server scans the
+  # directory on an interval.
   - id: check-history-api
     needs: [install-history-server, run-application, test-runner]
     timeout: 3m

@@ -1,6 +1,6 @@
-# Migrated from 03-setup-minio.yaml and 04-prepare-bucket.yaml.j2. Creates `my-bucket` with MinIO's
-# default policy, which admits no anonymous request. A pod that does it once and exits, rather than
-# upstream's client pod and `kubectl exec`; the `until` replaces upstream's `sleep 10`.
+# Creates `my-bucket` with MinIO's default policy, which admits no anonymous request. A pod that
+# does it once and exits, rather than upstream's client pod and `kubectl exec`; the `until` replaces
+# upstream's `sleep 10`.
 apiVersion: v1
 kind: Pod
 metadata:

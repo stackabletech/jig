@@ -91,16 +91,16 @@ tasks:
           pod: test-runner-0
           response: {status: 200, body: {$jig/contains: metrics_executor_memoryUsed_bytes}}
 
-  # Migrated from 60-delete-owned-resources.yaml. Every object the Connect controller applies carries
-  # an owner reference and a watch: deleting it has to set off a reconcile that recreates it. Upstream
-  # discovers the kinds by label at run time. Here `owned-assert.yaml` names every object first, so a
-  # kind that loses its labels or owner fails before the sweep instead of dropping out of it; a kind
-  # the operator starts applying is not swept until it is added there.
+  # Every object the Connect controller applies carries an owner reference and a watch: deleting it
+  # has to set off a reconcile that recreates it. Upstream discovers the kinds by label at run time.
+  # Here `owned-assert.yaml` names every object first, so a kind that loses its labels or owner
+  # fails before the sweep instead of dropping out of it; a kind the operator starts applying is not
+  # swept until it is added there.
   #
-  # Each deletion starts from a quiet operator, the StatefulSet rolled out and held for five seconds,
-  # so a reconcile set off by something else cannot pass the claim. The StatefulSet goes last but one
-  # because it brings a new server pod, and the Listener last because listener-operator writes its
-  # status back and the operator reconciles on that.
+  # Each deletion starts from a quiet operator, the StatefulSet rolled out and held for five
+  # seconds, so a reconcile set off by something else cannot pass the claim. The StatefulSet goes
+  # last but one because it brings a new server pod, and the Listener last because listener-operator
+  # writes its status back and the operator reconciles on that.
   - id: delete-owned-resources
     needs: [check-metrics]
     timeout: 15m

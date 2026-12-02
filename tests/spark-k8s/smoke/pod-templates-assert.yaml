@@ -1,6 +1,6 @@
-# Migrated from 53-assert.yaml.j2. The pod templates' configuration, compared whole as upstream does:
-# any change in what the operator renders fails it. Upstream's `vector.yaml` key is only asserted
-# when Stackable's CI sets `VECTOR_AGGREGATOR`, so it is left out.
+# The pod templates' configuration, compared whole as upstream does: any change in what the operator
+# renders fails it. Upstream's `vector.yaml` key is only asserted when Stackable's CI sets
+# `VECTOR_AGGREGATOR`, so it is left out.
 apiVersion: v1
 kind: ConfigMap
 metadata:

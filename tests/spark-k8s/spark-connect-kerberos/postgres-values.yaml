@@ -1,5 +1,4 @@
-# Upstream's 06_helm-bitnami-postgresql-values.yaml.j2. The branch on the openshift dimension reads
-# jig's detected fact instead.
+# The branch on the openshift dimension reads jig's detected fact instead.
 global:
   security:
     allowInsecureImages: true # needed starting with Chart version 16.3.0 if modifying images

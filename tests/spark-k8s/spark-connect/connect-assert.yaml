@@ -1,12 +1,11 @@
-# Migrated from 10-assert.yaml, 12-assert.yaml and 13-assert.yaml.j2.
 #
-# Upstream's 12-assert pastes the full label set of every object. Kept here are who owns each object,
-# the restarter label, the ports, the scrape annotations, the listener class and the role binding.
-# Its `generation: 1` on the StatefulSet is not ported: the restarter rewrites the pod template once
-# a mounted Secret or ConfigMap settles, so the pinned counter passes or fails by timing, and
-# `jig lint` warns about it. 13-assert compares the ConfigMaps' rendered keys whole, without
-# `spark-defaults.conf`, which names the release-tagged images; the `vector.yaml` key only applies
-# when Stackable's CI sets `VECTOR_AGGREGATOR`.
+# Upstream's 12-assert pastes the full label set of every object. Kept here are who owns each
+# object, the restarter label, the ports, the scrape annotations, the listener class and the role
+# binding. Its `generation: 1` on the StatefulSet is not ported: the restarter rewrites the pod
+# template once a mounted Secret or ConfigMap settles, so the pinned counter passes or fails by
+# timing, and `jig lint` warns about it. 13-assert compares the ConfigMaps' rendered keys whole,
+# without `spark-defaults.conf`, which names the release-tagged images; the `vector.yaml` key only
+# applies when Stackable's CI sets `VECTOR_AGGREGATOR`.
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkConnectServer
 metadata:

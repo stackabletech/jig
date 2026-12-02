@@ -1,6 +1,6 @@
-# Not upstream's. A second client of the metastore, the Connect server's own image with a keytab for
-# `developer`. metastore_client.sh asks for the databases with a ticket, no_ticket_client.py without one.
-# Its image is read from the server's StatefulSet, so `--image` reaches it too.
+# A second client of the metastore, the Connect server's own image with a keytab for `developer`.
+# metastore_client.sh asks for the databases with a ticket, no_ticket_client.py without one. Its
+# image is read from the server's StatefulSet, so `--image` reaches it too.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

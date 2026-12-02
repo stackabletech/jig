@@ -1,4 +1,3 @@
-# Migrated from 06-deploy-history-server.yaml.j2.
 #
 # Each override is set on the role and on the rolegroup: `_ROLE` only on the role, `_RG` only on the
 # rolegroup, `_FROM_RG` on both, where the rolegroup's value has to win.

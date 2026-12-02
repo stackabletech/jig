@@ -1,4 +1,4 @@
-# Migrated from 02-setup-s3.yaml. The S3 store the history server reads its event logs from.
+# The S3 store the history server reads its event logs from.
 #
 # The SecretClass is cluster-scoped, so its name carries the namespace: two combinations running at
 # once would otherwise share one object. Upstream's fixed name cannot run its matrix in parallel.

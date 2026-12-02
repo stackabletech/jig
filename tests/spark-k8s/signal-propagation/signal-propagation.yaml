@@ -15,7 +15,7 @@
 # spark-k8s-operator from release-26.11 on**, whose SparkApplication takes `cleanup`
 # (stackabletech/spark-k8s-operator#808).
 #
-# Not upstream's: the Vector agent is on in every run. Upstream enables it only when its CI provides
+# Also checked: the Vector agent is on in every run. Upstream enables it only when its CI provides
 # `VECTOR_AGGREGATOR`, so without one the post hook goes unexercised.
 dimensions:
   - spark_version

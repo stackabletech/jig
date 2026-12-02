@@ -65,8 +65,7 @@ tasks:
     steps:
       - manifests: test-runner.yaml
 
-  # Migrated from 20-test-logs.yaml. Polled, because the history server scans the bucket on an
-  # interval.
+  # Polled, because the history server scans the bucket on an interval.
   - id: check-history-api
     needs: [install-history-server, run-applications, test-runner]
     timeout: 3m
@@ -94,11 +93,10 @@ tasks:
           pod: test-runner-0
           response: {status: 200, body: {$jig/regex: '(?ms).*^jvm_memory_\S+ .*'}}
 
-  # Migrated from 40-delete-owned-resources.yaml. Each deletion starts from a quiet operator, the
-  # StatefulSet rolled out and held for five seconds, so a reconcile set off by something else
-  # cannot pass the claim. The StatefulSet goes last but one because it brings a new pod, and the
-  # Listener last because listener-operator writes its status back and the operator reconciles on
-  # that.
+  # Each deletion starts from a quiet operator, the StatefulSet rolled out and held for five
+  # seconds, so a reconcile set off by something else cannot pass the claim. The StatefulSet goes
+  # last but one because it brings a new pod, and the Listener last because listener-operator writes
+  # its status back and the operator reconciles on that.
   - id: delete-owned-resources
     needs: [check-history-api, check-metrics]
     timeout: 15m

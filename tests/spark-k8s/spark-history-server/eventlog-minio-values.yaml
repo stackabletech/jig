@@ -1,5 +1,4 @@
-# Upstream's helm-bitnami-eventlog-minio-values.yaml.j2. The event logs go to `spark-logs`, and
-# spark-submit uploads the application jar to `my-bucket`.
+# The event logs go to `spark-logs`, and spark-submit uploads the application jar to `my-bucket`.
 global:
   security:
     allowInsecureImages: true # needed starting with Chart version 14.9.0 if modifying images

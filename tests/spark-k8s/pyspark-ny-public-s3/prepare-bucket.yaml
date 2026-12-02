@@ -1,7 +1,6 @@
-# Migrated from 02-setup-minio.yaml and 03-prepare-bucket.yaml.j2. Creates `my-bucket`, opens it to
-# anonymous reads and writes, and uploads the script and the data. A pod that does it once and
-# exits, rather than upstream's client pod with `kubectl cp` and `exec`: jig has no step that copies
-# a data file into a pod. The `until` replaces upstream's `sleep 10`.
+# Creates `my-bucket`, opens it to anonymous reads and writes, and uploads the script and the data.
+# A pod that does it once and exits, rather than upstream's client pod with `kubectl cp` and `exec`:
+# jig has no step that copies a data file into a pod. The `until` replaces upstream's `sleep 10`.
 apiVersion: v1
 kind: ConfigMap
 metadata:

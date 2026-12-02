@@ -1,6 +1,6 @@
-# Migrated from 10-deploy-spark-app.yaml.j2. The SparkApplication mirrors upstream's
-# docs/modules/spark-k8s/examples/example-sparkapp-encryption-crypto.yaml, which the docs page claims
-# works.
+# The SparkApplication mirrors upstream's
+# docs/modules/spark-k8s/examples/example-sparkapp-encryption-crypto.yaml, which the docs page
+# claims works.
 #
 # The script prints one `transit-encryption:` line per check and fails after the last one, so a
 # broken setting is named in the driver's log, which check-verdict reads, rather than only turning

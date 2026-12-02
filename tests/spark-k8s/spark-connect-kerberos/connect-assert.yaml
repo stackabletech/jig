@@ -1,6 +1,5 @@
-# Migrated from 10-assert.yaml and 11-assert.yaml. Held for 10 seconds by the task, which replaces
-# upstream's `sleep 10`: a client connecting while the executor still comes and goes fails for
-# reasons this case does not test.
+# Held for 10 seconds by the task, which replaces upstream's `sleep 10`: a client connecting while
+# the executor still comes and goes fails for reasons this case does not test.
 #
 # Upstream's 12-assert.yaml pastes the owned objects' labels and ports; spark-connect asserts the
 # same objects of the same controller, so they are not repeated here.

@@ -1,4 +1,3 @@
-# Migrated from 10-deploy-spark-connect.yaml.j2.
 #
 # The server loads the Iceberg runtime for its Spark minor version from Maven at startup. Upstream
 # picks Scala 2.12 for Spark 3 and 2.13 for Spark 4; every value of `spark_connect_version` is a

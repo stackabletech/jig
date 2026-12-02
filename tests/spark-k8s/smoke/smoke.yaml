@@ -84,9 +84,8 @@ tasks:
     steps:
       - manifests: test-runner.yaml
 
-  # Migrated from 60-test-logs.yaml. Exactly one application, the one this case ran: the history
-  # server found its event log in the bucket and parsed it. Polled, because the history server scans
-  # the bucket on an interval.
+  # Exactly one application, the one this case ran: the history server found its event log in the
+  # bucket and parsed it. Polled, because the history server scans the bucket on an interval.
   - id: check-history-api
     needs: [install-history-server, application-succeeded, test-runner]
     timeout: 3m

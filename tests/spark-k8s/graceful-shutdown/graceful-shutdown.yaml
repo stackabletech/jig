@@ -22,7 +22,6 @@ tasks:
     steps:
       - manifests: application.yaml
 
-  # Migrated from 10-assert.yaml.
   - id: executors-busy
     needs: [submit-application]
     timeout: 15m
@@ -30,15 +29,13 @@ tasks:
       - manifests: executors-assert.yaml
       - check: ./busy_executors.sh {{ namespace }}
 
-  # Migrated from 11-check-executor-shutdown.yaml. A `run:`, since the claim is timed from one
-  # deletion.
+  # A `run:`, since the claim is timed from one deletion.
   - id: stop-executor
     needs: [executors-busy]
     timeout: 2m
     steps:
       - run: ./stop_executor.sh {{ namespace }}
 
-  # Migrated from 12-assert.yaml.
   - id: replacement-busy
     needs: [stop-executor]
     timeout: 10m
@@ -46,7 +43,6 @@ tasks:
       - manifests: executors-assert.yaml
       - check: ./busy_executors.sh {{ namespace }}
 
-  # Migrated from 13-check-driver-shutdown-propagation.yaml.
   - id: stop-driver
     needs: [replacement-busy]
     timeout: 2m

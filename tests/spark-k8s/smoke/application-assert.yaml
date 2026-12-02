@@ -1,4 +1,3 @@
-# Migrated from 51-assert.yaml and 52-assert.yaml.
 #
 # The phase is the result. The operator copies it from the driver pod, which only reaches
 # `Succeeded` when SparkPi's JVM exits 0.

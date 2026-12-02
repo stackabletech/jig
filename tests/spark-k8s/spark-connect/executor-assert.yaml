@@ -1,13 +1,12 @@
-# Migrated from 11-assert.yaml and 14-assert.yaml.j2.
 #
 # Spark names executor pods `<server>-<hash>-exec-N`, so they are selected by label. Exactly one,
 # because the server sets `spark.executor.instances` to 1. Held for 10 seconds by the task, which
-# replaces upstream's `sleep 10` after the wait: a client connecting while executors still come and go
-# fails for reasons this case does not test.
+# replaces upstream's `sleep 10` after the wait: a client connecting while executors still come and
+# go fails for reasons this case does not test.
 #
-# Upstream's 14-assert has to list every container, volume and mount because kuttl compares lists
-# by position. Here each one is selected by name, so what Kubernetes and Spark inject does not
-# matter. Kept are the claims the operator's pod template makes: the service account, the fsGroup the
+# Upstream's 14-assert has to list every container, volume and mount because kuttl compares lists by
+# position. Here each one is selected by name, so what Kubernetes and Spark inject does not matter.
+# Kept are the claims the operator's pod template makes: the service account, the fsGroup the
 # truststore needs, the executor's resources from `spark.executor.*` (1024M plus the 1m overhead),
 # the mounts for config, logs, log config, the S3 credentials and, with TLS, the truststore and the
 # CA, and the TLS init container that builds the truststore.

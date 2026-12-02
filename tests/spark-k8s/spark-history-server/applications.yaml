@@ -1,5 +1,3 @@
-# Migrated from 08-deploy-spark-app-template.yaml.j2, 10-deploy-spark-app.yaml.j2 and
-# 12-deploy-spark-app.yaml.j2.
 #
 # Both applications declare only the fields the CRD requires and take the rest from the template:
 # the S3 connection, the upload path and the event-log directory. The jar has no `local://` scheme,

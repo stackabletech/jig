@@ -1,9 +1,8 @@
-# Migrated from 40-assert.yaml, 42-assert.yaml and 43-assert.yaml.j2.
 #
 # Upstream's 42-assert pastes the full label set of every object. Kept here are the claims a broken
 # operator would get wrong: who owns each object, the ports and their names, the listener class and
-# the disruption budget. The labels are left out, because the selector they feed is already proven by
-# the StatefulSet being ready and the metrics Service selecting it.
+# the disruption budget. The labels are left out, because the selector they feed is already proven
+# by the StatefulSet being ready and the metrics Service selecting it.
 #
 # The ConfigMap's `spark-defaults.conf` is compared whole, as upstream does: it is what the operator
 # renders from the S3 bucket and connection, and the endpoint's scheme is where `s3_use_tls` shows.
