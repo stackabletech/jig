@@ -11,8 +11,8 @@ consts:
   ldap_password: 'bindPasswordWithSpecialCharacter\@<&>"'''
 
 dimensions:
-  # Every version, as upstream: the LDAP login provider is NiFi's own code, and the login checks
-  # run against each version's.
+  # Every version: the LDAP login provider is NiFi's own code, and the login checks run against each
+  # version's.
   - nifi_version
   - ldap_use_tls
 

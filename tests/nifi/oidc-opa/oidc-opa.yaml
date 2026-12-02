@@ -10,7 +10,7 @@
 # Upstream also installs ZooKeeper as NiFi's state manager; one node needs none, and nothing here
 # reads cluster state, so the port uses the Kubernetes manager.
 dimensions:
-  # Every version, as upstream: the OIDC login and the OPA authorizer are NiFi code.
+  # Every version: the OIDC login and the OPA authorizer are NiFi code.
   - nifi_version
   - oidc_use_tls
 

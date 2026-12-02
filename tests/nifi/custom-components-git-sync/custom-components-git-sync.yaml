@@ -12,7 +12,7 @@
 # the Secrets; here the secret operator issues it. Upstream also installs ZooKeeper as NiFi's state
 # manager, which nothing here reads, so the port uses the Kubernetes manager.
 dimensions:
-  # Every version, as upstream: the Python processor API and NAR loading are NiFi's own.
+  # Every version: the Python processor API and NAR loading are NiFi's own.
   - nifi_version
 
 tasks:

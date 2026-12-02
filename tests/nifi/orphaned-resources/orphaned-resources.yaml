@@ -6,8 +6,8 @@
 # With the 26.7.0 operators, run `--set nifi_version=2.9.0,zookeeper_version=3.9.5`: NiFi 2.12.0 and
 # ZooKeeper 3.9.6 have no 26.7.0 images.
 dimensions:
-  # Newest only, where upstream runs every version: this tests rolegroup lifecycle in the operator,
-  # and no assertion here could tell one NiFi version from another.
+  # Newest only: this tests rolegroup lifecycle in the operator, and no assertion here could tell
+  # one NiFi version from another.
   - nifi_version: last
 
 tasks:

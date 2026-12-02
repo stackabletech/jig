@@ -22,8 +22,8 @@ consts:
   repositories: [flowfile-repository, provenance-repository, database-repository, content-repository, state-repository]
 
 dimensions:
-  # Newest only, where upstream runs every version: this tests how the operator computes resources,
-  # and no assertion here could tell one NiFi version from another.
+  # Newest only: this tests how the operator computes resources, and no assertion here could tell
+  # one NiFi version from another.
   - nifi_version: last
 
 tasks:
@@ -47,8 +47,8 @@ tasks:
     timeout: 2m
     steps:
       - manifests: heap-assert.yaml
-      # Not upstream. `run:`, not `check:`: install-nifi already asserted readiness, so every JVM
-      # has started with whatever flags it was going to get.
+      # `run:`, not `check:`: install-nifi already asserted readiness, so every JVM has started with
+      # whatever flags it was going to get.
       - run: >
           ./check_heap.sh {{ namespace }}
           {% for row in consts.rolegroups %}test-nifi-node-{{ row.name }}-0:{{ row.heap }} {% endfor %}

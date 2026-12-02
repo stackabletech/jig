@@ -13,7 +13,7 @@
 # grep runs from the host, and `reconnect.py synced` adds what upstream never checks: that the node
 # took the coordinator's flow rather than rejoining with its own.
 dimensions:
-  # Every version, as upstream: the patch is in each NiFi image, not in the operator.
+  # Every version: the patch is in each NiFi image, not in the operator.
   - nifi_version
 
 tasks:

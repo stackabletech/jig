@@ -50,8 +50,8 @@ status:
   readyReplicas: 2
   replicas: 2
 ---
-# Not upstream. The login succeeds over either port, so this is where `ldap_use_tls` shows: which
-# protocol NiFi was told to speak.
+# The login succeeds over either port, so this is where `ldap_use_tls` shows: which protocol NiFi
+# was told to speak.
 apiVersion: v1
 kind: ConfigMap
 metadata:

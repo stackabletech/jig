@@ -41,7 +41,7 @@ metadata:
   labels:
     jig.stackable.tech/assertion: absent
 #
-# Not upstream: the other rolegroup has to survive. "Five objects are gone" passes just as well if
+# Also checked: the other rolegroup has to survive. "Five objects are gone" passes just as well if
 # the operator tore down the whole cluster.
 #
 ---
