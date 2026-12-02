@@ -1,28 +1,24 @@
-# Level with stackabletech/spark-k8s-operator `tests/` at commit f79de016aa (2026-11-24), so a sync
-# with upstream starts from there.
+# Level with stackabletech/spark-k8s-operator `tests/` at commit f79de016aa (2026-11-24).
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.spark_version`).
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # The `image:` of the JVM applications in `logging`, which gives their pods the `job` init container,
-  # and of `pyspark-ny-public-s3-image`, which runs its script. Upstream's `ny-tlc-report` dimension.
+  # The `image:` of the JVM applications in `logging`, which gives their pods the `job` init
+  # container, and of `pyspark-ny-public-s3-image`, which runs its script.
   ny_tlc_report_version: "0.3.0"
   # `spark-connect` and `iceberg` load the Iceberg runtime from Maven, and `spark-connect` keeps its
   # catalog in a Hive metastore.
-  # Upstream's `iceberg-latest` and `hive-iceberg` dimensions, one value each.
   iceberg_version: "1.11.0"
   hive_iceberg_version: "4.0.0"
   # The HDFS that `custom-log-directory` keeps its event log in and `hbase-connector`'s HBase its
-  # tables, and the ZooKeeper under it. Upstream's `hdfs-latest` and `zookeeper-latest` dimensions,
-  # one value each.
+  # tables, and the ZooKeeper under it.
   hadoop_version: "3.5.0"
   zookeeper_version: "3.9.6"
-  # The HBase that `hbase-connector` writes to. Upstream's `hbase` dimension, one value.
+  # The HBase that `hbase-connector` writes to.
   hbase_version: "2.6.7"
   # The KDC of `spark-connect-kerberos`, in krb5-kdc.yaml and kerberos-secretclass.yaml. A released
-  # tag, where upstream takes the moving `-stackable0.0.0-dev` one. Upstream's `krb5` and
-  # `kerberos-realm` dimensions, one value each.
+  # tag rather than the moving `-stackable0.0.0-dev` one.
   krb5_image_tag: 1.21.1-stackable26.7.0
   kerberos_realm: CLUSTER.LOCAL
   # The keytab of `stackable-secret-operator@CLUSTER.LOCAL`; kerberos-secretclass.yaml says how to
@@ -30,8 +26,8 @@ consts:
   secret_operator_keytab: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB
 
 dimensions:
-  # Upstream's `spark` dimension. A case wanting only the newest says `- spark_version: last`.
-  # Keep in version order: `last` is positional, not semver.
+  # A case wanting only the newest says `- spark_version: last`. Keep in version order: `last` is
+  # positional, not semver.
   spark_version:
     type: image
     values: ["4.1.2", "4.1.3", "4.2.0"]
@@ -39,8 +35,7 @@ dimensions:
 
   # The Spark versions `spark-connect` and `iceberg` run on. A separate dimension rather than
   # `spark_version`, because a case can only narrow a dimension to `last`, and 4.2.0 has no Iceberg
-  # runtime release yet (upstream's comment on its own `spark-connect` and `spark-iceberg`
-  # dimensions).
+  # runtime release yet.
   spark_connect_version:
     type: image
     values: ["4.1.2", "4.1.3"]
@@ -68,16 +63,14 @@ presets:
       s3_use_tls: "true"
       openlineage_use_tls: "true"
       openlineage_use_auth: "true"
-  # Upstream's smoke-latest: one case, everything pinned to last.
+  # One case, everything pinned to last.
   smoke_latest:
     cases:
       - smoke
     others: last
-  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
-  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
-  # other half is what `nightly` already does.
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce

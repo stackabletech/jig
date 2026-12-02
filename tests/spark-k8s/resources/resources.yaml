@@ -1,8 +1,8 @@
 # Migrated from spark-k8s-operator tests/templates/kuttl/resources.
 #
 # The claim: a resource setting reaches the spark-submit, driver and executor containers from either
-# of the two places a SparkApplication can declare it — the operator's `config.resources`, or
-# Spark's own submit properties in `sparkConf` — and the job still runs with what it got.
+# of the two places a SparkApplication can declare it: the operator's `config.resources`, or
+# Spark's own submit properties in `sparkConf`, and the job still runs with what it got.
 #
 # With the 26.7.0 operators, run `--set spark_version=4.1.2`: only Spark 4.1.2 has a 26.7.0 image.
 #
