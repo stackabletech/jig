@@ -243,6 +243,8 @@ lease took over the expired Lease kube-system/jig-run-4a4abc57 of run 4a4abc57, 
 ```
 
 Expiry is judged by the clock of the machine jig runs on, so a clock running ahead of the one that renewed the Lease takes it over that much early.
+A clock more than 45 seconds ahead takes over a run that is still going, so keep the clocks of the machines sharing a cluster synchronised with NTP.
+The run whose Lease was taken over finds it gone at its next renewal, writes it again, and stops once the case running then has ended, with exit `3`, since another run may have shared the cluster with it.
 A renewal that fails is printed as a warning and tried again at the next one, so another run takes the Lease over after four failures in a row although this run is still going, as it does after the machine running jig was suspended for a minute.
 The first renewal that succeeds again writes the Lease back and warns that another run may have shared the cluster since.
 When an exclusive case was running, the run stops once that case has ended, with exit `3`, as [a failure that is not the test's](#a-failure-that-is-not-the-tests) does, since its result is one to repeat:
@@ -303,6 +305,7 @@ jig cannot tell a run still going from a killed one, so the message offers both 
 
 `jig cleanup --all` deletes every run's Lease, including one of a run still going, as it deletes that run's namespaces.
 That run writes its Lease again at its next renewal, within 15 seconds, and keeps the annotation if it is in an exclusive case, so a run started in that window is the only one that can miss it.
+It cannot tell this from a run on a machine whose clock runs ahead taking its Lease over, so it stops once the case running then has ended, with exit `3`.
 
 An identity that may not list Leases in `kube-system` cleans up without them, and does not count that as something it could not remove: its own runs had no Lease, and another's expires by itself.
 
@@ -472,7 +475,7 @@ For `jig lint`, that means no errors, and no warnings under `--deny-warnings`.
 
 - `jig run` stopped on [a failure that is not the test's](#a-failure-that-is-not-the-tests).
 - An [exclusive case](#an-exclusive-case) later in the run could not have the cluster to itself.
-- The Lease went 60 seconds without a renewal while an exclusive case ran, so another run [may have shared the cluster](#a-jig-that-was-killed) with it.
+- The Lease went 60 seconds without a renewal while an exclusive case ran, or a renewal found it deleted, so another run [may have shared the cluster](#a-jig-that-was-killed) with it.
 - The API server did not answer when the run started.
 - `jig.yaml`'s [`operators:`](#the-operators-a-suite-installs) could not be installed, or did not run their versions within 10 minutes, or stackablectl could not describe the release `--release` names.
 

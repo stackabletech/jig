@@ -2868,6 +2868,10 @@ async fn run_matrix_cases(
         } else {
             None
         };
+        let lapsed = match lease {
+            Some(lease) if lapsed.is_none() => lease.deleted().await,
+            _ => lapsed,
+        };
         let result = result?;
 
         let report = printer.await?;
@@ -2992,6 +2996,10 @@ async fn run_single_cases(
             end_exclusive(lease, &tc.name, &kept, &setup.opts.run_id, style).await
         } else {
             None
+        };
+        let lapsed = match lease {
+            Some(lease) if lapsed.is_none() => lease.deleted().await,
+            _ => lapsed,
         };
 
         let mut report = printer.await?;

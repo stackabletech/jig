@@ -249,9 +249,60 @@ async fn a_renewal_writes_the_lease_again_after_something_deleted_it() {
     .await;
     assert!(lease_names(&reactor).await.is_empty());
 
-    lease.renew().await.unwrap();
+    let renewal = lease.renew().await.unwrap();
 
     assert_eq!(lease_names(&reactor).await, ["jig-run-aaaa1111"]);
+    assert!(renewal.deleted);
+    assert!(
+        lease
+            .deleted()
+            .await
+            .is_some_and(|why| why.contains("was deleted while this run held it")),
+        "the run cannot tell this from a takeover, so it stops"
+    );
+}
+
+/// A run on a machine whose clock runs ahead reads a live Lease as expired and deletes it. The
+/// run holding it judges its own Lease by its own clock, so only the Lease being gone shows it.
+#[tokio::test]
+async fn a_run_whose_lease_another_run_took_over_finds_out_at_its_next_renewal() {
+    let reactor = cluster_with(&[]);
+    let (holder, _) = RunLease::acquire(reactor.clone(), "aaaa1111", None)
+        .await
+        .unwrap()
+        .unwrap();
+    holder.begin_exclusive("upgrade").await.unwrap().unwrap();
+    assert_eq!(
+        holder.renew().await.unwrap(),
+        jig_core::exclusive::Renewal::default()
+    );
+    assert_eq!(holder.deleted().await, None);
+
+    // Renewed a moment ago by the holder's clock, 62 seconds ago by the other machine's.
+    let skewed = (k8s_openapi::jiff::Timestamp::now()
+        - k8s_openapi::jiff::SignedDuration::from_secs(62))
+    .to_string();
+    reactor.set_resource(
+        LEASES,
+        "Lease",
+        "jig-run-aaaa1111",
+        foreign_lease("aaaa1111", Some("upgrade"), &skewed),
+    );
+    let (_, acquired) = RunLease::acquire(reactor.clone(), "bbbb2222", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(acquired.taken_over.len(), 1);
+
+    let renewal = holder.renew().await.unwrap();
+
+    assert!(renewal.deleted);
+    let why = holder.deleted().await.expect("the takeover is noticed");
+    assert!(
+        why.contains("jig-run-aaaa1111 was deleted while this run held it")
+            && why.contains("Repeat the run"),
+        "{why}"
+    );
 }
 
 #[tokio::test]

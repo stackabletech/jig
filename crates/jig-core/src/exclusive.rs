@@ -270,6 +270,20 @@ struct LeaseState {
     /// How long the Lease went without a renewal while the exclusive case ran, when that was long
     /// enough for another run to take it over.
     lapsed: Option<SignedDuration>,
+    /// A renewal found the Lease deleted. `jig cleanup --all` does that, and so does a run on a
+    /// machine whose clock runs far enough ahead to judge a live Lease expired. Either way another
+    /// run may have shared the cluster since, which this run's own clock cannot show.
+    deleted: bool,
+}
+
+/// What a renewal found.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Renewal {
+    /// How long the Lease had gone without one, when that was long enough for another run to take
+    /// it over.
+    pub gap: Option<SignedDuration>,
+    /// Whether the Lease had been deleted, and was written again.
+    pub deleted: bool,
 }
 
 /// What [`RunLease::acquire`] found besides a conflict.
@@ -320,6 +334,7 @@ impl RunLease {
                 operator_versions: operator_versions.clone(),
                 written: acquired,
                 lapsed: None,
+                deleted: false,
             }),
         };
         {
@@ -398,17 +413,56 @@ impl RunLease {
         ))
     }
 
-    /// Writes the Lease again with a new renew time. Recreates it when something deleted it, such
-    /// as `jig cleanup --all`, since the run is still going. Returns how long it had gone without
-    /// one, when that was long enough for another run to take it over.
-    pub async fn renew(&self) -> Result<Option<SignedDuration>> {
+    /// Why this run has to stop: a renewal found its Lease deleted, so another run may have shared
+    /// the cluster with it. `None` while the Lease stayed in place.
+    pub async fn deleted(&self) -> Option<String> {
+        if !self.state.lock().await.deleted {
+            return None;
+        }
+        Some(format!(
+            "the Lease {NAMESPACE}/{} was deleted while this run held it, by `jig cleanup --all` \
+             or by a run on a machine whose clock runs ahead and judged it expired, so another \
+             run may have shared the cluster with this one. Repeat the run",
+            lease_name(&self.run_id),
+        ))
+    }
+
+    /// Writes the Lease again with a new renew time, and recreates it when something deleted it,
+    /// since the run is still going.
+    pub async fn renew(&self) -> Result<Renewal> {
         let mut state = self.state.lock().await;
         let gap = lapse(state.written, Timestamp::now());
+        let deleted = !self.exists().await?;
         self.write(&mut state).await?;
         if state.exclusive.is_some() && gap.is_some() {
             state.lapsed = gap;
         }
-        Ok(gap)
+        state.deleted |= deleted;
+        Ok(Renewal { gap, deleted })
+    }
+
+    /// Whether this run's Lease is on the cluster. Listed by the run's label rather than read by
+    /// name, so that a Lease that is gone is an answer and not an error.
+    async fn exists(&self) -> Result<bool> {
+        let selector = format!("{}run={}", stamp::PREFIX, self.run_id);
+        let leases = self
+            .reactor
+            .list(NAMESPACE, API_VERSION, KIND, Some(&selector))
+            .await
+            .with_context(|| {
+                format!(
+                    "failed to read the Lease {NAMESPACE}/{}",
+                    lease_name(&self.run_id)
+                )
+            })?;
+        let name = lease_name(&self.run_id);
+        Ok(leases.iter().any(|lease| {
+            lease
+                .get("metadata")
+                .and_then(|m| m.get("name"))
+                .and_then(Value::as_str)
+                == Some(name.as_str())
+        }))
     }
 
     /// Renews every [`RENEW_EVERY`] until the returned task is aborted, printing a warning for a
@@ -422,8 +476,17 @@ impl RunLease {
             loop {
                 ticks.tick().await;
                 match lease.renew().await {
-                    Ok(None) => {}
-                    Ok(Some(gap)) => errln!(
+                    Ok(Renewal {
+                        gap: None,
+                        deleted: false,
+                    }) => {}
+                    Ok(Renewal { deleted: true, .. }) => errln!(
+                        "warning: the Lease {NAMESPACE}/{} had been deleted and was written again. \
+                         Another run may have shared the cluster with this one since, so the run \
+                         stops once the case running now has ended",
+                        lease_name(&lease.run_id),
+                    ),
+                    Ok(Renewal { gap: Some(gap), .. }) => errln!(
                         "warning: the Lease {NAMESPACE}/{} went {}s without a renewal, so another \
                          run may have taken it over and shared the cluster with this one since",
                         lease_name(&lease.run_id),
