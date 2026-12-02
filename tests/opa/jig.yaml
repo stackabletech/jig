@@ -1,17 +1,15 @@
-# Level with stackabletech/opa-operator `tests/` at commit 76b4af17ee (2026-11-24), so a sync with
-# upstream starts from there.
+# Level with stackabletech/opa-operator `tests/` at commit 76b4af17ee (2026-11-24).
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.opa_version`).
 
 # Fixture versions nothing distinguishes.
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # Upstream pins 23.0.1.
   keycloak_version: "26.8.1"
 
 dimensions:
-  # One dimension, not upstream's `opa` plus `opa-latest`; a case wanting only the newest says
-  # `- opa_version: last`. Keep in version order: `last` is positional, not semver.
+  # A case wanting only the newest says `- opa_version: last`. Keep in version order: `last` is
+  # positional, not semver.
   opa_version:
     type: image
     values: ["1.16.2", "1.20.2"]
@@ -22,25 +20,22 @@ dimensions:
     type: bool
 
 presets:
-  # Every dimension at `last`, as upstream's nightly. Upstream lists `use-tls` as true, false, so its
-  # `last` is without TLS; a bool's `last` here is true, hence the `set:`.
+  # Every dimension at `last` except TLS: the nightly run is without TLS, and a bool's `last` is
+  # true, hence the `set:`.
   nightly:
     set:
       use_tls: "false"
     others: last
-  # Mirrors upstream's smoke-latest: one case, everything pinned to last, which for `use_tls` is
-  # false there as in nightly.
+  # One case, everything at its last value, with TLS off as in `nightly`.
   smoke_latest:
     cases:
       - smoke
     set:
       use_tls: "false"
     others: last
-  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
-  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
-  # other half is what `nightly` already does.
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce

@@ -1,7 +1,7 @@
 # Migrated from opa-operator tests/templates/kuttl/resources.
 #
-# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
-# it, and a Kubernetes podOverride — and each one arrives where it should without leaking into the
+# The claim: a resource setting can arrive three ways, the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride, and each one arrives where it should without leaking into the
 # others.
 #
 # With the 26.7.0 operators, run `--set opa_version=1.16.2`: OPA 1.20.2 has no 26.7.0 image.
