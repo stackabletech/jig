@@ -565,7 +565,7 @@ fn several_kept_namespaces_are_named_without_a_delete_each() {
     assert!(!rendered.contains("kubectl delete"), "{rendered}");
     assert_eq!(
         render_run("4a4abc57", &[report], true, Style::plain()),
-        "  run  4a4abc57  (2 namespaces kept, 2 of them failed, once debugged: jig cleanup \
+        "  run  4a4abc57  (2 namespaces kept, 2 of them failed. Once debugged: jig cleanup \
          --run 4a4abc57)\n"
     );
 }
@@ -617,7 +617,7 @@ fn the_run_counts_kept_namespaces_across_cases() {
 
     assert!(
         render_run("4a4abc57", &[first, second], true, Style::plain()).contains(
-            "(2 namespaces kept, 1 of them failed, once debugged: jig cleanup --run 4a4abc57)"
+            "(2 namespaces kept, 1 of them failed. Once debugged: jig cleanup --run 4a4abc57)"
         )
     );
 }

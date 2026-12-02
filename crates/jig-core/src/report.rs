@@ -1140,7 +1140,7 @@ pub fn render_run(
         (0 | 1, _) => String::new(),
         (all, 0) => format!("  ({all} namespaces kept: jig cleanup --run {run_id})"),
         (all, failed) => format!(
-            "  ({all} namespaces kept, {failed} of them failed, once debugged: jig cleanup --run \
+            "  ({all} namespaces kept, {failed} of them failed. Once debugged: jig cleanup --run \
              {run_id})"
         ),
     };
