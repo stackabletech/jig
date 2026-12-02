@@ -1,7 +1,7 @@
 # Migrated from superset-operator tests/templates/kuttl/resources.
 #
-# The claim: a resource setting can arrive three ways — the role's config, a rolegroup override of
-# it, and a Kubernetes podOverride — and each one arrives where it should without leaking into the
+# The claim: a resource setting can arrive three ways, the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride, and each one arrives where it should without leaking into the
 # others.
 #
 # Superset derives nothing from its resources, unlike the JVM products' heap, so there is no runtime
