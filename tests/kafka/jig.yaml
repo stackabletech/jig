@@ -1,25 +1,21 @@
-# Level with stackabletech/kafka-operator `tests/` at commit 126a7f2167 (2026-11-26), so a sync with
-# upstream starts from there.
+# Level with stackabletech/kafka-operator `tests/` at commit 126a7f2167 (2026-11-26).
 #
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.kafka_version`).
 
 consts:
   testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
-  # The KDC of the Kerberos cases. A released tag, where upstream takes the moving
-  # `-stackable0.0.0-dev` one.
+  # The KDC of the Kerberos cases. A released tag rather than the moving `-stackable0.0.0-dev` one.
   krb5_image_tag: 1.21.1-stackable26.7.0
   # The keytab of `stackable-secret-operator@<realm>`; kerberos-secretclass.yaml says how to make one.
   secret_operator_keytabs:
     CLUSTER.LOCAL: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB
     PROD.MYCORP: BQIAAABbAAEAC1BST0QuTVlDT1JQABlzdGFja2FibGUtc2VjcmV0LW9wZXJhdG9yAAAAAWQZa0EBABQAIC/EnFNejq/K5lX6tX+B3/tkI13TCzkPB7d2ggCIEzE8AAAAAQ==
-  # OPA as upstream's `opa-latest`.
   opa_version: "1.20.2"
 
 dimensions:
   # The ZooKeeper-mode brokers only. Kafka 4 removed ZooKeeper, so a ZooKeeper case must never see
-  # 4.x, and the KRaft cases take `kafka_kraft_version` below, as upstream's `kafka-kraft`. A case can
-  # select only `last`, so this stays two dimensions.
-  # Keep in version order: `last` is positional, not semver.
+  # 4.x, and the KRaft cases take `kafka_kraft_version` below. A case can select only `last`, so
+  # this stays two dimensions. Keep in version order: `last` is positional, not semver.
   kafka_version:
     type: image
     values: ["3.9.2"]
@@ -31,10 +27,10 @@ dimensions:
     values: ["3.9.2", "4.3.1"]
     default: "4.3.1"
 
-  # The ZooKeeper the brokers register with. One dimension, not upstream's `zookeeper` plus
-  # `zookeeper-latest`; a case wanting only the newest says `- zookeeper_version: last`.
-  # No assertion names the version. What differs between its values is whether a broker can
-  # register and create a topic, which the broker's readiness and `smoke`'s round trip observe.
+  # The ZooKeeper the brokers register with. A case wanting only the newest says `-
+  # zookeeper_version: last`. No assertion names the version. What differs between its values is
+  # whether a broker can register and create a topic, which the broker's readiness and `smoke`'s
+  # round trip observe.
   zookeeper_version:
     type: image
     values: ["3.9.5", "3.9.6"]
@@ -45,25 +41,24 @@ dimensions:
     type: bool
 
   # How a client reaches the CLIENT listener: plaintext, server TLS, or mutual TLS through a TLS
-  # AuthenticationClass. One dimension, not upstream's `use-client-tls` x `use-client-auth-tls` pair,
-  # because a TLS AuthenticationClass makes the operator ignore `serverSecretClass`: the listener's
-  # certificates and the rendered client config both come from the AuthenticationClass's SecretClass.
-  # Two of upstream's four combinations are therefore the same test.
-  # `use_client_tls` stays for the cases upstream runs without an authentication variant.
+  # AuthenticationClass. One dimension rather than two flags, because a TLS AuthenticationClass
+  # makes the operator ignore `serverSecretClass`: the listener's certificates and the rendered
+  # client config both come from the AuthenticationClass's SecretClass. Client TLS with and without
+  # authentication would otherwise be the same test twice. `use_client_tls` stays for the cases
+  # without an authentication variant.
   client_security:
     values: ["none", "tls", "tls_auth"]
     default: "none"
 
   # The realm of the KDC the Kerberos cases run. `PROD.MYCORP` is one that differs from the cluster
-  # domain. A case that does not name the dimension gets upstream's fixed `CLUSTER.LOCAL`. Upstream's
-  # `kerberos-backend` is not a dimension: its one value is `mit`, and `activeDirectory` needs a
-  # domain controller set up by hand.
+  # domain. A case that does not name the dimension gets `CLUSTER.LOCAL`. The KDC is MIT Kerberos:
+  # Active Directory needs a domain controller set up by hand.
   kerberos_realm:
     values: ["CLUSTER.LOCAL", "PROD.MYCORP"]
     default: "CLUSTER.LOCAL"
 
-  # The ListenerClass of the brokers' bootstrap Listener in `kerberos`. Upstream's
-  # `broker-listener-class` is not a dimension: its one value is `cluster-internal`.
+  # The ListenerClass of the brokers' bootstrap Listener in `kerberos`. Other cases use
+  # `cluster-internal`.
   bootstrap_listener_class:
     values: ["cluster-internal", "external-stable", "external-unstable"]
     default: "cluster-internal"
@@ -80,20 +75,18 @@ dimensions:
     default: "anonymous"
 
 presets:
-  # Every dimension at `last`, as upstream's nightly.
+  # Every dimension at `last`.
   nightly:
     others: last
-  # Mirrors upstream's smoke-latest, which runs with client TLS and client authentication.
+  # One case, which runs with client TLS and client authentication.
   smoke_latest:
     cases:
       - smoke
       - smoke-kraft
     others: last
-  # Upstream's `openshift` suite is not translated, for the same reason as in the other operators:
-  # `openshift` is a cluster fact jig detects, so half of that suite is "run it on OpenShift" and the
-  # other half is what `nightly` already does.
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
 
-# Put on the generated namespace before any task runs. Replaces upstream's `00-patch-ns.yaml.j2`.
+# Put on the generated namespace before any task runs.
 namespace:
   labels:
     - name: pod-security.kubernetes.io/enforce

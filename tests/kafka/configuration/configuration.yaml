@@ -3,8 +3,8 @@
 # **Needs a kafka-operator newer than 26.7.0**, whose CRD takes `metadataManager: kraft` but not
 # `KRaft` (stackabletech/kafka-operator#1034). Kafka 4.3.1 has no 26.7.0 image either.
 #
-# The claim: resources and log-dir storage arrive from three levels — the operator's defaults, the
-# role's config and a rolegroup override of it — each where it should, for brokers and controllers
+# The claim: resources and log-dir storage arrive from three levels, the operator's defaults, the
+# role's config and a rolegroup override of it: each where it should, for brokers and controllers
 # alike, and inside a LimitRange that refuses a memory request below its limit. Then the operator's
 # heap arithmetic has to follow the memory limit it ended up with, and the JVM has to run with that
 # heap.
